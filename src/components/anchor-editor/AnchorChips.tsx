@@ -611,6 +611,11 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
         onSelect: () => onSelectAnchorKey(null),
       },
       ...ANCHOR_META.map((item) => anchorChip(item.key, item.zh)),
+      // Hair extras have no ANCHOR_META entry; list them here so they stay
+      // selectable in 'all' now that HairRegion no longer duplicates chips.
+      ...fullLm.hairExtra.map((_, idx) =>
+        anchorChip(`hairExtra:${idx}`, `发缘+${idx + 1}`, 'bg-white/10 text-pink-200 hover:bg-white/15 active:bg-white/20')
+      ),
     ];
   })();
 

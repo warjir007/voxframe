@@ -120,8 +120,6 @@ export const ChinRegion: React.FC<AnchorEditorRegionProps> = (props) => {
     onToggleFadeEyes,
     fadeMouth,
     onToggleFadeMouth,
-    syncJawWithMouth,
-    onToggleSyncJawWithMouth,
     onScaleMouth,
     showDetailedLipAnchors,
     onToggleDetailedLipAnchors,
@@ -270,16 +268,6 @@ export const ChinRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                     张嘴颌骨开合基准 · 拖拽紫点调下巴或青绿点定位喉结
                   </span>
                   <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={onToggleSyncJawWithMouth}
-                      aria-pressed={syncJawWithMouth}
-                      className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
-                        syncJawWithMouth ? 'bg-violet-500 text-white' : 'bg-white/10 text-slate-300'
-                      }`}
-                    >
-                      +下巴联动 {syncJawWithMouth ? '开' : '关'}
-                    </button>
                     <button
                       type="button"
                       onClick={() => onUpdateThroatConfig?.({ enabled: !throatCfg.enabled })}

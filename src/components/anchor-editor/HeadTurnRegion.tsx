@@ -80,6 +80,7 @@ import { clampTongueShapeConfig } from '../../lib/dentalConfig';
 import type { AnchorEditorRegionProps } from './types';
 import {
   BODY_JOINT_LABELS,
+  CollapsibleSection,
   SliderRow,
   getAnchorDisplayLabel,
   resolveBodyJointPoint,
@@ -262,9 +263,19 @@ export const HeadTurnRegion: React.FC<AnchorEditorRegionProps> = (props) => {
     <>
         {/* Head-Turn Debug Studio Card (available across editor tabs) */}
         {headTurnDebug && (
-          <div className="rounded-xl border border-violet-500/35 bg-violet-950/35 p-2.5 space-y-2 mt-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-bold text-violet-300">转头与三维视角调试</span>
+          <CollapsibleSection
+            title={
+              headTurnDebug.autoSweep
+                ? '转头与三维视角调试 · 自动摆动中'
+                : headTurnDebug.enabled
+                  ? '转头与三维视角调试 · 已启用'
+                  : '转头与三维视角调试'
+            }
+            forceOpen={headTurnDebug.enabled}
+            className="rounded-xl border border-violet-500/35 bg-violet-950/35 p-2.5 mt-3"
+            titleCls="text-violet-300"
+          >
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -345,7 +356,7 @@ export const HeadTurnRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                 sliderCls="accent-violet-400"
               />
             </div>
-          </div>
+          </CollapsibleSection>
         )}
     </>
   );

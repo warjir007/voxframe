@@ -98,8 +98,6 @@ export const HairRegion: React.FC<AnchorEditorRegionProps> = (props) => {
     onSelectOrganTab,
     anchorNudgeTarget,
     onChangeNudgeTarget,
-    selectedAnchorKey,
-    onSelectAnchorKey,
     nudgeStep,
     onSetNudgeStep,
     onNudgeSelected,
@@ -274,33 +272,6 @@ export const HairRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                 >
                   重置头发锚点
                 </button>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {[
-                  { key: 'hairTop', zh: '头顶发旋' },
-                  { key: 'hairLeft', zh: '左发际' },
-                  { key: 'hairRight', zh: '右发际' },
-                  { key: 'hairBangLeft', zh: '左刘海' },
-                  { key: 'hairBangCenter', zh: '前额刘海' },
-                  { key: 'hairBangRight', zh: '右刘海' },
-                  { key: 'hairTipLeft', zh: '左发梢' },
-                  { key: 'hairTipRight', zh: '右发梢' },
-                  ...fullLm.hairExtra.map((_, idx) => ({
-                    key: `hairExtra:${idx}`,
-                    zh: `发缘+${idx + 1}`,
-                  })),
-                ].map((item) => (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => onSelectAnchorKey(item.key)}
-                    className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
-                      selectedAnchorKey === item.key ? 'bg-pink-500 text-white font-bold' : 'bg-white/10 text-pink-200'
-                    }`}
-                  >
-                    {item.zh}
-                  </button>
-                ))}
               </div>
               <div className="flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-2">
                 <button

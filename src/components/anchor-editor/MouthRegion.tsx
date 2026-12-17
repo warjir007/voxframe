@@ -18,8 +18,6 @@ import {
   Play,
   Redo2,
   Repeat,
-  RotateCcw,
-  RotateCw,
   Save,
   Shield,
   Smile,
@@ -101,10 +99,8 @@ export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
     onChangeNudgeTarget,
     selectedAnchorKey,
     onSelectAnchorKey,
-    nudgeStep,
     onSetNudgeStep,
     onNudgeSelected,
-    onRotateSelected,
     onFocusActiveTarget,
     onFocusMouthZoom,
     onFocusEyesZoom,
@@ -305,20 +301,6 @@ export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                     {s.label}
                   </button>
                 ))}
-                <button
-                  type="button"
-                  onClick={() => onRotateSelected(-nudgeStep)}
-                  className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 font-mono text-[11px] hover:bg-white/20 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <RotateCcw className="h-3 w-3" />-{nudgeStep}°
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onRotateSelected(nudgeStep)}
-                  className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 font-mono text-[11px] hover:bg-white/20 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <RotateCw className="h-3 w-3" />+{nudgeStep}°
-                </button>
               </div>
 
               {/* 嘴唇外沿线锚点 (Outer Lip Border Contours) */}

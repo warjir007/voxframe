@@ -18,8 +18,6 @@ import {
   Play,
   Redo2,
   Repeat,
-  RotateCcw,
-  RotateCw,
   Save,
   Shield,
   Smile,
@@ -102,10 +100,8 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
     onChangeNudgeTarget,
     selectedAnchorKey,
     onSelectAnchorKey,
-    nudgeStep,
     onSetNudgeStep,
     onNudgeSelected,
-    onRotateSelected,
     onFocusActiveTarget,
     onFocusMouthZoom,
     onFocusEyesZoom,
@@ -377,6 +373,13 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                         >
                           点线加点
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => onResetEyeFineContour(effectiveEyeSide === 'right' ? 'right' : 'left')}
+                          className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center rounded-lg bg-white/10 px-3 py-1 text-[11px] font-semibold text-slate-300 hover:bg-white/15 cursor-pointer touch-manipulation ${FOCUS_RING}`}
+                        >
+                          重置轮廓
+                        </button>
                       </div>
                     </div>
 
@@ -614,22 +617,8 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                   />
                 </div>
 
-                {/* Quick rotation & eyebrow link */}
+                {/* Eyebrow link (rotation lives in AnchorNudgePad) */}
                 <div className="flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => onRotateSelected(-nudgeStep)}
-                    className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 font-mono text-[11px] hover:bg-white/15 cursor-pointer"
-                  >
-                    <RotateCcw className="h-3 w-3" />-{nudgeStep}°
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onRotateSelected(nudgeStep)}
-                    className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 font-mono text-[11px] hover:bg-white/15 cursor-pointer"
-                  >
-                    <RotateCw className="h-3 w-3" />+{nudgeStep}°
-                  </button>
                   <button
                     type="button"
                     onClick={onToggleSyncBrowWithEyes}
@@ -701,7 +690,10 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                 </div>
               )}
 
-              {showFineEyeContour && (
+              {/* In native-lid mode the dedicated toolbar in Card 0 already
+                  offers the same add/remove/insert controls, so this
+                  sub-panel only shows in overlay mode. */}
+              {showFineEyeContour && !isNativeLid && (
                 <div className="rounded-lg border border-sky-500/30 bg-sky-950/25 p-2 space-y-2">
                   <div className="flex items-center justify-between gap-2 text-[10.5px]">
                     <span className="font-semibold text-sky-300">

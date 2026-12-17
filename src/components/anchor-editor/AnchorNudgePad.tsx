@@ -266,6 +266,10 @@ export const AnchorNudgePad: React.FC<AnchorEditorRegionProps> = (props) => {
   const nudgeDown = usePressRepeat(() => onNudgeSelected(0, nudgeStep));
   const nudgeLeft = usePressRepeat(() => onNudgeSelected(-nudgeStep, 0));
   const nudgeRight = usePressRepeat(() => onNudgeSelected(nudgeStep, 0));
+  // Single home for rotation (was duplicated in Mouth/Eyes regions);
+  // step is nudgeStep degrees, matching the [ ] keyboard shortcuts.
+  const rotateLeft = usePressRepeat(() => onRotateSelected(-nudgeStep));
+  const rotateRight = usePressRepeat(() => onRotateSelected(nudgeStep));
 
   return (
     <>
@@ -471,6 +475,38 @@ export const AnchorNudgePad: React.FC<AnchorEditorRegionProps> = (props) => {
               ))}
             </div>
           </div>
+          {/* Rotation pair (canonical home, next to D-pad/step).
+              onRotateSelected rotates mouth/eyes by tab/target, so only
+              show it on the tabs that previously offered it. */}
+          {(anchorOrganTab === 'mouth' || anchorOrganTab === 'eyes' || anchorOrganTab === 'all') && (
+          <div className="flex items-center gap-2">
+            <span className="shrink-0 text-[11px] font-medium text-slate-400" title="按步长角度旋转当前选中目标（长按连续 · [ ] 快捷键）">
+              旋转
+            </span>
+            <div className="grid flex-1 grid-cols-2 gap-1" role="group" aria-label="旋转选中目标">
+              <button
+                type="button"
+                {...rotateLeft}
+                aria-label={`左旋 ${nudgeStep} 度`}
+                title={`左旋 ${nudgeStep}°（长按连续 · [ 快捷键）`}
+                className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center justify-center gap-1 rounded-lg bg-white/10 px-2 font-mono text-[11.5px] font-semibold text-slate-200 hover:bg-white/15 active:bg-sky-500/60 whitespace-nowrap cursor-pointer touch-manipulation select-none ${FOCUS_RING}`}
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                左旋 -{nudgeStep}°
+              </button>
+              <button
+                type="button"
+                {...rotateRight}
+                aria-label={`右旋 ${nudgeStep} 度`}
+                title={`右旋 ${nudgeStep}°（长按连续 · ] 快捷键）`}
+                className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center justify-center gap-1 rounded-lg bg-white/10 px-2 font-mono text-[11.5px] font-semibold text-slate-200 hover:bg-white/15 active:bg-sky-500/60 whitespace-nowrap cursor-pointer touch-manipulation select-none ${FOCUS_RING}`}
+              >
+                <RotateCw className="h-3.5 w-3.5" />
+                右旋 +{nudgeStep}°
+              </button>
+            </div>
+          </div>
+          )}
         </div>
 
         {/* Keyboard hints: desktop only (no physical keyboard on mobile) */}
