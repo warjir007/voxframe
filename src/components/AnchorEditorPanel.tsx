@@ -9,11 +9,8 @@ import {
   Eye,
   FileUp,
   Glasses,
-  Grid3x3,
   Hand,
   Lock,
-  Mic,
-  Pause,
   PersonStanding,
   Play,
   Redo2,
@@ -113,8 +110,6 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
     onChangeNudgeTarget,
     selectedAnchorKey,
     onSelectAnchorKey,
-    nudgeStep,
-    onSetNudgeStep,
     onNudgeSelected,
     onRotateSelected,
     onFocusActiveTarget,
@@ -239,12 +234,6 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
     onUpdateFaceWarpParams,
     headTurnDebug,
     onUpdateHeadTurnDebug,
-    freezeImageSway = false,
-    onToggleFreezeImageSway,
-    showMeshOverlay = false,
-    onToggleShowMeshOverlay,
-    previewSpeakingDeform = false,
-    onTogglePreviewSpeakingDeform,
     onImportAvatarJson,
     isLive,
     liveCallStatus,
@@ -296,18 +285,16 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
     id: AnchorOrganTab;
     label: string;
     icon: React.ComponentType<{ className?: string }>;
-    activeCls: string;
-    idleIconCls: string;
   }> = [
-    { id: 'mouth', label: '嘴巴', icon: Smile, activeCls: 'bg-emerald-500 text-white shadow-sm shadow-emerald-500/30', idleIconCls: 'text-emerald-400' },
-    { id: 'eyes', label: '眼睛', icon: Eye, activeCls: 'bg-sky-500 text-white shadow-sm shadow-sky-500/30', idleIconCls: 'text-sky-400' },
-    { id: 'eyebrows', label: '眉毛', icon: Sparkles, activeCls: 'bg-indigo-500 text-white shadow-sm shadow-indigo-500/30', idleIconCls: 'text-indigo-400' },
-    { id: 'face', label: '脸部轮廓', icon: Shield, activeCls: 'bg-cyan-500 text-slate-950 font-bold shadow-sm shadow-cyan-500/30', idleIconCls: 'text-cyan-400' },
-    { id: 'hair', label: '头发', icon: Sparkles, activeCls: 'bg-pink-500 text-white shadow-sm shadow-pink-500/30', idleIconCls: 'text-pink-400' },
-    { id: 'chin', label: '下巴/喉咙', icon: PersonStanding, activeCls: 'bg-purple-500 text-white shadow-sm shadow-purple-500/30', idleIconCls: 'text-purple-400' },
-    { id: 'glasses', label: '眼镜', icon: Glasses, activeCls: 'bg-amber-500 text-slate-950 font-bold shadow-sm shadow-amber-500/30', idleIconCls: 'text-amber-400' },
-    { id: 'body', label: '身体', icon: Hand, activeCls: 'bg-rose-500 text-white shadow-sm shadow-rose-500/30', idleIconCls: 'text-rose-400' },
-    { id: 'all', label: '全部', icon: Crosshair, activeCls: 'bg-white/25 text-white', idleIconCls: 'text-slate-300' },
+    { id: 'mouth', label: '嘴巴', icon: Smile },
+    { id: 'eyes', label: '眼睛', icon: Eye },
+    { id: 'eyebrows', label: '眉毛', icon: Sparkles },
+    { id: 'face', label: '脸部轮廓', icon: Shield },
+    { id: 'hair', label: '头发', icon: Sparkles },
+    { id: 'chin', label: '下巴/喉咙', icon: PersonStanding },
+    { id: 'glasses', label: '眼镜', icon: Glasses },
+    { id: 'body', label: '身体', icon: Hand },
+    { id: 'all', label: '全部', icon: Crosshair },
   ];
 
   const scleraHex = activeEyeCfg.scleraColor ?? 'auto';
@@ -368,13 +355,11 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
     anchorOrganTab === 'body' && selectedBodyAnchorId
       ? {
           label: BODY_JOINT_LABELS[selectedBodyAnchorId] || selectedBodyAnchorId,
-          pt: selectedBodyPt,
           clear: () => onSelectBodyAnchorId?.(null),
         }
       : selectedAnchorKey
         ? {
             label: selectedMeta?.zh || getAnchorDisplayLabel(selectedAnchorKey),
-            pt: selectedPt,
             clear: () => onSelectAnchorKey(null),
           }
         : null;
@@ -468,54 +453,6 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
             <Repeat className="h-3 w-3" />
             <span>循环</span>
           </button>
-          {onToggleFreezeImageSway && (
-            <button
-              type="button"
-              onClick={onToggleFreezeImageSway}
-              aria-pressed={freezeImageSway}
-              title="在锚点编辑时一键禁止图片摆动（不影响口型预览）"
-              className={`inline-flex min-h-[44px] sm:min-h-[38px] items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                freezeImageSway
-                  ? 'bg-amber-400 text-slate-950 font-bold ring-1 ring-amber-200/70'
-                  : 'bg-white/10 text-slate-200 hover:bg-white/20'
-              }`}
-            >
-              {freezeImageSway ? <Lock className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
-              <span>{freezeImageSway ? '已禁摆动' : '禁止摆动'}</span>
-            </button>
-          )}
-          {onToggleShowMeshOverlay && (
-            <button
-              type="button"
-              onClick={onToggleShowMeshOverlay}
-              aria-pressed={showMeshOverlay}
-              title="在编辑锚点时实时显示面部/眼睑/嘴唇/手臂网格形变"
-              className={`inline-flex min-h-[44px] sm:min-h-[38px] items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                showMeshOverlay
-                  ? 'bg-cyan-400 text-slate-950 font-bold ring-1 ring-cyan-200/70'
-                  : 'bg-white/10 text-slate-200 hover:bg-white/20'
-              }`}
-            >
-              <Grid3x3 className="h-3 w-3" />
-              <span>网格形变</span>
-            </button>
-          )}
-          {onTogglePreviewSpeakingDeform && (
-            <button
-              type="button"
-              onClick={onTogglePreviewSpeakingDeform}
-              aria-pressed={previewSpeakingDeform}
-              title="循环驱动说话口型与眨眼动作，配合网格形变实时检验锚点效果"
-              className={`inline-flex min-h-[44px] sm:min-h-[38px] items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                previewSpeakingDeform
-                  ? 'bg-emerald-400 text-slate-950 font-bold ring-1 ring-emerald-200/70'
-                  : 'bg-white/10 text-slate-200 hover:bg-white/20'
-              }`}
-            >
-              <Mic className="h-3 w-3" />
-              <span>{previewSpeakingDeform ? '停口型测试' : '口型测试'}</span>
-            </button>
-          )}
           {onImportAvatarJson && (
             <button
               type="button"
@@ -626,11 +563,11 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
               onClick={() => onSelectOrganTab(tab.id)}
               className={`inline-flex min-h-[44px] sm:min-h-[38px] items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[12.5px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer touch-manipulation active:scale-[0.98] ${
                 active
-                  ? `${tab.activeCls} ring-1 ring-white/50`
+                  ? 'bg-sky-500 text-white shadow-sm shadow-sky-500/30 ring-1 ring-white/50'
                   : 'bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white active:bg-white/15'
               }`}
             >
-              <Icon className={`h-3.5 w-3.5 ${active ? 'opacity-100' : tab.idleIconCls}`} />
+              <Icon className={`h-3.5 w-3.5 ${active ? 'opacity-100' : 'text-slate-400'}`} />
               <span>{tab.label}</span>
             </button>
           );
@@ -664,11 +601,6 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
                 已锁定
               </span>
             )}
-            {selectedSummary.pt && (
-              <span className="shrink-0 font-mono text-[11px] tabular-nums text-slate-400">
-                x {selectedSummary.pt.x.toFixed(1)} · y {selectedSummary.pt.y.toFixed(1)}
-              </span>
-            )}
             <button
               type="button"
               onClick={selectedSummary.clear}
@@ -682,9 +614,6 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
             <span className="min-w-0 truncate text-slate-300">
               当前：<span className="font-bold text-slate-100">{activeTabLabel}整体</span>
               <span className="text-slate-500"> · 点选下方锚点可精细微调</span>
-            </span>
-            <span className="ml-auto shrink-0 font-mono text-[11px] tabular-nums text-slate-400">
-              步长 {nudgeStep}px
             </span>
           </>
         )}

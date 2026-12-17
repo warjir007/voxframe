@@ -79,7 +79,7 @@ import type {
 import { clampTongueShapeConfig } from '../../lib/dentalConfig';
 import type { AnchorEditorRegionProps } from './types';
 import {
-  BODY_JOINT_LABELS,
+  CollapsibleSection,
   FOCUS_RING,
   Kbd,
   usePressRepeat,
@@ -101,7 +101,6 @@ export const AnchorNudgePad: React.FC<AnchorEditorRegionProps> = (props) => {
     anchorNudgeTarget,
     onChangeNudgeTarget,
     selectedAnchorKey,
-    onSelectAnchorKey,
     nudgeStep,
     onSetNudgeStep,
     onNudgeSelected,
@@ -203,7 +202,6 @@ export const AnchorNudgePad: React.FC<AnchorEditorRegionProps> = (props) => {
     onResetBodyRigToFace,
     onOpenHandStudio,
     selectedBodyAnchorId = null,
-    onSelectBodyAnchorId,
     selectionLocked = false,
     onToggleSelectionLocked,
     secondaryAnchorKey = null,
@@ -254,13 +252,13 @@ export const AnchorNudgePad: React.FC<AnchorEditorRegionProps> = (props) => {
   } = props;
   const {
     fullLm, lipPairSummary, effectiveEyeSide, activeEyeCfg, isNativeLid,
-    selectedPt, selectedMeta, selectedBodyPt,
+    selectedPt, selectedBodyPt,
     scleraHex, lidHex, irisHex, scleraPickerVal, lidPickerVal, irisPickerVal,
     leftEyeCnt, rightEyeCnt, leftHiddenLidCnt, rightHiddenLidCnt,
     leftBrowCnt, rightBrowCnt, eyeSizeSide, eyeRadiusNorm, irisScaleVal,
     eyeEditSide, setEyeEditSide, browEditSide, setBrowEditSide, subAnchorChipsDrag,
   } = props;
-  // Direction pad + X/Y steppers: tap once or press-and-hold to repeat.
+  // Direction pad: tap once or press-and-hold to repeat.
   // (Keyboard arrows are handled globally by App while editing anchors —
   // Shift = coarse step — so no duplicate key handler is registered here,
   // which would double-nudge. Hints are shown under the pad instead.)
@@ -272,7 +270,8 @@ export const AnchorNudgePad: React.FC<AnchorEditorRegionProps> = (props) => {
   return (
     <>
         {/* 2) Precision D-Pad & Selected Anchor Status */}
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-slate-950/65 p-2.5">
+        <div className="space-y-2 rounded-xl border border-white/10 bg-slate-950/65 p-2.5">
+          <div className="flex items-center justify-between gap-3">
           <div className="grid grid-cols-3 gap-1 shrink-0">
             <span />
             <button
@@ -335,11 +334,7 @@ export const AnchorNudgePad: React.FC<AnchorEditorRegionProps> = (props) => {
                       : 'border-sky-500/35 bg-sky-950/50'
                   }`}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span className="font-bold text-sky-300 truncate">
-                      {BODY_JOINT_LABELS[selectedBodyAnchorId] || selectedBodyAnchorId}
-                    </span>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => onToggleSelectionLocked?.()}
@@ -353,13 +348,6 @@ export const AnchorNudgePad: React.FC<AnchorEditorRegionProps> = (props) => {
                         {selectionLocked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
                         <span>{selectionLocked ? '已锁定单点' : '锁定单点'}</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => onSelectBodyAnchorId?.(null)}
-                        className={`inline-flex min-h-[40px] sm:min-h-[34px] items-center rounded-lg bg-white/10 px-2.5 text-[11px] font-semibold text-sky-200 hover:bg-white/20 shrink-0 cursor-pointer touch-manipulation ${FOCUS_RING}`}
-                      >
-                        取消单选
-                      </button>
                       {onResetSelectedAnchorToOrigin && (
                         <button
                           type="button"
@@ -371,50 +359,11 @@ export const AnchorNudgePad: React.FC<AnchorEditorRegionProps> = (props) => {
                           <span>恢复原位</span>
                         </button>
                       )}
-                    </div>
                   </div>
                   {selectedBodyPt && (
-                    <div className="grid grid-cols-1 min-[560px]:grid-cols-2 gap-1.5 font-mono text-[11px]">
-                      <div className="flex items-center justify-between rounded bg-white/5 px-1.5 py-1">
-                        <span className="text-slate-400">X</span>
-                        <span className="font-bold text-white">{selectedBodyPt.x.toFixed(1)}</span>
-                        <div className="flex items-center gap-0.5">
-                          <button
-                            type="button"
-                            {...nudgeLeft} aria-label="X 减小"
-                            className={`h-11 w-11 sm:h-9 sm:w-9 rounded-lg bg-white/10 hover:bg-sky-500 active:bg-sky-500 text-[15px] font-bold flex items-center justify-center cursor-pointer touch-manipulation select-none ${FOCUS_RING}`}
-                          >
-                            -
-                          </button>
-                          <button
-                            type="button"
-                            {...nudgeRight} aria-label="X 增大"
-                            className={`h-11 w-11 sm:h-9 sm:w-9 rounded-lg bg-white/10 hover:bg-sky-500 active:bg-sky-500 text-[15px] font-bold flex items-center justify-center cursor-pointer touch-manipulation select-none ${FOCUS_RING}`}
-                          >
-                            +
-                          </button>
-                        </div>
-                      </div>
-                      <div className="flex items-center justify-between rounded bg-white/5 px-1.5 py-1">
-                        <span className="text-slate-400">Y</span>
-                        <span className="font-bold text-white">{selectedBodyPt.y.toFixed(1)}</span>
-                        <div className="flex items-center gap-0.5">
-                          <button
-                            type="button"
-                            {...nudgeUp} aria-label="Y 减小"
-                            className={`h-11 w-11 sm:h-9 sm:w-9 rounded-lg bg-white/10 hover:bg-sky-500 active:bg-sky-500 text-[15px] font-bold flex items-center justify-center cursor-pointer touch-manipulation select-none ${FOCUS_RING}`}
-                          >
-                            -
-                          </button>
-                          <button
-                            type="button"
-                            {...nudgeDown} aria-label="Y 增大"
-                            className={`h-11 w-11 sm:h-9 sm:w-9 rounded-lg bg-white/10 hover:bg-sky-500 active:bg-sky-500 text-[15px] font-bold flex items-center justify-center cursor-pointer touch-manipulation select-none ${FOCUS_RING}`}
-                          >
-                            +
-                          </button>
-                        </div>
-                      </div>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded bg-white/5 px-2 py-1.5 font-mono text-[11px] tabular-nums">
+                      <span><span className="text-slate-400">X </span><span className="font-bold text-white">{selectedBodyPt.x.toFixed(1)}</span></span>
+                      <span><span className="text-slate-400">Y </span><span className="font-bold text-white">{selectedBodyPt.y.toFixed(1)}</span></span>
                     </div>
                   )}
                 </div>
@@ -437,11 +386,7 @@ export const AnchorNudgePad: React.FC<AnchorEditorRegionProps> = (props) => {
                     : 'border-sky-500/35 bg-sky-950/50'
                 }`}
               >
-                <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <span className="font-bold text-sky-300 truncate">
-                    {selectedMeta?.zh || getAnchorDisplayLabel(selectedAnchorKey)}
-                  </span>
-                  <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => onToggleSelectionLocked?.()}
@@ -455,13 +400,6 @@ export const AnchorNudgePad: React.FC<AnchorEditorRegionProps> = (props) => {
                       {selectionLocked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
                       <span>{selectionLocked ? '已锁定单点' : '锁定单点'}</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => onSelectAnchorKey(null)}
-                      className={`inline-flex min-h-[40px] sm:min-h-[34px] items-center rounded-lg bg-white/10 px-2.5 text-[11px] font-semibold text-sky-200 hover:bg-white/20 shrink-0 cursor-pointer touch-manipulation ${FOCUS_RING}`}
-                    >
-                      取消单选
-                    </button>
                     {onResetSelectedAnchorToOrigin && (
                       <button
                         type="button"
@@ -473,50 +411,11 @@ export const AnchorNudgePad: React.FC<AnchorEditorRegionProps> = (props) => {
                         <span>恢复原位</span>
                       </button>
                     )}
-                  </div>
                 </div>
                 {selectedPt && (
-                  <div className="grid grid-cols-1 min-[560px]:grid-cols-2 gap-1.5 font-mono text-[11px]">
-                    <div className="flex items-center justify-between rounded bg-white/5 px-1.5 py-1">
-                      <span className="text-slate-400">X</span>
-                      <span className="font-bold text-white">{selectedPt.x.toFixed(1)}</span>
-                      <div className="flex items-center gap-0.5">
-                        <button
-                          type="button"
-                          {...nudgeLeft} aria-label="X 减小"
-                          className={`h-11 w-11 sm:h-9 sm:w-9 rounded-lg bg-white/10 hover:bg-sky-500 active:bg-sky-500 text-[15px] font-bold flex items-center justify-center cursor-pointer touch-manipulation select-none ${FOCUS_RING}`}
-                        >
-                          -
-                        </button>
-                        <button
-                          type="button"
-                          {...nudgeRight} aria-label="X 增大"
-                          className={`h-11 w-11 sm:h-9 sm:w-9 rounded-lg bg-white/10 hover:bg-sky-500 active:bg-sky-500 text-[15px] font-bold flex items-center justify-center cursor-pointer touch-manipulation select-none ${FOCUS_RING}`}
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between rounded bg-white/5 px-1.5 py-1">
-                      <span className="text-slate-400">Y</span>
-                      <span className="font-bold text-white">{selectedPt.y.toFixed(1)}</span>
-                      <div className="flex items-center gap-0.5">
-                        <button
-                          type="button"
-                          {...nudgeUp} aria-label="Y 减小"
-                          className={`h-11 w-11 sm:h-9 sm:w-9 rounded-lg bg-white/10 hover:bg-sky-500 active:bg-sky-500 text-[15px] font-bold flex items-center justify-center cursor-pointer touch-manipulation select-none ${FOCUS_RING}`}
-                        >
-                          -
-                        </button>
-                        <button
-                          type="button"
-                          {...nudgeDown} aria-label="Y 增大"
-                          className={`h-11 w-11 sm:h-9 sm:w-9 rounded-lg bg-white/10 hover:bg-sky-500 active:bg-sky-500 text-[15px] font-bold flex items-center justify-center cursor-pointer touch-manipulation select-none ${FOCUS_RING}`}
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded bg-white/5 px-2 py-1.5 font-mono text-[11px] tabular-nums">
+                    <span><span className="text-slate-400">X </span><span className="font-bold text-white">{selectedPt.x.toFixed(1)}</span></span>
+                    <span><span className="text-slate-400">Y </span><span className="font-bold text-white">{selectedPt.y.toFixed(1)}</span></span>
                   </div>
                 )}
               </div>
@@ -544,17 +443,40 @@ export const AnchorNudgePad: React.FC<AnchorEditorRegionProps> = (props) => {
                                 ? '眼镜框整体'
                                 : '当前部位整体'}
                 </div>
-                <div className="text-[10px] text-slate-400">
-                  点击方向键或直接拖拽画布内彩色控制点
-                </div>
               </div>
             )}
           </div>
+          </div>
+          {/* Nudge step selector (canonical home, next to the D-pad) */}
+          <div className="flex items-center gap-2">
+            <span className="shrink-0 text-[11px] font-medium text-slate-400" title="方向键与微调按钮每次移动的距离">
+              步长
+            </span>
+            <div className="grid flex-1 grid-cols-5 gap-1" role="group" aria-label="微调步长">
+              {([0.5, 1, 3, 5, 7] as const).map((stepVal) => (
+                <button
+                  key={stepVal}
+                  type="button"
+                  onClick={() => onSetNudgeStep(stepVal)}
+                  aria-pressed={nudgeStep === stepVal}
+                  title={`移动步长: ${stepVal}px${stepVal === 7 ? ' (x7)' : ''}`}
+                  className={`min-h-[44px] sm:min-h-[36px] rounded-lg px-1 font-mono text-[11.5px] font-semibold whitespace-nowrap cursor-pointer touch-manipulation select-none transition-colors active:scale-[0.97] ${FOCUS_RING} ${
+                    nudgeStep === stepVal
+                      ? 'bg-sky-500 text-white shadow-sm ring-1 ring-sky-300'
+                      : 'bg-white/10 text-slate-300 hover:bg-white/15 active:bg-white/20'
+                  }`}
+                >
+                  {stepVal === 7 ? '7px (x7)' : `${stepVal}px`}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[10.5px] text-slate-500">
+        {/* Keyboard hints: desktop only (no physical keyboard on mobile) */}
+        <div className="hidden sm:flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[10.5px] text-slate-500">
           <span>长按方向键连续微调</span>
-          <span className="hidden sm:inline-flex items-center gap-1">
+          <span className="inline-flex items-center gap-1">
             <Kbd>↑↓←→</Kbd> 微调
             <Kbd>Shift</Kbd> 粗调
             <Kbd>[</Kbd>
@@ -571,15 +493,17 @@ export const AnchorNudgePad: React.FC<AnchorEditorRegionProps> = (props) => {
           anchorOrganTab === 'face' ||
           anchorOrganTab === 'hair' ||
           anchorOrganTab === 'all') && (
-          <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/25 p-2.5 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-emerald-300">
-                两点间批量加点 (A — B)
-              </span>
-              {selectedAnchorKey && (
-                <button
-                  type="button"
-                  onClick={() => onTogglePickingSecondaryMode?.()}
+          <CollapsibleSection
+            title="批量加点（两点之间）"
+            forceOpen={pickingSecondaryMode}
+            className="rounded-xl border border-emerald-500/30 bg-emerald-950/25 p-2.5"
+            titleCls="text-emerald-300"
+          >
+            {selectedAnchorKey && (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => onTogglePickingSecondaryMode?.()}
                   className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
                     pickingSecondaryMode
                       ? 'bg-emerald-400 text-slate-950 font-bold'
@@ -587,9 +511,9 @@ export const AnchorNudgePad: React.FC<AnchorEditorRegionProps> = (props) => {
                   }`}
                 >
                   {pickingSecondaryMode ? '请在画面点选终点 B' : '选终点 B'}
-                </button>
-              )}
+              </button>
             </div>
+            )}
 
             <div className="grid grid-cols-2 gap-1.5 text-[10.5px]">
               <div className="flex items-center justify-between rounded-lg bg-white/5 px-2 py-1.5 border border-sky-500/30">
@@ -663,7 +587,7 @@ export const AnchorNudgePad: React.FC<AnchorEditorRegionProps> = (props) => {
                 插入 {Math.min(multiInsertCount, Math.max(1, maxMultiInsertable || multiInsertCount))} 个新锚点
               </button>
             </div>
-          </div>
+          </CollapsibleSection>
         )}
     </>
   );

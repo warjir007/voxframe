@@ -79,7 +79,7 @@ import type {
 import { clampTongueShapeConfig } from '../../lib/dentalConfig';
 import type { AnchorEditorRegionProps } from './types';
 import {
-  BODY_JOINT_LABELS,
+  CollapsibleSection,
   SectionHeader,
   SliderRow,
   ToggleChip,
@@ -260,6 +260,13 @@ export const AnchorFadeStrip: React.FC<AnchorEditorRegionProps> = (props) => {
     leftBrowCnt, rightBrowCnt, eyeSizeSide, eyeRadiusNorm, irisScaleVal,
     eyeEditSide, setEyeEditSide, browEditSide, setBrowEditSide, subAnchorChipsDrag,
   } = props;
+  const moreViewActive =
+    fadeEyes ||
+    fadeMouth ||
+    autoFocusAnchor ||
+    freezeImageSway ||
+    showMeshOverlay ||
+    previewSpeakingDeform;
   return (
     <>
       {/* 3) Visual Clarity / Fade Strip */}
@@ -273,7 +280,6 @@ export const AnchorFadeStrip: React.FC<AnchorEditorRegionProps> = (props) => {
           <ToggleChip
             active={fadeMode === 'subject'}
             activeCls="bg-amber-400 text-slate-950 font-bold"
-            idleCls="bg-white/10 text-amber-200 hover:bg-amber-500/20 active:bg-amber-500/25"
             onClick={() => onSetFadeMode(fadeMode === 'subject' ? 'off' : 'subject')}
             title="淡化人物底图，突出锚点（快捷键 H 循环切换）"
           >
@@ -281,73 +287,12 @@ export const AnchorFadeStrip: React.FC<AnchorEditorRegionProps> = (props) => {
           </ToggleChip>
           <ToggleChip
             active={fadeMode === 'anchors'}
-            activeCls="bg-cyan-400 text-slate-950 font-bold"
-            idleCls="bg-white/10 text-cyan-200 hover:bg-cyan-500/20 active:bg-cyan-500/25"
+            activeCls="bg-sky-500 text-white font-bold"
             onClick={() => onSetFadeMode(fadeMode === 'anchors' ? 'off' : 'anchors')}
             title="淡化锚点标记，看清原图细节（快捷键 H 循环切换）"
           >
             淡化锚点
           </ToggleChip>
-          <ToggleChip
-            active={fadeEyes}
-            activeCls="bg-sky-400 text-slate-950 font-bold"
-            idleCls="bg-white/10 text-sky-200 hover:bg-sky-500/20 active:bg-sky-500/25"
-            onClick={onToggleFadeEyes}
-            title="单独淡化眼睛区域"
-          >
-            淡化眼睛
-          </ToggleChip>
-          <ToggleChip
-            active={fadeMouth}
-            activeCls="bg-rose-400 text-slate-950 font-bold"
-            idleCls="bg-white/10 text-rose-200 hover:bg-rose-500/20 active:bg-rose-500/25"
-            onClick={onToggleFadeMouth}
-            title="单独淡化嘴巴区域"
-          >
-            淡化嘴巴
-          </ToggleChip>
-          <ToggleChip
-            active={autoFocusAnchor}
-            activeCls="bg-sky-500 text-white font-bold"
-            onClick={onToggleAutoFocus}
-            title="选中锚点时自动放大聚焦到该部位"
-          >
-            自动聚焦 {autoFocusAnchor ? '开' : '关'}
-          </ToggleChip>
-          {onToggleFreezeImageSway && (
-            <ToggleChip
-              active={freezeImageSway}
-              activeCls="bg-amber-400 text-slate-950 font-bold"
-              onClick={onToggleFreezeImageSway}
-              title="编辑锚点时一键禁止图片摆动"
-            >
-              禁止摆动 {freezeImageSway ? '开' : '关'}
-            </ToggleChip>
-          )}
-          {onToggleShowMeshOverlay && (
-            <ToggleChip
-              active={showMeshOverlay}
-              activeCls="bg-cyan-400 text-slate-950 font-bold"
-              idleCls="bg-white/10 text-cyan-200 hover:bg-cyan-500/20 active:bg-cyan-500/25"
-              onClick={onToggleShowMeshOverlay}
-              title="实时显示面部/眼睑/嘴唇/手臂形变网格"
-            >
-              <Grid3x3 className="h-3.5 w-3.5" />
-              网格形变 {showMeshOverlay ? '开' : '关'}
-            </ToggleChip>
-          )}
-          {onTogglePreviewSpeakingDeform && (
-            <ToggleChip
-              active={previewSpeakingDeform}
-              activeCls="bg-emerald-400 text-slate-950 font-bold"
-              idleCls="bg-white/10 text-emerald-200 hover:bg-emerald-500/20 active:bg-emerald-500/25"
-              onClick={onTogglePreviewSpeakingDeform}
-              title="开启实时说话/眨眼动态以便配合网格观察形变"
-            >
-              <Mic className="h-3.5 w-3.5" />
-              动态测试 {previewSpeakingDeform ? '开' : '关'}
-            </ToggleChip>
-          )}
         </div>
         {fadeMode === 'subject' && (
           <SliderRow
@@ -377,10 +322,74 @@ export const AnchorFadeStrip: React.FC<AnchorEditorRegionProps> = (props) => {
             unit="%"
             toDisplay={(v) => Math.round(v * 100)}
             fromDisplay={(n) => n / 100}
-            valueCls="text-cyan-200"
-            sliderCls="accent-cyan-400"
+            valueCls="text-sky-200"
+            sliderCls="accent-sky-400"
           />
         )}
+        <CollapsibleSection
+          title="更多视图选项"
+          forceOpen={moreViewActive}
+          className="border-t border-white/10 pt-1"
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+          <ToggleChip
+            active={fadeEyes}
+            activeCls="bg-sky-500 text-white font-bold"
+            onClick={onToggleFadeEyes}
+            title="单独淡化眼睛区域"
+          >
+            淡化眼睛
+          </ToggleChip>
+          <ToggleChip
+            active={fadeMouth}
+            activeCls="bg-sky-500 text-white font-bold"
+            onClick={onToggleFadeMouth}
+            title="单独淡化嘴巴区域"
+          >
+            淡化嘴巴
+          </ToggleChip>
+          <ToggleChip
+            active={autoFocusAnchor}
+            activeCls="bg-sky-500 text-white font-bold"
+            onClick={onToggleAutoFocus}
+            title="选中锚点时自动放大聚焦到该部位"
+          >
+            自动聚焦 {autoFocusAnchor ? '开' : '关'}
+          </ToggleChip>
+          {onToggleFreezeImageSway && (
+            <ToggleChip
+              active={freezeImageSway}
+              activeCls="bg-amber-400 text-slate-950 font-bold"
+              onClick={onToggleFreezeImageSway}
+              title="编辑锚点时一键禁止图片摆动"
+            >
+              禁止摆动 {freezeImageSway ? '开' : '关'}
+            </ToggleChip>
+          )}
+          {onToggleShowMeshOverlay && (
+            <ToggleChip
+              active={showMeshOverlay}
+              activeCls="bg-sky-500 text-white font-bold"
+              onClick={onToggleShowMeshOverlay}
+              title="实时显示面部/眼睑/嘴唇/手臂形变网格"
+            >
+              <Grid3x3 className="h-3.5 w-3.5" />
+              网格形变 {showMeshOverlay ? '开' : '关'}
+            </ToggleChip>
+          )}
+          {onTogglePreviewSpeakingDeform && (
+            <ToggleChip
+              active={previewSpeakingDeform}
+              activeCls="bg-amber-400 text-slate-950 font-bold"
+              onClick={onTogglePreviewSpeakingDeform}
+              title="开启实时说话/眨眼动态以便配合网格观察形变"
+            >
+              <Mic className="h-3.5 w-3.5" />
+              动态测试 {previewSpeakingDeform ? '开' : '关'}
+            </ToggleChip>
+          )}
+          </div>
+        </CollapsibleSection>
       </div>
     </>
   );

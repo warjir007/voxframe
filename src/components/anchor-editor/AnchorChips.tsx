@@ -11,7 +11,6 @@ import {
   Glasses,
   Grid3x3,
   Hand,
-  History,
   Lock,
   Mic,
   Pause,
@@ -103,8 +102,6 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
     onChangeNudgeTarget,
     selectedAnchorKey,
     onSelectAnchorKey,
-    nudgeStep,
-    onSetNudgeStep,
     onNudgeSelected,
     onRotateSelected,
     onFocusActiveTarget,
@@ -262,35 +259,28 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
     eyeEditSide, setEyeEditSide, browEditSide, setBrowEditSide, subAnchorChipsDrag,
   } = props;
   /* ---- Chip list (data-driven so it can be searched / wrapped) ----
-   * Items, labels, colours and callbacks are exactly the per-tab sets the
-   * panel has always offered; only presentation changed: wrapping layout
-   * instead of a single horizontal strip, optional search filter for long
-   * lists, recently-selected shortcuts, and a clear empty state. */
+   * Items, labels and callbacks are exactly the per-tab sets the panel
+   * has always offered; presentation: wrapping layout, optional search
+   * filter for long lists, one active accent, clear empty state. */
   type ChipItem = {
     id: string;
     label: string;
     active: boolean;
-    activeCls: string;
     idleCls?: string;
     onSelect: () => void;
-    /** Concrete anchor key (or `body:<id>`) recorded into 最近选择. */
-    recentKey?: string;
   };
   const IDLE = 'bg-white/10 text-slate-300 hover:bg-white/15 active:bg-white/20';
   const anchorChip = (
     key: string,
     label: string,
-    activeCls: string,
     idleCls?: string,
     activeOverride?: boolean
   ): ChipItem => ({
     id: key,
     label,
     active: activeOverride ?? selectedAnchorKey === key,
-    activeCls,
     idleCls,
     onSelect: () => onSelectAnchorKey(key),
-    recentKey: key,
   });
 
   const items: ChipItem[] = (() => {
@@ -357,14 +347,12 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
           id: '__mouth_overall__',
           label: '嘴巴整体',
           active: selectedAnchorKey === null,
-          activeCls: 'bg-emerald-500 text-white font-bold',
           onSelect: () => onSelectAnchorKey(null),
         },
         ...baseItems.map((item) =>
           anchorChip(
             item.key,
             item.label,
-            'bg-sky-500 text-white font-bold',
             item.label.includes('·合') ? 'bg-amber-500/20 text-amber-200 hover:bg-amber-500/30' : IDLE,
             selectedAnchorKey === item.key ||
               (item.partnerKey !== undefined && selectedAnchorKey === item.partnerKey)
@@ -440,7 +428,6 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
           id: '__eyes_overall__',
           label: '双眼整体',
           active: selectedAnchorKey === null && anchorNudgeTarget === 'eyes',
-          activeCls: 'bg-sky-500 text-white font-bold',
           onSelect: () => {
             onSelectAnchorKey(null);
             onChangeNudgeTarget('eyes');
@@ -450,7 +437,6 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
           id: '__left_eye_overall__',
           label: '左眼整体',
           active: selectedAnchorKey === null && anchorNudgeTarget === 'leftEye',
-          activeCls: 'bg-purple-500 text-white font-bold',
           onSelect: () => {
             onSelectAnchorKey(null);
             onChangeNudgeTarget('leftEye');
@@ -461,14 +447,13 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
           id: '__right_eye_overall__',
           label: '右眼整体',
           active: selectedAnchorKey === null && anchorNudgeTarget === 'rightEye',
-          activeCls: 'bg-purple-500 text-white font-bold',
           onSelect: () => {
             onSelectAnchorKey(null);
             onChangeNudgeTarget('rightEye');
             setEyeEditSide('right');
           },
         },
-        ...eyeItems.map((item) => anchorChip(item.key, item.label, 'bg-sky-500 text-white font-bold')),
+        ...eyeItems.map((item) => anchorChip(item.key, item.label)),
       ];
     }
     if (anchorOrganTab === 'eyebrows') {
@@ -477,7 +462,6 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
           id: '__brows_overall__',
           label: '双眉整体',
           active: selectedAnchorKey === null,
-          activeCls: 'bg-indigo-500 text-white font-bold',
           onSelect: () => onSelectAnchorKey(null),
         },
         ...[
@@ -495,7 +479,7 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
             key: `rightBrowExtra:${idx}`,
             label: `右眉+${idx + 1}`,
           })),
-        ].map((item) => anchorChip(item.key, item.label, 'bg-indigo-500 text-white font-bold')),
+        ].map((item) => anchorChip(item.key, item.label)),
       ];
     }
     if (anchorOrganTab === 'chin') {
@@ -506,8 +490,8 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
           { key: 'chinBottom', label: '下巴底端 (主驱动)' },
           { key: 'chinRight', label: '右下巴侧' },
           { key: 'chinJawRight', label: '右下颌角' },
-        ].map((item) => anchorChip(item.key, item.label, 'bg-purple-500 text-white font-bold')),
-        anchorChip('throat', '喉咙/喉结 (说话微动)', 'bg-teal-500 text-slate-950 font-bold'),
+        ].map((item) => anchorChip(item.key, item.label)),
+        anchorChip('throat', '喉咙/喉结 (说话微动)'),
       ];
     }
     if (anchorOrganTab === 'glasses') {
@@ -516,7 +500,6 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
           id: '__glasses_overall__',
           label: '眼镜保护框 (双镜)',
           active: true,
-          activeCls: 'bg-amber-500 text-slate-950 font-bold',
           onSelect: () => {
             onSelectAnchorKey(null);
             onChangeNudgeTarget('glasses');
@@ -539,7 +522,7 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
           label: `发缘+${idx + 1}`,
         })),
       ].map((item) =>
-        anchorChip(item.key, item.label, 'bg-pink-500 text-white font-bold', 'bg-white/10 text-pink-200 hover:bg-white/15 active:bg-white/20')
+        anchorChip(item.key, item.label, 'bg-white/10 text-pink-200 hover:bg-white/15 active:bg-white/20')
       );
     }
     if (anchorOrganTab === 'face') {
@@ -548,7 +531,6 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
           id: '__face_overall__',
           label: '脸部整体',
           active: selectedAnchorKey === null,
-          activeCls: 'bg-cyan-500 text-slate-950 font-bold',
           onSelect: () => onSelectAnchorKey(null),
         },
         ...[
@@ -567,7 +549,7 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
             label: `脸廓+${idx + 1}`,
           })),
         ].map((item) =>
-          anchorChip(item.key, item.label, 'bg-cyan-400 text-slate-950 font-bold', 'bg-white/10 text-cyan-200 hover:bg-white/15 active:bg-white/20')
+          anchorChip(item.key, item.label, 'bg-white/10 text-cyan-200 hover:bg-white/15 active:bg-white/20')
         ),
       ];
     }
@@ -617,9 +599,7 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
         id: item.id,
         label: item.label,
         active: selectedBodyAnchorId === item.id,
-        activeCls: 'bg-sky-500 text-white font-bold shadow-sm shadow-sky-500/30',
         onSelect: () => onSelectBodyAnchorId?.(item.id),
-        recentKey: `body:${item.id}`,
       }));
     }
     // 'all'
@@ -628,15 +608,13 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
         id: '__all_overall__',
         label: '全局模式',
         active: selectedAnchorKey === null,
-        activeCls: 'bg-white/25 text-white font-bold',
         onSelect: () => onSelectAnchorKey(null),
       },
-      ...ANCHOR_META.map((item) => anchorChip(item.key, item.zh, 'bg-sky-500 text-white font-bold')),
+      ...ANCHOR_META.map((item) => anchorChip(item.key, item.zh)),
     ];
   })();
 
   const [query, setQuery] = useState('');
-  const [recents, setRecents] = useState<Array<{ tab: string; key: string; label: string }>>([]);
   useEffect(() => {
     setQuery('');
   }, [anchorOrganTab]);
@@ -650,30 +628,6 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
           item.id.toLowerCase().includes(normalizedQuery)
       )
     : items;
-  const currentRecentKey =
-    anchorOrganTab === 'body'
-      ? selectedBodyAnchorId
-        ? `body:${selectedBodyAnchorId}`
-        : null
-      : selectedAnchorKey;
-  const tabRecents = recents
-    .filter((r) => r.tab === anchorOrganTab && r.key !== currentRecentKey)
-    .slice(0, 6);
-
-  const pick = (item: ChipItem) => {
-    item.onSelect();
-    if (item.recentKey) {
-      const entry = { tab: anchorOrganTab, key: item.recentKey, label: item.label };
-      setRecents((prev) =>
-        [entry, ...prev.filter((r) => !(r.tab === entry.tab && r.key === entry.key))].slice(0, 18)
-      );
-    }
-  };
-  const pickRecent = (key: string) => {
-    if (key.startsWith('body:')) onSelectBodyAnchorId?.(key.slice('body:'.length));
-    else onSelectAnchorKey(key);
-  };
-
   // Keep the selected chip visible inside the wrapping scroll area.
   const chipsBoxRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -698,32 +652,6 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
               {normalizedQuery ? `${visibleItems.length} / ${items.length}` : `${items.length} 个`}
             </span>
           </span>
-          <span className="text-[10.5px] text-slate-500">也可直接点画面中的锚点</span>
-        </div>
-
-        {/* Nudge step: full-width segmented control, finger-sized */}
-        <div className="flex items-center gap-2">
-          <span className="shrink-0 text-[11px] font-medium text-slate-400" title="方向键与微调按钮每次移动的距离">
-            步长
-          </span>
-          <div className="grid flex-1 grid-cols-5 gap-1" role="group" aria-label="微调步长">
-            {([0.5, 1, 3, 5, 7] as const).map((stepVal) => (
-              <button
-                key={stepVal}
-                type="button"
-                onClick={() => onSetNudgeStep(stepVal)}
-                aria-pressed={nudgeStep === stepVal}
-                title={`移动步长: ${stepVal}px${stepVal === 7 ? ' (x7)' : ''}`}
-                className={`min-h-[44px] sm:min-h-[36px] rounded-lg px-1 font-mono text-[11.5px] font-semibold whitespace-nowrap cursor-pointer touch-manipulation select-none transition-colors active:scale-[0.97] ${FOCUS_RING} ${
-                  nudgeStep === stepVal
-                    ? 'bg-sky-500 text-white shadow-sm ring-1 ring-sky-300'
-                    : 'bg-white/10 text-slate-300 hover:bg-white/15 active:bg-white/20'
-                }`}
-              >
-                {stepVal === 7 ? '7px (x7)' : `${stepVal}px`}
-              </button>
-            ))}
-          </div>
         </div>
 
         {showSearch && (
@@ -748,26 +676,6 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
                 <X className="h-4 w-4" />
               </button>
             )}
-          </div>
-        )}
-
-        {!normalizedQuery && tabRecents.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-slate-500">
-              <History className="h-3.5 w-3.5" />
-              最近
-            </span>
-            {tabRecents.map((r) => (
-              <button
-                key={r.key}
-                type="button"
-                onClick={() => pickRecent(r.key)}
-                title={`重新选择 ${r.label}`}
-                className={`inline-flex min-h-[40px] sm:min-h-[32px] items-center rounded-full border border-white/15 bg-white/5 px-3 text-[11px] font-medium text-slate-300 hover:bg-white/10 active:bg-white/15 cursor-pointer touch-manipulation ${FOCUS_RING}`}
-              >
-                {r.label}
-              </button>
-            ))}
           </div>
         )}
 
@@ -796,9 +704,9 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
                 data-chip-active={item.active ? 'true' : undefined}
                 aria-pressed={item.active}
                 title={item.id.startsWith('__') ? item.label : `${item.label} (${item.id})`}
-                onClick={() => pick(item)}
+                onClick={item.onSelect}
                 className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1 rounded-lg px-3 py-1.5 text-[11.5px] font-medium whitespace-nowrap cursor-pointer touch-manipulation select-none transition-colors active:scale-[0.97] ${FOCUS_RING} ${
-                  item.active ? `${item.activeCls} ring-1 ring-white/60` : item.idleCls ?? IDLE
+                  item.active ? 'bg-sky-500 text-white font-bold' : item.idleCls ?? IDLE
                 }`}
               >
                 {item.active && <Check className="h-3.5 w-3.5 shrink-0" />}

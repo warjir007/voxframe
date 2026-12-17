@@ -80,6 +80,7 @@ import { clampTongueShapeConfig } from '../../lib/dentalConfig';
 import type { AnchorEditorRegionProps } from './types';
 import {
   BODY_JOINT_LABELS,
+  CollapsibleSection,
   SliderRow,
   FOCUS_RING,
   getAnchorDisplayLabel,
@@ -782,9 +783,12 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                   const occSideCfg = getEyeCustomConfig(landmarks, occlusionEditSide);
                   const occ = occSideCfg.perspectiveOcclusion ?? DEFAULT_PERSPECTIVE_OCCLUSION;
                   return (
-                    <div className="rounded-xl border border-rose-500/40 bg-rose-950/35 p-2.5 space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-bold text-rose-300">3/4 视角透视遮罩层</span>
+                    <CollapsibleSection
+                      title="3/4 视角透视遮罩层"
+                      className="rounded-xl border border-rose-500/40 bg-rose-950/35 p-2.5"
+                      titleCls="text-rose-300"
+                    >
+                      <div className="flex flex-wrap items-center justify-end gap-2">
                         <button
                           type="button"
                           onClick={onAutoAdaptEyeOcclusionFromPerspective}
@@ -892,7 +896,7 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                           sliderCls="accent-rose-400"
                         />
                       </div>
-                    </div>
+                    </CollapsibleSection>
                   );
                 })()}
             </div>

@@ -5,6 +5,7 @@ import {
   ArrowRight,
   ArrowUp,
   Check,
+  ChevronDown,
   Crosshair,
   Eye,
   FileUp,
@@ -402,6 +403,55 @@ export const SectionHeader: React.FC<{
     {right ? <div className="flex flex-wrap items-center gap-1.5">{right}</div> : null}
   </div>
 );
+
+export interface CollapsibleSectionProps {
+  title: React.ReactNode;
+  /** Start expanded (default: collapsed, for advanced/rarely-used blocks). */
+  defaultOpen?: boolean;
+  /**
+   * When this flips to true the section auto-expands (e.g. an active mode
+   * inside it needs attention); the user can still collapse it afterwards.
+   */
+  forceOpen?: boolean;
+  className?: string;
+  titleCls?: string;
+  children: React.ReactNode;
+}
+
+/**
+ * Disclosure section for advanced controls: 44px header button with
+ * chevron + aria-expanded; children render only while open (all state is
+ * lifted via props, so unmounting loses nothing).
+ */
+export const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({
+  title,
+  defaultOpen = false,
+  forceOpen = false,
+  className = 'rounded-xl border border-white/10 bg-slate-950/55 p-2.5',
+  titleCls = 'text-slate-200',
+  children,
+}) => {
+  const [open, setOpen] = useState(defaultOpen);
+  useEffect(() => {
+    if (forceOpen) setOpen(true);
+  }, [forceOpen]);
+  return (
+    <div className={className}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg px-1 text-left cursor-pointer touch-manipulation select-none ${FOCUS_RING}`}
+      >
+        <span className={`min-w-0 truncate text-[12px] font-bold ${titleCls}`}>{title}</span>
+        <ChevronDown
+          className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`}
+        />
+      </button>
+      {open ? <div className="space-y-2 pt-1.5">{children}</div> : null}
+    </div>
+  );
+};
 
 export interface ToggleChipProps {
   /** When defined, renders aria-pressed and picks active/idle styling. */

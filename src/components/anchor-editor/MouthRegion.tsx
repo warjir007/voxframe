@@ -80,6 +80,7 @@ import { clampTongueShapeConfig } from '../../lib/dentalConfig';
 import type { AnchorEditorRegionProps } from './types';
 import {
   BODY_JOINT_LABELS,
+  CollapsibleSection,
   SliderRow,
   getAnchorDisplayLabel,
   resolveBodyJointPoint,
@@ -531,13 +532,12 @@ export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                 }));
               };
               return (
-                <div className="rounded-xl border border-rose-500/35 bg-rose-950/30 p-2.5 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span className="font-bold text-rose-200">
-                      舌位单独控制 ({tc.restHeight >= 0 ? '+' : ''}
-                      {Math.round(tc.restHeight * 100)}%)
-                    </span>
-                    <div className="flex items-center gap-1.5">
+                <CollapsibleSection
+                  title={`舌位单独控制 (${tc.restHeight >= 0 ? '+' : ''}${Math.round(tc.restHeight * 100)}%)`}
+                  className="rounded-xl border border-rose-500/35 bg-rose-950/30 p-2.5"
+                  titleCls="text-rose-200"
+                >
+                  <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => {
@@ -564,7 +564,6 @@ export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                       >
                         归零
                       </button>
-                    </div>
                   </div>
                   <SliderRow
                     label="舌位高低 (Tongue Height)"
@@ -581,18 +580,19 @@ export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                     valueCls="text-rose-300"
                     sliderCls="accent-rose-400"
                   />
-                </div>
+                </CollapsibleSection>
               );
             })()}
 
             {landmarks.mouthPerspective?.enabled && (() => {
               const persp = getMouthPerspectiveConfig(landmarks);
               return (
-                <div className="rounded-xl border border-cyan-500/35 bg-cyan-950/35 p-2.5 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold text-cyan-300">
-                      侧颜透视 ({persp.yawDeg > 0 ? `+${persp.yawDeg}` : persp.yawDeg}°)
-                    </span>
+                <CollapsibleSection
+                  title={`侧颜透视 (${persp.yawDeg > 0 ? `+${persp.yawDeg}` : persp.yawDeg}°)`}
+                  className="rounded-xl border border-cyan-500/35 bg-cyan-950/35 p-2.5"
+                  titleCls="text-cyan-300"
+                >
+                  <div className="flex flex-wrap items-center justify-end gap-2">
                     <button
                       type="button"
                       onClick={onAutoEstimateMouthPerspective}
@@ -677,7 +677,7 @@ export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                       sliderCls="accent-cyan-400"
                     />
                   </div>
-                </div>
+                </CollapsibleSection>
               );
             })()}
 
@@ -710,10 +710,12 @@ export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                 });
               };
               return (
-                <div className="rounded-xl border border-indigo-500/40 bg-indigo-950/40 p-2.5 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span className="font-bold text-indigo-300">音素口型微调</span>
-                    <div className="flex items-center gap-1.5">
+                <CollapsibleSection
+                  title="音素口型微调"
+                  className="rounded-xl border border-indigo-500/40 bg-indigo-950/40 p-2.5"
+                  titleCls="text-indigo-300"
+                >
+                  <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => {
@@ -738,7 +740,6 @@ export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                       >
                         重置
                       </button>
-                    </div>
                   </div>
                   <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
                     {VISEME_TUNING_IDS.map((vid) => {
@@ -880,7 +881,7 @@ export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                       className="sm:col-span-2"
                     />
                   </div>
-                </div>
+                </CollapsibleSection>
               );
             })()}
           </div>
