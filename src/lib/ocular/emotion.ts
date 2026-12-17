@@ -12,7 +12,7 @@ export const EMOTION_EYE_PROFILES: Record<AvatarExpression, EmotionEyeProfile> =
     saccadeMinSec: 0.9,
     saccadeMaxSec: 1.8,
     blinkPeriodSec: 4.0,
-    blinkDurSec: 0.228,
+    blinkDurSec: 0.3, // canonical natural blink: ~96ms close / 33ms hold / 168ms open
     upperLidOpen: -0.04,
     lowerLidRaise: 0.05,
     eyeSmile: 0.14,

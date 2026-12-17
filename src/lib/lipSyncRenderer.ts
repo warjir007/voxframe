@@ -21,6 +21,7 @@ import { getSubjectCutoutData } from './renderer/portrait';
 import { _natStartV, drawBrowDeformMeshOverlay, drawEyeDeformMeshOverlay, drawHeadPoseLatticeOverlay, drawMouthJawCheekDeformMesh, renderAvatarVfx, renderLiveBodySkeletonOverlay } from './renderer/vfx';
 import { R } from './renderer/state';
 import { EyeCustomConfig, EyelashConfig, Point2D } from '../types';
+import { buildFaceRigWire, type FaceRigDeformState, type FaceRigMesh } from './faceRigMesh';
 import { DEFAULT_EYEBROW_CONFIG, DEFAULT_EYELASH_CONFIG, computeEyeMaskBezierInto, deriveThroatAnchor, estimateMouthPerspectiveFromLandmarks, getEyeCustomConfigFast, getEyeIrisScale, getEyeMotionConfigFast, getEyeNormalizedRadius, getEyebrowConfigFast, getGlassesConfigFast, getMouthExpressiveConfigFast, getMouthPerspectiveConfigFast, getThroatConfigFast, hasCustomEyeConfig, resolveFullLandmarks } from './anchorStorage';
 import { evaluateLiveBodyPose, hasActiveHandJointAngles, inpaintArmRestFootprint, renderBodyMeshWireframeOverlay, renderSkinnedArmAndHand } from './bodyRigEngine';
 import { computeDentalConfigHash, getTongueShapeConfigFast, resolveOralPaletteFast } from './dentalConfig';
@@ -93,6 +94,7 @@ export function renderLipSyncFrame({
   isolateSubjectCutout = true,
   headTurnDebug = null,
   showMeshDeformOverlay = false,
+  faceRigWire = null,
   closedEyeCanvas = null,
   photoBlinkLeft,
   photoBlinkRight,
@@ -7306,6 +7308,9 @@ export function renderLipSyncFrame({
     );
     drawBrowDeformMeshOverlay(ctx, cg, size, true, browCfg, _meshBrowLeft);
     drawBrowDeformMeshOverlay(ctx, cg, size, false, browCfg, _meshBrowRight);
+    if (faceRigWire) {
+      drawFaceRigWireOverlay(ctx, size, faceRigWire.mesh, faceRigWire.state);
+    }
   }
 
   if (hasHeadPose) {
@@ -7490,4 +7495,50 @@ export function renderLipSyncFrame({
     }
     outCtx.restore();
   }
+}
+
+/**
+ * Draw the unified full-face binding rig as a wireframe: faint rest lattice,
+ * bright moved segments where anchors pulled the skin, and yellow handle dots.
+ * Visual-only overlay; never touches avatar pixels. Ports the local full-face-rig
+ * branch's visualization to the modular renderer.
+ */
+function drawFaceRigWireOverlay(
+  ctx: CanvasRenderingContext2D,
+  size: number,
+  mesh: FaceRigMesh,
+  state: FaceRigDeformState,
+): void {
+  const scale = size / 1000;
+  const segs = buildFaceRigWire(mesh, state, 2);
+  ctx.save();
+  ctx.lineWidth = Math.max(0.7, size * 0.0016);
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.13)';
+  ctx.beginPath();
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    if (s.active) continue;
+    ctx.moveTo(s.ax * scale, s.ay * scale);
+    ctx.lineTo(s.bx * scale, s.by * scale);
+  }
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(34, 211, 238, 0.72)';
+  ctx.beginPath();
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i];
+    if (!s.active) continue;
+    ctx.moveTo(s.ax * scale, s.ay * scale);
+    ctx.lineTo(s.bx * scale, s.by * scale);
+  }
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(250, 204, 21, 0.9)';
+  for (let hi = 0; hi < mesh.handleCount; hi++) {
+    const x = mesh.handleX[hi] * scale;
+    const y = mesh.handleY[hi] * scale;
+    ctx.beginPath();
+    ctx.arc(x, y, Math.max(1.6, size * 0.0035), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
 }

@@ -4,6 +4,7 @@ import { AvatarExpression, AvatarVfxMode, BackdropMode, BodyMotionConfig, BodyRi
 import { EyeMaskBezier, resolveFullLandmarks } from '../anchorStorage';
 import { BodySegRigCache } from '../bodyRigEngine';
 import { OcularFrameState } from '../ocularExpression';
+import type { FaceRigDeformState, FaceRigMesh } from '../faceRigMesh';
 
 export interface SideArmPart {
   boxX: number;
@@ -95,6 +96,7 @@ export interface RenderFrameParams {
   isolateSubjectCutout?: boolean;
   headTurnDebug?: { yaw: number; pitch: number; rollRad: number; hairSway?: number } | null;
   showMeshDeformOverlay?: boolean;
+  faceRigWire?: { mesh: FaceRigMesh; state: FaceRigDeformState } | null; // optional unified full-face rig wire overlay (visual-only)
   closedEyeCanvas?: HTMLCanvasElement | null; // same-framing photo with eyes fully closed (photo blink)
   photoBlinkLeft?: number; // 0..1 closure driving the closed-eye photo crossfade
   photoBlinkRight?: number;

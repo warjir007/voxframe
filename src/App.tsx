@@ -200,6 +200,13 @@ import {
   syncSymmetricPupils,
   upsertAnchorConfig,
 } from './lib/anchorStorage';
+import {
+  buildFaceRigMesh,
+  createFaceRigDeformState,
+  deformFaceRigMesh,
+  type FaceRigDeformState,
+  type FaceRigMesh,
+} from './lib/faceRigMesh';
 import { computeHeartbeatState } from './lib/physiologyMotion';
 import {
   buildBodySegRigCache,
@@ -402,6 +409,14 @@ export default function App() {
     autoDetectMouthRef.current = autoDetectMouth;
   }, [autoDetectMouth]);
   const [editingAnchors, setEditingAnchors] = useState(false);
+  // ---- Unified full-face binding mesh (Rig/Wire view) ----
+  // `rest` is snapshotted from the landmarks at the moment anchor editing begins;
+  // user anchor edits produce displacements relative to it, driving the wire overlay.
+  const faceRigMeshRef = useRef<FaceRigMesh | null>(null);
+  const faceRigStateRef = useRef<FaceRigDeformState | null>(null);
+  const faceRigRestKeyRef = useRef<string>('');
+  const faceRigBuiltForEditRef = useRef(false);
+  const faceRigWireRef = useRef<{ mesh: FaceRigMesh; state: FaceRigDeformState } | null>(null);
   const [placingEyeStep, setPlacingEyeStep] = useState<'idle' | 'left' | 'right'>('idle');
   const [previewEyeInEditor, setPreviewEyeInEditor] = useState<boolean>(false);
   const [previewMaxClosure, setPreviewMaxClosure] = useState<boolean>(false);
@@ -479,6 +494,7 @@ export default function App() {
             customBgImage: customBgImgRef.current,
             isolateSubjectCutout: isolateSubjectCutoutRef.current,
             showMeshDeformOverlay: showAnchorMeshOverlayRef.current,
+            faceRigWire: showAnchorMeshOverlayRef.current ? faceRigWireRef.current : null,
           });
         }
       }
@@ -1587,6 +1603,30 @@ export default function App() {
     landmarksRef.current = landmarks;
   }, [landmarks]);
 
+  // Keep the unified binding mesh in sync. The rest lattice is snapshotted at the
+  // moment anchor editing begins (so displacements are relative to the pose the
+  // user started from), and rebuilt per portrait. Each landmarks change recomputes
+  // the anchor-driven vertex displacements for the Rig/Wire overlay.
+  useEffect(() => {
+    const restKey = portraitSrc.length + ':' + portraitSrc.slice(0, 64) + ':' + (editingAnchors ? 1 : 0);
+    const needRebuild =
+      !faceRigMeshRef.current ||
+      faceRigRestKeyRef.current !== restKey ||
+      (editingAnchors && faceRigBuiltForEditRef.current === false);
+    if (needRebuild) {
+      faceRigMeshRef.current = buildFaceRigMesh(landmarks, 25, 25, 0.24, 6);
+      faceRigStateRef.current = createFaceRigDeformState(faceRigMeshRef.current);
+      faceRigRestKeyRef.current = restKey;
+      faceRigBuiltForEditRef.current = editingAnchors;
+    }
+    const mesh = faceRigMeshRef.current;
+    const state = faceRigStateRef.current;
+    if (mesh && state) {
+      deformFaceRigMesh(mesh, landmarks, state);
+      faceRigWireRef.current = { mesh, state };
+    }
+  }, [landmarks, portraitSrc, editingAnchors]);
+
   useEffect(() => {
     mouthStyleRef.current = analysis.mouthStyle;
     oralDebugVersionRef.current += 1;
@@ -2201,6 +2241,7 @@ export default function App() {
             customBgImage: customBgImgRef.current,
             isolateSubjectCutout: isolateSubjectCutoutRef.current,
             showMeshDeformOverlay: editingAnchorsRef.current && showAnchorMeshOverlayRef.current,
+            faceRigWire: editingAnchorsRef.current && showAnchorMeshOverlayRef.current ? faceRigWireRef.current : null,
           });
           if (isPipActiveRef.current) {
             const mirrorCtx = pipMirrorCtxRef.current;
@@ -3943,6 +3984,7 @@ export default function App() {
             customBgImage: customBgImgRef.current,
             isolateSubjectCutout: isolateSubjectCutoutRef.current,
             showMeshDeformOverlay: isEditingAnchorsNow && showAnchorMeshOverlayRef.current,
+            faceRigWire: isEditingAnchorsNow && showAnchorMeshOverlayRef.current ? faceRigWireRef.current : null,
             headTurnDebug:
               !freezeSwayNow &&
               (headTurnDebugRef.current.enabled || headTurnDebugRef.current.autoSweep)

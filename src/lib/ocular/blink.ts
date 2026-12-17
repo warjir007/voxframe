@@ -7,26 +7,25 @@ import { AvatarExpression } from '../../types';
 export function evalBlinkEnvelope(
   tFromStart: number,
   totalDurSec: number,
-  holdPeakFrac = 0.14
+  holdPeakFrac = 0.04
 ): number {
   if (tFromStart <= 0 || tFromStart >= totalDurSec || totalDurSec <= 0.02) return 0;
   const safeDur = Math.min(1.35, totalDurSec);
-  // Real orbicularis oculi snap closes faster (~25% of cycle) than levator reopening (~63%)
-  const closeEnd = safeDur * 0.25;
-  const holdEnd = safeDur * clamp(0.25 + holdPeakFrac * 0.78, 0.30, 0.48);
+  // Canonical natural blink (ported from the local full-face-rig branch):
+  // ~100ms fast close / 35ms hold / 175ms slow reopen, i.e. 32% / 11% / 57%
+  // of a ~310ms cycle, with cosine ease on both the closing and opening ramps.
+  // Fast snap-close and slower levator reopening are asymmetric, as in a real blink.
+  const closeEnd = safeDur * 0.32;
+  const holdEnd = closeEnd + safeDur * clamp(0.11 + holdPeakFrac, 0.06, 0.30);
   if (tFromStart < closeEnd) {
     const u = clamp(tFromStart / closeEnd, 0, 1);
-    const smooth = u * u * (3 - 2 * u);
-    // Rapid acceleration with soft cushioned contact as upper lid meets lower lid
-    return 1 - Math.pow(1 - smooth, 1.85);
+    return (1 - Math.cos(Math.PI * u)) * 0.5;
   }
   if (tFromStart < holdEnd) {
     return 1.0;
   }
   const u = clamp((tFromStart - holdEnd) / Math.max(0.03, safeDur - holdEnd), 0, 1);
-  // Brisk initial levator lift followed by gentle asymptotic settling near open resting lid
-  const lift = u * u * (3 - 2 * u);
-  return Math.pow(1 - lift, 1.45);
+  return (1 + Math.cos(Math.PI * u)) * 0.5;
 }
 
 export const _blinkScratch = { left: 0, right: 0 };
