@@ -1423,13 +1423,18 @@ export function renderLipSyncFrame({
     animHeadRoll +
     (effIsLive && externalMotionDrive?.headTiltRad ? externalMotionDrive.headTiltRad : 0) +
     htdRoll;
+  // An explicit head-turn debug pose (yaw/pitch/roll sliders) must drive the
+  // head warp even while editing anchors, where allowEyeOverlay is otherwise
+  // false. Without this the head-turn sliders appeared to do nothing in the
+  // anchor editor.
+  const htdActive = Boolean(htd && (htd.yaw !== 0 || htd.pitch !== 0 || htd.rollRad !== 0));
   const hasHeadPose =
-    (!editingAnchors || Boolean(htd && (htd.yaw !== 0 || htd.pitch !== 0 || htd.rollRad !== 0))) &&
-    allowEyeOverlay &&
+    (!editingAnchors || htdActive) &&
+    (allowEyeOverlay || htdActive) &&
     (Math.abs(rawHeadPitch) > 0.002 ||
       Math.abs(rawHeadYaw) > 0.002 ||
       Math.abs(rawHeadRoll) > 0.0008 ||
-      Boolean(htd && (htd.yaw !== 0 || htd.pitch !== 0 || htd.rollRad !== 0)));
+      htdActive);
 
   const eyeMidXHead = (le.x + re.x) * 0.5;
   const eyeMidYHead = (le.y + re.y) * 0.5;

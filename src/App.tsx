@@ -330,6 +330,7 @@ import { arrayBufferToBase64, base64ToArrayBuffer, downsampleFloat32To16kHz, flo
 import { fitClosedEyeAlignment, warpClosedEyeCanvas } from './app/closedEyeAlign';
 import { DEFAULT_MANUAL_LANDMARKS, cloneBodyRig, formatDuration, resolveInitialAnchorSetup, sanitizeEmotionOcularMap } from './app/defaults';
 import { AnchorEditorPanel, AnchorOverlay, AvatarProfileStudioModal, AvatarStageQuickSwitcherModal, HandAnchorStudioModal, MeetPanel, MotionChoreographyStudioModal, OralDebugStudio } from './app/lazyPanels';
+import StickyPreview from './components/StickyPreview';
 
 
 
@@ -495,6 +496,10 @@ export default function App() {
             isolateSubjectCutout: isolateSubjectCutoutRef.current,
             showMeshDeformOverlay: showAnchorMeshOverlayRef.current,
             faceRigWire: showAnchorMeshOverlayRef.current ? faceRigWireRef.current : null,
+            headTurnDebug: buildStandbyHeadTurnDebug(
+              freezeAnchorSwayRef.current,
+              t
+            ),
           });
         }
       }
@@ -1118,6 +1123,28 @@ export default function App() {
     }
     setHeadTurnDebug((prev) => ({ ...prev, ...patch }));
     standbyOcularVersionRef.current += 1;
+  }, []);
+
+  // Build the head-turn debug payload for the static standby / anchor-edit render path.
+  // The live animation loop has its own inline builder; without this, dragging the
+  // yaw/pitch sliders while editing anchors produced no visible head motion because
+  // the standby render never received headTurnDebug.
+  const buildStandbyHeadTurnDebug = useCallback((freezeSway: boolean, tSec: number) => {
+    const htd = headTurnDebugRef.current;
+    if (freezeSway || (!htd.enabled && !htd.autoSweep)) return null;
+    if (!htd.autoSweep) {
+      return {
+        yaw: htd.yaw,
+        pitch: htd.pitch,
+        rollRad: (htd.rollDeg * Math.PI) / 180,
+      };
+    }
+    const w = tSec * 0.95;
+    return {
+      yaw: Math.sin(w) * 0.70 + Math.sin(2 * w + 0.5) * 0.10,
+      pitch: Math.sin(w * 0.5 + 1.0) * 0.28 + Math.sin(w * 1.5 + 0.3) * 0.05,
+      rollRad: ((Math.sin(w + 0.7) * 3.0 + Math.sin(2 * w) * 0.9) * Math.PI) / 180,
+    };
   }, []);
 
   const handleAddHairAnchor = useCallback(() => {
@@ -2242,6 +2269,10 @@ export default function App() {
             isolateSubjectCutout: isolateSubjectCutoutRef.current,
             showMeshDeformOverlay: editingAnchorsRef.current && showAnchorMeshOverlayRef.current,
             faceRigWire: editingAnchorsRef.current && showAnchorMeshOverlayRef.current ? faceRigWireRef.current : null,
+            headTurnDebug: buildStandbyHeadTurnDebug(
+              editingAnchorsRef.current && freezeAnchorSwayRef.current,
+              0
+            ),
           });
           if (isPipActiveRef.current) {
             const mirrorCtx = pipMirrorCtxRef.current;
@@ -2579,8 +2610,10 @@ export default function App() {
         oralDebugActiveRef.current &&
         oralDebugAutoCycleRef.current;
       const freezeSwayNow = isEditingAnchorsNow && freezeAnchorSwayRef.current;
+      // Treat manual head-turn (enabled, even without autoSweep) as active standby
+      // animation so the loop keeps redrawing while the yaw/pitch/roll sliders move.
       const isHeadSweeping =
-        !freezeSwayNow && headTurnDebugRef.current.enabled && headTurnDebugRef.current.autoSweep;
+        !freezeSwayNow && headTurnDebugRef.current.enabled;
       const hasStandbyAnim =
         prepared !== null &&
         (!isEditingAnchorsNow ||
@@ -20879,6 +20912,9 @@ export default function App() {
           />
         </Suspense>
       )}
+
+      {/* Always-visible live mirror of the real render canvas while tuning any parameter */}
+      <StickyPreview sourceCanvasRef={canvasRef} landmarks={landmarks} />
     </div>
   );
 }
