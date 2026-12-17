@@ -1,7 +1,6 @@
 // Pure curve/sampling math helpers. No state, no DOM.
 // Split from lipSyncRenderer.ts (behaviour-preserving modularization).
 import { LocalPt } from './types';
-import { CHEEK_VERTS, LUT_BELL_N, buildTeethLayout } from './mouth';
 
 export function evalCatmullRomChainZeroAlloc(
   ptsX: Float32Array,
@@ -84,6 +83,8 @@ export const EYE_CONTOUR_HALF_SAMPLES = 48;
 
 export const BROW_SPLINE_MAX_CTRL = 12;
 
+export const LUT_BELL_N = 256;
+
 export function sampleBellLut(lut: Float32Array, t01: number): number {
   if (t01 <= 0) return lut[0];
   if (t01 >= 1) return lut[LUT_BELL_N];
@@ -92,15 +93,7 @@ export function sampleBellLut(lut: Float32Array, t01: number): number {
   return lut[i0] + (lut[i0 + 1] - lut[i0]) * (f - i0);
 }
 
-export const cheekVertDispU = new Float32Array(CHEEK_VERTS);
-
-export const cheekVertDispV = new Float32Array(CHEEK_VERTS);
-
-export const cheekVertShade = new Float32Array(CHEEK_VERTS);
-
 export const MESH_BROW_COLS = 9;
-
-export const UPPER_MUZZLE_TEETH = buildTeethLayout([0.82, 0.98, 1.1, 1.1, 0.98, 0.82]);
 
 export const MAX_CUSTOM_TEETH = 16;
 

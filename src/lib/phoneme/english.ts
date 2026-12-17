@@ -1,6 +1,6 @@
 // Split from phonemeVisemes.ts (behaviour-preserving modularization): english responsibility.
 import { PhonemeViseme } from './types';
-import { CJK_PINYIN_CACHE, FALLBACK_CJK_FINALS, FALLBACK_CJK_ONSETS, NEUTRAL_SCHWA_CHARS, isCjkChar } from './mandarin';
+import { CJK_PINYIN_CACHE, FALLBACK_CJK_FINALS, FALLBACK_CJK_ONSETS, NEUTRAL_SCHWA_CHARS, ensureCjkPinyinCache, isCjkChar } from './mandarin';
 import { consolidateKeyVisemes } from './timeline';
 
 export const DIGRAPH_RULES: Array<[string, PhonemeViseme]> = [
@@ -79,6 +79,7 @@ export function wordToVisemes(rawWord: string): PhonemeViseme[] {
 
   // CJK characters -> true Mandarin Pinyin initial + final sequence
   if (isCjkChar(trimmed[0])) {
+    ensureCjkPinyinCache();
     const seq: PhonemeViseme[] = [];
     for (let i = 0; i < trimmed.length; i++) {
       const ch = trimmed[i];

@@ -848,8 +848,11 @@ export const PINYIN_SYLLABLE_GROUPS: Array<[string, string]> = [
 ];
 
 export const CJK_PINYIN_CACHE = new Map<string, PhonemeViseme[]>();
+let cjkPinyinCacheReady = false;
 
-(() => {
+export function ensureCjkPinyinCache(): void {
+  if (cjkPinyinCacheReady) return;
+  cjkPinyinCacheReady = true;
   for (const [rawPinyin, chars] of PINYIN_SYLLABLE_GROUPS) {
     // Normalize lv -> l + v, nv -> n + v
     const normalized = rawPinyin.replace(/^lv/, 'lv').replace(/^nv/, 'nv');
@@ -861,7 +864,7 @@ export const CJK_PINYIN_CACHE = new Map<string, PhonemeViseme[]>();
       }
     }
   }
-})();
+}
 
 export const FALLBACK_CJK_ONSETS: PhonemeViseme[] = [
   MANDARIN_INITIAL_RULES.b,

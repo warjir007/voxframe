@@ -1,5 +1,5 @@
 // Split from anchorStorage.ts (behaviour-preserving modularization): mouthConfig responsibility.
-import { DEFAULT_BIG_LAUGH_CONFIG, DEFAULT_O_PUCKER_CONFIG, clampNum, isValidPoint, roundSub } from './core';
+import { clampNum, isValidPoint, roundSub } from './core';
 import { BigLaughConfig, FaceLandmarks, MouthExpressiveConfig, MouthPerspectiveConfig, OPuckerConfig, Point2D, ThroatMotionConfig, VisemeTuningEntry, VisemeTuningId, VisemeTuningMap } from '../../types';
 
 export const VISEME_TUNING_IDS: readonly VisemeTuningId[] = [
@@ -63,6 +63,24 @@ export function clampVisemeTuningMap(raw: unknown): VisemeTuningMap | undefined 
   }
   return result;
 }
+
+export const DEFAULT_BIG_LAUGH_CONFIG: BigLaughConfig = {
+  widthBoost: 1.35,
+  cornerLift: 1.35,
+  upperTeethReveal: 1.30,
+  cheekLift: 1.25,
+  idleAmount: 0.0,
+  emotionCoupling: 0.70,
+};
+
+export const DEFAULT_O_PUCKER_CONFIG: OPuckerConfig = {
+  pinchStrength: 1.35,
+  ringRoundness: 1.35,
+  lipProtrusion: 1.30,
+  teethRecession: 0.78,
+  idleAmount: 0.0,
+  emotionCoupling: 0.40,
+};
 
 export const DEFAULT_MOUTH_EXPRESSIVE_CONFIG: MouthExpressiveConfig = {
   bigLaugh: { ...DEFAULT_BIG_LAUGH_CONFIG },

@@ -1,7 +1,7 @@
 // Mouth geometry, teeth, tongue, cheek soft-tissue and temporal predictor.
 // Split from lipSyncRenderer.ts (behaviour-preserving modularization).
 import { AnatomicalToothRole, LocalPt, MouthTemporalBuffer } from './types';
-import { MAX_CUSTOM_TEETH, NUM_NAT_SAMPLES, TEMPORAL_BUF_CAP, TEMPORAL_CHANNELS, UPPER_MUZZLE_TEETH, _cheekSoftOut, smoothstep } from './math';
+import { LUT_BELL_N, MAX_CUSTOM_TEETH, NUM_NAT_SAMPLES, TEMPORAL_BUF_CAP, TEMPORAL_CHANNELS, _cheekSoftOut, smoothstep } from './math';
 import { DentalArchConfig, MouthStyle, ToothSpec } from '../../types';
 import { getBaseToothWeights, getTongueShapeConfigFast, resolveOralPaletteFast } from '../dentalConfig';
 
@@ -72,7 +72,7 @@ export const LUT_JAW_ARCH = (() => {
   return lut;
 })();
 
-export const LUT_BELL_N = 256;
+
 
 export const LUT_COS_BELL = (() => {
   const lut = new Float32Array(LUT_BELL_N + 1);
@@ -163,6 +163,12 @@ export const CHEEK_GRID_STRIDE = CHEEK_GRID_NX + 1;
 
 export const CHEEK_VERTS = CHEEK_GRID_STRIDE * (CHEEK_GRID_NY + 1);
 
+export const cheekVertDispU = new Float32Array(CHEEK_VERTS);
+
+export const cheekVertDispV = new Float32Array(CHEEK_VERTS);
+
+export const cheekVertShade = new Float32Array(CHEEK_VERTS);
+
 // Pre-allocated zero-GC scratch buffers & state for optional real-time Mesh Deformation Overlay
 export const MESH_LIP_COLS = 17;
 
@@ -223,6 +229,8 @@ export function buildTeethLayout(weights: readonly number[]) {
 export const UPPER_LIPS_TEETH = buildTeethLayout([0.76, 0.84, 0.94, 0.84, 1.08, 1.08, 0.84, 0.94, 0.84, 0.76]);
 
 export const LOWER_LIPS_TEETH = buildTeethLayout([0.78, 0.86, 0.9, 0.78, 0.7, 0.7, 0.78, 0.9, 0.86, 0.78]);
+
+export const UPPER_MUZZLE_TEETH = buildTeethLayout([0.82, 0.98, 1.1, 1.1, 0.98, 0.82]);
 
 export const _customToothWeights = new Float64Array(MAX_CUSTOM_TEETH);
 

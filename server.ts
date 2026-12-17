@@ -27,8 +27,10 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
 
+const geminiApiKey = (process.env.GEMINI_API_KEY || '').trim() || undefined;
+
 const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
+  apiKey: geminiApiKey,
   apiVersion: 'v1beta',
   httpOptions: {
     headers: {
@@ -38,7 +40,7 @@ const ai = new GoogleGenAI({
 });
 
 const liveAi = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
+  apiKey: geminiApiKey,
   apiVersion: 'v1beta',
   httpOptions: {
     headers: {
@@ -113,8 +115,21 @@ async function withRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
 function formatGeminiError(
   err: unknown,
   fallback: string
-): { status: number; message: string; quotaExceeded?: boolean } {
+): { status: number; message: string; quotaExceeded?: boolean; apiKeyInvalid?: boolean } {
   const raw = err instanceof Error ? err.message : fallback;
+  if (
+    raw.includes('API key not valid') ||
+    raw.includes('API_KEY_INVALID') ||
+    raw.includes('PERMISSION_DENIED') ||
+    raw.includes('Missing API key')
+  ) {
+    return {
+      status: 400,
+      apiKeyInvalid: true,
+      message:
+        'Gemini API key is missing or invalid. Check or select a valid GEMINI_API_KEY in Settings > Secrets.',
+    };
+  }
   if (raw.includes('503') || raw.includes('UNAVAILABLE')) {
     return {
       status: 503,
@@ -3660,6 +3675,19 @@ function attachLiveCallWebSocket(httpServer: http.Server) {
     };
 
     try {
+      if (!geminiApiKey) {
+        console.warn('[Live Call] GEMINI_API_KEY is not configured.');
+        safeSend({
+          type: 'error',
+          error:
+            'Gemini API key is not configured. Add or select a valid GEMINI_API_KEY in Settings > Secrets and try again.',
+        });
+        if (!closed && clientWs.readyState === WebSocket.OPEN) {
+          clientWs.close();
+        }
+        return;
+      }
+
       const reqUrl = new URL(
         req.url || '/api/live-call',
         `http://${req.headers.host || 'localhost'}`
@@ -4133,6 +4161,8 @@ STRICT OUTPUT RULES:
       );
       if (formatted.quotaExceeded) {
         console.warn('[Live Call] Gemini free-tier quota reached.');
+      } else if (formatted.apiKeyInvalid) {
+        console.warn('[Live Call] Gemini API key is missing or invalid.');
       } else {
         console.error('Live Call error:', err);
       }

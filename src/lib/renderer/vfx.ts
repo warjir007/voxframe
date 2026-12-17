@@ -1,9 +1,9 @@
 // Avatar VFX and debug overlays (skeleton/lattice/deform meshes).
 // Split from lipSyncRenderer.ts (behaviour-preserving modularization).
 import { CachedMouthGeometry, MeshBrowLiveState } from './types';
-import { MESH_BROW_COLS, NUM_NAT_SAMPLES, cheekVertDispU, cheekVertDispV, evalCatmullRomChainZeroAlloc, sampleBellLut, sortCtrlPointsByU } from './math';
+import { MESH_BROW_COLS, NUM_NAT_SAMPLES, evalCatmullRomChainZeroAlloc, sampleBellLut, sortCtrlPointsByU } from './math';
 import { _browLinkedEyeCfgScratch, _browLinkedEyeMaskScratch, _browTargetX, _browTargetY, _meshBrowLowerX, _meshBrowLowerY, _meshBrowMidX, _meshBrowMidY, _meshBrowUpperX, _meshBrowUpperY, _meshEyeMaskBezScratch, _tearTrailX, _tearTrailY } from './eye';
-import { CHEEK_GRID_NX, CHEEK_GRID_NY, CHEEK_GRID_STRIDE, LIP_LUT_N, LUT_COS_BELL, LUT_JAW_ARCH, MESH_LIP_COLS, _meshLipX, _meshLipY, _meshMouthLive, _natChordX, _natChordY, _natCtrlX, _natCtrlY, _natCurLoV, _natCurUpV, _natHidChordU, _natHidV, _natLoChordU, _natLoV, _natTmpV, _natUpChordU, _natUpV, lutChinDropW, lutLowerArch, lutRestChinV, lutRestInnerBot, lutRestInnerTop, lutRestThickBot, lutRestThickTop, lutUpperArch, resampleNatCurveByU, sampleLipLut } from './mouth';
+import { CHEEK_GRID_NX, CHEEK_GRID_NY, CHEEK_GRID_STRIDE, LIP_LUT_N, LUT_COS_BELL, LUT_JAW_ARCH, MESH_LIP_COLS, _meshLipX, _meshLipY, _meshMouthLive, _natChordX, _natChordY, _natCtrlX, _natCtrlY, _natCurLoV, _natCurUpV, _natHidChordU, _natHidV, _natLoChordU, _natLoV, _natTmpV, _natUpChordU, _natUpV, cheekVertDispU, cheekVertDispV, lutChinDropW, lutLowerArch, lutRestChinV, lutRestInnerBot, lutRestInnerTop, lutRestThickBot, lutRestThickTop, lutUpperArch, resampleNatCurveByU, sampleLipLut } from './mouth';
 import { R } from './state';
 import { AvatarExpression, AvatarVfxMode, BodyRigState, EyebrowConfig, FaceLandmarks, Point2D } from '../../types';
 import { DEFAULT_EYEBROW_CONFIG, computeEyeEllipse, computeEyeMaskBezierInto, getEyeCustomConfigFast, getEyeMotionConfigFast, getEyeNormalizedRadius } from '../anchorStorage';
