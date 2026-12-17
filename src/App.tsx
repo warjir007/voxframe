@@ -65,10 +65,12 @@ import {
   rotateEyeAnchors,
   rotateMouthAnchors,
   scaleEyeAnchors,
+  scaleFaceAnchors,
   scaleIrisAnchors,
   setIrisScaleAnchors,
   syncEyeCircleSubAnchors,
   translateEyeAnchors,
+  translateFaceAnchors,
   translateMouthAnchors,
   scaleMouthAnchors,
   ANCHOR_META,
@@ -167,6 +169,7 @@ import {
   getThroatConfig,
   insertBrowExtraAnchor,
   insertEyeLidExtraAnchor,
+  insertFaceExtraAnchor,
   insertHairExtraAnchor,
   insertHiddenLidExtraAnchor,
   insertLipContourAnchorPair,
@@ -183,10 +186,12 @@ import {
   removeAnchorConfig,
   removeBrowExtraAnchor,
   removeEyeLidExtraAnchor,
+  removeFaceExtraAnchor,
   removeHairExtraAnchor,
   removeHiddenLidExtraAnchor,
   removeLipContourAnchorPair,
   resetEyeFineContour,
+  resetFaceContourAnchors,
   resetHairAnchors,
   resolveFullLandmarks,
   separateCoincidentLipAnchors,
@@ -511,6 +516,7 @@ export default function App() {
   const [previewBlinkHold, setPreviewBlinkHold] = useState<boolean>(false);
   const [showFineBrowContour, setShowFineBrowContour] = useState<boolean>(false);
   const [insertBrowPointMode, setInsertBrowPointMode] = useState<boolean>(false);
+  const [insertFacePointMode, setInsertFacePointMode] = useState<boolean>(false);
   const [freezeAnchorSway, setFreezeAnchorSway] = useState<boolean>(false);
   const [mobileEditorExpandedStage, setMobileEditorExpandedStage] = useState<boolean>(false);
   const [anchorZoom, setAnchorZoom] = useState(1);
@@ -3817,6 +3823,8 @@ export default function App() {
                 browLidCoupling: browLidCouplingRef.current,
                 browSensitivity:
                   landmarksRef.current.eyebrowConfig?.deformationSensitivity ?? 1.0,
+                speechProsodyMotion:
+                  Boolean(landmarksRef.current.eyebrowConfig?.speechProsodyMotion),
                 emotionIntensity: avatarEmotionIntensityRef.current,
                 mouseTargetPx: null,
                 eyeMotionConfig: landmarksRef.current.eyeMotionConfig,
@@ -7849,6 +7857,8 @@ export default function App() {
                 browLidCoupling: browLidCouplingRef.current,
                 browSensitivity:
                   landmarksRef.current.eyebrowConfig?.deformationSensitivity ?? 1.0,
+                speechProsodyMotion:
+                  Boolean(landmarksRef.current.eyebrowConfig?.speechProsodyMotion),
                 eyeMotionConfig: landmarksRef.current.eyeMotionConfig,
               },
               exportOcularScratch
@@ -8718,6 +8728,11 @@ export default function App() {
                   ? fullChinLm.chinJawRight
                   : landmarks.chinBottom;
       updateAnchorZoom(3.0, focusPt);
+    } else if (anchorOrganTab === 'face') {
+      const fullFaceLm = resolveFullLandmarks(landmarks);
+      const fx = (fullFaceLm.faceCheekLeft.x + fullFaceLm.faceCheekRight.x) / 2;
+      const fy = (fullFaceLm.faceTop.y + fullFaceLm.chinBottom.y) / 2;
+      updateAnchorZoom(1.9, { x: fx, y: fy });
     } else if (anchorOrganTab === 'glasses') {
       const gCfg = getGlassesConfig(landmarks);
       updateAnchorZoom(2.8, { x: (gCfg.left.cx + gCfg.right.cx) / 2, y: (gCfg.left.cy + gCfg.right.cy) / 2 });
@@ -8756,6 +8771,7 @@ export default function App() {
         setInsertLipPointMode(false);
         setInsertEyePointMode(false);
         setInsertBrowPointMode(false);
+        setInsertFacePointMode(false);
         setAnchorSelectionLocked(false);
         setPickingSecondaryMode(false);
         setSecondaryAnchorKey(null);
@@ -9112,6 +9128,78 @@ export default function App() {
       });
     },
     [syncJawWithMouth, pushUndoSnapshot]
+  );
+
+  const handleInsertFacePoint = useCallback(
+    (clickPt?: Point2D) => {
+      pushUndoSnapshot();
+      setLandmarks((prev) => {
+        const next = insertFaceExtraAnchor(prev, clickPt);
+        landmarksRef.current = next;
+        standbyOcularVersionRef.current += 1;
+        return next;
+      });
+    },
+    [pushUndoSnapshot]
+  );
+
+  const handlePanelAddFaceAnchor = useCallback(() => {
+    handleInsertFacePoint();
+  }, [handleInsertFacePoint]);
+
+  const handleRemoveFaceAnchor = useCallback(() => {
+    pushUndoSnapshot();
+    setLandmarks((prev) => {
+      const next = removeFaceExtraAnchor(prev, selectedAnchorKey);
+      landmarksRef.current = next;
+      standbyOcularVersionRef.current += 1;
+      return next;
+    });
+    if (selectedAnchorKey?.startsWith('faceExtra:')) {
+      setSelectedAnchorKey(null);
+    }
+  }, [selectedAnchorKey, pushUndoSnapshot]);
+
+  const handleResetFaceAnchors = useCallback(() => {
+    pushUndoSnapshot();
+    setLandmarks((prev) => {
+      const next = resetFaceContourAnchors(prev);
+      landmarksRef.current = next;
+      standbyOcularVersionRef.current += 1;
+      return next;
+    });
+  }, [pushUndoSnapshot]);
+
+  const handleScaleFace = useCallback(
+    (factor: number) => {
+      pushUndoSnapshot();
+      setLandmarks((prev) => {
+        const next = scaleFaceAnchors(prev, factor);
+        landmarksRef.current = next;
+        standbyOcularVersionRef.current += 1;
+        return next;
+      });
+    },
+    [pushUndoSnapshot]
+  );
+
+  const handleUpdateFaceWarpParams = useCallback(
+    (patch: { faceFeatherScale?: number; faceRigidMargin?: number }) => {
+      setLandmarks((prev) => {
+        const next = cloneLandmarks(prev);
+        if (typeof patch.faceFeatherScale === 'number') {
+          next.faceFeatherScale = Math.max(0.4, Math.min(2.2, patch.faceFeatherScale));
+        }
+        if (typeof patch.faceRigidMargin === 'number') {
+          next.faceRigidMargin = Math.max(0, Math.min(60, Math.round(patch.faceRigidMargin)));
+        }
+        next.faceContourActive = true;
+        landmarksRef.current = next;
+        standbyOcularVersionRef.current += 1;
+        return next;
+      });
+    },
+    []
   );
 
   const handleToggleMouthPerspective = useCallback(() => {
@@ -9622,6 +9710,8 @@ export default function App() {
                 next.rightEyeContourActive = true;
               } else if (arrName === 'hairExtra') {
                 next.hairContourActive = true;
+              } else if (arrName === 'faceExtra') {
+                next.faceContourActive = true;
               }
               landmarksRef.current = next;
               standbyOcularVersionRef.current += 1;
@@ -9726,6 +9816,8 @@ export default function App() {
             next.rightIrisBottom = next.rightIrisBottom ?? { ...fullCur.rightIrisBottom };
           } else if (selectedAnchorKey.startsWith('hair')) {
             next.hairContourActive = true;
+          } else if (selectedAnchorKey.startsWith('face')) {
+            next.faceContourActive = true;
           }
           landmarksRef.current = next;
           standbyOcularVersionRef.current += 1;
@@ -9737,6 +9829,12 @@ export default function App() {
       if (anchorOrganTab === 'hair') return;
 
       setLandmarks((prev) => {
+        if (anchorOrganTab === 'face') {
+          const next = translateFaceAnchors(prev, dx, dy);
+          landmarksRef.current = next;
+          standbyOcularVersionRef.current += 1;
+          return next;
+        }
         if (anchorOrganTab === 'mouth' || anchorNudgeTarget === 'mouth') {
           const next = translateMouthAnchors(prev, dx, dy, syncJawWithMouth);
           landmarksRef.current = next;
@@ -10856,9 +10954,16 @@ export default function App() {
           organ = 'mouth';
         } else if (baseKey.startsWith('hair')) {
           organ = 'hair';
+        } else if (baseKey.startsWith('face')) {
+          organ = 'face';
         }
       }
-      if (organ && refs.anchorOrganTab !== 'all' && refs.anchorOrganTab !== organ) {
+      if (
+        organ &&
+        refs.anchorOrganTab !== 'all' &&
+        refs.anchorOrganTab !== organ &&
+        !(refs.anchorOrganTab === 'face' && organ === 'chin')
+      ) {
         setAnchorOrganTab(organ);
       }
       if (refs.autoFocusAnchor) {
@@ -10885,6 +10990,7 @@ export default function App() {
   const handlePanelSelectOrganTab = useCallback((tab: AnchorOrganTab) => {
     const curSelectedKey = editorActionRefs.current.selectedAnchorKey;
     setAnchorOrganTab(tab);
+    if (tab !== 'face') setInsertFacePointMode(false);
     setAnchorSelectionLocked(false);
     setPickingSecondaryMode(false);
     setSecondaryAnchorKey(null);
@@ -10898,7 +11004,7 @@ export default function App() {
     if (curSelectedKey) {
       const baseKey = curSelectedKey.includes(':') ? curSelectedKey.split(':')[0] : curSelectedKey;
       const m = ANCHOR_META.find((item) => item.key === baseKey || item.key === curSelectedKey);
-      if (m && tab !== 'all' && m.organ !== tab) {
+      if (m && tab !== 'all' && m.organ !== tab && !(tab === 'face' && m.organ === 'chin')) {
         setSelectedAnchorKey(null);
       }
     }
@@ -10981,6 +11087,7 @@ export default function App() {
       return next;
     });
   }, []);
+  const handleToggleInsertFacePointMode = useCallback(() => setInsertFacePointMode((v) => !v), []);
   const handleToggleVisemeTuneInEditor = useCallback(() => setShowVisemeTuneInEditor((v) => !v), []);
   const handleToggleSyncBrowWithEyes = useCallback(() => setSyncBrowWithEyes((v) => !v), []);
   const handleToggleEyeRigAnchors = useCallback(() => setShowEyeRigAnchors((v) => !v), []);
@@ -11572,6 +11679,8 @@ export default function App() {
                         fineBrowContour={showFineBrowContour}
                         insertBrowPointMode={insertBrowPointMode && showFineBrowContour}
                         onInsertBrowPoint={handleAddBrowContourAnchor}
+                        insertFacePointMode={insertFacePointMode && anchorOrganTab === 'face'}
+                        onInsertFacePoint={handleInsertFacePoint}
                         eyeRigAnchors={showEyeRigAnchors}
                         syncJawWithMouth={syncJawWithMouth}
                         syncBrowWithEyes={syncBrowWithEyes}
@@ -12005,6 +12114,13 @@ export default function App() {
                       onRemoveHairAnchor={handleRemoveHairAnchor}
                       onResetHairAnchors={handleResetHairAnchors}
                       onUpdateHairSway={handleUpdateHairSway}
+                      insertFacePointMode={insertFacePointMode}
+                      onToggleInsertFacePointMode={handleToggleInsertFacePointMode}
+                      onAddFaceAnchor={handlePanelAddFaceAnchor}
+                      onRemoveFaceAnchor={handleRemoveFaceAnchor}
+                      onResetFaceAnchors={handleResetFaceAnchors}
+                      onScaleFace={handleScaleFace}
+                      onUpdateFaceWarpParams={handleUpdateFaceWarpParams}
                       headTurnDebug={headTurnDebug}
                       onUpdateHeadTurnDebug={handleUpdateHeadTurnDebug}
                       freezeImageSway={freezeAnchorSway}
@@ -18931,6 +19047,32 @@ export default function App() {
                                   </button>
                                 )}
                               </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                              <div>
+                                <div className="text-xs font-medium text-slate-800 whitespace-nowrap">
+                                  Speech Eyebrow Motion (说话眉毛肌肉微动)
+                                </div>
+                                <p className="text-[11px] text-slate-500">
+                                  Dynamic frontalis bounce &amp; prosody wave while talking (disabled by default to avoid blinking conflict)
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateEyebrowConfig({
+                                    speechProsodyMotion: !browCfgPerf.speechProsodyMotion,
+                                  })
+                                }
+                                className={`rounded-md border px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                                  Boolean(browCfgPerf.speechProsodyMotion)
+                                    ? 'border-purple-600 bg-purple-600 text-white'
+                                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                                }`}
+                              >
+                                {Boolean(browCfgPerf.speechProsodyMotion) ? 'Enabled' : 'Disabled (默认禁止)'}
+                              </button>
                             </div>
 
                             <div className="flex flex-wrap items-center justify-between gap-3">

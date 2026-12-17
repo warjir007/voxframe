@@ -1,6 +1,6 @@
 // Split from anchorStorage.ts (behaviour-preserving modularization): storage responsibility.
 import { MAX_HIDDEN_LID_ANCHORS_PER_EYE, clampEyeCustomConfig, clampEyeIrisScale, clampEyeMotionConfig, clampEyeNormalizedRadius, clampEyebrowConfig, clampGlassesConfig } from './eyeConfig';
-import { BASE_LIP_CONTOUR_ANCHORS, COINCIDENT_LIP_ANCHOR_DIST, MAX_BROW_ANCHORS_PER_BROW, MAX_HAIR_EXTRA, MAX_LIP_CONTOUR_ANCHORS, clampOptionalNumber, cloneLandmarks, getAllLipRefsForSide, getCanonicalPartnerRef, getCoincidentLipPairsSummary, getContourMaxInsertable, isValidLandmarks, isValidPoint, resolveContourPointByKey, resolveFullLandmarks, resolveSharedContourGroup, roundSub, sampleLipPolylineAtProjU, sanitizeExtraPointArray } from './core';
+import { BASE_LIP_CONTOUR_ANCHORS, COINCIDENT_LIP_ANCHOR_DIST, MAX_BROW_ANCHORS_PER_BROW, MAX_FACE_EXTRA, MAX_HAIR_EXTRA, MAX_LIP_CONTOUR_ANCHORS, clampOptionalNumber, cloneLandmarks, getAllLipRefsForSide, getCanonicalPartnerRef, getCoincidentLipPairsSummary, getContourMaxInsertable, isValidLandmarks, isValidPoint, resolveContourPointByKey, resolveFullLandmarks, resolveSharedContourGroup, roundSub, sampleLipPolylineAtProjU, sanitizeExtraPointArray } from './core';
 import { clampMouthExpressiveConfig, clampMouthPerspectiveConfig, clampThroatConfig } from './mouthConfig';
 import { LipAnchorRef } from './types';
 import { BackdropMode, DentalArchConfig, EyeMotionConfig, EyebrowConfig, FaceLandmarks, GlassesFrameConfig, MouthExpressiveConfig, MouthPerspectiveConfig, MouthStyle, Point2D, SavedAnchorConfig } from '../../types';
@@ -1387,6 +1387,204 @@ export function resetHairAnchors(lm: FaceLandmarks): FaceLandmarks {
   return next;
 }
 
+export function deriveFaceContourAnchors(lm: FaceLandmarks): {
+  faceTop: Point2D;
+  faceTempleLeft: Point2D;
+  faceTempleRight: Point2D;
+  faceCheekLeft: Point2D;
+  faceCheekRight: Point2D;
+  faceExtra: Point2D[];
+  faceContourActive: boolean;
+  faceFeatherScale: number;
+  faceRigidMargin: number;
+} {
+  const leftEye = lm.leftEye ?? { x: 385, y: 405 };
+  const rightEye = lm.rightEye ?? { x: 615, y: 405 };
+  const chin = lm.chinBottom ?? { x: 500, y: 765 };
+  const chinSub = deriveChinSubAnchors(lm);
+  const eyeMidX = (leftEye.x + rightEye.x) * 0.5;
+  const eyeMidY = (leftEye.y + rightEye.y) * 0.5;
+  const eyeDx = rightEye.x - leftEye.x;
+  const eyeDy = rightEye.y - leftEye.y;
+  const eyeSpan = Math.max(40, Math.hypot(eyeDx, eyeDy));
+  const faceH = Math.max(80, Math.hypot(chin.x - eyeMidX, chin.y - eyeMidY));
+  const ux = eyeDx / eyeSpan;
+  const uy = eyeDy / eyeSpan;
+  // Unit downward vector perpendicular to eye line
+  const downX = -uy;
+  const downY = ux;
+
+  const browTopY = Math.min(
+    lm.leftBrow?.y ?? lm.leftBrowPeak?.y ?? eyeMidY - faceH * 0.25,
+    lm.rightBrow?.y ?? lm.rightBrowPeak?.y ?? eyeMidY - faceH * 0.25
+  );
+  const foreheadUp = Math.max(faceH * 0.62, (eyeMidY - browTopY) * 2.15 + faceH * 0.16);
+
+  const halfTemple = Math.max(eyeSpan * 0.92, faceH * 0.54);
+  const halfCheek = Math.max(
+    eyeSpan * 0.96,
+    faceH * 0.56,
+    Math.hypot(chinSub.chinJawLeft.x - eyeMidX, chinSub.chinJawLeft.y - (eyeMidY + faceH * 0.35)) * 1.04
+  );
+
+  return {
+    faceTop: isValidPoint(lm.faceTop)
+      ? { ...lm.faceTop }
+      : {
+          x: roundSub(eyeMidX - downX * foreheadUp),
+          y: roundSub(eyeMidY - downY * foreheadUp),
+        },
+    faceTempleLeft: isValidPoint(lm.faceTempleLeft)
+      ? { ...lm.faceTempleLeft }
+      : {
+          x: roundSub(eyeMidX - ux * halfTemple - downX * faceH * 0.24),
+          y: roundSub(eyeMidY - uy * halfTemple - downY * faceH * 0.24),
+        },
+    faceTempleRight: isValidPoint(lm.faceTempleRight)
+      ? { ...lm.faceTempleRight }
+      : {
+          x: roundSub(eyeMidX + ux * halfTemple - downX * faceH * 0.24),
+          y: roundSub(eyeMidY + uy * halfTemple - downY * faceH * 0.24),
+        },
+    faceCheekLeft: isValidPoint(lm.faceCheekLeft)
+      ? { ...lm.faceCheekLeft }
+      : {
+          x: roundSub(Math.min(eyeMidX - ux * halfCheek + downX * faceH * 0.24, chinSub.chinJawLeft.x - 10)),
+          y: roundSub(eyeMidY - uy * halfCheek + downY * faceH * 0.24),
+        },
+    faceCheekRight: isValidPoint(lm.faceCheekRight)
+      ? { ...lm.faceCheekRight }
+      : {
+          x: roundSub(Math.max(eyeMidX + ux * halfCheek + downX * faceH * 0.24, chinSub.chinJawRight.x + 10)),
+          y: roundSub(eyeMidY + uy * halfCheek + downY * faceH * 0.24),
+        },
+    faceExtra: sanitizeExtraPointArray(lm.faceExtra, MAX_FACE_EXTRA),
+    faceContourActive: Boolean(
+      lm.faceContourActive ||
+      isValidPoint(lm.faceTop) ||
+      isValidPoint(lm.faceTempleLeft) ||
+      isValidPoint(lm.faceTempleRight) ||
+      isValidPoint(lm.faceCheekLeft) ||
+      isValidPoint(lm.faceCheekRight) ||
+      (lm.faceExtra && lm.faceExtra.length > 0)
+    ),
+    faceFeatherScale:
+      typeof lm.faceFeatherScale === 'number' && Number.isFinite(lm.faceFeatherScale)
+        ? Math.max(0.4, Math.min(2.2, Math.round(lm.faceFeatherScale * 100) / 100))
+        : 1.0,
+    faceRigidMargin:
+      typeof lm.faceRigidMargin === 'number' && Number.isFinite(lm.faceRigidMargin)
+        ? Math.max(0, Math.min(60, Math.round(lm.faceRigidMargin * 100) / 100))
+        : 8,
+  };
+}
+
+export function getFaceContourOrderedPoints(
+  lm: FaceLandmarks
+): Array<{ key: string; pt: Point2D }> {
+  const faceSub = deriveFaceContourAnchors(lm);
+  const chinSub = deriveChinSubAnchors(lm);
+  const pts: Array<{ key: string; pt: Point2D }> = [
+    { key: 'faceTop', pt: faceSub.faceTop },
+    { key: 'faceTempleRight', pt: faceSub.faceTempleRight },
+    { key: 'faceCheekRight', pt: faceSub.faceCheekRight },
+    { key: 'chinJawRight', pt: chinSub.chinJawRight },
+    { key: 'chinRight', pt: chinSub.chinRight },
+    { key: 'chinBottom', pt: { ...lm.chinBottom } },
+    { key: 'chinLeft', pt: chinSub.chinLeft },
+    { key: 'chinJawLeft', pt: chinSub.chinJawLeft },
+    { key: 'faceCheekLeft', pt: faceSub.faceCheekLeft },
+    { key: 'faceTempleLeft', pt: faceSub.faceTempleLeft },
+    ...faceSub.faceExtra.map((pt, idx) => ({ key: `faceExtra:${idx}`, pt })),
+  ];
+  let cx = 0;
+  let cy = 0;
+  for (let i = 0; i < pts.length; i++) {
+    cx += pts[i].pt.x;
+    cy += pts[i].pt.y;
+  }
+  cx /= pts.length;
+  cy /= pts.length;
+  pts.sort((a, b) => Math.atan2(a.pt.y - cy, a.pt.x - cx) - Math.atan2(b.pt.y - cy, b.pt.x - cx));
+  return pts;
+}
+
+export function insertFaceExtraAnchor(lm: FaceLandmarks, clickPt?: Point2D): FaceLandmarks {
+  const full = deriveFaceContourAnchors(lm);
+  const next = cloneLandmarks(lm);
+  const extras = [...(next.faceExtra ?? [])];
+  if (extras.length >= MAX_FACE_EXTRA) return next;
+
+  let newPt: Point2D;
+  if (clickPt) {
+    newPt = {
+      x: Math.max(10, Math.min(990, roundSub(clickPt.x))),
+      y: Math.max(10, Math.min(990, roundSub(clickPt.y))),
+    };
+  } else {
+    const ordered = getFaceContourOrderedPoints(lm);
+    let bestI = 0;
+    let bestGap = -1;
+    for (let i = 0; i < ordered.length; i++) {
+      const a = ordered[i].pt;
+      const b = ordered[(i + 1) % ordered.length].pt;
+      const g = Math.hypot(b.x - a.x, b.y - a.y);
+      if (g > bestGap) {
+        bestGap = g;
+        bestI = i;
+      }
+    }
+    const a = ordered[bestI].pt;
+    const b = ordered[(bestI + 1) % ordered.length].pt;
+    newPt = {
+      x: Math.max(10, Math.min(990, roundSub((a.x + b.x) * 0.5))),
+      y: Math.max(10, Math.min(990, roundSub((a.y + b.y) * 0.5))),
+    };
+  }
+
+  extras.push(newPt);
+  next.faceExtra = extras;
+  next.faceContourActive = true;
+  next.faceTop = next.faceTop ?? full.faceTop;
+  next.faceTempleLeft = next.faceTempleLeft ?? full.faceTempleLeft;
+  next.faceTempleRight = next.faceTempleRight ?? full.faceTempleRight;
+  next.faceCheekLeft = next.faceCheekLeft ?? full.faceCheekLeft;
+  next.faceCheekRight = next.faceCheekRight ?? full.faceCheekRight;
+  return next;
+}
+
+export function removeFaceExtraAnchor(lm: FaceLandmarks, selectedKey?: string | null): FaceLandmarks {
+  const next = cloneLandmarks(lm);
+  const prefix = 'faceExtra:';
+  const extras = [...(next.faceExtra ?? [])];
+  if (selectedKey?.startsWith(prefix)) {
+    const idx = Number(selectedKey.slice(prefix.length));
+    if (Number.isInteger(idx) && idx >= 0 && idx < extras.length) extras.splice(idx, 1);
+  } else if (extras.length > 0) {
+    extras.pop();
+  }
+  if (extras.length > 0) {
+    next.faceExtra = extras;
+  } else {
+    delete next.faceExtra;
+  }
+  return next;
+}
+
+export function resetFaceContourAnchors(lm: FaceLandmarks): FaceLandmarks {
+  const next = cloneLandmarks(lm);
+  delete next.faceTop;
+  delete next.faceTempleLeft;
+  delete next.faceTempleRight;
+  delete next.faceCheekLeft;
+  delete next.faceCheekRight;
+  delete next.faceExtra;
+  delete next.faceContourActive;
+  delete next.faceFeatherScale;
+  delete next.faceRigidMargin;
+  return next;
+}
+
 export function insertMultipleAnchorsBetweenPoints(
   lm: FaceLandmarks,
   keyA: string,
@@ -1558,6 +1756,23 @@ export function insertMultipleAnchorsBetweenPoints(
       insertedKeys.push(`${field}:${startIdx + i}`);
     }
     next[field] = arr;
+    return { next, insertedKeys };
+  }
+
+  if (group === 'face') {
+    const arr = [...(next.faceExtra ?? [])];
+    const startIdx = arr.length;
+    for (let i = 0; i < pts.length; i++) {
+      arr.push(pts[i]);
+      insertedKeys.push(`faceExtra:${startIdx + i}`);
+    }
+    next.faceExtra = arr;
+    next.faceContourActive = true;
+    next.faceTop = next.faceTop ?? { ...full.faceTop };
+    next.faceTempleLeft = next.faceTempleLeft ?? { ...full.faceTempleLeft };
+    next.faceTempleRight = next.faceTempleRight ?? { ...full.faceTempleRight };
+    next.faceCheekLeft = next.faceCheekLeft ?? { ...full.faceCheekLeft };
+    next.faceCheekRight = next.faceCheekRight ?? { ...full.faceCheekRight };
     return { next, insertedKeys };
   }
 

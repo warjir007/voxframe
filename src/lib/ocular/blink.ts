@@ -11,19 +11,22 @@ export function evalBlinkEnvelope(
 ): number {
   if (tFromStart <= 0 || tFromStart >= totalDurSec || totalDurSec <= 0.02) return 0;
   const safeDur = Math.min(1.35, totalDurSec);
-  const closeEnd = safeDur * 0.34;
-  const holdEnd = safeDur * clamp(0.34 + holdPeakFrac, 0.38, 0.58);
+  // Real orbicularis oculi snap closes faster (~25% of cycle) than levator reopening (~63%)
+  const closeEnd = safeDur * 0.25;
+  const holdEnd = safeDur * clamp(0.25 + holdPeakFrac * 0.78, 0.30, 0.48);
   if (tFromStart < closeEnd) {
-    const u = tFromStart / closeEnd;
-    const eased = u * u * (3 - 2 * u);
-    return Math.sin(eased * Math.PI * 0.5);
+    const u = clamp(tFromStart / closeEnd, 0, 1);
+    const smooth = u * u * (3 - 2 * u);
+    // Rapid acceleration with soft cushioned contact as upper lid meets lower lid
+    return 1 - Math.pow(1 - smooth, 1.85);
   }
   if (tFromStart < holdEnd) {
     return 1.0;
   }
-  const u = (tFromStart - holdEnd) / Math.max(0.03, safeDur - holdEnd);
-  const re = 0.5 * (1 + Math.cos(Math.PI * clamp(u, 0, 1)));
-  return re * (0.86 + 0.14 * re);
+  const u = clamp((tFromStart - holdEnd) / Math.max(0.03, safeDur - holdEnd), 0, 1);
+  // Brisk initial levator lift followed by gentle asymptotic settling near open resting lid
+  const lift = u * u * (3 - 2 * u);
+  return Math.pow(1 - lift, 1.45);
 }
 
 export const _blinkScratch = { left: 0, right: 0 };
@@ -44,16 +47,31 @@ export function computeNaturalBlinkInto(
   let left = 0;
   let right = 0;
   const isSlow = expression === 'sad' || expression === 'bored' || expression === 'fatigued';
-  const holdFrac = isSlow ? 0.22 : 0.12;
+  const holdFrac = isSlow ? 0.20 : 0.11;
   for (let c = baseIdx - 1; c <= baseIdx; c++) {
     if (c < 0) continue;
     const hash = hash01(c + 1.3);
+    const hash2 = hash01(c * 17.3 + 5.1);
     const triggerTime = c * slot + slot * 0.45 + (hash - 0.5) * (slot * 0.24);
-    const blinkDur = isSlow ? profile.blinkDurSec + hash * 0.2 : profile.blinkDurSec;
-    const l = evalBlinkEnvelope(timeSec - triggerTime, blinkDur, holdFrac);
-    const r = evalBlinkEnvelope(timeSec - triggerTime - 0.006, blinkDur, holdFrac);
+    const durJitter = 0.90 + hash2 * 0.20;
+    const blinkDur = (isSlow ? profile.blinkDurSec + hash * 0.18 : profile.blinkDurSec) * durJitter;
+    const peakAmp = isSlow ? 1.0 : 0.96 + 0.04 * hash2;
+    const lrDelay = 0.004 + hash2 * 0.005;
+
+    const l = evalBlinkEnvelope(timeSec - triggerTime, blinkDur, holdFrac) * peakAmp;
+    const r = evalBlinkEnvelope(timeSec - triggerTime - lrDelay, blinkDur, holdFrac) * peakAmp;
     if (l > left) left = l;
     if (r > right) right = r;
+
+    // Occasional natural double-blink (~12% of active conversational/alert blinks)
+    if (!isSlow && hash2 > 0.88 && slot > blinkDur * 2.2) {
+      const secondStart = triggerTime + blinkDur * 0.90 + 0.045;
+      const secondDur = blinkDur * 0.86;
+      const l2 = evalBlinkEnvelope(timeSec - secondStart, secondDur, 0.08) * 0.95;
+      const r2 = evalBlinkEnvelope(timeSec - secondStart - lrDelay, secondDur, 0.08) * 0.95;
+      if (l2 > left) left = l2;
+      if (r2 > right) right = r2;
+    }
   }
   out.left = left;
   out.right = right;

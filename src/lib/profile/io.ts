@@ -1402,6 +1402,7 @@ Return ONLY one valid JSON code block (\`\`\`json ... \`\`\`) representing the u
         verticalOffset: 0.0,
         deformationSensitivity: 1.0,
         closureCoupling: 0.75,
+        speechProsodyMotion: false,
         subBrowMuscleDeform: false,
         foreheadWrinkles: false,
         foreheadWrinkleIntensity: 1.0,

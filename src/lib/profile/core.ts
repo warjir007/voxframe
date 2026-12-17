@@ -183,6 +183,11 @@ export const LANDMARK_POINT_KEYS: Array<keyof FaceLandmarks> = [
   'hairBangRight',
   'hairTipLeft',
   'hairTipRight',
+  'faceTop',
+  'faceTempleLeft',
+  'faceTempleRight',
+  'faceCheekLeft',
+  'faceCheekRight',
 ];
 
 export const EXTRA_CONTOUR_POINT_KEYS = [
@@ -197,6 +202,7 @@ export const EXTRA_CONTOUR_POINT_KEYS = [
   'leftBrowExtra',
   'rightBrowExtra',
   'hairExtra',
+  'faceExtra',
 ] as const;
 
 export const CONTOUR_FLAG_KEYS = [
@@ -204,6 +210,7 @@ export const CONTOUR_FLAG_KEYS = [
   'rightEyeContourActive',
   'leftIrisContourActive',
   'rightIrisContourActive',
+  'faceContourActive',
 ] as const;
 
 export function sanitizeExtraPointArray(raw: unknown, maxLen: number): Point2D[] {
@@ -266,6 +273,16 @@ export function stripNestedLandmarkConfigs(lm: FaceLandmarks): FaceLandmarks {
   if (lm.hairContourActive) clean.hairContourActive = true;
   if (typeof lm.hairSwayIntensity === 'number' && Number.isFinite(lm.hairSwayIntensity)) {
     clean.hairSwayIntensity = roundNum(Math.max(0, Math.min(1.5, lm.hairSwayIntensity)), 2);
+  }
+
+  const faceEx = sanitizeExtraPointArray(lm.faceExtra, 16);
+  if (faceEx.length > 0) clean.faceExtra = faceEx;
+  if (lm.faceContourActive) clean.faceContourActive = true;
+  if (typeof lm.faceFeatherScale === 'number' && Number.isFinite(lm.faceFeatherScale)) {
+    clean.faceFeatherScale = roundNum(Math.max(0.4, Math.min(2.2, lm.faceFeatherScale)), 2);
+  }
+  if (typeof lm.faceRigidMargin === 'number' && Number.isFinite(lm.faceRigidMargin)) {
+    clean.faceRigidMargin = roundNum(Math.max(0, Math.min(60, lm.faceRigidMargin)), 2);
   }
 
   for (const flagKey of CONTOUR_FLAG_KEYS) {

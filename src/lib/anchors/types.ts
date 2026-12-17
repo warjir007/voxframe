@@ -52,4 +52,5 @@ export type MultiAnchorContourGroup =
   | 'right-hidden-lid'
   | 'left-brow'
   | 'right-brow'
-  | 'hair';
+  | 'hair'
+  | 'face';

@@ -172,6 +172,7 @@ export interface ComputeOcularInput {
   eyebrowRaise?: number;
   browLidCoupling?: number;
   browSensitivity?: number;
+  speechProsodyMotion?: boolean;
   emotionIntensity?: number;
   scriptedEyeHold?: boolean;
   mouseTargetPx?: { x: number; y: number } | null;

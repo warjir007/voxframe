@@ -1690,25 +1690,30 @@ export function drawEyeDeformMeshOverlay(
   const procerusNow = liveGazeActive && oc ? Math.max(0, Math.min(1.25, oc.procerusTension ?? 0)) : 0;
   const eyeOuterSquintLift = liveGazeActive && oc ? Math.min(0.14, Math.max(0, oc.squint ?? 0) * 0.10 * perioTension) : 0;
 
+  const clTaperRaw = Math.max(0, Math.min(1, (Math.max(0, effectiveClosure) - 0.12) / 0.60));
+  const blinkMaskTaper = 1 - clTaperRaw * clTaperRaw * (3 - 2 * clTaperRaw);
+  const effMaskLinkScale =
+    eyeMuscleLinkScale * (subBrowDeformActive ? 1.0 : 0.42) * blinkMaskTaper;
+
   const baseMask = cfg.mask;
   _browLinkedEyeMaskScratch.widthScale = baseMask.widthScale;
   _browLinkedEyeMaskScratch.heightScale = Math.max(
     0.2,
-    Math.min(1.5, baseMask.heightScale * (1 + avgBrowDrv * 0.16 * eyeMuscleLinkScale - procerusNow * 0.05 * perioTension))
+    Math.min(1.5, baseMask.heightScale * (1 + avgBrowDrv * 0.14 * effMaskLinkScale - procerusNow * 0.04 * perioTension * blinkMaskTaper))
   );
   _browLinkedEyeMaskScratch.upperArch = Math.max(
     -0.25,
-    Math.min(1.0, baseMask.upperArch + avgBrowDrv * 0.18 * eyeMuscleLinkScale - procerusNow * 0.06 * perioTension)
+    Math.min(1.0, baseMask.upperArch + avgBrowDrv * 0.15 * effMaskLinkScale - procerusNow * 0.05 * perioTension * blinkMaskTaper)
   );
   _browLinkedEyeMaskScratch.upperPeakX = baseMask.upperPeakX;
   _browLinkedEyeMaskScratch.lowerArch = Math.max(
     -0.25,
-    Math.min(1.0, baseMask.lowerArch - Math.max(0, browFurrowNow) * 0.07 * eyeMuscleLinkScale - Math.min(0.45, eyeLowerLidDrv * 0.42))
+    Math.min(1.0, baseMask.lowerArch - Math.max(0, browFurrowNow) * 0.06 * effMaskLinkScale - Math.min(0.45, eyeLowerLidDrv * 0.42))
   );
   _browLinkedEyeMaskScratch.lowerPeakX = baseMask.lowerPeakX;
-  _browLinkedEyeMaskScratch.tiltDeg = baseMask.tiltDeg + (tailDrv - innerDrv) * 8.5 * eyeMuscleLinkScale;
-  _browLinkedEyeMaskScratch.innerLift = baseMask.innerLift + (innerDrv * 0.14 - browFurrowNow * 0.09 - procerusNow * 0.08) * eyeMuscleLinkScale;
-  _browLinkedEyeMaskScratch.outerLift = baseMask.outerLift + tailDrv * 0.12 * eyeMuscleLinkScale + eyeOuterSquintLift;
+  _browLinkedEyeMaskScratch.tiltDeg = baseMask.tiltDeg + (tailDrv - innerDrv) * 7.5 * effMaskLinkScale;
+  _browLinkedEyeMaskScratch.innerLift = baseMask.innerLift + (innerDrv * 0.12 - browFurrowNow * 0.08 - procerusNow * 0.06) * effMaskLinkScale;
+  _browLinkedEyeMaskScratch.outerLift = baseMask.outerLift + tailDrv * 0.10 * effMaskLinkScale + eyeOuterSquintLift;
   _browLinkedEyeMaskScratch.feather = baseMask.feather;
 
   _browLinkedEyeCfgScratch.eyelidClosure = cfg.eyelidClosure;

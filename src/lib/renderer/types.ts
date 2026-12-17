@@ -499,12 +499,16 @@ export interface CachedHeadRigidHull {
   qEyeSpan: number;
   qMouthW: number;
   qPerspSin: number;
+  polyHash: number;
   leftInner: Float32Array;
   leftOuter: Float32Array;
   rightInner: Float32Array;
   rightOuter: Float32Array;
+  jawBottomY: Float32Array;
+  crownTopY: Float32Array;
   maxLeftOuter: number;
   maxRightOuter: number;
+  maxNeckBotY: number;
 }
 
 /**

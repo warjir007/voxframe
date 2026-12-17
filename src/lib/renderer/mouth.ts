@@ -1983,7 +1983,9 @@ export function drawTongueLocal(
   if (visRaw < 0.04) return;
 
   const smooth01 = (edge0: number, edge1: number, x: number) => {
-    const t = Math.max(0, Math.min(1, (x - edge0) / Math.max(1e-5, edge1 - edge0)));
+    const span = edge1 - edge0;
+    if (Math.abs(span) < 1e-5) return x >= edge1 ? 1 : 0;
+    const t = Math.max(0, Math.min(1, (x - edge0) / span));
     return t * t * (3 - 2 * t);
   };
 
@@ -2613,23 +2615,48 @@ export function drawTongueLocal(
   ctx.save();
   ctx.clip();
 
+  const yawInteriorShift = Math.abs(yawDeg) >= 1 ? sinYaw * bodyW * 0.14 : 0;
+
   if (tongueStyle !== 'anime-flat') {
     // 3D lateral lingual-margin occlusion defining soft rounded muscle borders inside buccal dark vault
     const sideShadow = ctx.createRadialGradient(
+      bodyMidX * 0.5 + yawInteriorShift * 0.55,
+      (dorsalVisibleTopY + dorsalVisibleBotY) * 0.48,
+      Math.max(1, bodyW * 0.16),
       bodyMidX * 0.5,
       (dorsalVisibleTopY + dorsalVisibleBotY) * 0.50,
-      Math.max(1, bodyW * 0.17),
-      bodyMidX * 0.5,
-      (dorsalVisibleTopY + dorsalVisibleBotY) * 0.50,
-      Math.max(2, uniHalfW * 1.08)
+      Math.max(2, uniHalfW * 1.06)
     );
     sideShadow.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    sideShadow.addColorStop(0.68, `rgba(42, 8, 13, ${0.18 * vis})`);
-    sideShadow.addColorStop(1, `rgba(18, 3, 6, ${0.48 * vis})`);
+    sideShadow.addColorStop(0.64, `rgba(42, 8, 13, ${0.19 * vis})`);
+    sideShadow.addColorStop(1, `rgba(14, 2, 5, ${0.56 * vis})`);
     ctx.fillStyle = sideShadow;
     ctx.fillRect(-uniHalfW * 1.15, dorsalVisibleTopY - 4, uniHalfW * 2.3, dorsalVisibleBotY - dorsalVisibleTopY + 10);
 
+    // Subtle translucent subsurface scattering warmth through anterior-lateral lingual mucosa
+    if (!isTipRaised && openness > 0.16) {
+      const sssCenterY = dorsalVisibleTopY + (dorsalVisibleBotY - dorsalVisibleTopY) * 0.72;
+      const sssR = Math.max(2, uniHalfW * 0.78);
+      const sssGrad = ctx.createRadialGradient(
+        tipMidX * 0.7 + yawInteriorShift * 0.35,
+        sssCenterY,
+        Math.max(0.5, sssR * 0.08),
+        tipMidX * 0.7,
+        sssCenterY,
+        sssR
+      );
+      const sssAlpha = Math.min(0.24, (0.14 + effProt * 0.08) * retractShade * vis);
+      sssGrad.addColorStop(
+        0,
+        `rgba(${Math.min(255, rTip + 24)}, ${Math.min(212, Math.round(gTip * 0.94 + 8))}, ${Math.min(206, Math.round(bTip * 0.84))}, ${sssAlpha.toFixed(3)})`
+      );
+      sssGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = sssGrad;
+      ctx.fillRect(-uniHalfW * 1.1, dorsalVisibleTopY, uniHalfW * 2.2, dorsalVisibleBotY - dorsalVisibleTopY + 4);
+    }
+
     // Dynamic U-shaped longitudinal trough / dorsolateral muscle bolster shading across spatial slope
+    const troughCenterX = bodyMidX + yawInteriorShift * 0.48;
     const troughFactor = Math.max(
       oTongueFlatten * 0.90,
       finalArch * 0.86,
@@ -2637,84 +2664,124 @@ export function drawTongueLocal(
       bladeReach * 0.42
     );
     if (troughFactor > 0.10 && upReach < 0.42) {
-      const troughGrad = ctx.createLinearGradient(-bodyW * 0.34 + bodyMidX, 0, bodyW * 0.34 + bodyMidX, 0);
+      const troughGrad = ctx.createLinearGradient(-bodyW * 0.34 + troughCenterX, 0, bodyW * 0.34 + troughCenterX, 0);
       troughGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-      troughGrad.addColorStop(0.26, `rgba(${tHighRgb[0]}, ${tHighRgb[1]}, ${tHighRgb[2]}, ${0.08 * troughFactor * tc.sheenIntensity * vis})`);
+      troughGrad.addColorStop(0.26, `rgba(${tHighRgb[0]}, ${tHighRgb[1]}, ${tHighRgb[2]}, ${0.09 * troughFactor * tc.sheenIntensity * vis})`);
       troughGrad.addColorStop(0.5, `rgba(${tSulcusRgb[0]}, ${tSulcusRgb[1]}, ${tSulcusRgb[2]}, ${0.28 * troughFactor * Math.max(0.45, tc.sulcusDepth) * vis})`);
       troughGrad.addColorStop(0.74, `rgba(${tHighRgb[0]}, ${tHighRgb[1]}, ${tHighRgb[2]}, ${0.08 * troughFactor * tc.sheenIntensity * vis})`);
       troughGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = troughGrad;
-      ctx.fillRect(-bodyW * 0.36 + bodyMidX, dorsalVisibleTopY, bodyW * 0.72, dorsalVisibleBotY - dorsalVisibleTopY + 2);
+      ctx.fillRect(-bodyW * 0.36 + troughCenterX, dorsalVisibleTopY, bodyW * 0.72, dorsalVisibleBotY - dorsalVisibleTopY + 2);
     }
 
-    // Anatomical dorsal fungiform/filiform micro-papillae scatter across anterior 2/3 dorsum (zero allocation)
+    // Organic zero-allocation velvety filiform & scattered fungiform mucosal micro-texture across anterior 2/3 dorsum
     if (
       (tongueStyle === 'anatomical' || tongueStyle === 'cute-round') &&
       !isTipRaised &&
-      cavityH > 7.0 &&
-      openness > 0.18
+      cavityH > 6.8 &&
+      openness > 0.16
     ) {
       const pSpanY = Math.max(2.0, dorsalVisibleBotY - bodyTopY - 2.0);
-      const pStartY = bodyTopY + pSpanY * 0.22;
-      const dotR = Math.max(0.42, Math.min(0.95, mouthSpan * 0.0068));
-      const papAlpha = (tongueStyle === 'anatomical' ? 0.16 : 0.10) * vis * retractShade;
-      for (let row = 0; row < 3; row++) {
-        const py = pStartY + (row + 0.3) * (pSpanY * 0.22);
-        const halfCols = row === 1 ? 3 : 2;
-        for (let c = -halfCols; c <= halfCols; c++) {
-          if (c === 0) continue;
-          const jitter = ((row * 7 + c * 3) % 5) * 0.025;
-          const px = bodyMidX + (c + jitter) * bodyW * 0.115;
-          ctx.fillStyle =
-            (row + Math.abs(c)) % 2 === 0
-              ? `rgba(${tSulcusRgb[0]}, ${tSulcusRgb[1]}, ${tSulcusRgb[2]}, ${papAlpha * 0.85})`
-              : `rgba(${tHighRgb[0]}, ${tHighRgb[1]}, ${tHighRgb[2]}, ${papAlpha * 0.65})`;
-          ctx.beginPath();
-          ctx.arc(px, py, dotR, 0, Math.PI * 2);
-          ctx.fill();
-        }
+      const pStartY = bodyTopY + pSpanY * 0.18;
+      const baseDotR = Math.max(0.32, Math.min(0.82, mouthSpan * 0.0056));
+      const papAlpha = (tongueStyle === 'anatomical' ? 0.13 : 0.085) * vis * retractShade;
+      const sampleCount = tongueStyle === 'anatomical' ? 24 : 14;
+      for (let i = 0; i < sampleCount; i++) {
+        // Deterministic integer hash mix (zero heap allocations)
+        const h1 = (((i + 1) * 2654435761) >>> 0) / 4294967296;
+        const h2 = (((i * 7 + 3) * 2246822519) >>> 0) / 4294967296;
+        const h3 = (((i * 13 + 11) * 3266489917) >>> 0) / 4294967296;
+        // Concentrate lightly along lateral cushions & anterior 2/3, avoiding exact deep midline sulcus
+        const rawU = h1 * 2 - 1;
+        const sideSignU = rawU >= 0 ? 1 : -1;
+        const uMag = 0.09 + Math.abs(rawU) * 0.66;
+        const vFrac = Math.pow(h2, 0.85);
+        const taperW = bodyW * (0.44 - vFrac * 0.11);
+        const px = troughCenterX * (1 - vFrac * 0.35) + tipMidX * (vFrac * 0.35) + sideSignU * uMag * taperW;
+        const py = pStartY + vFrac * pSpanY * 0.72;
+        const dotR = baseDotR * (0.52 + 0.68 * h3);
+        const isFungiform = h3 > 0.56;
+        ctx.fillStyle = isFungiform
+          ? `rgba(${Math.min(255, tHighRgb[0] + 8)}, ${Math.min(242, tHighRgb[1])}, ${Math.min(242, tHighRgb[2])}, ${(papAlpha * (0.55 + 0.45 * h3)).toFixed(3)})`
+          : `rgba(${tSulcusRgb[0]}, ${tSulcusRgb[1]}, ${tSulcusRgb[2]}, ${(papAlpha * (0.55 + 0.55 * (1 - h3))).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(px, py, dotR, dotR * (0.72 + 0.35 * h1), (h1 - 0.5) * 0.6, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
   }
 
-  // Soft palatal / upper-dental ambient occlusion over upper dorsum
-  const palateShadowH = Math.max(2.6, Math.min(8.0, cavityH * (tongueStyle === 'anime-flat' ? 0.16 : 0.25)));
-  const palateOcclusion = ctx.createLinearGradient(0, dorsalVisibleTopY - 0.5, 0, dorsalVisibleTopY + palateShadowH);
-  palateOcclusion.addColorStop(0, `rgba(14, 2, 5, ${(0.46 + closedTeethFactor * 0.22) * vis})`);
-  palateOcclusion.addColorStop(1, 'rgba(14, 2, 5, 0)');
-  ctx.fillStyle = palateOcclusion;
-  ctx.fillRect(-uniHalfW * 1.15, dorsalVisibleTopY - 1, uniHalfW * 2.3, palateShadowH + 1);
+  // Curved upper-dental / palatal horseshoe ambient occlusion over upper dorsum & lateral buccal margins
+  if (tongueStyle === 'anime-flat') {
+    const palateShadowH = Math.max(2.4, Math.min(7.0, cavityH * 0.16));
+    const palateOcclusion = ctx.createLinearGradient(0, dorsalVisibleTopY - 0.5, 0, dorsalVisibleTopY + palateShadowH);
+    palateOcclusion.addColorStop(0, `rgba(14, 2, 5, ${(0.44 + closedTeethFactor * 0.22) * vis})`);
+    palateOcclusion.addColorStop(1, 'rgba(14, 2, 5, 0)');
+    ctx.fillStyle = palateOcclusion;
+    ctx.fillRect(-uniHalfW * 1.15, dorsalVisibleTopY - 1, uniHalfW * 2.3, palateShadowH + 1);
+  } else {
+    const palateShadowH = Math.max(3.0, Math.min(9.5, cavityH * 0.29));
+    const archTopY = dorsalVisibleTopY + palateShadowH * 0.28;
+    const archDepth = palateShadowH * 0.85;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(-uniHalfW * 1.18, dorsalVisibleTopY - 2);
+    ctx.lineTo(uniHalfW * 1.18, dorsalVisibleTopY - 2);
+    ctx.lineTo(uniHalfW * 1.18, archTopY + archDepth * 0.95);
+    ctx.quadraticCurveTo(bodyMidX * 0.45, archTopY - archDepth * 0.15, -uniHalfW * 1.18, archTopY + archDepth * 0.95);
+    ctx.closePath();
+    const archGrad = ctx.createLinearGradient(0, dorsalVisibleTopY - 1, 0, dorsalVisibleTopY + palateShadowH + 1.5);
+    archGrad.addColorStop(0, `rgba(12, 2, 4, ${(0.54 + closedTeethFactor * 0.22) * vis})`);
+    archGrad.addColorStop(0.65, `rgba(16, 3, 6, ${(0.22 + closedTeethFactor * 0.12) * vis})`);
+    archGrad.addColorStop(1, 'rgba(16, 3, 6, 0)');
+    ctx.fillStyle = archGrad;
+    ctx.fill();
+    ctx.restore();
+  }
 
   // Lower-incisor lingual contact ambient shadow when tongue rests behind lower dental arch
   if (mouthStyle === 'lips' && !isTipRaised && dorsalVisibleBotY > lowerTeethCrownY - 1.0) {
     const lingH = Math.max(2.0, Math.min(5.5, bottomY - lowerTeethCrownY + 2.5));
     const lingShadow = ctx.createLinearGradient(0, dorsalVisibleBotY - lingH, 0, dorsalVisibleBotY + 1.0);
     lingShadow.addColorStop(0, 'rgba(20, 4, 8, 0)');
-    lingShadow.addColorStop(1, `rgba(22, 4, 8, ${0.36 * vis})`);
+    lingShadow.addColorStop(1, `rgba(22, 4, 8, ${0.38 * vis})`);
     ctx.fillStyle = lingShadow;
     ctx.fillRect(-uniHalfW * 1.12, dorsalVisibleBotY - lingH, uniHalfW * 2.24, lingH + 1.5);
   }
 
-  // Median Lingual Sulcus (舌中沟) + Curvature-Tracking Dorsolateral Salivary Sheen Ribbons
+  // Median Lingual Sulcus (舌中沟) + Curvature-Tracking Dorsolateral Salivary Sheen & Specular Glints
   if (curlDrive < 0.45 && mouthStyle !== 'beak') {
     const sulcusAlpha =
-      (tongueStyle === 'anime-flat' ? 0.20 : 0.34) * tc.sulcusDepth * (1 - curlDrive * 1.6) * vis;
+      (tongueStyle === 'anime-flat' ? 0.20 : 0.32) * tc.sulcusDepth * (1 - curlDrive * 1.6) * vis;
+    const sulcusStartX = bodyMidX + yawInteriorShift * 0.55;
     if (sulcusAlpha > 0.01) {
       const sTopY = bodyTopY + cavityH * 0.05;
       const sBotY = isTipRaised
         ? Math.min(bottomY - 0.8, bodyBaseY - 1.2)
-        : Math.min(bottomY - 0.6, tipApexY - 1.5);
+        : Math.min(bottomY - 0.6, tipApexY - 1.7);
       if (sBotY > sTopY + 1.5) {
+        const sulcusCtrlX = sulcusStartX * 0.68 + tipMidX * 0.32;
+        const sulcusEndX = tipMidX * 0.78 + yawInteriorShift * 0.18;
+        if (tongueStyle !== 'anime-flat') {
+          // Soft concave trough ambient shadow beneath central sulcus
+          ctx.strokeStyle = `rgba(${tSulcusRgb[0]}, ${tSulcusRgb[1]}, ${tSulcusRgb[2]}, ${(sulcusAlpha * 0.38).toFixed(3)})`;
+          ctx.lineWidth = Math.max(1.8, mouthSpan * 0.036 * Math.min(1.4, 0.75 + tc.sulcusDepth * 0.25));
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(sulcusStartX, sTopY);
+          ctx.quadraticCurveTo(sulcusCtrlX, (sTopY + sBotY) * 0.5, sulcusEndX, sBotY);
+          ctx.stroke();
+        }
         const sulcusGrad = ctx.createLinearGradient(0, sTopY, 0, sBotY);
         sulcusGrad.addColorStop(0, `rgba(${tSulcusRgb[0]}, ${tSulcusRgb[1]}, ${tSulcusRgb[2]}, ${Math.min(0.85, sulcusAlpha * 0.72)})`);
         sulcusGrad.addColorStop(0.45, `rgba(${tSulcusRgb[0]}, ${tSulcusRgb[1]}, ${tSulcusRgb[2]}, ${Math.min(0.88, sulcusAlpha)})`);
-        sulcusGrad.addColorStop(1, `rgba(${tSulcusRgb[0]}, ${tSulcusRgb[1]}, ${tSulcusRgb[2]}, ${Math.min(0.85, sulcusAlpha * 0.25)})`);
+        sulcusGrad.addColorStop(1, `rgba(${tSulcusRgb[0]}, ${tSulcusRgb[1]}, ${tSulcusRgb[2]}, ${Math.min(0.85, sulcusAlpha * 0.16)})`);
         ctx.strokeStyle = sulcusGrad;
-        ctx.lineWidth = Math.max(0.95, mouthSpan * 0.014 * Math.min(1.4, 0.75 + tc.sulcusDepth * 0.25));
+        ctx.lineWidth = Math.max(0.85, mouthSpan * 0.012 * Math.min(1.4, 0.75 + tc.sulcusDepth * 0.25));
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(bodyMidX, sTopY);
-        ctx.quadraticCurveTo(bodyMidX * 0.7 + tipMidX * 0.3, (sTopY + sBotY) * 0.5, tipMidX * 0.75, sBotY);
+        ctx.moveTo(sulcusStartX, sTopY);
+        ctx.quadraticCurveTo(sulcusCtrlX, (sTopY + sBotY) * 0.5, sulcusEndX, sBotY);
         ctx.stroke();
       }
     }
@@ -2730,44 +2797,82 @@ export function drawTongueLocal(
       const ribbonY1 = isTipRaised
         ? Math.min(bodyBaseY - 1.0, ribbonY0 + Math.max(2.0, cavityH * 0.16))
         : Math.max(ribbonY0 + 1.8, tipApexY - Math.max(1.4, cavityH * 0.07));
-      const rxOff = bodyW * (tongueStyle === 'cute-round' ? 0.16 : 0.18);
+      const rxOff = bodyW * (tongueStyle === 'cute-round' ? 0.16 : 0.19);
+      const sheenCenter = bodyMidX + yawInteriorShift * 0.42;
       if (tongueStyle === 'anime-flat' || tongueStyle === 'cute-round') {
         ctx.fillStyle = `rgba(${tHighRgb[0]}, ${tHighRgb[1]}, ${tHighRgb[2]}, ${Math.min(0.75, sheenAlpha)})`;
         ctx.beginPath();
-        ctx.ellipse(-rxOff * 0.8 + bodyMidX, ribbonY0 + 1.2, Math.max(1.0, bodyW * 0.14), Math.max(0.8, cavityH * 0.045), -0.16, 0, Math.PI * 2);
-        ctx.ellipse(rxOff * 0.8 + bodyMidX, ribbonY0 + 1.2, Math.max(1.0, bodyW * 0.14), Math.max(0.8, cavityH * 0.045), 0.16, 0, Math.PI * 2);
+        ctx.ellipse(-rxOff * 0.8 + sheenCenter, ribbonY0 + 1.2, Math.max(1.0, bodyW * 0.14), Math.max(0.8, cavityH * 0.045), -0.16, 0, Math.PI * 2);
+        ctx.ellipse(rxOff * 0.8 + sheenCenter, ribbonY0 + 1.2, Math.max(1.0, bodyW * 0.14), Math.max(0.8, cavityH * 0.045), 0.16, 0, Math.PI * 2);
         ctx.fill();
       } else {
-        ctx.strokeStyle = `rgba(${tHighRgb[0]}, ${tHighRgb[1]}, ${tHighRgb[2]}, ${Math.min(0.55, sheenAlpha * 1.15)})`;
-        ctx.lineWidth = Math.max(1.0, bodyW * 0.065);
+        // Broken asymmetrical wet salivary highlight patches (key light upper-left + soft right bounce + wet micro-glints)
+        const midSheenY = (ribbonY0 + ribbonY1) * 0.5;
         ctx.lineCap = 'round';
+        ctx.strokeStyle = `rgba(${tHighRgb[0]}, ${tHighRgb[1]}, ${tHighRgb[2]}, ${Math.min(0.46, sheenAlpha * 1.12).toFixed(3)})`;
+        ctx.lineWidth = Math.max(1.1, bodyW * 0.072);
         ctx.beginPath();
-        ctx.moveTo(-rxOff + bodyMidX, ribbonY0);
-        ctx.quadraticCurveTo(-rxOff * 0.92 + bodyMidX * 0.6, (ribbonY0 + ribbonY1) * 0.5, -tipWidth * 0.18 + tipMidX, ribbonY1);
-        ctx.moveTo(rxOff + bodyMidX, ribbonY0);
-        ctx.quadraticCurveTo(rxOff * 0.92 + bodyMidX * 0.6, (ribbonY0 + ribbonY1) * 0.5, tipWidth * 0.18 + tipMidX, ribbonY1);
+        ctx.moveTo(-rxOff * 0.96 + sheenCenter, ribbonY0 + 0.4);
+        ctx.quadraticCurveTo(-rxOff * 0.88 + sheenCenter * 0.65, midSheenY, -tipWidth * 0.18 + tipMidX, ribbonY1 - 0.5);
         ctx.stroke();
+
+        ctx.strokeStyle = `rgba(${tHighRgb[0]}, ${tHighRgb[1]}, ${tHighRgb[2]}, ${Math.min(0.36, sheenAlpha * 0.82).toFixed(3)})`;
+        ctx.lineWidth = Math.max(0.9, bodyW * 0.052);
+        ctx.beginPath();
+        ctx.moveTo(rxOff * 0.92 + sheenCenter, ribbonY0 + 0.9);
+        ctx.quadraticCurveTo(rxOff * 0.84 + sheenCenter * 0.65, midSheenY * 0.52 + ribbonY1 * 0.48, tipWidth * 0.16 + tipMidX, ribbonY1 - 0.9);
+        ctx.stroke();
+
+        // Crisp localized wet mucosal micro-glints catching overhead key light
+        if (cavityH > 6.5) {
+          const glintAlpha = Math.min(0.48, sheenAlpha * 1.65);
+          ctx.fillStyle = `rgba(255, 245, 246, ${glintAlpha.toFixed(3)})`;
+          ctx.beginPath();
+          ctx.ellipse(
+            -rxOff * 0.72 + sheenCenter + rawNoiseX * 0.25,
+            ribbonY0 + (ribbonY1 - ribbonY0) * 0.42,
+            Math.max(0.65, bodyW * 0.048),
+            Math.max(0.45, cavityH * 0.024),
+            -0.38,
+            0,
+            Math.PI * 2
+          );
+          ctx.ellipse(
+            rxOff * 0.65 + sheenCenter + rawNoiseX * 0.18,
+            ribbonY0 + (ribbonY1 - ribbonY0) * 0.58,
+            Math.max(0.55, bodyW * 0.036),
+            Math.max(0.4, cavityH * 0.019),
+            0.34,
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+        }
       }
     }
   }
 
-  // Feline / beast rough papillae stipple texture across dorsum when cat-rough style is selected
-  if (tongueStyle === 'cat-rough' && cavityH > 6.5 && openness > 0.15) {
-    ctx.fillStyle = `rgba(${tSulcusRgb[0]}, ${tSulcusRgb[1]}, ${tSulcusRgb[2]}, ${0.34 * vis})`;
-    const pStartY = bodyTopY + cavityH * 0.14;
-    const pSpanY = Math.max(2, dorsalVisibleBotY - pStartY - 1.5);
-    const dotR = Math.max(0.55, Math.min(1.15, mouthSpan * 0.008));
-    for (let row = 0; row < 3; row++) {
-      const py = pStartY + (row + 0.35) * (pSpanY / 3.4);
-      const halfCols = row === 0 ? 1 : 2;
-      for (let c = -halfCols; c <= halfCols; c++) {
-        if (c === 0) continue;
-        const px = bodyMidX + c * bodyW * 0.14;
-        ctx.beginPath();
-        ctx.arc(px, py, dotR, 0, Math.PI * 2);
-        ctx.fill();
-      }
+  // Feline / beast staggered directional filiform spines across dorsum when cat-rough style is selected
+  if (tongueStyle === 'cat-rough' && cavityH > 6.0 && openness > 0.15) {
+    ctx.strokeStyle = `rgba(${tSulcusRgb[0]}, ${tSulcusRgb[1]}, ${tSulcusRgb[2]}, ${(0.30 * vis).toFixed(3)})`;
+    ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(0.65, Math.min(1.25, mouthSpan * 0.0085));
+    const pStartY = bodyTopY + cavityH * 0.15;
+    const pSpanY = Math.max(2, dorsalVisibleBotY - pStartY - 1.6);
+    const spineH = Math.max(0.9, Math.min(2.1, cavityH * 0.055));
+    const catCenter = bodyMidX + yawInteriorShift * 0.4;
+    ctx.beginPath();
+    for (let i = 0; i < 20; i++) {
+      const h1 = (((i + 5) * 2654435761) >>> 0) / 4294967296;
+      const h2 = (((i * 11 + 2) * 2246822519) >>> 0) / 4294967296;
+      const uNorm = (h1 * 2 - 1) * 0.72;
+      const vNorm = h2 * 0.78;
+      const px = catCenter + uNorm * bodyW * 0.40;
+      const py = pStartY + vNorm * pSpanY;
+      ctx.moveTo(px - uNorm * 0.35, py);
+      ctx.lineTo(px, py - spineH);
     }
+    ctx.stroke();
   }
 
   // Soft blade overhang occlusion & resting tip highlight when in unified posture
@@ -2782,7 +2887,7 @@ export function drawTongueLocal(
     }
 
     const tipSheenAlpha =
-      ((tongueStyle === 'cute-round' || tongueStyle === 'anime-flat' || tongueStyle === 'heart' ? 0.22 : 0.13) +
+      ((tongueStyle === 'cute-round' || tongueStyle === 'anime-flat' || tongueStyle === 'heart' ? 0.22 : 0.14) +
         effProt * 0.06) *
       tc.sheenIntensity *
       retractShade *
@@ -2791,22 +2896,36 @@ export function drawTongueLocal(
       ctx.fillStyle = `rgba(${tHighRgb[0]}, ${tHighRgb[1]}, ${tHighRgb[2]}, ${Math.min(0.75, tipSheenAlpha)})`;
       ctx.beginPath();
       ctx.ellipse(
-        -tipWidth * 0.04 + tipMidX,
+        -tipWidth * 0.06 + tipMidX + yawInteriorShift * 0.22,
         tipApexY - Math.max(1.1, cavityH * 0.05),
-        Math.max(1.0, tipWidth * (tongueStyle === 'cute-round' ? 0.24 : 0.19)),
-        Math.max(0.75, Math.min(2.0, cavityH * 0.046)),
-        -0.06,
+        Math.max(1.0, tipWidth * (tongueStyle === 'cute-round' ? 0.24 : 0.18)),
+        Math.max(0.75, Math.min(2.0, cavityH * 0.042)),
+        -0.08,
         0,
         Math.PI * 2
       );
       ctx.fill();
+      if (tongueStyle !== 'anime-flat' && tongueStyle !== 'cute-round' && cavityH > 6.5) {
+        ctx.fillStyle = `rgba(255, 246, 247, ${Math.min(0.45, tipSheenAlpha * 1.9).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(
+          -tipWidth * 0.10 + tipMidX + yawInteriorShift * 0.22,
+          tipApexY - Math.max(1.2, cavityH * 0.052),
+          Math.max(0.55, tipWidth * 0.07),
+          Math.max(0.38, cavityH * 0.017),
+          -0.12,
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+      }
     }
 
-    // Soft peripheral muscular edge definition
+    // Soft peripheral muscular edge definition (bold outline for anime-flat, gentle ambient rim for realistic)
     ctx.strokeStyle = `rgba(${tSulcusRgb[0]}, ${tSulcusRgb[1]}, ${tSulcusRgb[2]}, ${
-      (tongueStyle === 'anime-flat' ? 0.56 : 0.26) * vis
+      ((tongueStyle === 'anime-flat' ? 0.56 : 0.13) * vis).toFixed(3)
     })`;
-    ctx.lineWidth = tongueStyle === 'anime-flat' ? 1.1 : 0.85;
+    ctx.lineWidth = tongueStyle === 'anime-flat' ? 1.1 : 0.72;
     ctx.stroke();
   }
 
@@ -2856,10 +2975,15 @@ export function drawTongueLocal(
     } else {
       const tipGrad = ctx.createLinearGradient(0, tipApexY, 0, Math.max(tipApexY + 1, tipRearY) + 1);
       tipGrad.addColorStop(0, `rgba(${rTip}, ${gTip}, ${bTip}, ${0.98 * vis})`);
-      tipGrad.addColorStop(0.55, `rgba(${rBody}, ${gBody}, ${bBody}, ${0.97 * vis})`);
+      tipGrad.addColorStop(0.54, `rgba(${rBody}, ${gBody}, ${bBody}, ${0.94 * vis})`);
+      tipGrad.addColorStop(
+        0.84,
+        `rgba(${Math.round(rBody * 0.82)}, ${Math.round(gBody * 0.70)}, ${Math.round(bBody * 0.75)}, ${0.58 * vis})`
+      );
+      // Fade cleanly to 0 at posterior merge boundary so Part 3 blends seamlessly into Part 2 dorsum
       tipGrad.addColorStop(
         1,
-        `rgba(${Math.round(rBody * 0.78)}, ${Math.round(gBody * 0.66)}, ${Math.round(bBody * 0.72)}, ${0.92 * vis})`
+        `rgba(${Math.round(rBody * 0.80)}, ${Math.round(gBody * 0.68)}, ${Math.round(bBody * 0.73)}, 0)`
       );
       ctx.fillStyle = tipGrad;
     }
@@ -2873,14 +2997,25 @@ export function drawTongueLocal(
       const underH = Math.max(2.2, Math.min(cavityH * 0.32, (underCenterY - tipApexY) * (0.52 + 0.22 * thicknessWeight)));
       const underMidY = tipApexY + underH * 0.80;
 
-      // Sublingual ventral concave shadow
-      ctx.fillStyle = `rgba(74, 20, 32, ${0.52 * curlAlpha})`;
+      // Sublingual ventral concave shadow with feathered radial falloff
+      const ventGrad = ctx.createRadialGradient(
+        tipMidX * 0.6 + yawInteriorShift * 0.25,
+        underMidY,
+        Math.max(0.4, tipWidth * 0.08),
+        tipMidX * 0.6,
+        underMidY,
+        Math.max(1.4, tipWidth * 0.42)
+      );
+      ventGrad.addColorStop(0, `rgba(70, 18, 30, ${(0.56 * curlAlpha).toFixed(3)})`);
+      ventGrad.addColorStop(0.68, `rgba(88, 26, 38, ${(0.34 * curlAlpha).toFixed(3)})`);
+      ventGrad.addColorStop(1, 'rgba(88, 26, 38, 0)');
+      ctx.fillStyle = ventGrad;
       ctx.beginPath();
       ctx.ellipse(
         tipMidX * 0.6,
         underMidY,
-        Math.max(1.2, tipWidth * 0.36),
-        Math.max(1.0, underH * 0.62),
+        Math.max(1.2, tipWidth * 0.40),
+        Math.max(1.0, underH * 0.68),
         0,
         0,
         Math.PI * 2
@@ -2941,7 +3076,7 @@ export function drawTongueLocal(
     }
 
     const tipSheenAlpha =
-      ((tongueStyle === 'cute-round' || tongueStyle === 'anime-flat' || tongueStyle === 'heart' ? 0.22 : 0.13) +
+      ((tongueStyle === 'cute-round' || tongueStyle === 'anime-flat' || tongueStyle === 'heart' ? 0.22 : 0.14) +
         effectiveLift * 0.06 +
         effProt * 0.05) *
       tc.sheenIntensity *
@@ -2951,24 +3086,69 @@ export function drawTongueLocal(
       ctx.fillStyle = `rgba(${tHighRgb[0]}, ${tHighRgb[1]}, ${tHighRgb[2]}, ${Math.min(0.75, tipSheenAlpha)})`;
       ctx.beginPath();
       ctx.ellipse(
-        -tipWidth * 0.04 + tipMidX,
+        -tipWidth * 0.05 + tipMidX + yawInteriorShift * 0.20,
         tipApexY + Math.max(1.3, cavityH * 0.075),
-        Math.max(1.0, tipWidth * (tongueStyle === 'cute-round' ? 0.25 : 0.2)),
-        Math.max(0.75, Math.min(2.1, cavityH * 0.048)),
-        -0.06,
+        Math.max(1.0, tipWidth * (tongueStyle === 'cute-round' ? 0.25 : 0.18)),
+        Math.max(0.75, Math.min(2.1, cavityH * 0.044)),
+        -0.08,
         0,
         Math.PI * 2
       );
       ctx.fill();
+      if (tongueStyle !== 'anime-flat' && tongueStyle !== 'cute-round' && cavityH > 6.5) {
+        ctx.fillStyle = `rgba(255, 246, 247, ${Math.min(0.46, tipSheenAlpha * 1.9).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(
+          -tipWidth * 0.10 + tipMidX + yawInteriorShift * 0.20,
+          tipApexY + Math.max(1.1, cavityH * 0.068),
+          Math.max(0.55, tipWidth * 0.072),
+          Math.max(0.38, cavityH * 0.018),
+          -0.12,
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+      }
     }
 
+    ctx.restore();
+
+    // Open perimeter rim stroke (never stroke across tipRearY so raised tip blends seamlessly into dorsum)
     ctx.strokeStyle = `rgba(${tSulcusRgb[0]}, ${tSulcusRgb[1]}, ${tSulcusRgb[2]}, ${
-      (tongueStyle === 'anime-flat' ? 0.56 : 0.28) * vis
+      ((tongueStyle === 'anime-flat' ? 0.56 : 0.16) * vis).toFixed(3)
     })`;
-    ctx.lineWidth = tongueStyle === 'anime-flat' ? 1.1 : 0.85;
+    ctx.lineWidth = tongueStyle === 'anime-flat' ? 1.1 : 0.78;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    if (effFork > 0.04) {
+      const forkCleftY = tipApexY + Math.max(1.0, (tipRearY - tipApexY) * Math.min(0.68, 0.18 + effFork * 0.48));
+      const prongX = tipWidth * (0.26 - sharp * 0.06);
+      ctx.moveTo(-tipWidth * 0.48, tipRearY);
+      ctx.quadraticCurveTo(-tipWidth * (0.40 - sharp * 0.08) + tipMidX, tipApexY + 1.0, tipMidX - prongX, tipApexY - 0.5);
+      ctx.quadraticCurveTo(tipMidX - prongX * 0.35, forkCleftY, tipMidX, forkCleftY);
+      ctx.quadraticCurveTo(tipMidX + prongX * 0.35, forkCleftY, tipMidX + prongX, tipApexY - 0.5);
+      ctx.quadraticCurveTo(tipWidth * (0.40 - sharp * 0.08) + tipMidX, tipApexY + 1.0, tipWidth * 0.48, tipRearY);
+    } else {
+      ctx.moveTo(-tipWidth * 0.52, tipRearY);
+      ctx.bezierCurveTo(
+        -tipWidth * (0.5 - sharp * 0.12),
+        tipApexY + (tipRearY - tipApexY) * (0.18 + sharp * 0.22),
+        -tipWidth * tipShoulderFactor + tipMidX,
+        tipApexY,
+        tipMidX,
+        tipApexY - sharp * 0.8
+      );
+      ctx.bezierCurveTo(
+        tipWidth * tipShoulderFactor + tipMidX,
+        tipApexY,
+        tipWidth * (0.5 - sharp * 0.12),
+        tipApexY + (tipRearY - tipApexY) * (0.18 + sharp * 0.22),
+        tipWidth * 0.52,
+        tipRearY
+      );
+    }
     ctx.stroke();
 
-    ctx.restore();
     ctx.restore();
   }
   ctx.restore();
@@ -2995,6 +3175,8 @@ export const _natHidV = new Float32Array(NUM_NAT_SAMPLES);
 export const _natCurUpV = new Float32Array(NUM_NAT_SAMPLES);
 
 export const _natCurLoV = new Float32Array(NUM_NAT_SAMPLES);
+
+export const _natCurHidV = new Float32Array(NUM_NAT_SAMPLES);
 
 export const _natChordX = new Float32Array(NUM_NAT_SAMPLES);
 

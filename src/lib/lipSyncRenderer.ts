@@ -15,7 +15,7 @@
 import { BrowSpriteCacheEntry, EyeSpriteCacheEntry, LocalPt, RenderFrameParams, SideArmPart } from './renderer/types';
 import { BROW_SEGMENTS, BROW_SPLINE_MAX_CTRL, EYE_CONTOUR_HALF_SAMPLES, NUM_NAT_SAMPLES, evalCatmullRomChainZeroAlloc, evalCubicBezierPointTangent, evalPchipN, sampleBellLut, sampleBilinearInto, sampleCrispBicubicInto, smoothstep, sortCtrlPointsByU, toPx } from './renderer/math';
 import { _browDrawX, _browDrawY, _browLinkedEyeCfgScratch, _browLinkedEyeMaskScratch, _browSortDy, _browSortProj, _browSortX, _browSortY, _browSplineDispY, _browSplineDummyX, _browSplineOrigY, _browTargetX, _browTargetY, _eyeBaseLoX, _eyeBaseLoY, _eyeBaseUpX, _eyeBaseUpY, _eyeCtrlLoProj, _eyeCtrlLoX, _eyeCtrlLoY, _eyeCtrlUpProj, _eyeCtrlUpX, _eyeCtrlUpY, _irisContourMetricsScratch, _lashPtScratch, _leftEyeAnchorScratch, _leftEyeGeomScratch, _meshBrowLeft, _meshBrowRight, _renderOcularScratch, _rightEyeAnchorScratch, _rightEyeGeomScratch, drawStylizedEyebrow, ensureBrowRoiBuffers, ensureEyePerioBuffers, ensureGlabellaRoiBuffers, evalEyeContourPointTangent, fillIrisContourMetricsZeroAlloc, foreheadWrinkleCache, getCachedIrisPalette, getGlassesProtectMask, glabellaCache, leftBrowSpriteCache, leftEyeSpriteCache, rightBrowSpriteCache, rightEyeSpriteCache, sampleIrisTone, traceCachedEyeAperturePath } from './renderer/eye';
-import { BROW_LUT_SEGMENTS, CHEEK_GRID_NX, CHEEK_GRID_NY, CHEEK_GRID_STRIDE, CHEEK_VERTS, LIP_LUT_N, LUT_COS_BELL, LUT_JAW_ARCH, LUT_SIN_BELL, _meshMouthLive, _natChordX, _natChordY, _natCtrlX, _natCtrlY, _natCurLoV, _natCurUpV, _natHidChordU, _natHidV, _natLoChordU, _natLoV, _natRgbScratch, _natRgbScratch2, _natTmpV, _natUpChordU, _natUpV, _rgbScratch, cheekVertDispU, cheekVertDispV, cheekVertShade, dedupeSortedLipPts, drawLowerTeethLocal, drawTongueLocal, drawUpperTeethLocal, lutChinDropW, lutLowerArch, lutRestBot, lutRestChinV, lutRestInnerBot, lutRestInnerTop, lutRestThickBot, lutRestThickTop, lutRestTop, lutUpperArch, parseCachedCssRgb, resampleNatCurveByU, sampleLipLut, stepCheekSoftTissueInto, stepMouthTemporalPredictor } from './renderer/mouth';
+import { BROW_LUT_SEGMENTS, CHEEK_GRID_NX, CHEEK_GRID_NY, CHEEK_GRID_STRIDE, CHEEK_VERTS, LIP_LUT_N, LUT_COS_BELL, LUT_JAW_ARCH, LUT_SIN_BELL, _meshMouthLive, _natChordX, _natChordY, _natCtrlX, _natCtrlY, _natCurHidV, _natCurLoV, _natCurUpV, _natHidChordU, _natHidV, _natLoChordU, _natLoV, _natRgbScratch, _natRgbScratch2, _natTmpV, _natUpChordU, _natUpV, _rgbScratch, cheekVertDispU, cheekVertDispV, cheekVertShade, dedupeSortedLipPts, drawLowerTeethLocal, drawTongueLocal, drawUpperTeethLocal, lutChinDropW, lutLowerArch, lutRestBot, lutRestChinV, lutRestInnerBot, lutRestInnerTop, lutRestThickBot, lutRestThickTop, lutRestTop, lutUpperArch, parseCachedCssRgb, resampleNatCurveByU, sampleLipLut, stepCheekSoftTissueInto, stepMouthTemporalPredictor } from './renderer/mouth';
 import { applyBodyMotionWarp, applyHeadPoseWarp, applyThroatMicroWarp, getReusableRoiBuffers } from './renderer/warp';
 import { getSubjectCutoutData } from './renderer/portrait';
 import { _natStartV, drawBrowDeformMeshOverlay, drawEyeDeformMeshOverlay, drawHeadPoseLatticeOverlay, drawMouthJawCheekDeformMesh, renderAvatarVfx, renderLiveBodySkeletonOverlay } from './renderer/vfx';
@@ -416,6 +416,7 @@ export function renderLipSyncFrame({
   const hasCustomBrow =
     browCfg.style !== 'original' ||
     browCfg.overlayMode !== 'warp' ||
+    Boolean(browCfg.speechProsodyMotion) !== Boolean(DEFAULT_EYEBROW_CONFIG.speechProsodyMotion) ||
     Boolean(browCfg.subBrowMuscleDeform) ||
     Boolean(browCfg.foreheadWrinkles) ||
     Math.abs(browCfg.verticalOffset) > 0.005 ||
@@ -454,6 +455,7 @@ export function renderLipSyncFrame({
             eyebrowRaise: effEyebrowRaise,
             browLidCoupling: suppressMotion ? 0 : browLidCoupling,
             browSensitivity: suppressMotion ? 0 : browCfg.deformationSensitivity,
+            speechProsodyMotion: suppressMotion ? false : Boolean(browCfg.speechProsodyMotion),
             emotionIntensity: effEmotionIntensity,
             eyeMotionConfig: getEyeMotionConfigFast(landmarks),
           },
@@ -1482,6 +1484,90 @@ export function renderLipSyncFrame({
   );
 
   if (hasHeadPose && sourcePixels) {
+    const faceFull = cg.fullLm;
+    const facePolyXY = R.headFacePolyXY;
+    const facePolyAng = R.headFacePolyAng;
+    const normToPxX = width / 1000;
+    const normToPxY = height / 1000;
+    let facePolyCount = 0;
+
+    const pushFacePt = (pt: Point2D | undefined) => {
+      if (!pt || facePolyCount >= 64) return;
+      facePolyXY[facePolyCount * 2] = pt.x * normToPxX;
+      facePolyXY[facePolyCount * 2 + 1] = pt.y * normToPxY;
+      facePolyCount++;
+    };
+    pushFacePt(faceFull.faceTop);
+    pushFacePt(faceFull.faceTempleRight);
+    pushFacePt(faceFull.faceCheekRight);
+    pushFacePt(faceFull.chinJawRight);
+    pushFacePt(faceFull.chinRight);
+    pushFacePt(faceFull.chinBottom);
+    pushFacePt(faceFull.chinLeft);
+    pushFacePt(faceFull.chinJawLeft);
+    pushFacePt(faceFull.faceCheekLeft);
+    pushFacePt(faceFull.faceTempleLeft);
+    const faceExArr = landmarks.faceExtra;
+    if (faceExArr && faceExArr.length > 0) {
+      for (let i = 0; i < faceExArr.length && facePolyCount < 64; i++) {
+        pushFacePt(faceExArr[i]);
+      }
+    }
+    if (facePolyCount >= 3) {
+      let cxPoly = 0;
+      let cyPoly = 0;
+      for (let i = 0; i < facePolyCount; i++) {
+        cxPoly += facePolyXY[i * 2];
+        cyPoly += facePolyXY[i * 2 + 1];
+      }
+      cxPoly /= facePolyCount;
+      cyPoly /= facePolyCount;
+      for (let i = 0; i < facePolyCount; i++) {
+        facePolyAng[i] = Math.atan2(facePolyXY[i * 2 + 1] - cyPoly, facePolyXY[i * 2] - cxPoly);
+      }
+      for (let i = 1; i < facePolyCount; i++) {
+        const keyA = facePolyAng[i];
+        const keyX = facePolyXY[i * 2];
+        const keyY = facePolyXY[i * 2 + 1];
+        let j = i - 1;
+        while (j >= 0 && facePolyAng[j] > keyA) {
+          facePolyAng[j + 1] = facePolyAng[j];
+          facePolyXY[(j + 1) * 2] = facePolyXY[j * 2];
+          facePolyXY[(j + 1) * 2 + 1] = facePolyXY[j * 2 + 1];
+          j--;
+        }
+        facePolyAng[j + 1] = keyA;
+        facePolyXY[(j + 1) * 2] = keyX;
+        facePolyXY[(j + 1) * 2 + 1] = keyY;
+      }
+    }
+
+    const faceContourActiveFlag = Boolean(faceFull.faceContourActive);
+    const faceRigidMarginPx = (faceFull.faceRigidMargin ?? 8) * Math.min(normToPxX, normToPxY);
+    const faceFeatherScale = faceFull.faceFeatherScale ?? 1.0;
+
+    const hairContourActiveFlag = Boolean(faceFull.hairContourActive);
+    let hairPolyCount = 0;
+    const hairPolyXY = R.headHairPolyXY;
+    if (hairContourActiveFlag) {
+      const pushHairPt = (pt: Point2D | undefined) => {
+        if (!pt || hairPolyCount >= 32) return;
+        hairPolyXY[hairPolyCount * 2] = pt.x * normToPxX;
+        hairPolyXY[hairPolyCount * 2 + 1] = pt.y * normToPxY;
+        hairPolyCount++;
+      };
+      pushHairPt(faceFull.hairTipLeft);
+      pushHairPt(faceFull.hairLeft);
+      pushHairPt(faceFull.hairTop);
+      pushHairPt(faceFull.hairRight);
+      pushHairPt(faceFull.hairTipRight);
+      if (faceFull.hairExtra && faceFull.hairExtra.length > 0) {
+        for (let i = 0; i < faceFull.hairExtra.length && hairPolyCount < 32; i++) {
+          pushHairPt(faceFull.hairExtra[i]);
+        }
+      }
+    }
+
     if (isMiniature) {
       const cornerR = Math.max(16, Math.round(36 * effScale));
       ctx.save();
@@ -1509,7 +1595,15 @@ export function renderLipSyncFrame({
       headRot,
       perspHeadSin,
       headYawC,
-      headPitchC
+      headPitchC,
+      facePolyXY,
+      facePolyCount,
+      faceContourActiveFlag,
+      faceRigidMarginPx,
+      faceFeatherScale,
+      hairPolyXY,
+      hairPolyCount,
+      hairContourActiveFlag
     );
     if (showMeshDeformOverlay) {
       drawHeadPoseLatticeOverlay(ctx, width, height, 12);
@@ -2010,7 +2104,7 @@ export function renderLipSyncFrame({
           const tongueFloorY = botEdgeCenter + 1.6;
           cavCtx.restore();
 
-          // Layer 2: Independent Tongue Layer (口腔内部 -> 舌头 -> 牙齿 -> 嘴唇)
+          // Layer 2: Independent Tongue Layer (口腔内部 -> 舌头 -> 牙齿 -> 嘴唇; TH伸舌时下牙置于舌后)
           tongueCtx.clearRect(0, 0, cavSubW, cavSubH);
           tongueCtx.save();
           tongueCtx.translate(localOriginX + cavAnchorShiftU * cosT - cavSubX, localOriginY + cavAnchorShiftU * sinT - cavSubY);
@@ -2037,30 +2131,63 @@ export function renderLipSyncFrame({
           );
           tongueCtx.restore();
 
+          const isInterdentalLayer =
+            tongueProtrusion > 0.20 &&
+            effectiveOpenness >= 0.05 &&
+            (mouthStyle !== 'lips' || lowerTeethCrownY - upperTeethEdgeY > 1.0);
+
+          if (isInterdentalLayer) {
+            cavCtx.save();
+            cavCtx.translate(localOriginX + cavAnchorShiftU * cosT - cavSubX, localOriginY + cavAnchorShiftU * sinT - cavSubY);
+            cavCtx.rotate(theta);
+            drawLowerTeethLocal(
+              cavCtx,
+              lowerTeethBottomY,
+              mouthWidth,
+              cavH,
+              effectiveOpenness,
+              roundness,
+              mouthStyle,
+              lumScale,
+              teethBalance,
+              teethGap,
+              timeSec,
+              dentalConfig,
+              dentalHash,
+              teethSpreadScale,
+              Math.min(0.95, puckerTeethHide + labioTuck * 0.85),
+              perspTeethYaw,
+              perspTeethPitch
+            );
+            cavCtx.restore();
+          }
+
           // Layer 3: Independent Teeth Layer (upper teeth track upper lip; lower teeth track lower lip + mandible)
           teethCtx.clearRect(0, 0, cavSubW, cavSubH);
           teethCtx.save();
           teethCtx.translate(localOriginX + cavAnchorShiftU * cosT - cavSubX, localOriginY + cavAnchorShiftU * sinT - cavSubY);
           teethCtx.rotate(theta);
-          drawLowerTeethLocal(
-            teethCtx,
-            lowerTeethBottomY,
-            mouthWidth,
-            cavH,
-            effectiveOpenness,
-            roundness,
-            mouthStyle,
-            lumScale,
-            teethBalance,
-            teethGap,
-            timeSec,
-            dentalConfig,
-            dentalHash,
-            teethSpreadScale,
-            Math.min(0.95, puckerTeethHide + labioTuck * 0.85),
-            perspTeethYaw,
-            perspTeethPitch
-          );
+          if (!isInterdentalLayer) {
+            drawLowerTeethLocal(
+              teethCtx,
+              lowerTeethBottomY,
+              mouthWidth,
+              cavH,
+              effectiveOpenness,
+              roundness,
+              mouthStyle,
+              lumScale,
+              teethBalance,
+              teethGap,
+              timeSec,
+              dentalConfig,
+              dentalHash,
+              teethSpreadScale,
+              Math.min(0.95, puckerTeethHide + labioTuck * 0.85),
+              perspTeethYaw,
+              perspTeethPitch
+            );
+          }
           drawUpperTeethLocal(
             teethCtx,
             upperTeethAnchorY,
@@ -2080,7 +2207,7 @@ export function renderLipSyncFrame({
           );
           teethCtx.restore();
 
-          // Fixed Z-order composite: 口腔内部 (cavCtx) -> 舌头 (tongueCanvas) -> 牙齿 (teethCanvas)
+          // Z-order composite: 口腔内部 (cavCtx [+ 下牙 when TH]) -> 舌头 (tongueCanvas) -> 上牙/牙齿 (teethCanvas)
           cavCtx.drawImage(tongueCanvas, 0, 0);
           cavCtx.drawImage(teethCanvas, 0, 0);
 
@@ -3317,6 +3444,11 @@ export function renderLipSyncFrame({
           const srcX = mouthCenterX + finalSrcU * cosT - finalSrcV * sinT;
           const srcY = mouthCenterY + finalSrcU * sinT + finalSrcV * cosT;
 
+          const submentalAlphaScale =
+            hasHeadPose && submentalDist > 2
+              ? Math.max(0, 1 - smoothstep(2, Math.max(8, submentalTaperSpan * 0.72), submentalDist))
+              : 1;
+
           // Crisp 16-tap Catmull-Rom strictly on the high-contrast lip border; fast bilinear on smooth cheek/jaw skin
           if (hx <= 1.04 && v >= topEdge - lipRimBandPx && v <= botEdge + lipRimBandPx) {
             sampleCrispBicubicInto(
@@ -3334,7 +3466,7 @@ export function renderLipSyncFrame({
             out[idx] = _rgbScratch[0] * shade;
             out[idx + 1] = _rgbScratch[1] * shade;
             out[idx + 2] = _rgbScratch[2] * shade;
-            out[idx + 3] = sourcePixels[lipAIdx];
+            out[idx + 3] = Math.round(sourcePixels[lipAIdx] * submentalAlphaScale);
           } else {
             const sx = srcX < 0 ? 0 : srcX > srcClampMaxX ? srcClampMaxX : srcX;
             const sy = srcY < 0 ? 0 : srcY > srcClampMaxY ? srcClampMaxY : srcY;
@@ -3375,7 +3507,7 @@ export function renderLipSyncFrame({
                   sourcePixels[bi01 + 2] * bw01 +
                   sourcePixels[bi11 + 2] * bw11) *
                 shade;
-              out[idx + 3] = 255;
+              out[idx + 3] = Math.round(255 * submentalAlphaScale);
             } else {
               const wba00 = ba00 * bw00;
               const wba10 = ba10 * bw10;
@@ -3407,7 +3539,7 @@ export function renderLipSyncFrame({
                     sourcePixels[bi01 + 2] * wba01 +
                     sourcePixels[bi11 + 2] * wba11) *
                   scaleShade;
-                out[idx + 3] = Math.round(srcA);
+                out[idx + 3] = Math.round(srcA * submentalAlphaScale);
               }
             }
           }
@@ -3479,11 +3611,27 @@ export function renderLipSyncFrame({
     const effectiveClosureL = computeBrowEyeClosure(leftCfgBrow, ocBrow.blinkLeft, ocBrow.squint ?? 0);
     const effectiveClosureR = computeBrowEyeClosure(rightCfgBrow, ocBrow.blinkRight, ocBrow.squint ?? 0);
 
+    // Sustained brow follow-down for resting eye closure and intentional squints only;
+    // transient reflexive blink excursions do not yank or plunge the eyebrow muscles during emotions!
+    const restClosureL = Math.max(
+      -0.20,
+      Math.min(
+        0.35,
+        leftCfgBrow.eyelidClosure + (ocBrow.emotionClosure ?? 0) * 0.35 + (ocBrow.squint ?? 0) * 0.15
+      )
+    );
+    const restClosureR = Math.max(
+      -0.20,
+      Math.min(
+        0.35,
+        rightCfgBrow.eyelidClosure + (ocBrow.emotionClosure ?? 0) * 0.35 + (ocBrow.squint ?? 0) * 0.15
+      )
+    );
     const closureDropL =
-      (effectiveClosureL >= 0 ? effectiveClosureL * 0.48 : effectiveClosureL * 0.22) *
+      (restClosureL >= 0 ? restClosureL * 0.16 : restClosureL * 0.08) *
       browCfg.closureCoupling;
     const closureDropR =
-      (effectiveClosureR >= 0 ? effectiveClosureR * 0.48 : effectiveClosureR * 0.22) *
+      (restClosureR >= 0 ? restClosureR * 0.16 : restClosureR * 0.08) *
       browCfg.closureCoupling;
 
     const subBrowMuscleDeform = Boolean(browCfg.subBrowMuscleDeform);
@@ -3564,8 +3712,11 @@ export function renderLipSyncFrame({
 
         const hiddenLidTopY = (hiddenLidTopNorm.y / 1000) * size;
         const nativeGuardAnchorY = isNativeLid
-          ? Math.min(eyeTopPx.y - Math.max(4, eyeRadiusPx * 0.24), hiddenLidTopY - 2)
-          : eyeTopPx.y - Math.max(2.5, eyeRadiusPx * 0.16);
+          ? Math.min(
+              eyeTopPx.y - Math.max(4.5, eyeRadiusPx * 0.28),
+              hiddenLidTopY - Math.max(3.5, eyeRadiusPx * 0.14)
+            )
+          : eyeTopPx.y - Math.max(3.5, eyeRadiusPx * 0.20);
         const browClearance = Math.max(2, nativeGuardAnchorY - browMaxY);
         const effClosureDrop = isNativeLid
           ? closureDrop * Math.min(1, Math.max(0.18, browClearance / Math.max(10, eyeRadiusPx * 0.45)))
@@ -3602,26 +3753,26 @@ export function renderLipSyncFrame({
         const padX = Math.max(14, browSpan * 0.48);
         const upReach = Math.max(26, browSpan * 0.95);
         const baseTightHalfH = Math.max(
-          3,
-          Math.min(eyeRadiusPx * 0.25, browCfg.thickness * eyeRadiusPx * 0.19)
+          3.5,
+          Math.min(eyeRadiusPx * 0.28, browCfg.thickness * eyeRadiusPx * 0.20)
         );
         const tightBrowHalfH = isNativeLid
-          ? Math.min(baseTightHalfH, Math.max(2.5, browClearance * 0.55))
+          ? Math.min(baseTightHalfH, Math.max(3, browClearance * 0.65))
           : baseTightHalfH;
         const lidGuardY = nativeGuardAnchorY;
         const rawDownY = Math.max(browMaxY + 14, eyeTopPx.y + eyeRadiusPx * 0.16);
         const rawSafeFloorY = Math.min(eyeCenterPx.y - eyeRadiusPx * 0.14, rawDownY);
         const safeFloorY = isNativeLid
-          ? Math.max(browMaxY + 3, Math.min(rawSafeFloorY, eyeTopPx.y - 2, hiddenLidTopY))
+          ? Math.max(browMaxY + 3, Math.min(rawSafeFloorY, eyeTopPx.y - 2.5, hiddenLidTopY - 1.5))
           : rawSafeFloorY;
 
         const clampBrowShiftY = (origY: number, rawDy: number): number => {
           const maxUp = -upReach * 0.52;
-          const colGuard = Math.max(origY + 1.5, lidGuardY);
-          const maxDown = subBrowMuscleDeform
-            ? Math.max(isNativeLid ? 1.5 : 4, safeFloorY - origY - 2)
-            : Math.max(0, colGuard - origY - 2);
-          return Math.max(maxUp, Math.min(maxDown, rawDy));
+          const colGuard = Math.max(origY + 2.5, lidGuardY);
+          const availDown = subBrowMuscleDeform
+            ? Math.max(isNativeLid ? 1.5 : 4, safeFloorY - origY - 2.5)
+            : Math.max(0, (colGuard - origY) * 0.64);
+          return Math.max(maxUp, Math.min(availDown, rawDy));
         };
         const effDInnerY = clampBrowShiftY(bInY, dInnerY);
         const effDPeakY = clampBrowShiftY(bPkY, dPeakY);
@@ -3952,14 +4103,15 @@ export function renderLipSyncFrame({
                 }
                 if (wX <= 0.005) continue;
 
-                const colGuardY = Math.max(ridgeY + 2, lidGuardY);
-                const targetRidgeY = Math.min(colGuardY - 1.5, ridgeY + dispY);
+                const colGuardY = Math.max(ridgeY + 2.5, lidGuardY);
+                const targetRidgeY = Math.min(colGuardY - 2.0, ridgeY + dispY);
                 const effDispY = targetRidgeY - ridgeY;
+                const upLiftSpread = effDispY < 0 ? Math.max(tightBrowHalfH * 1.45, Math.min(eyeRadiusPx * 0.32, Math.abs(effDispY) * 1.15)) : tightBrowHalfH;
                 const lowerFloorY = subBrowMuscleDeform
                   ? Math.max(targetRidgeY + 4, safeFloorY)
                   : Math.max(
-                      targetRidgeY + 2,
-                      Math.min(colGuardY, Math.max(ridgeY, targetRidgeY) + tightBrowHalfH)
+                      targetRidgeY + 2.5,
+                      Math.min(colGuardY, Math.max(ridgeY, targetRidgeY) + upLiftSpread)
                     );
 
                 let wY: number;
@@ -3970,13 +4122,24 @@ export function renderLipSyncFrame({
                   wY = sampleBellLut(LUT_COS_BELL, upDist * invUpReach);
                   syRaw = gy - effDispY * wY;
                 } else {
-                  const downSpan = Math.max(2, lowerFloorY - targetRidgeY);
+                  const downSpan = Math.max(2.5, lowerFloorY - targetRidgeY);
                   const dNorm = (gy - targetRidgeY) / downSpan;
                   if (dNorm >= 1) continue;
                   wY = sampleBellLut(LUT_COS_BELL, dNorm);
-                  // Monotonically map [targetRidgeY, lowerFloorY] -> [ridgeY, lowerFloorY] so upward brow moves never pull upper-eyelid pixels into the sub-brow gap
                   const srcDownSpan = Math.max(0.5, lowerFloorY - ridgeY);
-                  syRaw = ridgeY + srcDownSpan * dNorm;
+                  if (effDispY < 0 && downSpan >= 1.72 * -effDispY) {
+                    // C1 continuous cosine-bell transition when lifting the brow cleanly
+                    syRaw = gy - effDispY * wY;
+                  } else {
+                    // Monotonic C1 Hermite transition matching upper slope near targetRidgeY to prevent horizontal tear seams
+                    const ratio = srcDownSpan / downSpan;
+                    const m0 = Math.max(0.45, Math.min(1.65, 1.0 / Math.max(0.52, ratio)));
+                    const m1 = Math.max(0.45, Math.min(1.35, 1.0 / Math.max(0.74, ratio)));
+                    const t2 = dNorm * dNorm;
+                    const t3 = t2 * dNorm;
+                    const hNorm = (t3 - 2 * t2 + dNorm) * m0 + (-2 * t3 + 3 * t2) + (t3 - t2) * m1;
+                    syRaw = ridgeY + srcDownSpan * hNorm;
+                  }
                   isSupraorbital = subBrowMuscleDeform ? 1 - dNorm * 0.35 : 0;
                 }
                 if (wY <= 0.005) continue;
@@ -4087,7 +4250,8 @@ export function renderLipSyncFrame({
                 out[idx] = rVal > 255 ? 255 : rVal;
                 out[idx + 1] = gVal > 255 ? 255 : gVal;
                 out[idx + 2] = bVal > 255 ? 255 : bVal;
-                out[idx + 3] = Math.round(255 * srcAlphaNorm * Math.min(1, w * 2.4));
+                const alphaRamp = w >= 0.48 ? 1 : smoothstep(0, 0.48, w);
+                out[idx + 3] = Math.round(255 * srcAlphaNorm * alphaRamp);
 
                 if (lx < pxMin) pxMin = lx;
                 if (lx > pxMax) pxMax = lx;
@@ -5252,12 +5416,19 @@ export function renderLipSyncFrame({
         _natCurUpV[s] = curUp;
         _natCurLoV[s] = curLo;
 
-        // Anchor vStart cleanly right at the upper lash edge vUp so original double eyelid & upper fold above vUp remain 100% untouched!
-        const rimFeather = Math.min(0.85 * sy, (vUp - vHid) * 0.04) * clNorm;
-        const vStart = vUp - rimFeather;
+        const uFrac = s / (NUM_NAT_SAMPLES - 1);
+        const cornerTaper = Math.min(1, Math.min(uFrac, 1 - uFrac) / 0.08);
+        const foldTravel = (curUp - vUp) * 0.35 * cornerTaper;
+        const curHid = vHid + foldTravel;
+        _natCurHidV[s] = curHid;
+
+        // Anchor vStart safely above original and moving crease so the fold unfolds downward seamlessly without overlapping brow warp
+        const rawSupraBand = Math.max(2.2 * sy, (vUp - vHid) * 0.34) * cornerTaper;
+        const supraBand = Math.min(rawSupraBand, chordLen * 0.085);
+        const vStart = vHid - supraBand * (0.28 + 0.72 * clNorm);
         _natStartV[s] = vStart;
 
-        const ptsToCheck = [vStart, curUp, curLo, vLo];
+        const ptsToCheck = [vStart, vHid, curHid, curUp, curLo, vLo];
         for (let j = 0; j < ptsToCheck.length; j++) {
           const px = chX + nx * ptsToCheck[j];
           const py = chY + ny * ptsToCheck[j];
@@ -5330,6 +5501,7 @@ export function renderLipSyncFrame({
           const tBin = binF - bin0;
 
           const vStart = _natStartV[bin0] * (1 - tBin) + _natStartV[bin1] * tBin;
+          const curHid = _natCurHidV[bin0] * (1 - tBin) + _natCurHidV[bin1] * tBin;
           const curUp = _natCurUpV[bin0] * (1 - tBin) + _natCurUpV[bin1] * tBin;
           const curLo = _natCurLoV[bin0] * (1 - tBin) + _natCurLoV[bin1] * tBin;
           const vHid = _natHidV[bin0] * (1 - tBin) + _natHidV[bin1] * tBin;
@@ -5345,81 +5517,75 @@ export function renderLipSyncFrame({
             const lidSpan = curUp - vStart;
             if (lidSpan <= 0.001) continue;
 
-            const vNorm = (v - vStart) / lidSpan;
-            const dFromEdge = curUp - v;
-            const rimPx = Math.min(lidSpan * 0.34, Math.max(1.6 * sy, bandH * 0.30));
-
-            if (dFromEdge <= rimPx) {
-              // 1:1 upper lash / eyelid rim translation — keeps eyelashes crisp without stretching
-              const donorV = vUp - dFromEdge;
-              sampleBilinearInto(
-                sourcePixels,
-                width,
-                height,
-                baseChX + nx * donorV,
-                baseChY + ny * donorV,
-                _natRgbScratch
-              );
+            let donorV: number;
+            if (v < curHid) {
+              // Zone A: Supraorbital eyelid skin unfolding down to moving crease curHid
+              const spanA = Math.max(0.001, curHid - vStart);
+              const tA = Math.max(0, Math.min(1, (v - vStart) / spanA));
+              donorV = vStart + tA * (vHid - vStart);
             } else {
-              const bodySpan = Math.max(0.5, lidSpan - rimPx);
-              const vSkinBot = vUp - rimPx;
-              const vSkinTop = Math.min(vSkinBot - 1.0 * sy, vHid + bandH * 0.24);
-              const skinSpan = Math.max(1.0 * sy, vSkinBot - vSkinTop);
+              // Zone B: Pretarsal eyelid skin unfolding from moving crease curHid down to lash edge curUp
+              const spanB = Math.max(0.001, curUp - curHid);
+              const dFromEdge = curUp - v;
+              const rimPx = Math.min(spanB * 0.32, Math.max(1.5 * sy, bandH * 0.28));
 
-              if (bodySpan <= skinSpan * 1.08) {
-                const dBody = dFromEdge - rimPx;
-                const donorV = Math.max(vSkinTop, vSkinBot - dBody);
-                sampleBilinearInto(
-                  sourcePixels,
-                  width,
-                  height,
-                  baseChX + nx * donorV,
-                  baseChY + ny * donorV,
-                  _natRgbScratch
-                );
+              if (dFromEdge <= rimPx) {
+                // 1:1 upper lash / eyelid rim translation — keeps eyelashes crisp without stretching
+                donorV = vUp - dFromEdge;
               } else {
-                // Tall round-eye closure: compress vertical excursion smoothly toward clean mid-pretarsal skin so any double-eyelid crease never smears 4x!
-                const tBody = Math.max(0, Math.min(1, (v - vStart) / bodySpan));
-                const midBell = Math.sin(tBody * Math.PI);
-                const stretchFrac = Math.min(1, (bodySpan / skinSpan - 1.08) / 1.4);
-                const vMid = (vSkinTop + vSkinBot) * 0.5;
-                const linV = vSkinTop + tBody * skinSpan;
-                const donorV = vMid + (linV - vMid) * (1 - 0.68 * stretchFrac * midBell);
-                sampleBilinearInto(
-                  sourcePixels,
-                  width,
-                  height,
-                  baseChX + nx * donorV,
-                  baseChY + ny * donorV,
-                  _natRgbScratch
-                );
-                const wClean = 0.45 * stretchFrac * midBell;
-                if (wClean > 0.02) {
-                  sampleBilinearInto(
-                    sourcePixels,
-                    width,
-                    height,
-                    baseChX + nx * vMid,
-                    baseChY + ny * vMid,
-                    _natRgbScratch2
-                  );
-                  const invW = 1 - wClean;
-                  _natRgbScratch[0] = _natRgbScratch[0] * invW + _natRgbScratch2[0] * wClean;
-                  _natRgbScratch[1] = _natRgbScratch[1] * invW + _natRgbScratch2[1] * wClean;
-                  _natRgbScratch[2] = _natRgbScratch[2] * invW + _natRgbScratch2[2] * wClean;
+                const remSpan = Math.max(0.5, spanB - rimPx);
+                const remDonor = Math.max(0.5, (vUp - rimPx) - vHid);
+                const uRem = Math.max(0, Math.min(1, (curUp - rimPx - v) / remSpan));
+                const linDonor = (vUp - rimPx) - uRem * remDonor;
+                if (remSpan > remDonor * 1.1) {
+                  const stretchFrac = Math.min(1, (remSpan / remDonor - 1.1) / 1.4);
+                  const midBell = Math.sin(uRem * Math.PI);
+                  const vMid = vHid + remDonor * 0.5;
+                  donorV = vMid + (linDonor - vMid) * (1 - 0.55 * stretchFrac * midBell);
+                } else {
+                  donorV = linDonor;
                 }
               }
             }
 
-            let shade = 1.0 - 0.06 * clNorm * (1.0 - Math.sin(vNorm * Math.PI));
-            if (vNorm > 0.85) {
-              const edgeT = (vNorm - 0.85) / 0.15;
-              shade *= 1.0 - edgeT * 0.20 * clNorm;
+            sampleBilinearInto(
+              sourcePixels,
+              width,
+              height,
+              baseChX + nx * donorV,
+              baseChY + ny * donorV,
+              _natRgbScratch
+            );
+
+            // 3D spherical eyeball curvature shading, moving crease depth & warm pretarsal subsurface tint
+            const uCentered = (uFrac - 0.5) * 2;
+            const uDome = Math.max(0, 1 - uCentered * uCentered);
+            const cornerSoft = Math.min(1, Math.min(uFrac, 1 - uFrac) / 0.14);
+            const vNorm = (v - vStart) / lidSpan;
+            const vArch = Math.sin(vNorm * Math.PI);
+            const domeLight = 0.055 * clNorm * uDome * vArch;
+            const canthusAO = 0.09 * clNorm * (1 - uDome);
+            const supraAO = 0.045 * clNorm * (1 - vNorm) * uDome;
+
+            // Subtle moving crease shadow along curHid
+            const creaseDist = Math.abs(v - curHid) / Math.max(1.4 * sy, bandH * 0.25);
+            const creaseAO = creaseDist < 1 ? 0.065 * clNorm * cornerSoft * (1 - creaseDist * creaseDist) : 0;
+
+            let shade = 1.0 + domeLight - canthusAO - supraAO - creaseAO;
+            if (v >= curHid) {
+              const bNorm = (v - curHid) / Math.max(0.001, curUp - curHid);
+              if (bNorm > 0.82) {
+                const edgeT = (bNorm - 0.82) / 0.18;
+                shade *= 1.0 - edgeT * edgeT * (0.14 + 0.12 * cornerSoft) * clNorm;
+              }
             }
+            const sssWarm = clNorm * uDome * vArch * 0.72;
 
             let alpha = 255;
-            if (v - vStart < 1.4) {
-              alpha = Math.round(255 * Math.max(0, (v - vStart) / 1.4));
+            const featherTop = Math.max(2.4 * sy, (vHid - vStart) * 0.68);
+            if (v - vStart < featherTop) {
+              const ft = Math.max(0, Math.min(1, (v - vStart) / featherTop));
+              alpha = Math.round(255 * ft * ft * (3 - 2 * ft));
             }
             if (uFrac < 0.04) {
               alpha = Math.round(alpha * (uFrac / 0.04));
@@ -5428,9 +5594,9 @@ export function renderLipSyncFrame({
             }
 
             const pIdx = (ly * roiW + lx) * 4;
-            nData[pIdx] = Math.min(255, Math.round(_natRgbScratch[0] * shade));
-            nData[pIdx + 1] = Math.min(255, Math.round(_natRgbScratch[1] * shade));
-            nData[pIdx + 2] = Math.min(255, Math.round(_natRgbScratch[2] * shade));
+            nData[pIdx] = Math.min(255, Math.max(0, Math.round(_natRgbScratch[0] * shade + 7.0 * sssWarm)));
+            nData[pIdx + 1] = Math.min(255, Math.max(0, Math.round(_natRgbScratch[1] * shade + 1.5 * sssWarm)));
+            nData[pIdx + 2] = Math.min(255, Math.max(0, Math.round(_natRgbScratch[2] * shade - 2.5 * sssWarm)));
             nData[pIdx + 3] = alpha;
             anyPixel = true;
           } else if (v > curUp && v >= curLo && v <= vLo) {
@@ -5464,7 +5630,11 @@ export function renderLipSyncFrame({
               baseChY + ny * donorLoV,
               _natRgbScratch
             );
-            const loRimShade = dLo < 1.8 ? 1.0 - (1 - dLo / 1.8) * 0.14 * clNorm : 1.0;
+            const uCenteredLo = (uFrac - 0.5) * 2;
+            const uDomeLo = Math.max(0, 1 - uCenteredLo * uCenteredLo);
+            const loRimShade =
+              (dLo < 2.2 ? 1.0 - (1 - dLo / 2.2) * 0.17 * clNorm : 1.0) *
+              (1.0 - 0.06 * clNorm * (1 - uDomeLo));
             let alpha = 255;
             if (vLo - v < 1.4) {
               alpha = Math.round(255 * Math.max(0, (vLo - v) / 1.4));
@@ -5480,6 +5650,24 @@ export function renderLipSyncFrame({
             nData[pIdx + 2] = Math.min(255, Math.round(_natRgbScratch[2] * loRimShade));
             nData[pIdx + 3] = alpha;
             anyPixel = true;
+          } else if (v > curUp && v < curLo && clNorm > 0.06 && clNorm < 0.96) {
+            // Dynamic descending upper-lid cast shadow onto exposed sclera & iris during mid-blink
+            const openGap = curLo - curUp;
+            const shadowReach = Math.min(openGap * 0.48, Math.max(2.6 * sy, (vLo - vUp) * 0.26));
+            const dv = v - curUp;
+            if (dv < shadowReach && shadowReach > 0.5) {
+              const decay = 1 - dv / shadowReach;
+              const uCorner = Math.min(1, Math.min(uFrac, 1 - uFrac) / 0.10);
+              const shadAlpha = Math.round(decay * decay * uCorner * Math.min(108, (44 + 78 * clNorm)));
+              if (shadAlpha > 1) {
+                const pIdx = (ly * roiW + lx) * 4;
+                nData[pIdx] = 22;
+                nData[pIdx + 1] = 14;
+                nData[pIdx + 2] = 18;
+                nData[pIdx + 3] = shadAlpha;
+                anyPixel = true;
+              }
+            }
           }
         }
       }
@@ -5545,69 +5733,6 @@ export function renderLipSyncFrame({
         ? Math.min(0.14, Math.max(0, oc.squint ?? 0) * 0.10 * perioTension)
         : 0;
 
-      const baseMask = cfg.mask;
-      _browLinkedEyeMaskScratch.widthScale = baseMask.widthScale;
-      _browLinkedEyeMaskScratch.heightScale = Math.max(
-        0.2,
-        Math.min(
-          1.5,
-          baseMask.heightScale * (1 + avgBrowDrv * 0.16 * eyeMuscleLinkScale - procerusNow * 0.05 * perioTension)
-        )
-      );
-      _browLinkedEyeMaskScratch.upperArch = Math.max(
-        -0.25,
-        Math.min(1.0, baseMask.upperArch + avgBrowDrv * 0.18 * eyeMuscleLinkScale - procerusNow * 0.06 * perioTension)
-      );
-      _browLinkedEyeMaskScratch.upperPeakX = Math.max(
-        -0.5,
-        Math.min(
-          0.5,
-          Math.round(
-            (baseMask.upperPeakX +
-              (procerusNow * 0.09 - Math.max(0, innerDrv - peakDrv) * 0.06) * Math.min(1.4, eyeMuscleLinkScale)) *
-              100
-          ) / 100
-        )
-      );
-      _browLinkedEyeMaskScratch.lowerArch = Math.max(
-        -0.25,
-        Math.min(
-          1.0,
-          baseMask.lowerArch -
-            Math.max(0, browFurrowNow) * 0.07 * eyeMuscleLinkScale -
-            Math.min(0.45, eyeLowerLidDrv * 0.42)
-        )
-      );
-      _browLinkedEyeMaskScratch.lowerPeakX = baseMask.lowerPeakX;
-      _browLinkedEyeMaskScratch.tiltDeg = Math.max(
-        -35,
-        Math.min(35, Math.round((baseMask.tiltDeg + (tailDrv - innerDrv) * 8.5 * eyeMuscleLinkScale) * 10) / 10)
-      );
-      _browLinkedEyeMaskScratch.innerLift = Math.max(
-        -0.45,
-        Math.min(
-          0.45,
-          baseMask.innerLift + (innerDrv * 0.14 - browFurrowNow * 0.09 - procerusNow * 0.08) * eyeMuscleLinkScale
-        )
-      );
-      _browLinkedEyeMaskScratch.outerLift = Math.max(
-        -0.45,
-        Math.min(0.45, baseMask.outerLift + tailDrv * 0.12 * eyeMuscleLinkScale + eyeOuterSquintLift)
-      );
-      _browLinkedEyeMaskScratch.feather = baseMask.feather;
-
-      _browLinkedEyeCfgScratch.eyelidClosure = cfg.eyelidClosure;
-      _browLinkedEyeCfgScratch.maxEyelidClosure = cfg.maxEyelidClosure;
-      _browLinkedEyeCfgScratch.pupilOffsetX = cfg.pupilOffsetX;
-      _browLinkedEyeCfgScratch.pupilOffsetY = cfg.pupilOffsetY;
-      _browLinkedEyeCfgScratch.maskPreset = cfg.maskPreset;
-      _browLinkedEyeCfgScratch.lashConfig = cfg.lashConfig;
-      _browLinkedEyeCfgScratch.eyeStyle = cfg.eyeStyle;
-      _browLinkedEyeCfgScratch.eyelidColor = cfg.eyelidColor;
-      _browLinkedEyeCfgScratch.eyelidShadow = cfg.eyelidShadow;
-      _browLinkedEyeCfgScratch.irisColor = cfg.irisColor;
-      _browLinkedEyeCfgScratch.perspectiveOcclusion = cfg.perspectiveOcclusion;
-
       const baseClosure = cfg.eyelidClosure;
       const maxClosure = cfg.maxEyelidClosure >= baseClosure ? cfg.maxEyelidClosure : baseClosure;
       const liveBlink = effIsLive ? eye.blink : 0;
@@ -5630,6 +5755,74 @@ export function renderLipSyncFrame({
                 restingWithEmotion + (maxClosure - restingWithEmotion) * liveBlink + qGazeLidDelta
               )
             );
+
+      // Taper brow-to-eyelid mask twist during active blinks so eyebrow emotions never warp or tear the closing eyelid
+      const blinkMaskTaper = 1 - smoothstep(0.12, 0.72, Math.max(0, effectiveClosure));
+      const effMaskLinkScale =
+        eyeMuscleLinkScale * (subBrowDeformActive ? 1.0 : 0.42) * blinkMaskTaper;
+
+      const baseMask = cfg.mask;
+      _browLinkedEyeMaskScratch.widthScale = baseMask.widthScale;
+      _browLinkedEyeMaskScratch.heightScale = Math.max(
+        0.2,
+        Math.min(
+          1.5,
+          baseMask.heightScale * (1 + avgBrowDrv * 0.14 * effMaskLinkScale - procerusNow * 0.04 * perioTension * blinkMaskTaper)
+        )
+      );
+      _browLinkedEyeMaskScratch.upperArch = Math.max(
+        -0.25,
+        Math.min(1.0, baseMask.upperArch + avgBrowDrv * 0.15 * effMaskLinkScale - procerusNow * 0.05 * perioTension * blinkMaskTaper)
+      );
+      _browLinkedEyeMaskScratch.upperPeakX = Math.max(
+        -0.5,
+        Math.min(
+          0.5,
+          Math.round(
+            (baseMask.upperPeakX +
+              (procerusNow * 0.08 - Math.max(0, innerDrv - peakDrv) * 0.05) * Math.min(1.2, effMaskLinkScale)) *
+              100
+          ) / 100
+        )
+      );
+      _browLinkedEyeMaskScratch.lowerArch = Math.max(
+        -0.25,
+        Math.min(
+          1.0,
+          baseMask.lowerArch -
+            Math.max(0, browFurrowNow) * 0.06 * effMaskLinkScale -
+            Math.min(0.45, eyeLowerLidDrv * 0.42)
+        )
+      );
+      _browLinkedEyeMaskScratch.lowerPeakX = baseMask.lowerPeakX;
+      _browLinkedEyeMaskScratch.tiltDeg = Math.max(
+        -35,
+        Math.min(35, Math.round((baseMask.tiltDeg + (tailDrv - innerDrv) * 7.5 * effMaskLinkScale) * 10) / 10)
+      );
+      _browLinkedEyeMaskScratch.innerLift = Math.max(
+        -0.45,
+        Math.min(
+          0.45,
+          baseMask.innerLift + (innerDrv * 0.12 - browFurrowNow * 0.08 - procerusNow * 0.06) * effMaskLinkScale
+        )
+      );
+      _browLinkedEyeMaskScratch.outerLift = Math.max(
+        -0.45,
+        Math.min(0.45, baseMask.outerLift + tailDrv * 0.10 * effMaskLinkScale + eyeOuterSquintLift)
+      );
+      _browLinkedEyeMaskScratch.feather = baseMask.feather;
+
+      _browLinkedEyeCfgScratch.eyelidClosure = cfg.eyelidClosure;
+      _browLinkedEyeCfgScratch.maxEyelidClosure = cfg.maxEyelidClosure;
+      _browLinkedEyeCfgScratch.pupilOffsetX = cfg.pupilOffsetX;
+      _browLinkedEyeCfgScratch.pupilOffsetY = cfg.pupilOffsetY;
+      _browLinkedEyeCfgScratch.maskPreset = cfg.maskPreset;
+      _browLinkedEyeCfgScratch.lashConfig = cfg.lashConfig;
+      _browLinkedEyeCfgScratch.eyeStyle = cfg.eyeStyle;
+      _browLinkedEyeCfgScratch.eyelidColor = cfg.eyelidColor;
+      _browLinkedEyeCfgScratch.eyelidShadow = cfg.eyelidShadow;
+      _browLinkedEyeCfgScratch.irisColor = cfg.irisColor;
+      _browLinkedEyeCfgScratch.perspectiveOcclusion = cfg.perspectiveOcclusion;
 
       const mask = _browLinkedEyeMaskScratch;
       const lash: EyelashConfig = cfg.lashConfig ?? DEFAULT_EYELASH_CONFIG;
@@ -5736,10 +5929,17 @@ export function renderLipSyncFrame({
           cCtx.translate(scx, scy);
           if (coverTiltRad !== 0) cCtx.rotate(coverTiltRad);
           cCtx.scale(coverRx, coverRy);
-          const coverGrad = cCtx.createRadialGradient(0, 0, 0.7, 0, 0, 1);
-          coverGrad.addColorStop(0, `rgb(${er}, ${eg}, ${eb})`);
-          coverGrad.addColorStop(0.76, `rgba(${er}, ${eg}, ${eb}, 0.96)`);
-          coverGrad.addColorStop(1, `rgba(${er}, ${eg}, ${eb}, 0)`);
+          const domeHiR = Math.min(255, er + 10);
+          const domeHiG = Math.min(255, eg + 6);
+          const domeHiB = Math.min(255, eb + 4);
+          const cornerR = Math.max(0, Math.round(er * 0.87));
+          const cornerG = Math.max(0, Math.round(eg * 0.84));
+          const cornerB = Math.max(0, Math.round(eb * 0.85));
+          const coverGrad = cCtx.createRadialGradient(0, -0.14, 0.08, 0, 0, 1);
+          coverGrad.addColorStop(0, `rgb(${domeHiR}, ${domeHiG}, ${domeHiB})`);
+          coverGrad.addColorStop(0.55, `rgb(${er}, ${eg}, ${eb})`);
+          coverGrad.addColorStop(0.82, `rgba(${cornerR}, ${cornerG}, ${cornerB}, 0.94)`);
+          coverGrad.addColorStop(1, `rgba(${cornerR}, ${cornerG}, ${cornerB}, 0)`);
           cCtx.fillStyle = coverGrad;
           cCtx.beginPath();
           cCtx.arc(0, 0, 1, 0, Math.PI * 2);
@@ -6306,14 +6506,69 @@ export function renderLipSyncFrame({
           }
 
           if (effectiveClosure > 0.03) {
-            const closeTintAlpha = Math.min(
-              0.88,
-              effectiveClosure * (hasCustomLidColor ? 0.62 : 0.36)
-            );
-            sCtx.fillStyle = `rgba(${er}, ${eg}, ${eb}, ${closeTintAlpha.toFixed(3)})`;
-            sCtx.fillRect(scx - scleraR, topShadY, scleraR * 2, botShadY - topShadY);
+            // Subtle curved lower-lid upward ambient dimming + upper lid depth tint (avoids flat tint box)
+            const curShadR = Math.round(er * 0.28 + 14);
+            const curShadG = Math.round(eg * 0.20 + 10);
+            const curShadB = Math.round(eb * 0.24 + 14);
+            const closeArcSpan = Math.max(4, (botShadY - topShadY) * (0.48 + effectiveClosure * 0.36));
+            const midBlinkShadow = sCtx.createLinearGradient(scx, topShadY, scx, topShadY + closeArcSpan);
+            midBlinkShadow.addColorStop(0, `rgba(${curShadR}, ${curShadG}, ${curShadB}, ${Math.min(0.62, effectiveClosure * 0.56).toFixed(3)})`);
+            midBlinkShadow.addColorStop(0.65, `rgba(${er}, ${eg}, ${eb}, ${Math.min(0.32, effectiveClosure * 0.26).toFixed(3)})`);
+            midBlinkShadow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            sCtx.fillStyle = midBlinkShadow;
+            sCtx.fillRect(scx - scleraR, topShadY, scleraR * 2, closeArcSpan);
           }
 
+          sCtx.restore();
+        }
+
+        // Subtle supratarsal eyelid crease fold above the descending upper lid during blinks / closure
+        if (effectiveClosure > 0.14 && !hasCustomLidColor) {
+          const creaseVis = Math.min(1, (effectiveClosure - 0.14) / 0.65);
+          const creaseAlpha = (0.14 + 0.18 * creaseVis) * Math.max(0.4, lidShadowMul);
+          const crR = Math.max(0, Math.round(er * 0.42));
+          const crG = Math.max(0, Math.round(eg * 0.34));
+          const crB = Math.max(0, Math.round(eb * 0.36));
+          const creaseLift = r * (0.16 + 0.10 * creaseVis);
+          sCtx.save();
+          sCtx.lineCap = 'round';
+          sCtx.lineJoin = 'round';
+          sCtx.strokeStyle = `rgba(${crR}, ${crG}, ${crB}, ${creaseAlpha.toFixed(3)})`;
+          sCtx.lineWidth = Math.max(0.8, r * 0.036);
+          sCtx.beginPath();
+          if (hasCustomContour && cache.contourUpperCount >= 4) {
+            const cStart = Math.max(1, Math.floor(cache.contourUpperCount * 0.12));
+            const cEnd = Math.min(cache.contourUpperCount - 2, Math.ceil(cache.contourUpperCount * 0.88));
+            sCtx.moveTo(cache.contourX[cStart], cache.contourY[cStart] - creaseLift * 0.45);
+            for (let i = cStart + 1; i <= cEnd; i++) {
+              const frac = (i - cStart) / Math.max(1, cEnd - cStart);
+              const arc = Math.sin(frac * Math.PI);
+              sCtx.lineTo(cache.contourX[i], cache.contourY[i] - creaseLift * (0.45 + 0.55 * arc));
+            }
+          } else {
+            const crInX = maskBez.inner.x + (maskBez.upperPeak.x - maskBez.inner.x) * 0.14;
+            const crInY = maskBez.inner.y + (maskBez.upperPeak.y - maskBez.inner.y) * 0.14 - creaseLift * 0.45;
+            const crOutX = maskBez.outer.x + (maskBez.upperPeak.x - maskBez.outer.x) * 0.14;
+            const crOutY = maskBez.outer.y + (maskBez.upperPeak.y - maskBez.outer.y) * 0.14 - creaseLift * 0.45;
+            sCtx.moveTo(crInX, crInY);
+            sCtx.bezierCurveTo(
+              maskBez.u1c1.x,
+              maskBez.u1c1.y - creaseLift * 0.85,
+              maskBez.u1c2.x,
+              maskBez.u1c2.y - creaseLift,
+              maskBez.upperPeak.x,
+              maskBez.upperPeak.y - creaseLift
+            );
+            sCtx.bezierCurveTo(
+              maskBez.u2c1.x,
+              maskBez.u2c1.y - creaseLift,
+              maskBez.u2c2.x,
+              maskBez.u2c2.y - creaseLift * 0.85,
+              crOutX,
+              crOutY
+            );
+          }
+          sCtx.stroke();
           sCtx.restore();
         }
 
@@ -6538,8 +6793,8 @@ export function renderLipSyncFrame({
             const nx0 = (sideSign * _lashPtScratch.ty) / tLen;
             const ny0 = (-sideSign * _lashPtScratch.tx) / tLen;
 
-            // Sweep lashes smoothly downward as eyelid closes during blinks
-            const sweepAngle = clClamp * 1.25 * sideSign;
+            // Sweep upper lashes gracefully outward and DOWNWARD (+y) onto cheek as eyelid closes
+            const sweepAngle = clClamp * 2.52 * sideSign;
             const cosSw = Math.cos(sweepAngle);
             const sinSw = Math.sin(sweepAngle);
             const nx = nx0 * cosSw - ny0 * sinSw;
@@ -6557,7 +6812,8 @@ export function renderLipSyncFrame({
               : isAnime
                 ? 1.05 + (i % 2) * 0.14
                 : 0.88 + 0.24 * Math.sin(i * 2.17);
-            const blinkForeshorten = 1 - clClamp * 0.22;
+            // Mid-blink lashes point toward viewer camera so they foreshorten cleanly before extending downward
+            const blinkForeshorten = 1 - Math.sin(clClamp * Math.PI) * 0.28 - clClamp * 0.14;
             const lenPx =
               r *
               0.34 *
@@ -6568,17 +6824,17 @@ export function renderLipSyncFrame({
               blinkForeshorten *
               (isLowerAccent ? 0.85 : 1.0);
 
-            const fanOut = sideSign * ((u - 0.36) * 0.48 + lash.outerFlare * 0.32 * u * u);
+            const fanOut = sideSign * ((u - 0.36) * 0.48 + lash.outerFlare * 0.32 * u * u) * (1 - clClamp * 0.35);
             const dirX = nx + txN * fanOut * sideSign;
             const dirY = ny + tyN * fanOut * sideSign;
             const dirLen = Math.hypot(dirX, dirY) || 1;
             const dux = dirX / dirLen;
             const duy = dirY / dirLen;
 
-            // Curl lifts tip toward upward/outward arc
-            const curlBend = (lash.curl - 0.25) * lenPx * (isDramatic ? 0.36 : 0.28) * (1 - clClamp * 0.65);
+            // Curl lifts tip toward upward/outward arc when open, flattening naturally when eye is shut
+            const curlBend = (lash.curl - 0.25) * lenPx * (isDramatic ? 0.36 : 0.28) * (1 - clClamp * 0.82);
             const midX = _lashPtScratch.x + dux * (lenPx * 0.52) - txN * sideSign * curlBend * 0.22;
-            const midY = _lashPtScratch.y + duy * (lenPx * 0.52) - Math.abs(curlBend) * 0.12;
+            const midY = _lashPtScratch.y + duy * (lenPx * 0.52) - Math.abs(curlBend) * 0.12 * (1 - clClamp);
             const tipX = _lashPtScratch.x + dux * lenPx + txN * sideSign * (lash.outerFlare * lenPx * 0.14);
             const tipY = _lashPtScratch.y + duy * lenPx - curlBend * 0.45 * (1 - clClamp);
 
@@ -6945,10 +7201,14 @@ export function renderLipSyncFrame({
             ctx.fillStyle = occGrad;
             ctx.fillRect(0, 0, targetSize, targetSize);
           }
-          // Live 3D corneal catchlight parallax & wet tear-film glisten
+          // Live 3D corneal catchlight parallax & wet tear-film glisten (dims as upper lid closes over cornea)
           const catchLiveliness = eyeMotionCfgFast.catchlightLiveliness;
+          const lidCatchFade =
+            effectiveClosure > 0.16
+              ? Math.max(0.08, 1 - Math.min(1, (effectiveClosure - 0.16) / 0.72) * 0.92)
+              : 1.0;
           if (catchLiveliness > 0.05 && catchBoost > 0.05) {
-            const hiAlpha = Math.min(1.0, 0.9 * catchBoost * catchLiveliness);
+            const hiAlpha = Math.min(1.0, 0.9 * catchBoost * catchLiveliness * lidCatchFade);
             const effHiX = irisCenterX - effOffsetX * 0.42;
             const effHiY = irisCenterY - offsetY * 0.42;
             ctx.fillStyle = `rgba(255, 255, 255, ${hiAlpha.toFixed(3)})`;
@@ -6961,7 +7221,7 @@ export function renderLipSyncFrame({
             ctx.arc(effHiX + irisR * 0.22, effHiY + irisR * 0.22, Math.max(0.6, highlightR * 0.45), 0, Math.PI * 2);
             ctx.fill();
 
-            const tearAlpha = Math.min(0.85, (oc.tearGlisten ?? 0.04) * catchLiveliness * 2.5);
+            const tearAlpha = Math.min(0.85, (oc.tearGlisten ?? 0.04) * catchLiveliness * 2.5 * lidCatchFade);
             if (tearAlpha > 0.02) {
               ctx.strokeStyle = `rgba(255, 255, 255, ${tearAlpha.toFixed(3)})`;
               ctx.lineWidth = Math.max(0.7, r * 0.035);
@@ -7164,6 +7424,15 @@ export function renderLipSyncFrame({
               (cx - rx + i) * sx, (cy - ry + srcTop) * sy, Math.max(1, sx), srcH * sy,
               i, dstTop, 1, dstH
             );
+            // Soft descending upper-lid shadow onto underlying eye during mid-blink transition
+            if (blink > 0.14 && blink < 0.90) {
+              const shadowBand = Math.max(2, Math.min(8, ry * 0.22)) * arc;
+              if (shadowBand > 0.5) {
+                const cornerFade = Math.min(1, Math.min(u, 1 - u) / 0.15);
+                pCtx.fillStyle = `rgba(22, 12, 16, ${(0.28 * (1 - blink) * cornerFade).toFixed(3)})`;
+                pCtx.fillRect(i, upper, 1, shadowBand);
+              }
+            }
           }
           pCtx.globalCompositeOperation = 'destination-in';
           pCtx.save();

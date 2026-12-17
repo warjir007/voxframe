@@ -103,6 +103,7 @@ export interface EyebrowConfig {
   verticalOffset: number;         // -0.50..0.50 resting vertical offset
   deformationSensitivity: number; // 0.20..2.50 deformation response sensitivity multiplier
   closureCoupling: number;        // 0.00..2.00 eyelid-closure/blink follow-down linkage strength
+  speechProsodyMotion?: boolean;  // Optional: frontalis/corrugator dynamic muscle motion coupled to live speech prosody & syllables (default false)
   subBrowMuscleDeform?: boolean;  // Optional: deform supraorbital muscle/skin between brow & upper eyelid during brow-lid linkage (default false)
   foreheadWrinkles?: boolean;     // Optional: render dynamic emotion-driven forehead & glabella wrinkles/creases (default false)
   foreheadWrinkleIntensity?: number; // 0.20..2.00 forehead & glabella wrinkle visibility multiplier (default 1.0)
@@ -286,6 +287,15 @@ export interface FaceLandmarks {
   hairExtra?: Point2D[];     // Extra hair outer contour control points (max 8)
   hairContourActive?: boolean; // True when user edits custom hair contour
   hairSwayIntensity?: number;  // Optional hair follow-through sway during head turns (0..1.5, default 0.45)
+  faceTop?: Point2D;           // Top of face / forehead hairline crown boundary
+  faceTempleLeft?: Point2D;    // Left temple / upper zygoma outer contour
+  faceTempleRight?: Point2D;   // Right temple / upper zygoma outer contour
+  faceCheekLeft?: Point2D;     // Left cheek outer facial contour
+  faceCheekRight?: Point2D;    // Right cheek outer facial contour
+  faceExtra?: Point2D[];       // Extra face perimeter control points (max 16)
+  faceContourActive?: boolean; // True when user explicitly edits face perimeter anchors
+  faceFeatherScale?: number;   // Outer warp feather width multiplier (0.4..2.2, default 1.0)
+  faceRigidMargin?: number;    // Extra outward rigid protection margin in norm 0..1000 units (0..60, default 8)
   mouthPerspective?: MouthPerspectiveConfig; // Optional off-axis/side camera perspective sync for speaking
   throat?: Point2D;            // Optional larynx / Adam's apple / upper-throat micro-motion center (0..1000)
   throatConfig?: ThroatMotionConfig; // Subtle speech-coupled throat/hyoid micro-motion parameters

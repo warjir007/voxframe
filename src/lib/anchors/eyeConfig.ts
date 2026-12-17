@@ -446,6 +446,7 @@ export const DEFAULT_EYEBROW_CONFIG: EyebrowConfig = {
   verticalOffset: 0.0,
   deformationSensitivity: 1.0,
   closureCoupling: 0.75,
+  speechProsodyMotion: false,
   subBrowMuscleDeform: false,
   foreheadWrinkles: false,
   foreheadWrinkleIntensity: 1.0,
@@ -461,6 +462,7 @@ export const EYEBROW_STYLE_PRESETS: Record<
     EyebrowConfig,
     | 'deformationSensitivity'
     | 'closureCoupling'
+    | 'speechProsodyMotion'
     | 'subBrowMuscleDeform'
     | 'foreheadWrinkles'
     | 'foreheadWrinkleIntensity'
@@ -602,6 +604,10 @@ export function clampEyebrowConfig(raw: unknown): EyebrowConfig {
       DEFAULT_EYEBROW_CONFIG.closureCoupling,
       100
     ),
+    speechProsodyMotion:
+      typeof src.speechProsodyMotion === 'boolean'
+        ? src.speechProsodyMotion
+        : DEFAULT_EYEBROW_CONFIG.speechProsodyMotion ?? false,
     subBrowMuscleDeform:
       typeof src.subBrowMuscleDeform === 'boolean'
         ? src.subBrowMuscleDeform

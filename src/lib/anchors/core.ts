@@ -1,5 +1,5 @@
 // Split from anchorStorage.ts (behaviour-preserving modularization): core responsibility.
-import { clearDerivedInnerLipAnchors, deriveChinSubAnchors, deriveHairAnchors, deriveLipSubAnchors, formatLipAnchorKeyString, getLipAnchorPoint } from './storage';
+import { clearDerivedInnerLipAnchors, deriveChinSubAnchors, deriveFaceContourAnchors, deriveHairAnchors, deriveLipSubAnchors, formatLipAnchorKeyString, getLipAnchorPoint } from './storage';
 import { MAX_EYE_CONTOUR_ANCHORS_PER_EYE, MAX_HIDDEN_LID_ANCHORS_PER_EYE, clampEyeCustomConfig, clampEyeIrisScale, clampEyeMotionConfig, clampEyeNormalizedRadius, clampEyebrowConfig, clampGlassesConfig, deriveEyeSubAnchors, getEyeCustomConfig, getEyeIrisScale, getEyeMotionConfig, getEyeNormalizedRadius, getEyebrowConfig, getGlassesConfig } from './eyeConfig';
 import { clampMouthPerspectiveConfig, clampThroatConfig, deriveThroatAnchor, getMouthPerspectiveConfig, getThroatConfig } from './mouthConfig';
 import { LipAnchorRef, LipFixedIntermediateKey, MultiAnchorContourGroup } from './types';
@@ -185,6 +185,7 @@ export function resolveFullLandmarks(lm: FaceLandmarks): Required<FaceLandmarks>
   const chinSub = deriveChinSubAnchors(lm);
   const eyeSub = deriveEyeSubAnchors(lm);
   const hairSub = deriveHairAnchors(lm);
+  const faceSub = deriveFaceContourAnchors(lm);
   return {
     leftEye: { ...lm.leftEye },
     rightEye: { ...lm.rightEye },
@@ -287,6 +288,15 @@ export function resolveFullLandmarks(lm: FaceLandmarks): Required<FaceLandmarks>
     hairExtra: hairSub.hairExtra,
     hairContourActive: hairSub.hairContourActive,
     hairSwayIntensity: hairSub.hairSwayIntensity,
+    faceTop: faceSub.faceTop,
+    faceTempleLeft: faceSub.faceTempleLeft,
+    faceTempleRight: faceSub.faceTempleRight,
+    faceCheekLeft: faceSub.faceCheekLeft,
+    faceCheekRight: faceSub.faceCheekRight,
+    faceExtra: faceSub.faceExtra,
+    faceContourActive: faceSub.faceContourActive,
+    faceFeatherScale: faceSub.faceFeatherScale,
+    faceRigidMargin: faceSub.faceRigidMargin,
     mouthPerspective: getMouthPerspectiveConfig(lm),
     throat: deriveThroatAnchor(lm),
     throatConfig: getThroatConfig(lm),
@@ -420,6 +430,11 @@ export function cloneLandmarks(lm: FaceLandmarks): FaceLandmarks {
     'chinLeft',
     'chinRight',
     'chinJawRight',
+    'faceTop',
+    'faceTempleLeft',
+    'faceTempleRight',
+    'faceCheekLeft',
+    'faceCheekRight',
     'throat',
   ];
 
@@ -465,6 +480,16 @@ export function cloneLandmarks(lm: FaceLandmarks): FaceLandmarks {
   if (lm.hairContourActive) out.hairContourActive = true;
   if (typeof lm.hairSwayIntensity === 'number' && Number.isFinite(lm.hairSwayIntensity)) {
     out.hairSwayIntensity = Math.max(0, Math.min(1.5, lm.hairSwayIntensity));
+  }
+
+  const faceEx = sanitizeLipExtraPoints(lm.faceExtra, MAX_FACE_EXTRA);
+  if (faceEx.length > 0) out.faceExtra = faceEx;
+  if (lm.faceContourActive) out.faceContourActive = true;
+  if (typeof lm.faceFeatherScale === 'number' && Number.isFinite(lm.faceFeatherScale)) {
+    out.faceFeatherScale = Math.max(0.4, Math.min(2.2, Math.round(lm.faceFeatherScale * 100) / 100));
+  }
+  if (typeof lm.faceRigidMargin === 'number' && Number.isFinite(lm.faceRigidMargin)) {
+    out.faceRigidMargin = Math.max(0, Math.min(60, Math.round(lm.faceRigidMargin * 100) / 100));
   }
 
   return out;
@@ -687,6 +712,8 @@ export function sanitizeExtraPointArray(raw: unknown, maxLen: number): Point2D[]
 
 export const MAX_HAIR_EXTRA = 16;
 
+export const MAX_FACE_EXTRA = 16;
+
 export function resolveContourPointByKey(
   lm: FaceLandmarks,
   key: string | null | undefined
@@ -817,6 +844,22 @@ export function getKeyContourGroups(
   ) {
     return ['hair'];
   }
+  if (
+    key === 'faceTop' ||
+    key === 'faceTempleLeft' ||
+    key === 'faceTempleRight' ||
+    key === 'faceCheekLeft' ||
+    key === 'faceCheekRight' ||
+    key === 'chinJawLeft' ||
+    key === 'chinLeft' ||
+    key === 'chinBottom' ||
+    key === 'chinRight' ||
+    key === 'chinJawRight' ||
+    (key.startsWith('faceExtra:') &&
+      Number(key.slice('faceExtra:'.length)) < full.faceExtra.length)
+  ) {
+    return ['face'];
+  }
   return [];
 }
 
@@ -917,6 +960,18 @@ export function getCompatibleContourKeys(
       result.add('hairBangCenter');
       result.add('hairBangRight');
       for (let i = 0; i < full.hairExtra.length; i++) result.add(`hairExtra:${i}`);
+    } else if (group === 'face') {
+      result.add('faceTop');
+      result.add('faceTempleLeft');
+      result.add('faceTempleRight');
+      result.add('faceCheekLeft');
+      result.add('faceCheekRight');
+      result.add('chinJawLeft');
+      result.add('chinLeft');
+      result.add('chinBottom');
+      result.add('chinRight');
+      result.add('chinJawRight');
+      for (let i = 0; i < full.faceExtra.length; i++) result.add(`faceExtra:${i}`);
     }
   }
 
@@ -967,6 +1022,9 @@ export function getContourMaxInsertable(
   }
   if (group === 'hair') {
     return Math.max(0, MAX_HAIR_EXTRA - full.hairExtra.length);
+  }
+  if (group === 'face') {
+    return Math.max(0, MAX_FACE_EXTRA - full.faceExtra.length);
   }
   return 0;
 }

@@ -1053,6 +1053,7 @@ export class LandmarkTemporalTracker {
       | 'leftEyeConfig'
       | 'rightEyeConfig'
       | 'syncBothEyes'
+      | 'eyeMotionConfig'
       | 'eyebrowConfig'
       | 'glassesConfig'
       | 'mouthPerspective'
@@ -1061,8 +1062,10 @@ export class LandmarkTemporalTracker {
       | 'lowerLipExtra'
       | 'leftUpperLidExtra'
       | 'leftLowerLidExtra'
+      | 'leftHiddenLidExtra'
       | 'rightUpperLidExtra'
       | 'rightLowerLidExtra'
+      | 'rightHiddenLidExtra'
       | 'leftBrowExtra'
       | 'rightBrowExtra'
       | 'leftEyeContourActive'
@@ -1072,6 +1075,10 @@ export class LandmarkTemporalTracker {
       | 'hairExtra'
       | 'hairContourActive'
       | 'hairSwayIntensity'
+      | 'faceExtra'
+      | 'faceContourActive'
+      | 'faceFeatherScale'
+      | 'faceRigidMargin'
     >;
     const NON_POINT_KEYS = new Set<string>([
       'leftEyeRadius',
@@ -1090,8 +1097,10 @@ export class LandmarkTemporalTracker {
       'lowerLipExtra',
       'leftUpperLidExtra',
       'leftLowerLidExtra',
+      'leftHiddenLidExtra',
       'rightUpperLidExtra',
       'rightLowerLidExtra',
+      'rightHiddenLidExtra',
       'leftBrowExtra',
       'rightBrowExtra',
       'leftEyeContourActive',
@@ -1101,6 +1110,10 @@ export class LandmarkTemporalTracker {
       'hairExtra',
       'hairContourActive',
       'hairSwayIntensity',
+      'faceExtra',
+      'faceContourActive',
+      'faceFeatherScale',
+      'faceRigidMargin',
     ]);
     const keys = (Object.keys(full) as Array<keyof Required<FaceLandmarks>>).filter(
       (k): k is PointLandmarkKey => !NON_POINT_KEYS.has(k)

@@ -10,7 +10,7 @@ import {
 import { EYE_GEOMETRY_RATIOS } from './ocularExpression';
 import type { FaceLandmarks, Point2D } from '../types';
 
-export type AnchorOrganTab = 'mouth' | 'eyes' | 'eyebrows' | 'hair' | 'chin' | 'glasses' | 'body' | 'all';
+export type AnchorOrganTab = 'mouth' | 'eyes' | 'eyebrows' | 'face' | 'hair' | 'chin' | 'glasses' | 'body' | 'all';
 
 export type LandmarkKey = Exclude<
   keyof Required<FaceLandmarks>,
@@ -21,6 +21,7 @@ export type LandmarkKey = Exclude<
   | 'leftEyeConfig'
   | 'rightEyeConfig'
   | 'syncBothEyes'
+  | 'eyeMotionConfig'
   | 'eyebrowConfig'
   | 'glassesConfig'
   | 'mouthPerspective'
@@ -41,6 +42,10 @@ export type LandmarkKey = Exclude<
   | 'hairExtra'
   | 'hairContourActive'
   | 'hairSwayIntensity'
+  | 'faceExtra'
+  | 'faceContourActive'
+  | 'faceFeatherScale'
+  | 'faceRigidMargin'
   | 'throatConfig'
 >;
 
@@ -118,6 +123,89 @@ const CHIN_GROUP_KEYS: LandmarkKey[] = [
   'chinRight',
   'chinJawRight',
 ];
+
+const FACE_PERIMETER_KEYS: LandmarkKey[] = [
+  'faceTop',
+  'faceTempleLeft',
+  'faceTempleRight',
+  'faceCheekLeft',
+  'faceCheekRight',
+  'chinJawLeft',
+  'chinLeft',
+  'chinBottom',
+  'chinRight',
+  'chinJawRight',
+];
+
+export function translateFaceAnchors(
+  snapshot: FaceLandmarks,
+  rawDx: number,
+  rawDy: number
+): FaceLandmarks {
+  const full = resolveFullLandmarks(snapshot);
+  let minDx = -Infinity;
+  let maxDx = Infinity;
+  let minDy = -Infinity;
+  let maxDy = Infinity;
+
+  const expand = (pt: Point2D) => {
+    minDx = Math.max(minDx, 10 - pt.x);
+    maxDx = Math.min(maxDx, 990 - pt.x);
+    minDy = Math.max(minDy, 10 - pt.y);
+    maxDy = Math.min(maxDy, 990 - pt.y);
+  };
+  for (const key of FACE_PERIMETER_KEYS) {
+    const pt = full[key];
+    if (pt) expand(pt);
+  }
+  snapshot.faceExtra?.forEach(expand);
+
+  const dx = Math.round(Math.max(minDx, Math.min(maxDx, rawDx)) * 100) / 100;
+  const dy = Math.round(Math.max(minDy, Math.min(maxDy, rawDy)) * 100) / 100;
+  const shift = (pt: Point2D): Point2D => ({
+    x: Math.round((pt.x + dx) * 100) / 100,
+    y: Math.round((pt.y + dy) * 100) / 100,
+  });
+
+  const base = cloneLandmarks(snapshot);
+  base.faceContourActive = true;
+  for (const key of FACE_PERIMETER_KEYS) {
+    const pt = full[key];
+    if (pt) {
+      (base as unknown as Record<string, unknown>)[key] = shift(pt);
+    }
+  }
+  if (snapshot.faceExtra?.length) {
+    base.faceExtra = snapshot.faceExtra.map(shift);
+  }
+  return base;
+}
+
+export function scaleFaceAnchors(
+  snapshot: FaceLandmarks,
+  scaleFactor: number
+): FaceLandmarks {
+  const full = resolveFullLandmarks(snapshot);
+  const cx = (full.leftEye.x + full.rightEye.x + full.chinBottom.x) / 3;
+  const cy = (full.faceTop.y + full.chinBottom.y) * 0.5;
+  const scalePt = (pt: Point2D): Point2D => ({
+    x: Math.max(10, Math.min(990, Math.round((cx + (pt.x - cx) * scaleFactor) * 100) / 100)),
+    y: Math.max(10, Math.min(990, Math.round((cy + (pt.y - cy) * scaleFactor) * 100) / 100)),
+  });
+
+  const base = cloneLandmarks(snapshot);
+  base.faceContourActive = true;
+  for (const key of FACE_PERIMETER_KEYS) {
+    const pt = full[key];
+    if (pt) {
+      (base as unknown as Record<string, unknown>)[key] = scalePt(pt);
+    }
+  }
+  if (snapshot.faceExtra?.length) {
+    base.faceExtra = snapshot.faceExtra.map(scalePt);
+  }
+  return base;
+}
 
 export function translateMouthAnchors(
   snapshot: FaceLandmarks,
@@ -612,8 +700,8 @@ export interface AnchorMetaItem {
   zh: string;
   color: string;
   sub?: boolean;
-  group: 'eye' | 'eyeRig' | 'fineEye' | 'hiddenLid' | 'fineIris' | 'fineBrow' | 'mouth' | 'mouthSub' | 'chinSub';
-  organ: 'mouth' | 'eyes' | 'eyebrows' | 'hair' | 'chin';
+  group: 'eye' | 'eyeRig' | 'fineEye' | 'hiddenLid' | 'fineIris' | 'fineBrow' | 'mouth' | 'mouthSub' | 'chinSub' | 'faceSub';
+  organ: 'mouth' | 'eyes' | 'eyebrows' | 'face' | 'hair' | 'chin';
 }
 
 export const ANCHOR_META: AnchorMetaItem[] = [
@@ -679,4 +767,9 @@ export const ANCHOR_META: AnchorMetaItem[] = [
   { key: 'hairBangRight', label: 'Bang R', zh: '右刘海终点', color: '#fb7185', group: 'mouth', organ: 'hair' },
   { key: 'hairTipLeft', label: 'Tip L', zh: '左侧发梢', color: '#f43f5e', group: 'mouth', organ: 'hair' },
   { key: 'hairTipRight', label: 'Tip R', zh: '右侧发梢', color: '#f43f5e', group: 'mouth', organ: 'hair' },
+  { key: 'faceTop', label: 'Face Top', zh: '额顶中点', color: '#38bdf8', group: 'faceSub', organ: 'face' },
+  { key: 'faceTempleLeft', label: 'Temple L', zh: '左太阳穴', color: '#38bdf8', group: 'faceSub', organ: 'face' },
+  { key: 'faceTempleRight', label: 'Temple R', zh: '右太阳穴', color: '#38bdf8', group: 'faceSub', organ: 'face' },
+  { key: 'faceCheekLeft', label: 'Cheek L', zh: '左脸颊', color: '#0ea5e9', group: 'faceSub', organ: 'face' },
+  { key: 'faceCheekRight', label: 'Cheek R', zh: '右脸颊', color: '#0ea5e9', group: 'faceSub', organ: 'face' },
 ];

@@ -68,4 +68,7 @@ export const R = {
   cachedCutoutCanvas: null as HTMLCanvasElement | null,
   cachedCutoutSource: null as HTMLCanvasElement | null,
   cachedCutoutPixels: null as Uint8ClampedArray | null,
+  headFacePolyXY: new Float32Array(128),
+  headFacePolyAng: new Float32Array(64),
+  headHairPolyXY: new Float32Array(64),
 };

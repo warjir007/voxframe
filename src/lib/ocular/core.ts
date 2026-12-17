@@ -129,6 +129,7 @@ export function computeOcularTargetsInto(
     eyebrowRaise = 0,
     browLidCoupling = 1.0,
     browSensitivity = 1.0,
+    speechProsodyMotion = false,
     emotionIntensity = 0.6,
     eyeMotionConfig,
   }: ComputeOcularInput,
@@ -227,14 +228,17 @@ export function computeOcularTargetsInto(
   const emoBrow = (emoMap.browHeight ?? (emoMap.pupilY * 0.3)) * emoScale;
 
   // Continuous speech-prosody frontalis lift + gesture browLift + pitch intonation + emphasis flick
+  // Gated by allowSpeechBrow (defaults to false) to eliminate constant eyebrow muscle wiggling during
+  // speech and avoid conflicting with natural eyelid blinking kinematics.
+  const allowSpeechBrow = Boolean(speechProsodyMotion);
   const cadBrow = clamp(speechRate, 0.72, 1.45);
   const gestureBrow = isLive && gesture ? clamp(gesture.browLift, -0.75, 0.9) * 0.34 : 0;
-  const prosodyBrowWave = isLive
+  const prosodyBrowWave = isLive && allowSpeechBrow
     ? speechActiveMix *
       (0.055 * (0.5 + 0.5 * Math.sin(timeSec * 2.65 * cadBrow)) * vocalDrive +
         pitchNorm * 0.12 * vocalDrive)
     : 0;
-  const speechBrowAccent = isLive && emphasis ? 0.17 : 0;
+  const speechBrowAccent = isLive && allowSpeechBrow && emphasis ? 0.17 : 0;
   const speechSquint =
     (isLive && openness > 0.52 ? (openness - 0.52) * 0.10 : 0) + smileEyeDrive * 0.18;
   const rawBrowHeight = clamp(
@@ -252,7 +256,7 @@ export function computeOcularTargetsInto(
   const emoTilt = clamp(emoMap.browTilt ?? 0.0, -1, 1) * effSensitivity * emoScale;
   const emoPinch = clamp(emoMap.browPinch ?? 0.0, 0, 1) * effSensitivity * emoScale;
 
-  const browFlickArch = isLive && emphasis ? 0.10 * effSensitivity : 0;
+  const browFlickArch = isLive && allowSpeechBrow && emphasis ? 0.10 * effSensitivity : 0;
   const speechArchLift = isLive ? (prosodyBrowWave * 0.35 + Math.max(0, gestureBrow) * 0.25) * effSensitivity : 0;
   let innerDelta = clamp(browHeight - emoTilt * 0.58 - emoArch * 0.12, -1.5, 1.5);
   let peakDelta = clamp(browHeight + emoArch * 0.54 + browFlickArch + speechArchLift, -1.5, 1.5);
@@ -266,8 +270,8 @@ export function computeOcularTargetsInto(
   } else if (expression === 'curious') {
     asymLeft = -0.04 * effSensitivity * emoScale;
     asymRight = 0.16 * effSensitivity * emoScale;
-  } else if (isLive && speechActiveMix > 0.15) {
-    // Ultra-subtle organic left-right brow micro-asymmetry during live phrasing
+  } else if (isLive && speechActiveMix > 0.15 && allowSpeechBrow) {
+    // Ultra-subtle organic left-right brow micro-asymmetry during live phrasing (when enabled)
     const microAsym = Math.sin(timeSec * 0.92 + 0.4) * 0.032 * speechActiveMix * effSensitivity;
     asymLeft = -microAsym * 0.6;
     asymRight = microAsym;
@@ -275,7 +279,7 @@ export function computeOcularTargetsInto(
 
   // Corrugator effort micro-knit during concentrated low-pitch phrasing or gesture negation/thinking
   const speechEffortPinch =
-    isLive && speechActiveMix > 0.2 && pitchNorm < 0.05 && !emphasis
+    isLive && allowSpeechBrow && speechActiveMix > 0.2 && pitchNorm < 0.05 && !emphasis
       ? clamp((-pitchNorm + 0.12) * 0.18 * speechActiveMix * vocalDrive, 0, 0.12)
       : 0;
   const gesturePinch =
@@ -295,11 +299,14 @@ export function computeOcularTargetsInto(
   // Biomechanical eyebrow-to-eyelid muscle coupling:
   // - Raising brows pulls the upper lid crease upward (widens eye aperture)
   // - Furrowing brows downward depresses the supraorbital hood & squints orbicularis oculi
-  const lidDeltaFromBrow =
+  // - Clamped softly so expressive brow emotions (surprise, anger, fear, sadness) never crush
+  //   or deform the ballistic kinematic headroom needed for natural blinking.
+  const rawLidDelta =
     rawBrowHeight >= 0
-      ? -rawBrowHeight * 0.28 * effCoupling
-      : -rawBrowHeight * 0.42 * effCoupling;
-  const squintFromBrow = rawBrowHeight < 0 ? (-rawBrowHeight) * 0.24 * effCoupling : 0;
+      ? -rawBrowHeight * 0.22 * effCoupling
+      : -rawBrowHeight * 0.28 * effCoupling;
+  const lidDeltaFromBrow = clamp(rawLidDelta, -0.14, 0.18);
+  const squintFromBrow = rawBrowHeight < 0 ? clamp((-rawBrowHeight) * 0.18 * effCoupling, 0, 0.25) : 0;
 
   // Distinguish angry/stern procerus downward nasal-root pull (emoTilt >= 0 & depressed inner brow)
   // from sad/anxious oblique medial frontalis lift (emoTilt < 0)
@@ -332,7 +339,7 @@ export function computeOcularTargetsInto(
 
   const glareLowerLidTight = clamp(procerusTension * 0.095, 0, 0.14);
   const effLowerLidRaise = clamp(lowerLidRaise + glareLowerLidTight, 0, 0.72);
-  const emotionClosure = clamp(baseEmoClosure + lidDeltaFromBrow - puckerWiden, -0.35, 1.0);
+  const emotionClosure = clamp(baseEmoClosure + lidDeltaFromBrow - puckerWiden, -0.18, 0.28);
   const effSquint = clamp(baseSquint + squintFromBrow + speechSquint, 0, 1.0);
   const upperLidShadow = clamp(
     Math.max(0, emotionClosure) * 0.42 + (browFurrow * 0.32 + procerusTension * 0.12) * Math.min(1.3, effCoupling),
@@ -514,8 +521,11 @@ export function computeOcularTargetsInto(
   const vorMul = isEyeMotionEnabled ? clamp(eyeMotionCfg.vorStabilization, 0, 1.5) : 1.0;
   const vorX = -headYaw * 0.22 * vorMul;
   const vorY = -headPitch * 0.16 * vorMul;
+  const blinkAvg = 0.5 * (_blinkScratch.left + _blinkScratch.right);
+  // Subtle Bell's phenomenon: eyeball rolls gently upward during active eyelid closure
+  const bellsRollUp = isLive ? clamp((blinkAvg - 0.22) / 0.78, 0, 1) * 0.16 : 0;
   const finalEyeBallX = clamp(eyeBallX + gazeHeadLeadX + vorX, -1, 1);
-  const finalEyeBallY = clamp(eyeBallY + gazeHeadLeadY + vorY, -1, 1);
+  const finalEyeBallY = clamp(eyeBallY + gazeHeadLeadY + vorY + bellsRollUp, -1, 1);
 
   out.eyeState =
     _blinkScratch.left > 0.6
@@ -544,9 +554,10 @@ export function computeOcularTargetsInto(
   out.upperLidOpen = upperLidOpen;
   out.upperLidOpenLeft = upperLidOpen;
   out.upperLidOpenRight = upperLidOpen;
-  out.lowerLidRaise = effLowerLidRaise;
-  out.lowerLidRaiseLeft = effLowerLidRaise;
-  out.lowerLidRaiseRight = effLowerLidRaise;
+  const blinkLowerLift = isLive ? blinkAvg * 0.08 : 0;
+  out.lowerLidRaise = clamp(effLowerLidRaise + blinkLowerLift, 0, 0.76);
+  out.lowerLidRaiseLeft = out.lowerLidRaise;
+  out.lowerLidRaiseRight = out.lowerLidRaise;
   out.outerSquint = outerSquint;
   out.innerBrowLeft = clamp(innerDelta + asymLeft * 0.5, -1.5, 1.5);
   out.innerBrowRight = clamp(innerDelta + asymRight * 0.5, -1.5, 1.5);
@@ -578,10 +589,11 @@ export function computeOcularTargetsInto(
   out.mouseTargetPx = null;
   out.mouseMix = 0;
   const catchLiveliness = isEyeMotionEnabled ? clamp(eyeMotionCfg.catchlightLiveliness, 0, 2.0) : 1.0;
-  out.catchlightBoost = catchlight * catchLiveliness;
+  const blinkCatchAtten = 1 - clamp((blinkAvg - 0.16) / 0.65, 0, 1) * 0.72;
+  out.catchlightBoost = catchlight * catchLiveliness * blinkCatchAtten;
   out.irisSparkle = 0.28 * catchLiveliness;
   out.tearGlisten = 0.04 * catchLiveliness;
-  out.upperLidShadow = upperLidShadow;
+  out.upperLidShadow = clamp(upperLidShadow + blinkAvg * 0.28, 0, 1);
   out._emotion = expression;
   out._isLive = isLive;
   out._speaking = effSpeaking;

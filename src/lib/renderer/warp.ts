@@ -451,11 +451,24 @@ export function applyBodyMotionWarp(
 
 export const cachedHeadHullByPixels = new WeakMap<Uint8ClampedArray, CachedHeadRigidHull>();
 
+function evalCatmullRom(p0: number, p1: number, p2: number, p3: number, t: number): number {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return (
+    0.5 *
+    (2 * p1 +
+      (-p0 + p2) * t +
+      (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+      (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
+  );
+}
+
 export function getHeadRigidHull(
   sourcePixels: Uint8ClampedArray,
   width: number,
   height: number,
   step: number,
+  gw: number,
   gh: number,
   headCx: number,
   eyeMidYApprox: number,
@@ -464,7 +477,15 @@ export function getHeadRigidHull(
   eyeSpan: number,
   mouthWidth: number,
   neckFadeSpan: number,
-  perspSin = 0
+  perspSin = 0,
+  facePolyXY?: Float32Array | null,
+  facePolyCount = 0,
+  faceContourActive = false,
+  faceRigidMarginPx = 6,
+  faceFeatherScale = 1.0,
+  hairPolyXY?: Float32Array | null,
+  hairPolyCount = 0,
+  hairContourActive = false
 ): CachedHeadRigidHull {
   const qHeadCx = Math.round(headCx);
   const qEyeMidY = Math.round(eyeMidYApprox);
@@ -472,6 +493,28 @@ export function getHeadRigidHull(
   const qEyeSpan = Math.round(eyeSpan);
   const qMouthW = Math.round(mouthWidth);
   const qPerspSin = Math.round(perspSin * 100);
+
+  // Deterministic quantized hash over contour points + margin/feather
+  let polyHash =
+    ((faceContourActive ? 1 : 0) * 1315423911 +
+      (hairContourActive ? 1 : 0) * 2654435761 +
+      Math.round(faceRigidMarginPx * 10) * 97 +
+      Math.round(faceFeatherScale * 100) * 389 +
+      facePolyCount * 17 +
+      hairPolyCount * 53) |
+    0;
+  if (facePolyXY && facePolyCount >= 3) {
+    for (let i = 0; i < facePolyCount; i++) {
+      polyHash = (Math.imul(polyHash, 31) + Math.round(facePolyXY[i * 2] * 2)) | 0;
+      polyHash = (Math.imul(polyHash, 31) + Math.round(facePolyXY[i * 2 + 1] * 2)) | 0;
+    }
+  }
+  if (hairPolyXY && hairPolyCount >= 2 && hairContourActive) {
+    for (let i = 0; i < hairPolyCount; i++) {
+      polyHash = (Math.imul(polyHash, 31) + Math.round(hairPolyXY[i * 2] * 2)) | 0;
+      polyHash = (Math.imul(polyHash, 31) + Math.round(hairPolyXY[i * 2 + 1] * 2)) | 0;
+    }
+  }
 
   const prev = cachedHeadHullByPixels.get(sourcePixels);
   if (
@@ -484,7 +527,9 @@ export function getHeadRigidHull(
     prev.qEyeSpan === qEyeSpan &&
     prev.qMouthW === qMouthW &&
     prev.qPerspSin === qPerspSin &&
-    prev.leftInner.length === gh
+    prev.polyHash === polyHash &&
+    prev.leftInner.length === gh &&
+    prev.jawBottomY.length === gw
   ) {
     return prev;
   }
@@ -493,6 +538,8 @@ export function getHeadRigidHull(
   const leftOuter = new Float32Array(gh);
   const rightInner = new Float32Array(gh);
   const rightOuter = new Float32Array(gh);
+  const jawBottomY = new Float32Array(gw);
+  const crownTopY = new Float32Array(gw);
 
   // Inspect upper portrait border pixels (above chin) to detect transparent PNG or smooth backdrop
   const scanChinY = Math.max(8, Math.min(height - 3, qChinY));
@@ -567,26 +614,171 @@ export function getHeadRigidHull(
     cornerRB /= cornerRCnt;
   }
 
-  // Generous guaranteed base rigid cranial profile (uniformly wide across crown, forehead, temples & ears;
-  // expanded posteriorly & scaled by faceH in 3/4 and side-profile views where eyeSpan foreshortens)
   const absPerspSin = Math.min(1, Math.abs(perspSin));
-  const effCranialSpan = Math.max(eyeSpan, faceH * (0.42 + 0.56 * absPerspSin));
+  const effCranialSpan = Math.max(eyeSpan, faceH * (0.44 + 0.56 * absPerspSin));
   const earMidY = eyeMidYApprox + faceH * 0.34;
-  const jawTaperStartY = eyeMidYApprox + faceH * 0.72;
+  const jawTaperStartY = eyeMidYApprox + faceH * 0.78;
   const rxUpperInner = Math.max(effCranialSpan * 2.65, mouthWidth * 3.15, faceH * (1.28 + 0.36 * absPerspSin));
-  const rxUpperFeather = Math.max(28, effCranialSpan * 0.38);
-  const rxCheekInner = Math.max(effCranialSpan * 1.45, mouthWidth * 1.75, faceH * (0.86 + 0.24 * absPerspSin));
-  const rxCheekFeather = Math.max(22, effCranialSpan * 0.26);
-  const rxChinInner = Math.max(effCranialSpan * 0.60, mouthWidth * 0.78, faceH * (0.46 + 0.14 * absPerspSin));
-  const rxChinFeather = Math.max(16, effCranialSpan * 0.20);
-  const rxNeckInner = Math.max(effCranialSpan * 0.34, mouthWidth * 0.44, faceH * (0.30 + 0.12 * absPerspSin));
-  const rxNeckOuter = Math.max(effCranialSpan * 0.52, mouthWidth * 0.64, faceH * (0.48 + 0.14 * absPerspSin));
-  // Posterior-side skull & neck extra expansion for 3/4 & ±90° side-profiles
-  const leftSideBiasExtra = (perspSin > 0 ? 0.58 : 0.20) * faceH * absPerspSin;
-  const rightSideBiasExtra = (perspSin < 0 ? 0.58 : 0.20) * faceH * absPerspSin;
+  const rxUpperFeather = Math.max(30, effCranialSpan * 0.40) * faceFeatherScale;
+  const rxCheekInner = Math.max(effCranialSpan * 1.56, mouthWidth * 1.88, faceH * (0.94 + 0.24 * absPerspSin));
+  const rxCheekFeather = Math.max(28, effCranialSpan * 0.34) * faceFeatherScale;
+  const rxChinInner = Math.max(effCranialSpan * 0.92, mouthWidth * 1.18, faceH * (0.64 + 0.16 * absPerspSin));
+  const rxChinFeather = Math.max(28, effCranialSpan * 0.38) * faceFeatherScale;
+  const rxNeckInner = Math.max(effCranialSpan * 0.62, mouthWidth * 0.82, faceH * (0.46 + 0.14 * absPerspSin));
+  const rxNeckOuter = Math.max(effCranialSpan * 1.06, mouthWidth * 1.38, faceH * (0.80 + 0.18 * absPerspSin));
+  const leftSideBiasExtra = (perspSin > 0 ? 0.58 : 0.22) * faceH * absPerspSin;
+  const rightSideBiasExtra = (perspSin < 0 ? 0.58 : 0.22) * faceH * absPerspSin;
 
-  // When portrait has transparent or smooth outer backdrop, trace actual hair/hat/ear/accessory edges
-  const silEndY = Math.max(4, Math.min(height - 2, jawTaperStartY));
+  // Scan-convert closed user face contour (+ active hair crown/sides) if provided
+  const polyMinX = new Float32Array(gh);
+  const polyMaxX = new Float32Array(gh);
+  const polyColMinY = new Float32Array(gw);
+  const polyColMaxY = new Float32Array(gw);
+  polyMinX.fill(Infinity);
+  polyMaxX.fill(-Infinity);
+  polyColMinY.fill(Infinity);
+  polyColMaxY.fill(-Infinity);
+
+  let faceTopY = Math.max(0, eyeMidYApprox - faceH * 0.72);
+  let faceBotY = chinY;
+  let hasFacePoly = Boolean(facePolyXY && facePolyCount >= 3);
+
+  if (hasFacePoly && facePolyXY) {
+    let polyCx = 0;
+    let polyCy = 0;
+    for (let i = 0; i < facePolyCount; i++) {
+      polyCx += facePolyXY[i * 2];
+      polyCy += facePolyXY[i * 2 + 1];
+    }
+    polyCx /= facePolyCount;
+    polyCy /= facePolyCount;
+
+    const subSeg = Math.max(4, Math.ceil(96 / facePolyCount));
+    const totalSamples = facePolyCount * subSeg;
+    const sampX = new Float32Array(totalSamples);
+    const sampY = new Float32Array(totalSamples);
+    let idxS = 0;
+    for (let i = 0; i < facePolyCount; i++) {
+      const i0 = (i - 1 + facePolyCount) % facePolyCount;
+      const i1 = i;
+      const i2 = (i + 1) % facePolyCount;
+      const i3 = (i + 2) % facePolyCount;
+      const x0 = facePolyXY[i0 * 2];
+      const y0 = facePolyXY[i0 * 2 + 1];
+      const x1 = facePolyXY[i1 * 2];
+      const y1 = facePolyXY[i1 * 2 + 1];
+      const x2 = facePolyXY[i2 * 2];
+      const y2 = facePolyXY[i2 * 2 + 1];
+      const x3 = facePolyXY[i3 * 2];
+      const y3 = facePolyXY[i3 * 2 + 1];
+      for (let s = 0; s < subSeg; s++) {
+        const t = s / subSeg;
+        sampX[idxS] = evalCatmullRom(x0, x1, x2, x3, t);
+        sampY[idxS] = evalCatmullRom(y0, y1, y2, y3, t);
+        idxS++;
+      }
+    }
+
+    // Expand sampled closed curve outward by faceRigidMarginPx along smoothed curve normal
+    const expX = new Float32Array(totalSamples);
+    const expY = new Float32Array(totalSamples);
+    faceTopY = Infinity;
+    faceBotY = -Infinity;
+    for (let i = 0; i < totalSamples; i++) {
+      const prevI = (i - 1 + totalSamples) % totalSamples;
+      const nextI = (i + 1) % totalSamples;
+      const tx = sampX[nextI] - sampX[prevI];
+      const ty = sampY[nextI] - sampY[prevI];
+      const tLen = Math.hypot(tx, ty) || 1;
+      let nx = ty / tLen;
+      let ny = -tx / tLen;
+      const rx = sampX[i] - polyCx;
+      const ry = sampY[i] - polyCy;
+      if (rx * nx + ry * ny < 0) {
+        nx = -nx;
+        ny = -ny;
+      }
+      const px = Math.max(0, Math.min(width - 1, sampX[i] + nx * faceRigidMarginPx));
+      const py = Math.max(0, Math.min(height - 1, sampY[i] + ny * faceRigidMarginPx));
+      expX[i] = px;
+      expY[i] = py;
+      if (py < faceTopY) faceTopY = py;
+      if (py > faceBotY) faceBotY = py;
+    }
+
+    // Rasterize expanded closed polygon edges onto row spans (polyMinX/MaxX) and column spans (polyColMinY/MaxY)
+    for (let i = 0; i < totalSamples; i++) {
+      const j = (i + 1) % totalSamples;
+      const ax = expX[i];
+      const ay = expY[i];
+      const bx = expX[j];
+      const by = expY[j];
+
+      const gyA = Math.max(0, Math.min(gh - 1, Math.round(ay / step)));
+      if (ax < polyMinX[gyA]) polyMinX[gyA] = ax;
+      if (ax > polyMaxX[gyA]) polyMaxX[gyA] = ax;
+
+      const gxA = Math.max(0, Math.min(gw - 1, Math.round(ax / step)));
+      if (ay < polyColMinY[gxA]) polyColMinY[gxA] = ay;
+      if (ay > polyColMaxY[gxA]) polyColMaxY[gxA] = ay;
+
+      const yMinSeg = Math.min(ay, by);
+      const yMaxSeg = Math.max(ay, by);
+      const gyMin = Math.max(0, Math.ceil(yMinSeg / step));
+      const gyMax = Math.min(gh - 1, Math.floor(yMaxSeg / step));
+      const dySeg = by - ay;
+      if (Math.abs(dySeg) > 1e-4) {
+        for (let gy = gyMin; gy <= gyMax; gy++) {
+          const y = gy * step;
+          const t = Math.max(0, Math.min(1, (y - ay) / dySeg));
+          const xInt = ax + (bx - ax) * t;
+          if (xInt < polyMinX[gy]) polyMinX[gy] = xInt;
+          if (xInt > polyMaxX[gy]) polyMaxX[gy] = xInt;
+        }
+      }
+
+      const xMinSeg = Math.min(ax, bx);
+      const xMaxSeg = Math.max(ax, bx);
+      const gxMin = Math.max(0, Math.ceil(xMinSeg / step));
+      const gxMax = Math.min(gw - 1, Math.floor(xMaxSeg / step));
+      const dxSeg = bx - ax;
+      if (Math.abs(dxSeg) > 1e-4) {
+        for (let gx = gxMin; gx <= gxMax; gx++) {
+          const x = gx * step;
+          const t = Math.max(0, Math.min(1, (x - ax) / dxSeg));
+          const yInt = ay + (by - ay) * t;
+          if (yInt < polyColMinY[gx]) polyColMinY[gx] = yInt;
+          if (yInt > polyColMaxY[gx]) polyColMaxY[gx] = yInt;
+        }
+      }
+    }
+  }
+
+  // Merge active hair contour envelope above/beside the face so hair & crowns move rigidly with head
+  if (hairContourActive && hairPolyXY && hairPolyCount >= 2) {
+    const hairMargin = Math.max(10, faceRigidMarginPx * 0.85);
+    for (let i = 0; i < hairPolyCount; i++) {
+      const hx = hairPolyXY[i * 2];
+      const hy = hairPolyXY[i * 2 + 1];
+      if (hy < faceTopY) faceTopY = hy;
+      const hxNext = i + 1 < hairPolyCount ? hairPolyXY[(i + 1) * 2] : hx;
+      const hyNext = i + 1 < hairPolyCount ? hairPolyXY[(i + 1) * 2 + 1] : hy;
+      const segs = i + 1 < hairPolyCount ? 8 : 1;
+      for (let s = 0; s <= segs; s++) {
+        const t = segs > 0 ? s / segs : 0;
+        const px = hx + (hxNext - hx) * t;
+        const py = hy + (hyNext - hy) * t;
+        const gy = Math.max(0, Math.min(gh - 1, Math.round(py / step)));
+        const gx = Math.max(0, Math.min(gw - 1, Math.round(px / step)));
+        if (px - hairMargin < polyMinX[gy]) polyMinX[gy] = px - hairMargin;
+        if (px + hairMargin > polyMaxX[gy]) polyMaxX[gy] = px + hairMargin;
+        if (py - hairMargin < polyColMinY[gx]) polyColMinY[gx] = py - hairMargin;
+      }
+    }
+  }
+
+  // Trace auto background/transparent silhouette above chin
+  const silEndY = Math.max(4, Math.min(height - 2, Math.max(chinY, faceBotY)));
   const silEndGy = Math.min(gh - 1, Math.ceil(silEndY / step));
   const rawLeft = new Float32Array(silEndGy + 1);
   const rawRight = new Float32Array(silEndGy + 1);
@@ -665,7 +857,61 @@ export function getHeadRigidHull(
     }
   }
 
-  // Dilate silhouette vertically so tilted hats/ears/twintails never exit the rigid hull during rotation
+  // Smooth column jawline & crown maps
+  let firstJawGx = -1;
+  let lastJawGx = -1;
+  for (let gx = 0; gx < gw; gx++) {
+    if (polyColMaxY[gx] > -Infinity) {
+      if (firstJawGx < 0) firstJawGx = gx;
+      lastJawGx = gx;
+    }
+  }
+  const fallbackJawY = chinY + Math.max(3, faceH * 0.03);
+  const leftEdgeJawY =
+    firstJawGx >= 0 ? polyColMaxY[firstJawGx] : fallbackJawY;
+  const rightEdgeJawY =
+    lastJawGx >= 0 ? polyColMaxY[lastJawGx] : fallbackJawY;
+
+  let maxNeckBotY = fallbackJawY + neckFadeSpan;
+  for (let gx = 0; gx < gw; gx++) {
+    let rawJawY: number;
+    if (polyColMaxY[gx] > -Infinity) {
+      rawJawY = polyColMaxY[gx] + (faceContourActive ? 2 : Math.max(3, faceH * 0.025));
+      if (!faceContourActive) {
+        // Without explicit user contour, gently guard bottom of cheeks/ears without cutting off wide jowls
+        rawJawY = Math.max(rawJawY, chinY - faceH * 0.14);
+      }
+    } else if (firstJawGx >= 0 && gx < firstJawGx) {
+      rawJawY = leftEdgeJawY;
+    } else if (lastJawGx >= 0 && gx > lastJawGx) {
+      rawJawY = rightEdgeJawY;
+    } else {
+      rawJawY = fallbackJawY;
+    }
+    jawBottomY[gx] = Math.max(eyeMidYApprox + faceH * 0.18, Math.min(height - 4, rawJawY));
+    if (jawBottomY[gx] + neckFadeSpan > maxNeckBotY) {
+      maxNeckBotY = jawBottomY[gx] + neckFadeSpan;
+    }
+
+    let rawCrownY =
+      polyColMinY[gx] < Infinity
+        ? polyColMinY[gx]
+        : faceTopY;
+    if (!faceContourActive && !hairContourActive) {
+      rawCrownY = Math.min(rawCrownY, Math.max(0, eyeMidYApprox - faceH * 0.92));
+    }
+    crownTopY[gx] = Math.max(0, Math.min(eyeMidYApprox, rawCrownY));
+  }
+  // 3-tap dilation-smoothing on jawBottomY and crownTopY so transitions are crease-free
+  if (gw >= 3) {
+    const tmpJ = new Float32Array(jawBottomY);
+    const tmpC = new Float32Array(crownTopY);
+    for (let gx = 1; gx < gw - 1; gx++) {
+      jawBottomY[gx] = Math.max(tmpJ[gx], (tmpJ[gx - 1] + tmpJ[gx] * 2 + tmpJ[gx + 1]) * 0.25);
+      crownTopY[gx] = Math.min(tmpC[gx], (tmpC[gx - 1] + tmpC[gx] * 2 + tmpC[gx + 1]) * 0.25);
+    }
+  }
+
   const dilateRows = Math.max(2, Math.ceil((height * 0.055 + 14) / step));
   const hullPad = Math.max(28, Math.ceil(eyeSpan * 0.36 + 18));
   let tailLeftInner = rxCheekInner;
@@ -673,6 +919,16 @@ export function getHeadRigidHull(
 
   let maxLeftOuter = rxUpperInner + rxUpperFeather;
   let maxRightOuter = rxUpperInner + rxUpperFeather;
+
+  // Find row bounds of user contour for graceful extrapolation above crown & below chin
+  let firstPolyGy = gh;
+  let lastPolyGy = -1;
+  for (let gy = 0; gy < gh; gy++) {
+    if (polyMinX[gy] < Infinity && polyMaxX[gy] > -Infinity) {
+      if (gy < firstPolyGy) firstPolyGy = gy;
+      lastPolyGy = gy;
+    }
+  }
 
   for (let gy = 0; gy < gh; gy++) {
     const y = Math.min(height - 1, gy * step);
@@ -691,12 +947,40 @@ export function getHeadRigidHull(
       const tBelow = Math.max(0, Math.min(1, (y - chinY) / Math.max(4, neckFadeSpan)));
       const fadeT = smoothstep(0.0, 0.75, tBelow);
       baseInner = rxChinInner + (rxNeckInner - rxChinInner) * fadeT;
-      const baseOuter = (rxChinInner + rxChinFeather) + (rxNeckOuter - (rxChinInner + rxChinFeather)) * fadeT;
-      feather = Math.max(10, baseOuter - baseInner);
+      const baseOuter = (rxChinInner + rxChinFeather) + (rxNeckOuter * faceFeatherScale - (rxChinInner + rxChinFeather)) * fadeT;
+      feather = Math.max(14 * faceFeatherScale, baseOuter - baseInner);
     }
 
     let effL = baseInner + leftSideBiasExtra * (y <= jawTaperStartY ? 1 : y <= chinY ? 0.8 : 0.55);
     let effR = baseInner + rightSideBiasExtra * (y <= jawTaperStartY ? 1 : y <= chinY ? 0.8 : 0.55);
+
+    if (hasFacePoly && lastPolyGy >= firstPolyGy) {
+      const sampleGy = Math.max(firstPolyGy, Math.min(lastPolyGy, gy));
+      const pMin = polyMinX[sampleGy];
+      const pMax = polyMaxX[sampleGy];
+      if (pMin < Infinity && pMax > -Infinity) {
+        const polyDistL = Math.max(14, headCx - pMin);
+        const polyDistR = Math.max(14, pMax - headCx);
+        if (faceContourActive) {
+          // User explicitly drew their face boundary: strictly cover user contour inside rigid zone,
+          // taper cleanly below lastPolyGy into neck fade
+          if (gy <= lastPolyGy) {
+            effL = polyDistL;
+            effR = polyDistR;
+          } else {
+            const tBelow = Math.max(0, Math.min(1, (y - lastPolyGy * step) / Math.max(6, neckFadeSpan)));
+            const fadeT = smoothstep(0.0, 0.75, tBelow);
+            effL = polyDistL + (Math.min(polyDistL, rxNeckInner) - polyDistL) * fadeT;
+            effR = polyDistR + (Math.min(polyDistR, rxNeckInner) - polyDistR) * fadeT;
+          }
+          feather = Math.max(22, Math.min(84, faceH * 0.24)) * faceFeatherScale;
+        } else {
+          // Derived contour: union with heuristic safety cranial envelope
+          effL = Math.max(effL, polyDistL);
+          effR = Math.max(effR, polyDistR);
+        }
+      }
+    }
 
     if ((isTransparentBg || isSmoothBackdrop) && gy <= silEndGy) {
       const kMin = Math.max(0, gy - dilateRows);
@@ -707,16 +991,24 @@ export function getHeadRigidHull(
         if (rawLeft[k] > dL) dL = rawLeft[k];
         if (rawRight[k] > dR) dR = rawRight[k];
       }
-      if (dL > 0) effL = Math.max(effL, dL + hullPad);
-      if (dR > 0) effR = Math.max(effR, dR + hullPad);
+      if (!faceContourActive) {
+        if (dL > 0) effL = Math.max(effL, dL + hullPad);
+        if (dR > 0) effR = Math.max(effR, dR + hullPad);
+      } else {
+        // Still allow transparent PNG cutout hair silhouette if clearly above jaw
+        if (isTransparentBg && y <= earMidY) {
+          if (dL > 0) effL = Math.max(effL, dL + 12);
+          if (dR > 0) effR = Math.max(effR, dR + 12);
+        }
+      }
       if (gy === silEndGy) {
         tailLeftInner = Math.max(rxCheekInner, effL);
         tailRightInner = Math.max(rxCheekInner, effR);
       }
-    } else if ((isTransparentBg || isSmoothBackdrop) && y > jawTaperStartY && y <= chinY) {
+    } else if (!faceContourActive && (isTransparentBg || isSmoothBackdrop) && y > jawTaperStartY && y <= chinY) {
       const t = smoothstep(jawTaperStartY, chinY, y);
-      effL = tailLeftInner + (rxChinInner + leftSideBiasExtra * 0.8 - tailLeftInner) * t;
-      effR = tailRightInner + (rxChinInner + rightSideBiasExtra * 0.8 - tailRightInner) * t;
+      effL = Math.max(effL, tailLeftInner + (rxChinInner + leftSideBiasExtra * 0.8 - tailLeftInner) * t);
+      effR = Math.max(effR, tailRightInner + (rxChinInner + rightSideBiasExtra * 0.8 - tailRightInner) * t);
     }
 
     leftInner[gy] = effL;
@@ -737,12 +1029,16 @@ export function getHeadRigidHull(
     qEyeSpan,
     qMouthW,
     qPerspSin,
+    polyHash,
     leftInner,
     leftOuter,
     rightInner,
     rightOuter,
+    jawBottomY,
+    crownTopY,
     maxLeftOuter,
     maxRightOuter,
+    maxNeckBotY: Math.min(height - 3, maxNeckBotY),
   };
   cachedHeadHullByPixels.set(sourcePixels, hull);
   return hull;
@@ -750,9 +1046,9 @@ export function getHeadRigidHull(
 
 /**
  * Neck-pivoted rigid head pose warp (pitch up/down, yaw left/right, roll tilt)
- * using a silhouette-aware 12px bilinear displacement lattice so the skull, hair,
- * hats, ears, and hair accessories move together as a rigid solid unit without
- * collapsing or pinching, while keeping neck/shoulders/clothing stationary.
+ * using a silhouette-aware 12px bilinear displacement lattice driven by the user's
+ * face contour & jawline anchors so cheeks/jaws/temples/ears move rigidly as a unit
+ * while neck/shoulders/background transition smoothly without tearing.
  */
 export function applyHeadPoseWarp(
   ctx: CanvasRenderingContext2D,
@@ -774,7 +1070,15 @@ export function applyHeadPoseWarp(
   headRot: number,
   perspSin = 0,
   yawVal = 0,
-  pitchVal = 0
+  pitchVal = 0,
+  facePolyXY?: Float32Array | null,
+  facePolyCount = 0,
+  faceContourActive = false,
+  faceRigidMarginPx = 6,
+  faceFeatherScale = 1.0,
+  hairPolyXY?: Float32Array | null,
+  hairPolyCount = 0,
+  hairContourActive = false
 ): void {
   const step = 12;
   const gw = Math.ceil(width / step) + 1;
@@ -799,19 +1103,22 @@ export function applyHeadPoseWarp(
 
   const absPerspSin = Math.min(1, Math.abs(perspSin));
   const eyeMidYApprox = chinY - faceH;
-  const neckStartFade = chinY + 1;
+  const neckStartFadeDefault = chinY + Math.max(3, faceH * 0.03);
   const neckLen = Math.max(
-    12,
-    Math.min(faceH * (0.14 + 0.08 * absPerspSin), Math.max(eyeSpan, faceH * 0.65) * 0.24)
+    28,
+    Math.min(
+      Math.max(30, height - 4 - neckStartFadeDefault),
+      Math.max(faceH * (0.34 + 0.10 * absPerspSin), Math.max(eyeSpan, faceH * 0.65) * 0.38)
+    ) * faceFeatherScale
   );
-  const neckBotY = Math.min(height - 3, chinY + neckLen);
-  const neckFadeSpan = Math.max(8, neckBotY - chinY);
+  const neckFadeSpan = Math.max(18, neckLen);
 
   const hull = getHeadRigidHull(
     sourcePixels,
     width,
     height,
     step,
+    gw,
     gh,
     headCx,
     eyeMidYApprox,
@@ -820,15 +1127,26 @@ export function applyHeadPoseWarp(
     eyeSpan,
     mouthWidth,
     neckFadeSpan,
-    perspSin
+    perspSin,
+    facePolyXY,
+    facePolyCount,
+    faceContourActive,
+    faceRigidMarginPx,
+    faceFeatherScale,
+    hairPolyXY,
+    hairPolyCount,
+    hairContourActive
   );
 
+  // Enforce Jacobian foldback safety bound: feather >= ~2.1x max displacement so gradient |∂d/∂x| < 0.5
+  const dispMag = Math.abs(headTx) + Math.abs(headTy) + Math.abs(headRot) * faceH * 0.65;
+  const minSafeFeather = Math.max(20, dispMag * 2.1 + 14) * faceFeatherScale;
   const rotArcPad = Math.ceil(Math.abs(height * Math.sin(headRot))) + 14;
-  const boundPad = Math.max(20, Math.ceil(Math.hypot(headTx, headTy) + rotArcPad));
+  const boundPad = Math.max(24, Math.ceil(Math.hypot(headTx, headTy) + rotArcPad + minSafeFeather));
   const minGx = Math.max(0, Math.floor((headCx - hull.maxLeftOuter - boundPad) / step));
   const maxGx = Math.min(gw - 1, Math.ceil((headCx + hull.maxRightOuter + boundPad) / step));
   const minGy = 0;
-  const maxGy = Math.min(gh - 1, Math.ceil((neckBotY + boundPad) / step));
+  const maxGy = Math.min(gh - 1, Math.ceil((hull.maxNeckBotY + boundPad) / step));
 
   let dirtyMinGx = gw;
   let dirtyMaxGx = -1;
@@ -836,46 +1154,67 @@ export function applyHeadPoseWarp(
   let dirtyMaxGy = -1;
 
   const sinHeadRot = Math.sin(headRot);
-  const invFaceRx = 1 / Math.max(24, eyeSpan * 0.78);
-  const invFaceRy = 1 / Math.max(24, faceH * 0.68);
-  const faceCenterY = eyeMidYApprox + faceH * 0.42;
+  const invFaceRx = 1 / Math.max(28, eyeSpan * 0.96);
+  const invFaceRy = 1 / Math.max(28, faceH * 0.88);
+  const faceCenterY = eyeMidYApprox + faceH * 0.45;
   const poseMag25D = Math.min(1, Math.hypot(yawVal, pitchVal) * 0.85);
   const pitchCrownWrap = pitchVal * Math.min(8, faceH * 0.055);
   const yawOccWrap = yawVal * Math.min(10, eyeSpan * 0.065);
+  const topFeatherSpan = Math.max(minSafeFeather * 1.25, faceH * 0.34 * faceFeatherScale);
 
   for (let gy = minGy; gy <= maxGy; gy++) {
     const y = Math.min(height - 1, gy * step);
-    const bottomEdge = smoothstep(2, 16, height - 1 - y);
-    const vertNeckFade =
-      y <= neckStartFade ? 1.0 : 1.0 - smoothstep(neckStartFade, neckBotY, y);
+    const bottomEdge = smoothstep(2, 18, height - 1 - y);
+    const topEdge = smoothstep(0, 10, y);
 
     const effLeftInner = hull.leftInner[gy];
-    const effLeftOuter = hull.leftOuter[gy];
+    const effLeftOuter = Math.max(hull.leftOuter[gy], effLeftInner + minSafeFeather);
     const effRightInner = hull.rightInner[gy];
-    const effRightOuter = hull.rightOuter[gy];
+    const effRightOuter = Math.max(hull.rightOuter[gy], effRightInner + minSafeFeather);
 
-    const shiftedCx =
-      headCx + (headTx - (y - neckPivotY) * sinHeadRot) * vertNeckFade;
     const faceV = (y - faceCenterY) * invFaceRy;
 
     for (let gx = minGx; gx <= maxGx; gx++) {
       const x = Math.min(width - 1, gx * step);
       const gi = gy * gw + gx;
 
+      // Per-column curved jawline transition + upper crown fade when user traced face contour
+      const jawStartY = hull.jawBottomY[gx];
+      const jawBotY = Math.min(height - 3, jawStartY + neckFadeSpan);
+      const vertNeckFade =
+        y <= jawStartY ? 1.0 : 1.0 - smoothstep(jawStartY, jawBotY, y);
+
+      let vertCrownFade = 1.0;
+      if (faceContourActive || hairContourActive) {
+        const crownY = hull.crownTopY[gx];
+        if (y < crownY) {
+          vertCrownFade = 1.0 - smoothstep(crownY, Math.max(0, crownY - topFeatherSpan), y);
+        }
+      }
+
+      const vertMask = vertNeckFade * vertCrownFade;
+      const shiftedCx =
+        headCx + (headTx - (y - neckPivotY) * sinHeadRot) * vertMask;
+
       let horizMask = 1.0;
+      let horizMarginRatio = 0; // >0 only outside inner boundary
       if (x < shiftedCx) {
         const dxLeft = shiftedCx - x;
         if (dxLeft > effLeftInner) {
+          const span = Math.max(12, effLeftOuter - effLeftInner);
+          horizMarginRatio = (dxLeft - effLeftInner) / span;
           horizMask = 1.0 - smoothstep(effLeftInner, effLeftOuter, dxLeft);
         }
       } else {
         const dxRight = x - shiftedCx;
         if (dxRight > effRightInner) {
+          const span = Math.max(12, effRightOuter - effRightInner);
+          horizMarginRatio = (dxRight - effRightInner) / span;
           horizMask = 1.0 - smoothstep(effRightInner, effRightOuter, dxRight);
         }
       }
 
-      const headWeight = horizMask * vertNeckFade * bottomEdge;
+      const headWeight = horizMask * vertMask * bottomEdge * (faceContourActive || hairContourActive ? 1.0 : topEdge);
       gridMask[gi] = headWeight;
 
       if (headWeight <= 0.002) {
@@ -889,15 +1228,21 @@ export function applyHeadPoseWarp(
       if (gy < dirtyMinGy) dirtyMinGy = gy;
       if (gy > dirtyMaxGy) dirtyMaxGy = gy;
 
-      // Preserve exact affine plane inside central face mask (radialFace <= 0.88) so eyes/brows/glasses/mouth stay 100% locked;
-      // taper gently on outer temples/crown/occiput for authentic 2.5D head-turn parallax depth
-      const faceU = (x - headCx) * invFaceRx;
-      const radialFace = Math.hypot(faceU, faceV);
-      const occT = radialFace > 0.88 ? smoothstep(0.88, 1.65, radialFace) : 0;
-      const depthLead = 1 - occT * 0.24 * poseMag25D;
+      // Preserve 100% exact affine plane strictly inside user face contour & jawline so eyes/brows/mouth/cheeks/jaw stay tear-free;
+      // taper gently only outside the rigid boundary for soft outer parallax
+      let rawOccT = 0;
+      if (faceContourActive) {
+        rawOccT = horizMarginRatio > 0.02 ? smoothstep(0.02, 0.85, horizMarginRatio) * 0.55 : 0;
+      } else if (horizMarginRatio > 0) {
+        const faceU = (x - headCx) * invFaceRx;
+        const radialFace = Math.hypot(faceU, faceV);
+        rawOccT = radialFace > 1.05 ? smoothstep(1.05, 1.85, radialFace) : 0;
+      }
+      const occT = y > jawStartY ? rawOccT * vertNeckFade : rawOccT;
+      const depthLead = 1 - occT * 0.22 * poseMag25D;
 
-      const txEff = (headTx * depthLead - occT * yawOccWrap * 0.32) * headWeight;
-      const tyEff = (headTy * depthLead + occT * pitchCrownWrap * 0.28) * headWeight;
+      const txEff = (headTx * depthLead - occT * yawOccWrap * 0.30) * headWeight;
+      const tyEff = (headTy * depthLead + occT * pitchCrownWrap * 0.26) * headWeight;
       const rotEff = headRot * headWeight;
       const sxEff = 1 + (headSx - 1) * headWeight;
       const syEff = 1 + (headSy - 1) * headWeight;

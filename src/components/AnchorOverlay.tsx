@@ -18,6 +18,7 @@ import {
   findCoincidentOppositeLipAnchor,
   formatLipAnchorKeyString,
   getCoincidentLipPairsSummary,
+  getFaceContourOrderedPoints,
   type LipAnchorRef,
   type LipFixedIntermediateKey,
   resolveContourPointByKey,
@@ -56,11 +57,13 @@ import {
   rotateEyeAnchors,
   rotateMouthAnchors,
   scaleEyeAnchors,
+  scaleFaceAnchors,
   scaleIrisAnchors,
   scaleMouthAnchors,
   setIrisScaleAnchors,
   syncEyeCircleSubAnchors,
   translateEyeAnchors,
+  translateFaceAnchors,
   translateMouthAnchors,
 } from '../lib/anchorTransforms';
 
@@ -74,11 +77,13 @@ export {
   rotateEyeAnchors,
   rotateMouthAnchors,
   scaleEyeAnchors,
+  scaleFaceAnchors,
   scaleIrisAnchors,
   scaleMouthAnchors,
   setIrisScaleAnchors,
   syncEyeCircleSubAnchors,
   translateEyeAnchors,
+  translateFaceAnchors,
   translateMouthAnchors,
 };
 
@@ -126,6 +131,8 @@ export interface AnchorOverlayProps {
   fineBrowContour?: boolean;
   insertBrowPointMode?: boolean;
   onInsertBrowPoint?: (side: 'left' | 'right', pt: Point2D) => void;
+  insertFacePointMode?: boolean;
+  onInsertFacePoint?: (pt: Point2D) => void;
   fadeEyes?: boolean;
   fadeMouth?: boolean;
 }
@@ -255,6 +262,8 @@ export const AnchorOverlay = memo(function AnchorOverlay({
   fineBrowContour = false,
   insertBrowPointMode = false,
   onInsertBrowPoint,
+  insertFacePointMode = false,
+  onInsertFacePoint,
   fadeEyes = false,
   fadeMouth = false,
 }: AnchorOverlayProps) {
@@ -264,6 +273,8 @@ export const AnchorOverlay = memo(function AnchorOverlay({
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [draggingMouthGroup, setDraggingMouthGroup] = useState(false);
   const [hoveredMouthGroup, setHoveredMouthGroup] = useState(false);
+  const [draggingFaceGroup, setDraggingFaceGroup] = useState(false);
+  const [hoveredFaceGroup, setHoveredFaceGroup] = useState(false);
   const [draggingEyeGroup, setDraggingEyeGroup] = useState<EyeGroupTarget | null>(null);
   const [hoveredEyeGroup, setHoveredEyeGroup] = useState<EyeGroupTarget | null>(null);
   const [resizingEye, setResizingEye] = useState<'left' | 'right' | null>(null);
@@ -346,13 +357,15 @@ export const AnchorOverlay = memo(function AnchorOverlay({
           | 'rightHiddenLidExtra'
           | 'leftBrowExtra'
           | 'rightBrowExtra'
-          | 'hairExtra';
+          | 'hairExtra'
+          | 'faceExtra';
         index: number;
         pointerId: number;
         startPt: Point2D;
         origPt: Point2D;
       }
     | { kind: 'mouth'; pointerId: number; startPt: Point2D; snapshot: FaceLandmarks }
+    | { kind: 'face'; pointerId: number; startPt: Point2D; snapshot: FaceLandmarks }
     | {
         kind: 'dragGlasses';
         side: 'left' | 'right';
@@ -684,6 +697,20 @@ export const AnchorOverlay = memo(function AnchorOverlay({
       next.rightBrowPeak = next.rightBrowPeak ?? { ...curFull.rightBrowPeak };
       next.rightBrowTail = next.rightBrowTail ?? { ...curFull.rightBrowTail };
       next[key] = pt;
+    } else if (
+      key === 'faceTop' ||
+      key === 'faceTempleLeft' ||
+      key === 'faceTempleRight' ||
+      key === 'faceCheekLeft' ||
+      key === 'faceCheekRight'
+    ) {
+      next.faceContourActive = true;
+      next.faceTop = next.faceTop ?? { ...curFull.faceTop };
+      next.faceTempleLeft = next.faceTempleLeft ?? { ...curFull.faceTempleLeft };
+      next.faceTempleRight = next.faceTempleRight ?? { ...curFull.faceTempleRight };
+      next.faceCheekLeft = next.faceCheekLeft ?? { ...curFull.faceCheekLeft };
+      next.faceCheekRight = next.faceCheekRight ?? { ...curFull.faceCheekRight };
+      next[key] = pt;
     }
 
     emit(next);
@@ -711,7 +738,8 @@ export const AnchorOverlay = memo(function AnchorOverlay({
       | 'rightHiddenLidExtra'
       | 'leftBrowExtra'
       | 'rightBrowExtra'
-      | 'hairExtra',
+      | 'hairExtra'
+      | 'faceExtra',
     index: number,
     pt: Point2D
   ) => {
@@ -730,6 +758,8 @@ export const AnchorOverlay = memo(function AnchorOverlay({
         next.rightEyeContourActive = true;
       } else if (field === 'hairExtra') {
         next.hairContourActive = true;
+      } else if (field === 'faceExtra') {
+        next.faceContourActive = true;
       }
       emit(next);
     }
@@ -1033,6 +1063,17 @@ export const AnchorOverlay = memo(function AnchorOverlay({
         return;
       }
 
+      if (drag.kind === 'face') {
+        emitLandmarks(
+          translateFaceAnchors(
+            drag.snapshot,
+            pt.x - drag.startPt.x,
+            pt.y - drag.startPt.y
+          )
+        );
+        return;
+      }
+
       if (drag.kind === 'eye') {
         emitLandmarks(
           translateEyeAnchors(
@@ -1286,6 +1327,7 @@ export const AnchorOverlay = memo(function AnchorOverlay({
       activeDragRef.current = null;
       setDraggingKey(null);
       setDraggingMouthGroup(false);
+      setDraggingFaceGroup(false);
       setDraggingEyeGroup(null);
       setResizingEye(null);
       setEyeResizeHud(null);
@@ -1574,6 +1616,7 @@ export const AnchorOverlay = memo(function AnchorOverlay({
       'leftBrowExtra',
       'rightBrowExtra',
       'hairExtra',
+      'faceExtra',
     ] as const;
     for (const f of extraFields) {
       if (keyStr.startsWith(`${f}:`)) {
@@ -1693,7 +1736,8 @@ export const AnchorOverlay = memo(function AnchorOverlay({
       | 'rightHiddenLidExtra'
       | 'leftBrowExtra'
       | 'rightBrowExtra'
-      | 'hairExtra',
+      | 'hairExtra'
+      | 'faceExtra',
     index: number,
     e: React.PointerEvent
   ) => {
@@ -1746,6 +1790,29 @@ export const AnchorOverlay = memo(function AnchorOverlay({
       snapshot: cloneLandmarks(landmarks),
     };
     setDraggingMouthGroup(true);
+  };
+
+  const handleFaceGroupPointerDown = (e: React.PointerEvent) => {
+    if (activeDragRef.current) return;
+    if (selectionLocked && selectedAnchorKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      startLockedFaceKeyDrag(selectedAnchorKey, e);
+      return;
+    }
+    onSelectAnchorKey?.(null);
+    e.preventDefault();
+    e.stopPropagation();
+    const pt = clampPoint(e.clientX, e.clientY);
+    if (!pt) return;
+    captureSvgPointer(e.pointerId);
+    activeDragRef.current = {
+      kind: 'face',
+      pointerId: e.pointerId,
+      startPt: pt,
+      snapshot: cloneLandmarks(landmarks),
+    };
+    setDraggingFaceGroup(true);
   };
 
   const startMouthRotateDrag = (e: React.PointerEvent) => {
@@ -2678,8 +2745,10 @@ export const AnchorOverlay = memo(function AnchorOverlay({
   const isLeftEyeTabActive = isAllTab || (activeOrganTab === 'eyes' && activeEyeTarget !== 'right');
   const isRightEyeTabActive = isAllTab || (activeOrganTab === 'eyes' && activeEyeTarget !== 'left');
   const isBrowsTabActive = isAllTab || activeOrganTab === 'eyebrows';
+  const isFaceTabActive = isAllTab || activeOrganTab === 'face';
   const isHairTabActive = isAllTab || activeOrganTab === 'hair';
-  const isChinTabActive = isAllTab || activeOrganTab === 'chin' || activeOrganTab === 'mouth';
+  const isChinTabActive =
+    isAllTab || activeOrganTab === 'chin' || activeOrganTab === 'mouth' || activeOrganTab === 'face';
   const isGlassesTabActive = isAllTab || activeOrganTab === 'glasses' || isolateGlasses;
   const partOpacity = (active: boolean, inactiveOpacity = 0.16) =>
     active ? clampedPartOpacity : Math.min(inactiveOpacity, clampedPartOpacity * 0.45);
@@ -4134,6 +4203,93 @@ export const AnchorOverlay = memo(function AnchorOverlay({
           );
         })()}
 
+      {/* Face Contour Rigid Boundary Spline & Interactive Perimeter */}
+      {(isFaceTabActive || Boolean(landmarks.faceContourActive) || full.faceExtra.length > 0) &&
+        (() => {
+          const orderedFace = getFaceContourOrderedPoints(full);
+          const facePts = orderedFace.map((item) => item.pt);
+          const faceRingPath = buildSmoothClosedPath(facePts);
+          if (!faceRingPath) return null;
+          const faceGroupActive = draggingFaceGroup || hoveredFaceGroup;
+          const faceMidY = (full.faceTop.y + full.chinBottom.y) * 0.5;
+          const faceMidX = (full.faceCheekLeft.x + full.faceCheekRight.x) * 0.5;
+          const faceInteractive = activeOrganTab === 'face';
+          return (
+            <g opacity={partOpacity(isFaceTabActive, 0.22)}>
+              <path
+                d={faceRingPath}
+                fill={
+                  faceInteractive && !insertFacePointMode
+                    ? faceGroupActive
+                      ? 'rgba(56, 189, 248, 0.12)'
+                      : 'rgba(56, 189, 248, 0.04)'
+                    : 'none'
+                }
+                stroke={
+                  insertFacePointMode || faceGroupActive
+                    ? 'rgba(56, 189, 248, 0.96)'
+                    : 'rgba(56, 189, 248, 0.82)'
+                }
+                strokeWidth={(insertFacePointMode ? 3.2 : faceGroupActive ? 2.8 : 2.2) * invScale}
+                strokeDasharray={insertFacePointMode ? `${7 * invScale} ${4 * invScale}` : `${6 * invScale} ${4 * invScale}`}
+                pointerEvents="none"
+              />
+              {faceInteractive && (
+                <path
+                  d={faceRingPath}
+                  fill={insertFacePointMode ? 'none' : 'transparent'}
+                  stroke="transparent"
+                  strokeWidth={22 * invScale}
+                  pointerEvents="all"
+                  onPointerDown={(e) => {
+                    if (insertFacePointMode && onInsertFacePoint) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const pt = clampPoint(e.clientX, e.clientY);
+                      if (pt) onInsertFacePoint(pt);
+                      return;
+                    }
+                    handleFaceGroupPointerDown(e);
+                  }}
+                  onDoubleClick={(e) => {
+                    if (insertFacePointMode) return;
+                    e.stopPropagation();
+                    onFocusPoint?.({ x: faceMidX, y: faceMidY }, 1.9);
+                  }}
+                  onPointerEnter={() => setHoveredFaceGroup(true)}
+                  onPointerLeave={() => setHoveredFaceGroup(false)}
+                  className={insertFacePointMode ? 'cursor-crosshair' : 'cursor-move'}
+                />
+              )}
+              {faceInteractive && insertFacePointMode && (
+                <g pointerEvents="none">
+                  <rect
+                    x={full.faceTop.x - 76 * invScale}
+                    y={Math.max(18, full.faceTop.y - 30 * invScale)}
+                    width={152 * invScale}
+                    height={19 * invScale}
+                    rx={4 * invScale}
+                    fill="rgba(15, 23, 42, 0.9)"
+                    stroke="rgba(56, 189, 248, 0.9)"
+                    strokeWidth={1 * invScale}
+                  />
+                  <text
+                    x={full.faceTop.x}
+                    y={Math.max(27.5, full.faceTop.y - 20.5 * invScale)}
+                    fill="#38bdf8"
+                    fontSize={10 * invScale}
+                    fontWeight="bold"
+                    textAnchor="middle"
+                    dominantBaseline="middle"
+                  >
+                    点击脸廓虚线插入新锚点
+                  </text>
+                </g>
+              )}
+            </g>
+          );
+        })()}
+
       {/* Hair Crown & Bang Contour Splines */}
       {(isHairTabActive || Boolean(landmarks.hairContourActive) || full.hairExtra.length > 0) && (
         <g pointerEvents="none" opacity={partOpacity(isHairTabActive, 0.14)}>
@@ -4201,6 +4357,7 @@ export const AnchorOverlay = memo(function AnchorOverlay({
             activeOrganTab === 'all' ||
             (activeOrganTab === 'mouth' && (organ === 'mouth' || key === 'chinBottom')) ||
             (activeOrganTab === 'chin' && (key === 'chinBottom' || key === 'throat' || organ === 'chin')) ||
+            (activeOrganTab === 'face' && (organ === 'face' || organ === 'chin')) ||
             (activeOrganTab === 'eyebrows' && organ === 'eyebrows') ||
             (activeOrganTab === 'eyes' && organ === 'eyes') ||
             (activeOrganTab === 'hair' && organ === 'hair') ||
@@ -4601,6 +4758,11 @@ export const AnchorOverlay = memo(function AnchorOverlay({
           ...((isHairTabActive || Boolean(landmarks.hairContourActive) || full.hairExtra.length > 0)
             ? ([
                 { field: 'hairExtra' as const, pts: full.hairExtra, prefix: 'HR', color: '#f472b6', isEye: false, sideActive: isHairTabActive },
+              ] as const)
+            : []),
+          ...((isFaceTabActive || Boolean(landmarks.faceContourActive) || full.faceExtra.length > 0)
+            ? ([
+                { field: 'faceExtra' as const, pts: full.faceExtra, prefix: 'FC', color: '#38bdf8', isEye: false, sideActive: isFaceTabActive },
               ] as const)
             : []),
         ];
