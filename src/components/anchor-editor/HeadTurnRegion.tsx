@@ -80,6 +80,7 @@ import { clampTongueShapeConfig } from '../../lib/dentalConfig';
 import type { AnchorEditorRegionProps } from './types';
 import {
   BODY_JOINT_LABELS,
+  SliderRow,
   getAnchorDisplayLabel,
   resolveBodyJointPoint,
   resolveAnySelectedAnchorPoint,
@@ -268,7 +269,8 @@ export const HeadTurnRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                 <button
                   type="button"
                   onClick={() => onUpdateHeadTurnDebug?.({ autoSweep: !headTurnDebug.autoSweep })}
-                  className={`min-h-[30px] rounded-lg px-2.5 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
+                  aria-pressed={headTurnDebug.autoSweep}
+                  className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
                     headTurnDebug.autoSweep ? 'bg-emerald-400 text-slate-950 font-bold' : 'bg-white/10 text-emerald-200'
                   }`}
                 >
@@ -277,7 +279,7 @@ export const HeadTurnRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                 <button
                   type="button"
                   onClick={() => onUpdateHeadTurnDebug?.({ yaw: 0, pitch: 0, rollDeg: 0, autoSweep: false })}
-                  className="min-h-[30px] rounded-lg bg-white/10 px-2 py-0.5 text-[10.5px] text-slate-300 cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-white/10 px-2 py-0.5 text-[10.5px] text-slate-300 cursor-pointer"
                 >
                   归位正视
                 </button>
@@ -295,58 +297,53 @@ export const HeadTurnRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                   key={p.label}
                   type="button"
                   onClick={() => onUpdateHeadTurnDebug?.({ yaw: p.yaw, pitch: p.pitch, rollDeg: p.roll, enabled: true })}
-                  className="min-h-[28px] rounded px-2 py-0.5 font-mono text-[10.5px] bg-white/10 text-violet-200 hover:bg-violet-500/20 cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[38px] rounded px-2 py-0.5 font-mono text-[10.5px] bg-white/10 text-violet-200 hover:bg-violet-500/20 cursor-pointer"
                 >
                   {p.label}
                 </button>
               ))}
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              <label className="flex flex-col gap-0.5">
-                <span className="flex justify-between text-[10px] text-slate-300">
-                  <span>左右转头</span>
-                  <span className="font-mono text-violet-300">{Math.round(headTurnDebug.yaw * 100)}%</span>
-                </span>
-                <input
-                  type="range"
-                  min={-0.95}
-                  max={0.95}
-                  step={0.05}
-                  value={headTurnDebug.yaw}
-                  onChange={(e) => onUpdateHeadTurnDebug?.({ enabled: true, yaw: Number(e.target.value) })}
-                  className="accent-violet-400 h-1.5 cursor-pointer"
-                />
-              </label>
-              <label className="flex flex-col gap-0.5">
-                <span className="flex justify-between text-[10px] text-slate-300">
-                  <span>抬头低头</span>
-                  <span className="font-mono text-violet-300">{Math.round(headTurnDebug.pitch * 100)}%</span>
-                </span>
-                <input
-                  type="range"
-                  min={-0.95}
-                  max={0.95}
-                  step={0.05}
-                  value={headTurnDebug.pitch}
-                  onChange={(e) => onUpdateHeadTurnDebug?.({ enabled: true, pitch: Number(e.target.value) })}
-                  className="accent-violet-400 h-1.5 cursor-pointer"
-                />
-              </label>
-              <label className="flex flex-col gap-0.5">
-                <span className="flex justify-between text-[10px] text-slate-300">
-                  <span>歪头 Roll</span>
-                  <span className="font-mono text-violet-300">{headTurnDebug.rollDeg}°</span>
-                </span>
-                <input
-                  type="range"
-                  min={-15}
-                  max={15}
-                  step={1}
-                  value={headTurnDebug.rollDeg}
-                  onChange={(e) => onUpdateHeadTurnDebug?.({ enabled: true, rollDeg: Number(e.target.value) })}
-                  className="accent-violet-400 h-1.5 cursor-pointer"
-                />
-              </label>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <SliderRow
+                label="左右转头"
+                value={headTurnDebug.yaw}
+                min={-0.95}
+                max={0.95}
+                step={0.05}
+                onChange={(v) => onUpdateHeadTurnDebug?.({ enabled: true, yaw: v })}
+                editable
+                unit="%"
+                      toDisplay={(v) => Math.round(v * 100)}
+                      fromDisplay={(n) => n / 100}
+                valueCls="text-violet-300"
+                sliderCls="accent-violet-400"
+              />
+              <SliderRow
+                label="抬头低头"
+                value={headTurnDebug.pitch}
+                min={-0.95}
+                max={0.95}
+                step={0.05}
+                onChange={(v) => onUpdateHeadTurnDebug?.({ enabled: true, pitch: v })}
+                editable
+                unit="%"
+                      toDisplay={(v) => Math.round(v * 100)}
+                      fromDisplay={(n) => n / 100}
+                valueCls="text-violet-300"
+                sliderCls="accent-violet-400"
+              />
+              <SliderRow
+                label="歪头 Roll"
+                value={headTurnDebug.rollDeg}
+                min={-15}
+                max={15}
+                step={1}
+                onChange={(v) => onUpdateHeadTurnDebug?.({ enabled: true, rollDeg: v })}
+                editable
+                unit="°"
+                valueCls="text-violet-300"
+                sliderCls="accent-violet-400"
+              />
             </div>
           </div>
         )}

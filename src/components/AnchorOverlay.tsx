@@ -275,6 +275,21 @@ export const AnchorOverlay = memo(function AnchorOverlay({
     title: string;
     detail: string;
   } | null>(null);
+  // Layout width (pre-zoom) of the square stage, used to size invisible hit
+  // areas to a >=44px-equivalent touch target at any viewport/zoom.
+  const [svgLayoutWidth, setSvgLayoutWidth] = useState(480);
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const update = () => {
+      const w = el.getBoundingClientRect().width / Math.max(zoom, 0.5);
+      if (w > 0) setSvgLayoutWidth((cur) => (Math.abs(cur - w) > 2 ? w : cur));
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [editTarget, zoom]);
 
   type ActiveDrag =
     | {
@@ -455,6 +470,18 @@ export const AnchorOverlay = memo(function AnchorOverlay({
 
   // Keep handles crisp & compact when zoomed in for precise placement
   const invScale = 1 / Math.max(1, Math.pow(zoom, 0.72));
+
+  // Invisible hit radius (in 0-1000 stage units) for a handle whose visual
+  // base radius is `baseUnits`. Guarantees a ~44px-diameter touch target on
+  // small screens (e.g. r=60 units on a 363px stage) while staying compact
+  // on desktop; dense handles cap at 2.4x base and rely on the
+  // nearest-anchor capture below for the remaining reach.
+  const touchHitR = Math.min(
+    64,
+    22000 / Math.max(240, svgLayoutWidth * Math.max(zoom, 0.5))
+  );
+  const hitRadius = (baseUnits: number) =>
+    Math.max(baseUnits * invScale, Math.min(touchHitR, baseUnits * 2.4));
 
   const clampPoint = (clientX: number, clientY: number): Point2D | null => {
     const svg = svgRef.current;
@@ -1863,6 +1890,253 @@ export const AnchorOverlay = memo(function AnchorOverlay({
     setDraggingBodyHandle(handle);
   };
 
+  // Touch-first hit resolution: enlarged hit circles overlap in dense areas
+  // (eyes/lips), where DOM order would grab the wrong anchor. In the capture
+  // phase, if the tap landed on an anchor (or empty backdrop) we dispatch to
+  // the geometrically nearest anchor within a 52px-equivalent radius instead.
+  // Other handles (rotate/resize/group/insert paths) are never stolen from.
+  const handleNearestAnchorPointerDownCapture = (
+    e: React.PointerEvent<SVGSVGElement>
+  ) => {
+    if (suppressDrag || e.button !== 0 || activeDragRef.current) return;
+    if (placingEyeStep !== 'idle' || selectionLocked) return;
+    const svg = svgRef.current;
+    if (!svg) return;
+    const target = e.target as Element | null;
+    const hitAnchorEl = target?.closest?.('[data-vf-anchor]') ?? null;
+    if (!hitAnchorEl && target !== svg) return;
+    const rect = svg.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const reachPx = e.pointerType === 'mouse' ? 24 : 28;
+    let bestEl: Element | null = null;
+    let bestDist = reachPx;
+    svg.querySelectorAll('[data-vf-anchor]').forEach((el) => {
+      const d = (el as HTMLElement).dataset;
+      if (d.vfDisabled === '1') return;
+      const ax = Number(d.vfX);
+      const ay = Number(d.vfY);
+      if (!Number.isFinite(ax) || !Number.isFinite(ay)) return;
+      const sx = rect.left + (ax / 1000) * rect.width;
+      const sy = rect.top + (ay / 1000) * rect.height;
+      const dist = Math.hypot(e.clientX - sx, e.clientY - sy);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestEl = el;
+      }
+    });
+    if (!bestEl || bestEl === hitAnchorEl) return; // normal handler is correct
+    const d = (bestEl as HTMLElement).dataset;
+    if (d.vfKind === 'key' && d.vfKey) {
+      handlePointerDown(d.vfKey as LandmarkKey, e);
+    } else if (d.vfKind === 'lipExtra' && d.vfSide && d.vfIndex !== undefined) {
+      handleExtraLipPointerDown(d.vfSide as 'upper' | 'lower', Number(d.vfIndex), e);
+    } else if (d.vfKind === 'contourExtra' && d.vfField && d.vfIndex !== undefined) {
+      handleContourExtraPointerDown(
+        d.vfField as Parameters<typeof handleContourExtraPointerDown>[0],
+        Number(d.vfIndex),
+        e
+      );
+    } else if (d.vfKind === 'body' && d.vfKey && bodyRig) {
+      const resolved = resolveBodyHandleAndPoint(bodyRig, d.vfKey);
+      if (resolved) handleBodyPointerDown(resolved.handle, e, d.vfKey);
+    }
+  };
+
+  // Keyboard fine-tuning for the selected anchor: arrows nudge 1 unit,
+  // Shift+arrows 10 units; Esc clears the selection. Ignored while typing,
+  // while a studio modal is open (it owns the keyboard), or when drag is
+  // suppressed (pan/zoom tools) / selection is locked / picking point B.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (
+        t &&
+        (t.tagName === 'INPUT' ||
+          t.tagName === 'TEXTAREA' ||
+          t.tagName === 'SELECT' ||
+          t.isContentEditable)
+      ) {
+        return;
+      }
+      if (document.querySelector('[data-studio-modal]')) return;
+      const {
+        selectedAnchorKey: selKey,
+        selectedBodyAnchorId: selBodyId,
+        selectionLocked: locked,
+        pickingSecondaryMode: picking,
+        landmarks: curLm,
+        bodyRig: curRig,
+        onBodyRigChange: emitBodyRig,
+      } = latestPropsRef.current;
+      if (e.key === 'Escape') {
+        if (locked || picking) return;
+        if (editTarget === 'body' && selBodyId) {
+          e.preventDefault();
+          onSelectBodyAnchor?.(null);
+        } else if (editTarget !== 'body' && selKey) {
+          e.preventDefault();
+          onSelectAnchorKey?.(null);
+        }
+        return;
+      }
+      if (suppressDrag || placingEyeStep !== 'idle') return;
+      const step = e.shiftKey ? 10 : 1;
+      let dx = 0;
+      let dy = 0;
+      if (e.key === 'ArrowLeft') dx = -step;
+      else if (e.key === 'ArrowRight') dx = step;
+      else if (e.key === 'ArrowUp') dy = -step;
+      else if (e.key === 'ArrowDown') dy = step;
+      else return;
+
+      if (editTarget === 'body') {
+        if (!selBodyId || !curRig || !emitBodyRig) return;
+        const resolved = resolveBodyHandleAndPoint(curRig, selBodyId);
+        if (!resolved) return;
+        e.preventDefault();
+        const movedPt: Point2D = {
+          x: Math.max(0, Math.min(1000, Math.round(resolved.pt.x + dx))),
+          y: Math.max(0, Math.min(1000, Math.round(resolved.pt.y + dy))),
+        };
+        const handle = resolved.handle;
+        if (handle.kind === 'ik') {
+          const sideKey = handle.side === 'left' ? 'leftArm' : 'rightArm';
+          emitBodyRig({
+            ...curRig,
+            detected: true,
+            hasVisibleArms: true,
+            anchors: {
+              ...curRig.anchors,
+              [sideKey]: {
+                ...curRig.anchors[sideKey],
+                visible: true,
+                confidence: Math.max(0.75, curRig.anchors[sideKey].confidence),
+              },
+            },
+            ikTargets: {
+              ...(curRig.ikTargets ?? {}),
+              ...(handle.side === 'left'
+                ? { leftWrist: movedPt }
+                : { rightWrist: movedPt }),
+            },
+          });
+        } else if (handle.kind === 'torso') {
+          emitBodyRig({
+            ...curRig,
+            source: 'manual',
+            anchors: { ...curRig.anchors, [handle.key]: movedPt },
+          });
+        } else if (handle.kind === 'leg') {
+          const curLeg = curRig.anchors[handle.side];
+          if (!curLeg) return;
+          emitBodyRig({
+            ...curRig,
+            source: 'manual',
+            detected: true,
+            anchors: {
+              ...curRig.anchors,
+              [handle.side]: {
+                ...curLeg,
+                visible: true,
+                confidence: Math.max(0.75, curLeg.confidence),
+                [handle.joint]: movedPt,
+              },
+            },
+          });
+        } else if (handle.kind === 'handKeypoint') {
+          const curArm = curRig.anchors[handle.side];
+          const baseHk =
+            curArm.handKeypoints ??
+            derivePoseHandKeypoints21(
+              curArm.wrist,
+              curArm.elbow,
+              handle.side === 'leftArm',
+              curArm.poseClass,
+              curArm.fingerCurls,
+              curArm.handRadius ?? 30
+            );
+          emitBodyRig({
+            ...curRig,
+            source: 'manual',
+            detected: true,
+            hasVisibleArms: true,
+            anchors: {
+              ...curRig.anchors,
+              [handle.side]: {
+                ...curArm,
+                visible: true,
+                handKeypoints: { ...baseHk, [handle.kpKey]: movedPt },
+              },
+            },
+          });
+        } else {
+          const curArm = curRig.anchors[handle.side];
+          emitBodyRig({
+            ...curRig,
+            source: 'manual',
+            detected: true,
+            hasVisibleArms: true,
+            anchors: {
+              ...curRig.anchors,
+              [handle.side]: {
+                ...curArm,
+                visible: true,
+                confidence: Math.max(0.75, curArm.confidence),
+                [handle.joint]: movedPt,
+              },
+            },
+          });
+        }
+        return;
+      }
+
+      if (!selKey) return;
+      const origPt = resolveContourPointByKey(curLm, selKey);
+      if (!origPt) return;
+      e.preventDefault();
+      const movedPt: Point2D = {
+        x: Math.max(0, Math.min(1000, Math.round(origPt.x + dx))),
+        y: Math.max(0, Math.min(1000, Math.round(origPt.y + dy))),
+      };
+      if (selKey.startsWith('upperLipExtra:') || selKey.startsWith('lowerLipExtra:')) {
+        const isUpper = selKey.startsWith('upperLipExtra:');
+        const index = Number(
+          selKey.slice(isUpper ? 'upperLipExtra:'.length : 'lowerLipExtra:'.length)
+        );
+        if (Number.isInteger(index) && index >= 0) {
+          applyExtraLipAnchorEdit(isUpper ? 'upper' : 'lower', index, movedPt);
+        }
+        return;
+      }
+      const extraFields = [
+        'leftUpperLidExtra',
+        'leftLowerLidExtra',
+        'leftHiddenLidExtra',
+        'rightUpperLidExtra',
+        'rightLowerLidExtra',
+        'rightHiddenLidExtra',
+        'leftBrowExtra',
+        'rightBrowExtra',
+        'hairExtra',
+        'faceExtra',
+      ] as const;
+      for (const f of extraFields) {
+        if (selKey.startsWith(`${f}:`)) {
+          const index = Number(selKey.slice(f.length + 1));
+          if (Number.isInteger(index) && index >= 0) {
+            applyContourExtraEdit(f, index, movedPt);
+          }
+          return;
+        }
+      }
+      applySingleLandmarkEdit(selKey as LandmarkKey, movedPt);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // apply*/resolve* helpers read latest props via refs; stable enough.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editTarget, suppressDrag, placingEyeStep, onSelectAnchorKey, onSelectBodyAnchor]);
+
   const leftEyeCfg = getEyeCustomConfig(landmarks, 'left');
   const rightEyeCfg = getEyeCustomConfig(landmarks, 'right');
   const isLeftNative = leftEyeCfg.eyeRenderMode === 'native-lid';
@@ -2161,6 +2435,11 @@ export const AnchorOverlay = memo(function AnchorOverlay({
                   return (
                     <g
                       key={kpKey}
+                      data-vf-anchor={interactive ? '' : undefined}
+                      data-vf-kind={interactive ? 'body' : undefined}
+                      data-vf-key={interactive ? nodeId : undefined}
+                      data-vf-x={pt.x}
+                      data-vf-y={pt.y}
                       transform={`translate(${pt.x}, ${pt.y})`}
                       onPointerDown={
                         interactive
@@ -2193,9 +2472,19 @@ export const AnchorOverlay = memo(function AnchorOverlay({
                     >
                       {interactive && (
                         <circle
-                          r={14 * invScale}
+                          r={hitRadius(20)}
                           fill="transparent"
                           pointerEvents="all"
+                        />
+                      )}
+                      <title>{`${nodeId} · X:${Math.round(pt.x)} Y:${Math.round(pt.y)}（拖拽移动，方向键微调）`}</title>
+                      {hovered && !isSelected && (
+                        <circle
+                          r={7.5 * invScale}
+                          fill="none"
+                          stroke="rgba(255,255,255,0.75)"
+                          strokeWidth={1.4 * invScale}
+                          pointerEvents="none"
                         />
                       )}
                       {isSelected && (
@@ -2262,6 +2551,11 @@ export const AnchorOverlay = memo(function AnchorOverlay({
       return (
         <g
           key={id}
+          data-vf-anchor=""
+          data-vf-kind="body"
+          data-vf-key={id}
+          data-vf-x={pt.x}
+          data-vf-y={pt.y}
           transform={`translate(${pt.x}, ${pt.y})`}
           onPointerDown={(e) => handleBodyPointerDown(handle, e, id)}
           onDoubleClick={(e) => {
@@ -2282,10 +2576,20 @@ export const AnchorOverlay = memo(function AnchorOverlay({
           className="cursor-grab active:cursor-grabbing"
         >
           <circle
-            r={Math.max(22, radius * 2.1) * invScale}
+            r={hitRadius(Math.max(28, radius * 2.4))}
             fill="transparent"
             pointerEvents="all"
           />
+          <title>{`${label} · X:${Math.round(pt.x)} Y:${Math.round(pt.y)}（拖拽移动，双击聚焦，方向键微调）`}</title>
+          {hovered && !isSelected && (
+            <circle
+              r={(radius + 5) * invScale}
+              fill="none"
+              stroke="rgba(255,255,255,0.7)"
+              strokeWidth={1.6 * invScale}
+              pointerEvents="none"
+            />
+          )}
           {isSelected && (
             <circle
               r={(radius + 6) * invScale}
@@ -2310,7 +2614,7 @@ export const AnchorOverlay = memo(function AnchorOverlay({
           />
           {showJointLabels && (
             <text
-              y={-(radius + 8) * invScale}
+              y={-(radius + (isDraggingThis ? 30 : 8)) * invScale}
               textAnchor="middle"
               fill={isSelected ? '#7dd3fc' : '#ffffff'}
               fontSize={16 * invScale}
@@ -2324,6 +2628,27 @@ export const AnchorOverlay = memo(function AnchorOverlay({
             >
               {label}
             </text>
+          )}
+          {(isSelected || isDraggingThis) && (
+            <g pointerEvents="none">
+              <rect
+                x={-34 * invScale}
+                y={-(radius + (isDraggingThis ? 48 : 26)) * invScale}
+                width={68 * invScale}
+                height={14 * invScale}
+                rx={3 * invScale}
+                fill="rgba(14, 165, 233, 0.95)"
+              />
+              <text
+                y={-(radius + (isDraggingThis ? 37.5 : 15.5)) * invScale}
+                textAnchor="middle"
+                fill="#ffffff"
+                fontSize={9.5 * invScale}
+                fontWeight="700"
+              >
+                X:{Math.round(pt.x)} Y:{Math.round(pt.y)}
+              </text>
+            </g>
           )}
           {subLabel && showJointLabels && (
             <text
@@ -2413,9 +2738,17 @@ export const AnchorOverlay = memo(function AnchorOverlay({
           const pt = clampPoint(e.clientX, e.clientY);
           if (pt) onBackdropDoubleClick?.(pt);
         }}
+        onPointerDownCapture={handleNearestAnchorPointerDownCapture}
+        role="application"
+        aria-label="身体锚点编辑画布：拖拽锚点移动，方向键微调选中锚点，Esc 取消选中"
+        style={{
+          userSelect: 'none',
+          WebkitUserSelect: 'none',
+          WebkitTouchCallout: 'none',
+        }}
         className={`absolute inset-0 z-10 h-full w-full touch-none select-none ${
           suppressDrag ? 'pointer-events-none' : ''
-        }`}
+        } ${draggingBodyHandle ? 'cursor-grabbing' : ''}`}
       >
         {/* Spine Midline Hierarchy */}
         <polyline
@@ -2707,6 +3040,14 @@ export const AnchorOverlay = memo(function AnchorOverlay({
       viewBox="0 0 1000 1000"
       preserveAspectRatio="none"
       onPointerDown={handleSvgBackdropPointerDown}
+      onPointerDownCapture={handleNearestAnchorPointerDownCapture}
+      role="application"
+      aria-label="面部锚点编辑画布：拖拽锚点移动，方向键微调选中锚点（Shift 粗调），Esc 取消选中"
+      style={{
+        userSelect: 'none',
+        WebkitUserSelect: 'none',
+        WebkitTouchCallout: 'none',
+      }}
       onDoubleClick={(e) => {
         if (suppressDrag || placingEyeStep !== 'idle') return;
         if (e.target !== svgRef.current) return;
@@ -2718,7 +3059,9 @@ export const AnchorOverlay = memo(function AnchorOverlay({
           ? 'pointer-events-none'
           : placingEyeStep !== 'idle'
             ? 'cursor-crosshair'
-            : ''
+            : draggingKey
+              ? 'cursor-grabbing'
+              : ''
       }`}
     >
       {placingEyeStep !== 'idle' && (
@@ -2787,7 +3130,7 @@ export const AnchorOverlay = memo(function AnchorOverlay({
               }
               className="cursor-move"
             >
-              <circle r={18 * invScale} fill="transparent" pointerEvents="all" />
+              <circle r={hitRadius(24)} fill="transparent" pointerEvents="all" />
               <polygon
                 points={`0,${-8.5 * invScale} ${8.5 * invScale},0 0,${8.5 * invScale} ${-8.5 * invScale},0`}
                 fill={
@@ -2844,7 +3187,7 @@ export const AnchorOverlay = memo(function AnchorOverlay({
               }
               className="cursor-grab active:cursor-grabbing"
             >
-              <circle r={18 * invScale} fill="transparent" pointerEvents="all" />
+              <circle r={hitRadius(24)} fill="transparent" pointerEvents="all" />
               <circle
                 r={(rotatingEye === 'both' || hoveredEyeRotate === 'both' ? 11 : 9) * invScale}
                 fill={
@@ -3074,7 +3417,7 @@ export const AnchorOverlay = memo(function AnchorOverlay({
                     onPointerLeave={() => setHoveredKey((curr) => (curr === edgeKey ? null : curr))}
                     className={placingEyeStep === 'idle' ? cursor : 'pointer-events-none'}
                   >
-                    <circle r={12 * invScale} fill="transparent" pointerEvents="all" />
+                    <circle r={hitRadius(17)} fill="transparent" pointerEvents="all" />
                     <circle
                       r={(isEdgeHighlighted ? 4.8 : 3.4) * invScale}
                       fill={isEdgeHighlighted ? '#38bdf8' : 'rgba(15, 23, 42, 0.72)'}
@@ -3148,7 +3491,7 @@ export const AnchorOverlay = memo(function AnchorOverlay({
                   }
                   className={placingEyeStep === 'idle' ? 'cursor-grab active:cursor-grabbing' : 'pointer-events-none'}
                 >
-                  <circle r={12 * invScale} fill="transparent" pointerEvents="all" />
+                  <circle r={hitRadius(17)} fill="transparent" pointerEvents="all" />
                   <circle
                     r={(pupilActive ? 5.6 : 4.2) * invScale}
                     fill={hollowPupil ? 'rgba(15, 23, 42, 0.12)' : '#10b981'}
@@ -3201,7 +3544,7 @@ export const AnchorOverlay = memo(function AnchorOverlay({
                       }
                       className={placingEyeStep === 'idle' ? 'cursor-pointer' : 'pointer-events-none'}
                     >
-                      <circle r={12 * invScale} fill="transparent" pointerEvents="all" />
+                      <circle r={hitRadius(17)} fill="transparent" pointerEvents="all" />
                       <rect
                         x={(-3.5 * (isHandleActive ? 1.25 : 1)) * invScale}
                         y={(-3.5 * (isHandleActive ? 1.25 : 1)) * invScale}
@@ -3256,7 +3599,7 @@ export const AnchorOverlay = memo(function AnchorOverlay({
                   }
                   className={placingEyeStep === 'idle' ? 'cursor-ew-resize' : 'pointer-events-none'}
                 >
-                  <circle r={14 * invScale} fill="transparent" pointerEvents="all" />
+                  <circle r={hitRadius(20)} fill="transparent" pointerEvents="all" />
                   <circle
                     r={(resizeActive ? 6.5 : 4.8) * invScale}
                     fill={hollowResize ? 'rgba(15, 23, 42, 0.12)' : '#f97316'}
@@ -3298,7 +3641,7 @@ export const AnchorOverlay = memo(function AnchorOverlay({
                   }
                   className={placingEyeStep === 'idle' ? 'cursor-ns-resize' : 'pointer-events-none'}
                 >
-                  <circle r={13 * invScale} fill="transparent" pointerEvents="all" />
+                  <circle r={hitRadius(18)} fill="transparent" pointerEvents="all" />
                   <circle
                     r={(irisResizeActive ? 6.0 : 4.4) * invScale}
                     fill={hollowIrisResize ? 'rgba(15, 23, 42, 0.12)' : '#06b6d4'}
@@ -3384,7 +3727,7 @@ export const AnchorOverlay = memo(function AnchorOverlay({
                           : 'pointer-events-none'
                       }
                     >
-                      <circle r={12 * invScale} fill="transparent" pointerEvents="all" />
+                      <circle r={hitRadius(17)} fill="transparent" pointerEvents="all" />
                       <circle
                         r={(isActive ? 5.6 : 4.4) * invScale}
                         fill={isActive ? '#f43f5e' : '#e11d48'}
@@ -3738,7 +4081,7 @@ export const AnchorOverlay = memo(function AnchorOverlay({
                   }
                   className="cursor-grab active:cursor-grabbing"
                 >
-                  <circle r={15 * invScale} fill="transparent" pointerEvents="all" />
+                  <circle r={hitRadius(20)} fill="transparent" pointerEvents="all" />
                   <circle
                     r={(active ? 9.5 : 7.8) * invScale}
                     fill={
@@ -3970,7 +4313,7 @@ export const AnchorOverlay = memo(function AnchorOverlay({
               onPointerLeave={() => setHoveredMouthRotate(false)}
               className="cursor-grab active:cursor-grabbing"
             >
-              <circle r={18 * invScale} fill="transparent" pointerEvents="all" />
+              <circle r={hitRadius(24)} fill="transparent" pointerEvents="all" />
               <circle
                 r={(rotatingMouth || hoveredMouthRotate ? 11 : 9) * invScale}
                 fill={
@@ -4283,6 +4626,36 @@ export const AnchorOverlay = memo(function AnchorOverlay({
           );
         })()}
 
+      {/* Alignment crosshair through the anchor being dragged (visible
+          outside the fingertip on touch devices) */}
+      {draggingKey &&
+        (() => {
+          const dragPt = resolveContourPointByKey(full, draggingKey);
+          if (!dragPt) return null;
+          return (
+            <g pointerEvents="none" opacity={0.55}>
+              <line
+                x1={0}
+                y1={dragPt.y}
+                x2={1000}
+                y2={dragPt.y}
+                stroke="#38bdf8"
+                strokeWidth={1.2 * invScale}
+                strokeDasharray={`${7 * invScale} ${6 * invScale}`}
+              />
+              <line
+                x1={dragPt.x}
+                y1={0}
+                x2={dragPt.x}
+                y2={1000}
+                stroke="#38bdf8"
+                strokeWidth={1.2 * invScale}
+                strokeDasharray={`${7 * invScale} ${6 * invScale}`}
+              />
+            </g>
+          );
+        })()}
+
       {/* Primary face anchors + Extra lip/eye/brow/hair anchors (selected anchor rendered LAST on top) */}
       {(() => {
         const primaryNodes: Array<{ key: string; isSelected: boolean; node: ReactNode }> = [];
@@ -4401,7 +4774,7 @@ export const AnchorOverlay = memo(function AnchorOverlay({
                   : -17
           ) * invScale;
           const showLabel = isEyeAnchor
-            ? isHovered || isActive || isSecondary
+            ? isHovered || isActive || isSecondary || isSelected
             : isHovered ||
               isActive ||
               isSecondary ||
@@ -4413,6 +4786,12 @@ export const AnchorOverlay = memo(function AnchorOverlay({
             node: (
               <g
                 key={key}
+                data-vf-anchor=""
+                data-vf-kind="key"
+                data-vf-key={key}
+                data-vf-x={pt.x}
+                data-vf-y={pt.y}
+                data-vf-disabled={isFadedOrgan ? '1' : undefined}
                 transform={`translate(${pt.x}, ${pt.y})`}
                 opacity={nodeOpacity}
                 pointerEvents={isFadedOrgan ? 'none' : undefined}
@@ -4424,9 +4803,19 @@ export const AnchorOverlay = memo(function AnchorOverlay({
                 }}
                 onPointerEnter={() => setHoveredKey(key)}
                 onPointerLeave={() => setHoveredKey((curr) => (curr === key ? null : curr))}
-                className="cursor-pointer active:cursor-grabbing"
+                className="cursor-grab active:cursor-grabbing"
               >
-                <circle r={(isEyeAnchor ? 12 : sub ? 18 : 25) * invScale} fill="transparent" pointerEvents="all" />
+                <circle r={hitRadius(isEyeAnchor ? 17 : sub ? 24 : 30)} fill="transparent" pointerEvents="all" />
+                <title>{`${label} · X:${Math.round(pt.x)} Y:${Math.round(pt.y)}（拖拽移动，双击聚焦，方向键微调）`}</title>
+                {isHovered && !isSelected && !isSecondary && (
+                  <circle
+                    r={outerR + (isEyeAnchor ? 3.5 : 5) * invScale}
+                    fill="none"
+                    stroke="rgba(255,255,255,0.75)"
+                    strokeWidth={1.6 * invScale}
+                    pointerEvents="none"
+                  />
+                )}
                 {isCandidateB && !isSelected && !isSecondary && !isEyeAnchor && (
                   <circle
                     r={outerR + 5.5 * invScale}
@@ -4447,12 +4836,12 @@ export const AnchorOverlay = memo(function AnchorOverlay({
                     pointerEvents="none"
                   />
                 )}
-                {isSelected && !isEyeAnchor && (
+                {isSelected && (
                   <circle
-                    r={outerR + 7 * invScale}
+                    r={outerR + (isEyeAnchor ? 4 : 7) * invScale}
                     fill="none"
                     stroke="#38bdf8"
-                    strokeWidth={2.6 * invScale}
+                    strokeWidth={(isEyeAnchor ? 1.8 : 2.6) * invScale}
                     strokeDasharray={`${5 * invScale} ${4 * invScale}`}
                     pointerEvents="none"
                   />
@@ -4493,7 +4882,7 @@ export const AnchorOverlay = memo(function AnchorOverlay({
                 />
                 {showLabel && (
                   <text
-                    y={labelOffset}
+                    y={isActive ? -(outerR + 20 * invScale) : labelOffset}
                     textAnchor="middle"
                     fill={isSelected ? '#38bdf8' : isSecondary ? '#fde68a' : '#ffffff'}
                     fontSize={isEyeAnchor ? 11.5 * invScale : fontSize}
@@ -4508,18 +4897,26 @@ export const AnchorOverlay = memo(function AnchorOverlay({
                     {isSecondary ? `${label} [B]` : isSelected && secondaryAnchorKey ? `${label} [A]` : label}
                   </text>
                 )}
-                {isSelected && !isEyeAnchor && (!isPartFaded || isHovered || isActive) && (
+                {(isSelected || isActive) && (!isPartFaded || isHovered || isActive) && (
                   <g pointerEvents="none">
                     <rect
                       x={-34 * invScale}
-                      y={labelOffset - (labelOffset < 0 ? 17 : -7) * invScale}
+                      y={
+                        isActive
+                          ? -(outerR + 38 * invScale)
+                          : labelOffset - (labelOffset < 0 ? 17 : -7) * invScale
+                      }
                       width={68 * invScale}
                       height={14 * invScale}
                       rx={3 * invScale}
                       fill="rgba(14, 165, 233, 0.95)"
                     />
                     <text
-                      y={labelOffset - (labelOffset < 0 ? 6.5 : -17.5) * invScale}
+                      y={
+                        isActive
+                          ? -(outerR + 27.5 * invScale)
+                          : labelOffset - (labelOffset < 0 ? 6.5 : -17.5) * invScale
+                      }
                       textAnchor="middle"
                       fill="#ffffff"
                       fontSize={9.5 * invScale}
@@ -4575,6 +4972,14 @@ export const AnchorOverlay = memo(function AnchorOverlay({
                 node: (
                   <g
                     key={keyStr}
+                    data-vf-anchor=""
+                    data-vf-kind="lipExtra"
+                    data-vf-key={keyStr}
+                    data-vf-side={side}
+                    data-vf-index={index}
+                    data-vf-x={pt.x}
+                    data-vf-y={pt.y}
+                    data-vf-disabled={fadeMouth ? '1' : undefined}
                     transform={`translate(${pt.x}, ${pt.y})`}
                     opacity={nodeOpacity}
                     pointerEvents={fadeMouth ? 'none' : undefined}
@@ -4586,9 +4991,19 @@ export const AnchorOverlay = memo(function AnchorOverlay({
                     }}
                     onPointerEnter={() => setHoveredKey(keyStr)}
                     onPointerLeave={() => setHoveredKey((curr) => (curr === keyStr ? null : curr))}
-                    className="cursor-pointer active:cursor-grabbing"
+                    className="cursor-grab active:cursor-grabbing"
                   >
-                    <circle r={16 * invScale} fill="transparent" pointerEvents="all" />
+                    <circle r={hitRadius(22)} fill="transparent" pointerEvents="all" />
+                    <title>{`${rawLabel} · X:${Math.round(pt.x)} Y:${Math.round(pt.y)}（拖拽移动，方向键微调）`}</title>
+                    {isHovered && !isSelected && !isSecondary && (
+                      <circle
+                        r={outerR + 4.5 * invScale}
+                        fill="none"
+                        stroke="rgba(255,255,255,0.75)"
+                        strokeWidth={1.5 * invScale}
+                        pointerEvents="none"
+                      />
+                    )}
                     {isCandidateB && !isSelected && !isSecondary && (
                       <circle
                         r={outerR + 5 * invScale}
@@ -4641,7 +5056,7 @@ export const AnchorOverlay = memo(function AnchorOverlay({
                     />
                     {showLabel && (
                       <text
-                        y={labelOffset}
+                        y={isActive ? -(outerR + 18 * invScale) : labelOffset}
                         textAnchor="middle"
                         fill={isSelected ? '#38bdf8' : isSecondary ? '#fde68a' : '#ffffff'}
                         fontSize={12.5 * invScale}
@@ -4656,18 +5071,26 @@ export const AnchorOverlay = memo(function AnchorOverlay({
                         {displayLabel}
                       </text>
                     )}
-                    {isSelected && (!isPartFaded || isHovered || isActive) && (
+                    {(isSelected || isActive) && (!isPartFaded || isHovered || isActive) && (
                       <g pointerEvents="none">
                         <rect
                           x={-34 * invScale}
-                          y={labelOffset - (labelOffset < 0 ? 16 : -6) * invScale}
+                          y={
+                            isActive
+                              ? -(outerR + 36 * invScale)
+                              : labelOffset - (labelOffset < 0 ? 16 : -6) * invScale
+                          }
                           width={68 * invScale}
                           height={14 * invScale}
                           rx={3 * invScale}
                           fill="rgba(14, 165, 233, 0.95)"
                         />
                         <text
-                          y={labelOffset - (labelOffset < 0 ? 5.5 : -16.5) * invScale}
+                          y={
+                            isActive
+                              ? -(outerR + 25.5 * invScale)
+                              : labelOffset - (labelOffset < 0 ? 5.5 : -16.5) * invScale
+                          }
                           textAnchor="middle"
                           fill="#ffffff"
                           fontSize={9.5 * invScale}
@@ -4772,6 +5195,14 @@ export const AnchorOverlay = memo(function AnchorOverlay({
               node: (
                 <g
                   key={keyStr}
+                  data-vf-anchor=""
+                  data-vf-kind="contourExtra"
+                  data-vf-key={keyStr}
+                  data-vf-field={group.field}
+                  data-vf-index={index}
+                  data-vf-x={pt.x}
+                  data-vf-y={pt.y}
+                  data-vf-disabled={fadedByEye ? '1' : undefined}
                   transform={`translate(${pt.x}, ${pt.y})`}
                   opacity={nodeOpacity}
                   pointerEvents={fadedByEye ? 'none' : undefined}
@@ -4783,9 +5214,19 @@ export const AnchorOverlay = memo(function AnchorOverlay({
                   }}
                   onPointerEnter={() => setHoveredKey(keyStr)}
                   onPointerLeave={() => setHoveredKey((curr) => (curr === keyStr ? null : curr))}
-                  className="cursor-pointer active:cursor-grabbing"
+                  className="cursor-grab active:cursor-grabbing"
                 >
-                  <circle r={(group.isEye ? 12 : 20) * invScale} fill="transparent" pointerEvents="all" />
+                  <circle r={hitRadius(group.isEye ? 17 : 24)} fill="transparent" pointerEvents="all" />
+                  <title>{`${rawLbl} · X:${Math.round(pt.x)} Y:${Math.round(pt.y)}（拖拽移动，方向键微调）`}</title>
+                  {isHovered && !isSelected && !isSecondary && (
+                    <circle
+                      r={outerR + 4 * invScale}
+                      fill="none"
+                      stroke="rgba(255,255,255,0.75)"
+                      strokeWidth={1.5 * invScale}
+                      pointerEvents="none"
+                    />
+                  )}
                   {isCandidateB && !isSelected && !isSecondary && !group.isEye && (
                     <circle
                       r={outerR + 4.5 * invScale}
@@ -4806,9 +5247,9 @@ export const AnchorOverlay = memo(function AnchorOverlay({
                       pointerEvents="none"
                     />
                   )}
-                  {isSelected && !group.isEye && (
+                  {isSelected && (
                     <circle
-                      r={outerR + 6 * invScale}
+                      r={outerR + (group.isEye ? 3.5 : 6) * invScale}
                       fill="none"
                       stroke="#38bdf8"
                       strokeWidth={2.2 * invScale}
@@ -4829,10 +5270,10 @@ export const AnchorOverlay = memo(function AnchorOverlay({
                     pointerEvents="none"
                   />
                   {(group.isEye
-                    ? isHovered || isActive || isSecondary
+                    ? isHovered || isActive || isSecondary || isSelected
                     : isHovered || isActive || isSelected || isSecondary || (!isPartFaded && group.sideActive && zoom >= 1.6)) && (
                     <text
-                      y={-12 * invScale}
+                      y={isActive ? -(outerR + 16 * invScale) : -12 * invScale}
                       textAnchor="middle"
                       fill={isSelected ? '#38bdf8' : isSecondary ? '#fde68a' : '#ffffff'}
                       fontSize={11 * invScale}
@@ -4842,6 +5283,27 @@ export const AnchorOverlay = memo(function AnchorOverlay({
                     >
                       {dispLbl}
                     </text>
+                  )}
+                  {(isSelected || isActive) && (
+                    <g pointerEvents="none">
+                      <rect
+                        x={-34 * invScale}
+                        y={-(outerR + (isActive ? 34 : 30) * invScale)}
+                        width={68 * invScale}
+                        height={14 * invScale}
+                        rx={3 * invScale}
+                        fill="rgba(14, 165, 233, 0.95)"
+                      />
+                      <text
+                        y={-(outerR + (isActive ? 23.5 : 19.5) * invScale)}
+                        textAnchor="middle"
+                        fill="#ffffff"
+                        fontSize={9.5 * invScale}
+                        fontWeight="700"
+                      >
+                        X:{Math.round(pt.x)} Y:{Math.round(pt.y)}
+                      </text>
+                    </g>
                   )}
                 </g>
               ),
@@ -5364,7 +5826,7 @@ export const AnchorOverlay = memo(function AnchorOverlay({
                       }
                       className="cursor-move"
                     >
-                      <circle r={20 * invScale} fill="transparent" pointerEvents="all" />
+                      <circle r={hitRadius(26)} fill="transparent" pointerEvents="all" />
                       <circle
                         r={(isCenterActive ? 10 : 8) * invScale}
                         fill={hollowCenter ? 'rgba(15, 23, 42, 0.12)' : '#f59e0b'}
@@ -5406,7 +5868,7 @@ export const AnchorOverlay = memo(function AnchorOverlay({
                       }
                       className="cursor-ew-resize"
                     >
-                      <circle r={17 * invScale} fill="transparent" pointerEvents="all" />
+                      <circle r={hitRadius(22)} fill="transparent" pointerEvents="all" />
                       <rect
                         x={-7 * invScale}
                         y={-7 * invScale}
@@ -5454,7 +5916,7 @@ export const AnchorOverlay = memo(function AnchorOverlay({
                       }
                       className="cursor-ns-resize"
                     >
-                      <circle r={17 * invScale} fill="transparent" pointerEvents="all" />
+                      <circle r={hitRadius(22)} fill="transparent" pointerEvents="all" />
                       <rect
                         x={-7 * invScale}
                         y={-7 * invScale}
@@ -5501,7 +5963,7 @@ export const AnchorOverlay = memo(function AnchorOverlay({
                       }
                       className="cursor-ns-resize"
                     >
-                      <circle r={17 * invScale} fill="transparent" pointerEvents="all" />
+                      <circle r={hitRadius(22)} fill="transparent" pointerEvents="all" />
                       <polygon
                         points={`0,${-8 * invScale} ${7.5 * invScale},${-2 * invScale} ${4.5 * invScale},${7 * invScale} ${-4.5 * invScale},${7 * invScale} ${-7.5 * invScale},${-2 * invScale}`}
                         fill={

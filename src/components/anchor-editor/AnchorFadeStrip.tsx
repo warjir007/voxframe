@@ -80,6 +80,9 @@ import { clampTongueShapeConfig } from '../../lib/dentalConfig';
 import type { AnchorEditorRegionProps } from './types';
 import {
   BODY_JOINT_LABELS,
+  SectionHeader,
+  SliderRow,
+  ToggleChip,
   getAnchorDisplayLabel,
   resolveBodyJointPoint,
   resolveAnySelectedAnchorPoint,
@@ -259,142 +262,126 @@ export const AnchorFadeStrip: React.FC<AnchorEditorRegionProps> = (props) => {
   } = props;
   return (
     <>
-        {/* 3) Visual Clarity / Fade Strip */}
-        <div className="rounded-xl border border-white/10 bg-slate-950/45 p-2 space-y-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => onSetFadeMode(fadeMode === 'subject' ? 'off' : 'subject')}
-              aria-pressed={fadeMode === 'subject'}
-              className={`min-h-[34px] rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                fadeMode === 'subject' ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-amber-200 hover:bg-amber-500/20'
-              }`}
+      {/* 3) Visual Clarity / Fade Strip */}
+      <div className="rounded-xl border border-white/10 bg-slate-950/45 p-2.5 space-y-2">
+        <SectionHeader
+          title="视图清晰度"
+          hint="淡化无关部分，专心看正在调的锚点"
+          titleCls="text-slate-200"
+        />
+        <div className="flex flex-wrap items-center gap-1.5">
+          <ToggleChip
+            active={fadeMode === 'subject'}
+            activeCls="bg-amber-400 text-slate-950 font-bold"
+            idleCls="bg-white/10 text-amber-200 hover:bg-amber-500/20 active:bg-amber-500/25"
+            onClick={() => onSetFadeMode(fadeMode === 'subject' ? 'off' : 'subject')}
+            title="淡化人物底图，突出锚点（快捷键 H 循环切换）"
+          >
+            淡化主角
+          </ToggleChip>
+          <ToggleChip
+            active={fadeMode === 'anchors'}
+            activeCls="bg-cyan-400 text-slate-950 font-bold"
+            idleCls="bg-white/10 text-cyan-200 hover:bg-cyan-500/20 active:bg-cyan-500/25"
+            onClick={() => onSetFadeMode(fadeMode === 'anchors' ? 'off' : 'anchors')}
+            title="淡化锚点标记，看清原图细节（快捷键 H 循环切换）"
+          >
+            淡化锚点
+          </ToggleChip>
+          <ToggleChip
+            active={fadeEyes}
+            activeCls="bg-sky-400 text-slate-950 font-bold"
+            idleCls="bg-white/10 text-sky-200 hover:bg-sky-500/20 active:bg-sky-500/25"
+            onClick={onToggleFadeEyes}
+            title="单独淡化眼睛区域"
+          >
+            淡化眼睛
+          </ToggleChip>
+          <ToggleChip
+            active={fadeMouth}
+            activeCls="bg-rose-400 text-slate-950 font-bold"
+            idleCls="bg-white/10 text-rose-200 hover:bg-rose-500/20 active:bg-rose-500/25"
+            onClick={onToggleFadeMouth}
+            title="单独淡化嘴巴区域"
+          >
+            淡化嘴巴
+          </ToggleChip>
+          <ToggleChip
+            active={autoFocusAnchor}
+            activeCls="bg-sky-500 text-white font-bold"
+            onClick={onToggleAutoFocus}
+            title="选中锚点时自动放大聚焦到该部位"
+          >
+            自动聚焦 {autoFocusAnchor ? '开' : '关'}
+          </ToggleChip>
+          {onToggleFreezeImageSway && (
+            <ToggleChip
+              active={freezeImageSway}
+              activeCls="bg-amber-400 text-slate-950 font-bold"
+              onClick={onToggleFreezeImageSway}
+              title="编辑锚点时一键禁止图片摆动"
             >
-              淡化主角
-            </button>
-            <button
-              type="button"
-              onClick={() => onSetFadeMode(fadeMode === 'anchors' ? 'off' : 'anchors')}
-              aria-pressed={fadeMode === 'anchors'}
-              className={`min-h-[34px] rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                fadeMode === 'anchors' ? 'bg-cyan-400 text-slate-950' : 'bg-white/10 text-cyan-200 hover:bg-cyan-500/20'
-              }`}
-            >
-              淡化锚点
-            </button>
-            <button
-              type="button"
-              onClick={onToggleFadeEyes}
-              aria-pressed={fadeEyes}
-              className={`min-h-[34px] rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                fadeEyes ? 'bg-sky-400 text-slate-950' : 'bg-white/10 text-sky-200 hover:bg-sky-500/20'
-              }`}
-            >
-              淡化眼睛
-            </button>
-            <button
-              type="button"
-              onClick={onToggleFadeMouth}
-              aria-pressed={fadeMouth}
-              className={`min-h-[34px] rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                fadeMouth ? 'bg-rose-400 text-slate-950' : 'bg-white/10 text-rose-200 hover:bg-rose-500/20'
-              }`}
-            >
-              淡化嘴巴
-            </button>
-            <button
-              type="button"
-              onClick={onToggleAutoFocus}
-              aria-pressed={autoFocusAnchor}
-              className={`min-h-[34px] rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                autoFocusAnchor ? 'bg-sky-500 text-white' : 'bg-white/10 text-slate-300 hover:bg-white/15'
-              }`}
-            >
-              自动聚焦 {autoFocusAnchor ? '开' : '关'}
-            </button>
-            {onToggleFreezeImageSway && (
-              <button
-                type="button"
-                onClick={onToggleFreezeImageSway}
-                aria-pressed={freezeImageSway}
-                title="编辑锚点时一键禁止图片摆动"
-                className={`min-h-[34px] rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                  freezeImageSway
-                    ? 'bg-amber-400 text-slate-950 font-bold'
-                    : 'bg-white/10 text-slate-300 hover:bg-white/15'
-                }`}
-              >
-                禁止摆动 {freezeImageSway ? '开' : '关'}
-              </button>
-            )}
-            {onToggleShowMeshOverlay && (
-              <button
-                type="button"
-                onClick={onToggleShowMeshOverlay}
-                aria-pressed={showMeshOverlay}
-                title="实时显示面部/眼睑/嘴唇/手臂形变网格"
-                className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                  showMeshOverlay
-                    ? 'bg-cyan-400 text-slate-950 font-bold'
-                    : 'bg-white/10 text-cyan-200 hover:bg-cyan-500/20'
-                }`}
-              >
-                <Grid3x3 className="h-3 w-3" />
-                网格形变 {showMeshOverlay ? '开' : '关'}
-              </button>
-            )}
-            {onTogglePreviewSpeakingDeform && (
-              <button
-                type="button"
-                onClick={onTogglePreviewSpeakingDeform}
-                aria-pressed={previewSpeakingDeform}
-                title="开启实时说话/眨眼动态以便配合网格观察形变"
-                className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                  previewSpeakingDeform
-                    ? 'bg-emerald-400 text-slate-950 font-bold'
-                    : 'bg-white/10 text-emerald-200 hover:bg-emerald-500/20'
-                }`}
-              >
-                <Mic className="h-3 w-3" />
-                动态测试 {previewSpeakingDeform ? '开' : '关'}
-              </button>
-            )}
-          </div>
-          {fadeMode === 'subject' && (
-            <div className="flex items-center gap-2 px-1">
-              <span className="text-[10.5px] text-amber-200 whitespace-nowrap">底图亮度</span>
-              <input
-                type="range"
-                min={0.1}
-                max={0.9}
-                step={0.05}
-                value={protagonistOpacity}
-                onChange={(e) => onChangeProtagonistOpacity(Number(e.target.value))}
-                className="flex-1 h-1.5 accent-amber-400 cursor-pointer"
-              />
-              <span className="font-mono text-[10.5px] text-amber-200 tabular-nums">
-                {Math.round(protagonistOpacity * 100)}%
-              </span>
-            </div>
+              禁止摆动 {freezeImageSway ? '开' : '关'}
+            </ToggleChip>
           )}
-          {fadeMode === 'anchors' && (
-            <div className="flex items-center gap-2 px-1">
-              <span className="text-[10.5px] text-cyan-200 whitespace-nowrap">锚点浓淡</span>
-              <input
-                type="range"
-                min={0.05}
-                max={0.85}
-                step={0.05}
-                value={anchorFadeOpacity}
-                onChange={(e) => onChangeAnchorFadeOpacity(Number(e.target.value))}
-                className="flex-1 h-1.5 accent-cyan-400 cursor-pointer"
-              />
-              <span className="font-mono text-[10.5px] text-cyan-200 tabular-nums">
-                {Math.round(anchorFadeOpacity * 100)}%
-              </span>
-            </div>
+          {onToggleShowMeshOverlay && (
+            <ToggleChip
+              active={showMeshOverlay}
+              activeCls="bg-cyan-400 text-slate-950 font-bold"
+              idleCls="bg-white/10 text-cyan-200 hover:bg-cyan-500/20 active:bg-cyan-500/25"
+              onClick={onToggleShowMeshOverlay}
+              title="实时显示面部/眼睑/嘴唇/手臂形变网格"
+            >
+              <Grid3x3 className="h-3.5 w-3.5" />
+              网格形变 {showMeshOverlay ? '开' : '关'}
+            </ToggleChip>
+          )}
+          {onTogglePreviewSpeakingDeform && (
+            <ToggleChip
+              active={previewSpeakingDeform}
+              activeCls="bg-emerald-400 text-slate-950 font-bold"
+              idleCls="bg-white/10 text-emerald-200 hover:bg-emerald-500/20 active:bg-emerald-500/25"
+              onClick={onTogglePreviewSpeakingDeform}
+              title="开启实时说话/眨眼动态以便配合网格观察形变"
+            >
+              <Mic className="h-3.5 w-3.5" />
+              动态测试 {previewSpeakingDeform ? '开' : '关'}
+            </ToggleChip>
           )}
         </div>
+        {fadeMode === 'subject' && (
+          <SliderRow
+            label="底图亮度"
+            value={protagonistOpacity}
+            min={0.1}
+            max={0.9}
+            step={0.05}
+            onChange={onChangeProtagonistOpacity}
+            editable
+            unit="%"
+            toDisplay={(v) => Math.round(v * 100)}
+            fromDisplay={(n) => n / 100}
+            valueCls="text-amber-200"
+            sliderCls="accent-amber-400"
+          />
+        )}
+        {fadeMode === 'anchors' && (
+          <SliderRow
+            label="锚点浓淡"
+            value={anchorFadeOpacity}
+            min={0.05}
+            max={0.85}
+            step={0.05}
+            onChange={onChangeAnchorFadeOpacity}
+            editable
+            unit="%"
+            toDisplay={(v) => Math.round(v * 100)}
+            fromDisplay={(n) => n / 100}
+            valueCls="text-cyan-200"
+            sliderCls="accent-cyan-400"
+          />
+        )}
+      </div>
     </>
   );
 };

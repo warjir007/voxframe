@@ -80,6 +80,7 @@ import { clampTongueShapeConfig } from '../../lib/dentalConfig';
 import type { AnchorEditorRegionProps } from './types';
 import {
   BODY_JOINT_LABELS,
+  SliderRow,
   getAnchorDisplayLabel,
   resolveBodyJointPoint,
   resolveAnySelectedAnchorPoint,
@@ -269,7 +270,7 @@ export const HairRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                 <button
                   type="button"
                   onClick={onResetHairAnchors}
-                  className="min-h-[32px] rounded-lg bg-white/10 px-2.5 py-1 text-[11px] text-slate-200 hover:bg-white/20 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-white/10 px-2.5 py-1 text-[11px] text-slate-200 hover:bg-white/20 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   重置头发锚点
                 </button>
@@ -293,7 +294,7 @@ export const HairRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                     key={item.key}
                     type="button"
                     onClick={() => onSelectAnchorKey(item.key)}
-                    className={`min-h-[32px] rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                    className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
                       selectedAnchorKey === item.key ? 'bg-pink-500 text-white font-bold' : 'bg-white/10 text-pink-200'
                     }`}
                   >
@@ -306,7 +307,7 @@ export const HairRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                   type="button"
                   onClick={onAddHairAnchor}
                   disabled={fullLm.hairExtra.length >= MAX_HAIR_EXTRA}
-                  className="min-h-[34px] rounded-lg bg-pink-500/25 px-2.5 py-1 text-[11px] font-semibold text-pink-200 disabled:opacity-40 cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-pink-500/25 px-2.5 py-1 text-[11px] font-semibold text-pink-200 disabled:opacity-40 cursor-pointer"
                 >
                   + 加发际边缘点
                 </button>
@@ -314,25 +315,26 @@ export const HairRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                   type="button"
                   onClick={onRemoveHairAnchor}
                   disabled={fullLm.hairExtra.length === 0}
-                  className="min-h-[34px] rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-slate-200 disabled:opacity-40 cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-slate-200 disabled:opacity-40 cursor-pointer"
                 >
                   - 减点
                 </button>
               </div>
-              <div className="flex items-center gap-2 pt-1">
-                <span className="text-[10.5px] text-pink-200 whitespace-nowrap">头发摆动强度</span>
-                <input
-                  type="range"
+              <div className="border-t border-white/10 pt-2">
+                <SliderRow
+                  label="头发摆动强度"
+                  value={landmarks.hairSwayIntensity ?? 0.45}
                   min={0}
                   max={1.5}
                   step={0.05}
-                  value={landmarks.hairSwayIntensity ?? 0.45}
-                  onChange={(e) => onUpdateHairSway?.(Number(e.target.value))}
-                  className="flex-1 h-1.5 accent-pink-400 cursor-pointer"
+                  onChange={(v) => onUpdateHairSway?.(v)}
+                  editable
+                  unit="%"
+                  toDisplay={(v) => Math.round(v * 100)}
+                  fromDisplay={(n) => n / 100}
+                  valueCls="text-pink-200"
+                  sliderCls="accent-pink-400"
                 />
-                <span className="font-mono text-[10.5px] text-pink-200 tabular-nums">
-                  {Math.round((landmarks.hairSwayIntensity ?? 0.45) * 100)}%
-                </span>
               </div>
             </div>
           </div>

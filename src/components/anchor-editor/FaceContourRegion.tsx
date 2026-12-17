@@ -80,6 +80,7 @@ import { clampTongueShapeConfig } from '../../lib/dentalConfig';
 import type { AnchorEditorRegionProps } from './types';
 import {
   BODY_JOINT_LABELS,
+  SliderRow,
   getAnchorDisplayLabel,
   resolveBodyJointPoint,
   resolveAnySelectedAnchorPoint,
@@ -271,7 +272,7 @@ export const FaceContourRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                 <button
                   type="button"
                   onClick={onResetFaceAnchors}
-                  className="min-h-[32px] rounded-lg bg-white/10 px-2.5 py-1 text-[11px] text-slate-200 hover:bg-white/20 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-white/10 px-2.5 py-1 text-[11px] text-slate-200 hover:bg-white/20 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   重置脸廓锚点
                 </button>
@@ -284,7 +285,7 @@ export const FaceContourRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                   type="button"
                   onClick={onAddFaceAnchor}
                   disabled={fullLm.faceExtra.length >= MAX_FACE_EXTRA}
-                  className="min-h-[34px] rounded-lg bg-cyan-500/25 px-2.5 py-1 text-[11px] font-semibold text-cyan-200 disabled:opacity-40 cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-cyan-500/25 px-2.5 py-1 text-[11px] font-semibold text-cyan-200 disabled:opacity-40 cursor-pointer"
                 >
                   + 加脸廓点
                 </button>
@@ -292,7 +293,7 @@ export const FaceContourRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                   type="button"
                   onClick={onToggleInsertFacePointMode}
                   disabled={fullLm.faceExtra.length >= MAX_FACE_EXTRA}
-                  className={`min-h-[34px] rounded-lg px-2.5 py-1 text-[11px] font-semibold disabled:opacity-40 cursor-pointer ${
+                  className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-1 text-[11px] font-semibold disabled:opacity-40 cursor-pointer ${
                     insertFacePointMode
                       ? 'bg-cyan-400 text-slate-950 font-bold'
                       : 'bg-white/10 text-cyan-200 hover:bg-cyan-500/20'
@@ -304,64 +305,50 @@ export const FaceContourRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                   type="button"
                   onClick={onRemoveFaceAnchor}
                   disabled={fullLm.faceExtra.length === 0}
-                  className="min-h-[34px] rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-slate-200 disabled:opacity-40 cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-slate-200 disabled:opacity-40 cursor-pointer"
                 >
                   - 减点
                 </button>
                 <button
                   type="button"
                   onClick={() => onScaleFace?.(0.96)}
-                  className="min-h-[34px] rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-white/20 cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-white/20 cursor-pointer"
                 >
                   轮廓收窄 -4%
                 </button>
                 <button
                   type="button"
                   onClick={() => onScaleFace?.(1.04)}
-                  className="min-h-[34px] rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-white/20 cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-white/20 cursor-pointer"
                 >
                   轮廓外扩 +4%
                 </button>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 border-t border-white/10 pt-2">
-                <label className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between text-[10.5px]">
-                    <span className="text-cyan-200">刚性外扩保护边距</span>
-                    <span className="font-mono text-cyan-200 tabular-nums">
-                      {Math.round(landmarks.faceRigidMargin ?? 8)} px
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={48}
-                    step={2}
-                    value={landmarks.faceRigidMargin ?? 8}
-                    onChange={(e) =>
-                      onUpdateFaceWarpParams?.({ faceRigidMargin: Number(e.target.value) })
-                    }
-                    className="h-1.5 accent-cyan-400 cursor-pointer"
-                  />
-                </label>
-                <label className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between text-[10.5px]">
-                    <span className="text-cyan-200">边缘防撕裂羽化带</span>
-                    <span className="font-mono text-cyan-200 tabular-nums">
-                      {(landmarks.faceFeatherScale ?? 1).toFixed(2)}x
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0.5}
-                    max={2.0}
-                    step={0.05}
-                    value={landmarks.faceFeatherScale ?? 1}
-                    onChange={(e) =>
-                      onUpdateFaceWarpParams?.({ faceFeatherScale: Number(e.target.value) })
-                    }
-                    className="h-1.5 accent-cyan-400 cursor-pointer"
-                  />
-                </label>
+                <SliderRow
+                  label="刚性外扩保护边距"
+                  value={landmarks.faceRigidMargin ?? 8}
+                  min={0}
+                  max={48}
+                  step={2}
+                  onChange={(v) => onUpdateFaceWarpParams?.({ faceRigidMargin: v })}
+                  editable
+                  unit="px"
+                  valueCls="text-cyan-200"
+                  sliderCls="accent-cyan-400"
+                />
+                <SliderRow
+                  label="边缘防撕裂羽化带"
+                  value={landmarks.faceFeatherScale ?? 1}
+                  min={0.5}
+                  max={2.0}
+                  step={0.05}
+                  onChange={(v) => onUpdateFaceWarpParams?.({ faceFeatherScale: v })}
+                  editable
+                  unit="x"
+                  valueCls="text-cyan-200"
+                  sliderCls="accent-cyan-400"
+                />
               </div>
             </div>
           </div>

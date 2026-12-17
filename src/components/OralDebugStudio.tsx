@@ -171,6 +171,35 @@ function buildToothSvgPath(
   ].join(' ');
 }
 
+const VF_STUDIO_CSS = `/* Mobile-first studio touch layer (duplicated in HandAnchorStudioModal by design:
+   the two surfaces share no stylesheet in this file set). Desktop keeps the
+   compact density; coarse pointers / small screens get 44px targets,
+   finger-sized slider thumbs, 16px inputs (no iOS focus zoom), visible
+   focus rings, thin scrollbars and safe-area padding. */
+.vf-studio{-webkit-tap-highlight-color:transparent}
+.vf-studio button{touch-action:manipulation}
+.vf-studio button:focus-visible,.vf-studio select:focus-visible,.vf-studio input:focus-visible,.vf-studio [tabindex]:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+.vf-studio .vf-scroll{overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:rgba(100,116,139,.55) transparent}
+.vf-studio .vf-scroll::-webkit-scrollbar{width:6px;height:6px}
+.vf-studio .vf-scroll::-webkit-scrollbar-thumb{background:rgba(100,116,139,.55);border-radius:999px}
+@media (max-width:1023px){
+.vf-studio .vf-safe-t{padding-top:max(.625rem,env(safe-area-inset-top))}
+.vf-studio .vf-safe-b{padding-bottom:max(.75rem,env(safe-area-inset-bottom))}
+.vf-studio .vf-safe-x{padding-left:max(.875rem,env(safe-area-inset-left));padding-right:max(.875rem,env(safe-area-inset-right))}
+.vf-studio .vf-chiprow{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 30px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 30px),transparent)}
+}
+@media (max-width:767px),(pointer:coarse){
+.vf-studio button,.vf-studio select{min-height:44px;min-width:44px}
+.vf-studio input[type=number],.vf-studio input[type=text]{min-height:44px;font-size:16px}
+.vf-studio select{font-size:16px}
+.vf-studio input[type=color]{min-height:44px;min-width:44px}
+.vf-studio input[type=range]{height:44px;touch-action:pan-y;-webkit-appearance:none;appearance:none;background:transparent}
+.vf-studio input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:999px;background:rgba(100,116,139,.4)}
+.vf-studio input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;margin-top:-11px;border-radius:50%;background:#fff;border:2px solid #2563eb;box-shadow:0 1px 4px rgba(15,23,42,.35)}
+.vf-studio input[type=range]::-moz-range-track{height:6px;border-radius:999px;background:rgba(100,116,139,.4)}
+.vf-studio input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;background:#fff;border:2px solid #2563eb;box-shadow:0 1px 4px rgba(15,23,42,.35)}
+}`;
+
 interface OralDebugStudioProps {
   mouthStyle: MouthStyle;
   onChangeMouthStyle: (style: MouthStyle) => void;
@@ -781,7 +810,8 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
   }, [dentalConfig.enamelBright]);
 
   return (
-    <div className="divide-y divide-slate-100 p-4 sm:p-5 space-y-5">
+    <div className="vf-studio vf-safe-b divide-y divide-slate-100 p-3.5 sm:p-5 space-y-5">
+      <style>{VF_STUDIO_CSS}</style>
       {/* 1. Live Stage Oral Debug Bar + Interactive SVG + Viseme Chips */}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -798,7 +828,7 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
               type="button"
               onClick={() => onToggleOralDebugActive(!oralDebugActive)}
               aria-pressed={oralDebugActive}
-              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+              className={`inline-flex min-h-11 sm:min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                 oralDebugActive
                   ? 'border-blue-600 bg-blue-600 text-white'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -814,7 +844,7 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
                 onToggleOralDebugAutoCycle(!oralDebugAutoCycle);
               }}
               aria-pressed={oralDebugAutoCycle}
-              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+              className={`inline-flex min-h-11 sm:min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                 oralDebugAutoCycle
                   ? 'border-emerald-600 bg-emerald-600 text-white'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -829,7 +859,7 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
                 onToggleOralDebugAutoCycle(false);
                 onChangeOralParams(ORAL_VISEME_PRESETS[0].pose);
               }}
-              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+              className="inline-flex min-h-11 sm:min-h-[34px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               闭口归位
@@ -853,7 +883,7 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
               切换「猫咪嘴 :3 / 犬狐吻部 / 兔兔瓣嘴 / 鸟喙」将自动适配张合轮廓与牙舌配置
             </span>
           </div>
-          <div className="flex flex-nowrap sm:flex-wrap gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
+          <div className="vf-chiprow flex flex-nowrap sm:flex-wrap gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
             {MOUTH_STYLE_OPTIONS.map((opt) => {
               const active = mouthStyle === opt.id;
               const isAnimal = opt.group === '动物';
@@ -861,6 +891,8 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
                 <button
                   key={opt.id}
                   type="button"
+                  aria-pressed={active}
+                  title={`切换为${opt.zh}嘴型结构`}
                   onClick={() => onChangeMouthStyle(opt.id)}
                   className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                     active
@@ -882,7 +914,7 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
 
         {/* Interactive Schematic Viewer */}
         <div className="grid gap-3 md:grid-cols-[1.05fr_1fr] items-start">
-          <div className="rounded-lg border border-slate-200 bg-slate-950 p-2.5">
+          <div className="sticky top-2 z-20 rounded-lg border border-slate-200 bg-slate-950 p-2.5 shadow-lg md:static md:shadow-none">
             <div className="mb-1.5 flex items-center justify-between text-[11px] text-slate-400">
               <span>口腔实时结构视图（点击任意牙齿即可选中编辑）</span>
               <span className="font-mono tabular-nums text-slate-300">
@@ -893,7 +925,7 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
             </div>
             <svg
               viewBox={`0 0 ${schematic.svgW} ${schematic.svgH}`}
-              className="w-full h-auto rounded border border-slate-800 bg-[#17090d]"
+              className="w-full h-auto max-h-[36dvh] md:max-h-none rounded border border-slate-800 bg-[#17090d]"
             >
               <defs>
                 <clipPath id="oral-debug-cavity-clip">
@@ -1225,6 +1257,8 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
                   <button
                     key={vp.id}
                     type="button"
+                    aria-pressed={isMatch}
+                    title={`应用音素预设：${vp.label} ${vp.zh}`}
                     onClick={() => {
                       if (!oralDebugActive) onToggleOralDebugActive(true);
                       if (oralDebugAutoCycle) onToggleOralDebugAutoCycle(false);
@@ -1400,6 +1434,9 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
               <button
                 key={`${tooth.id}-${idx}`}
                 type="button"
+                aria-pressed={isSel}
+                aria-label={`第 ${idx + 1} 颗牙：${typeMeta.label}${isMissing ? '（缺牙）' : ''}`}
+                title={`选中第 ${idx + 1} 颗牙进行编辑`}
                 onClick={() => setSelectedIndex(idx)}
                 className={`flex flex-col items-center justify-between rounded-lg border px-1 py-1.5 transition-colors cursor-pointer ${
                   isSel
@@ -1450,6 +1487,11 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
         </div>
 
         {/* Selected Tooth Detailed Inspector */}
+        {!selectedTooth && (
+          <p className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-4 text-center text-[11px] text-slate-500">
+            当前牙排暂无牙齿，点击上方「加一颗」后即可逐颗编辑形态与材质。
+          </p>
+        )}
         {selectedTooth && (
           <div className="rounded-lg border border-slate-200 bg-slate-50/40 p-4 space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1505,6 +1547,7 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
                     <button
                       key={opt.id}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => handleSelectToothType(opt.id)}
                       className={`rounded-md border px-2 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
                         active
@@ -1695,7 +1738,7 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
               自定义张口可见的口腔内部底色、牙龈（牙肉）形态与颜色、以及舌头形状与色泽，实时同步至画布且不影响唇音性能
             </p>
           </div>
-          <div className="flex flex-nowrap sm:flex-wrap items-center gap-1 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
+          <div className="vf-chiprow flex flex-nowrap sm:flex-wrap items-center gap-1 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
             {ORAL_APPEARANCE_PRESETS.map((preset) => {
               const isMatch =
                 (dentalConfig.gumColor || 'auto') === preset.gumColor &&
@@ -1770,6 +1813,7 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
                     <button
                       key={opt.id}
                       type="button"
+                      aria-pressed={active}
                       onClick={() =>
                         onChangeDentalConfig({ ...dentalConfig, gumStyle: opt.id })
                       }
@@ -1816,7 +1860,7 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
                     onClick={() =>
                       onChangeDentalConfig({ ...dentalConfig, gumColor: hex })
                     }
-                    className={`h-7 w-7 sm:h-5 sm:w-5 rounded-full border transition-transform cursor-pointer ${
+                    className={`h-11 w-11 sm:h-6 sm:w-6 rounded-full border transition-transform cursor-pointer ${
                       dentalConfig.gumColor === hex
                         ? 'scale-110 border-slate-900 ring-2 ring-rose-400'
                         : 'border-white shadow-sm hover:scale-105'
@@ -1873,6 +1917,7 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
                     <button
                       key={opt.id}
                       type="button"
+                      aria-pressed={active}
                       onClick={() =>
                         onChangeDentalConfig({ ...dentalConfig, cavityStyle: opt.id })
                       }
@@ -1919,7 +1964,7 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
                     onClick={() =>
                       onChangeDentalConfig({ ...dentalConfig, cavityColor: hex })
                     }
-                    className={`h-7 w-7 sm:h-5 sm:w-5 rounded-full border transition-transform cursor-pointer ${
+                    className={`h-11 w-11 sm:h-6 sm:w-6 rounded-full border transition-transform cursor-pointer ${
                       dentalConfig.cavityColor === hex
                         ? 'scale-110 border-slate-900 ring-2 ring-slate-400'
                         : 'border-white shadow-sm hover:scale-105'
@@ -2001,6 +2046,7 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
                     <button
                       key={opt.id}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => {
                         const curTc = getTongueShapeConfigFast(dentalConfig);
                         const styleDefaults = createDefaultTongueShapeConfig(opt.id);
@@ -2060,7 +2106,7 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
                     onClick={() =>
                       onChangeDentalConfig({ ...dentalConfig, tongueColor: hex })
                     }
-                    className={`h-7 w-7 sm:h-5 sm:w-5 rounded-full border transition-transform cursor-pointer ${
+                    className={`h-11 w-11 sm:h-6 sm:w-6 rounded-full border transition-transform cursor-pointer ${
                       dentalConfig.tongueColor === hex
                         ? 'scale-110 border-slate-900 ring-2 ring-pink-400'
                         : 'border-white shadow-sm hover:scale-105'

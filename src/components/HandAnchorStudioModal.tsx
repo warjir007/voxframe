@@ -229,6 +229,42 @@ function getAllKeypointIds(
   return meta ? [...meta.keys] : ['wrist', 'palmCenter'];
 }
 
+const VF_STUDIO_CSS = `/* Mobile-first studio touch layer (duplicated in OralDebugStudio by design:
+   the two surfaces share no stylesheet in this file set). Desktop keeps the
+   compact density; coarse pointers / small screens get 44px targets,
+   finger-sized slider thumbs, 16px inputs (no iOS focus zoom), visible
+   focus rings, thin scrollbars and safe-area padding. */
+.vf-studio{-webkit-tap-highlight-color:transparent}
+.vf-studio button{touch-action:manipulation}
+.vf-studio button:focus-visible,.vf-studio select:focus-visible,.vf-studio input:focus-visible,.vf-studio [tabindex]:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
+.vf-studio .vf-scroll{overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:rgba(100,116,139,.55) transparent}
+.vf-studio .vf-scroll::-webkit-scrollbar{width:6px;height:6px}
+.vf-studio .vf-scroll::-webkit-scrollbar-thumb{background:rgba(100,116,139,.55);border-radius:999px}
+@media (max-width:1023px){
+.vf-studio .vf-safe-t{padding-top:max(.625rem,env(safe-area-inset-top))}
+.vf-studio .vf-safe-b{padding-bottom:max(.75rem,env(safe-area-inset-bottom))}
+.vf-studio .vf-safe-x{padding-left:max(.875rem,env(safe-area-inset-left));padding-right:max(.875rem,env(safe-area-inset-right))}
+.vf-studio .vf-chiprow{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 30px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 30px),transparent)}
+}
+@media (max-width:767px),(pointer:coarse){
+.vf-studio button,.vf-studio select{min-height:44px;min-width:44px}
+.vf-studio input[type=number],.vf-studio input[type=text]{min-height:44px;font-size:16px}
+.vf-studio select{font-size:16px}
+.vf-studio input[type=color]{min-height:44px;min-width:44px}
+.vf-studio input[type=range]{height:44px;touch-action:pan-y;-webkit-appearance:none;appearance:none;background:transparent}
+.vf-studio input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:999px;background:rgba(100,116,139,.4)}
+.vf-studio input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;margin-top:-11px;border-radius:50%;background:#fff;border:2px solid #2563eb;box-shadow:0 1px 4px rgba(15,23,42,.35)}
+.vf-studio input[type=range]::-moz-range-track{height:6px;border-radius:999px;background:rgba(100,116,139,.4)}
+.vf-studio input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;background:#fff;border:2px solid #2563eb;box-shadow:0 1px 4px rgba(15,23,42,.35)}
+}
+@media (orientation:landscape) and (max-height:540px) and (max-width:1023px){
+.vf-hand-workspace{display:grid!important;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);overflow:hidden}
+.vf-hand-left{min-height:0}
+.vf-hand-stage{height:auto!important;min-height:0!important;flex:1}
+.vf-hand-inspector{overflow-y:auto;min-height:0;border-top:0;border-left:1px solid #e2e8f0}
+}
+`;
+
 export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
   isOpen,
   onClose,
@@ -427,7 +463,7 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
     if (!el) return;
     const updateSize = () => {
       const rect = el.getBoundingClientRect();
-      const s = Math.max(220, Math.floor(Math.min(rect.width - 24, rect.height - 24)));
+      const s = Math.max(180, Math.floor(Math.min(rect.width - 24, rect.height - 24)));
       setSquareSizePx(s);
     };
     updateSize();
@@ -840,6 +876,12 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
   const capsuleHalfLen = tipSpan * 0.5 + handRadius * 0.52;
 
   const invScale = 1 / Math.max(1, Math.pow(zoom, 0.72));
+  // >=44px-equivalent invisible hit radius (stage units) for hand points.
+  const handHitR = (baseUnits: number) =>
+    Math.max(
+      baseUnits * invScale,
+      Math.min(56, 22000 / Math.max(220, squareSizePx * Math.max(zoom, 0.5)), baseUnits * 2.6)
+    );
   const selectedCoord = getPointValue(selectedPoint);
   const handThemeColor = isLeft ? '#22d3ee' : '#fb923c';
 
@@ -1623,13 +1665,15 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-0 backdrop-blur-xs sm:p-4"
+      data-studio-modal="hand"
+      className="vf-studio fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-0 backdrop-blur-xs sm:p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Hand Anchor Configuration Studio"
+      aria-label="Hand Anchor Configuration Studio · 手部锚点精调"
     >
+      <style>{VF_STUDIO_CSS}</style>
       <div
-        className="flex h-[100dvh] sm:h-full sm:max-h-[92vh] w-full max-w-7xl flex-col overflow-hidden rounded-none sm:rounded-xl bg-white shadow-2xl"
+        className="flex h-[100dvh] max-h-[100dvh] sm:h-full sm:max-h-[92dvh] w-full max-w-7xl flex-col overflow-hidden rounded-none sm:rounded-xl bg-white shadow-2xl"
         style={{
           border: (modalBorderTransparency ?? 0.15) >= 0.95
             ? 'none'
@@ -1637,7 +1681,7 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
         }}
       >
         {/* Top Bar */}
-        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 sm:gap-3 border-b border-slate-200 bg-white px-3.5 py-2.5 sm:px-5 sm:py-3">
+        <header className="vf-safe-t vf-safe-x flex shrink-0 flex-wrap items-center justify-between gap-2 sm:gap-3 border-b border-slate-200 bg-white px-3.5 py-2.5 sm:px-5 sm:py-3">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <div className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
               <Hand className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
@@ -1674,7 +1718,8 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => handleSwitchSide(item.id)}
-                  className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-md px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                  aria-pressed={active}
+                  className={`inline-flex min-h-11 sm:min-h-[34px] items-center gap-1.5 rounded-md px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                     active
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -1695,7 +1740,7 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
             <button
               type="button"
               onClick={handleRevertModalChanges}
-              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 sm:px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+              className="inline-flex min-h-11 sm:min-h-[34px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 sm:px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
             >
               <Undo2 className="h-3.5 w-3.5" />
               <span>Revert</span>
@@ -1704,7 +1749,7 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-blue-600 px-3 sm:px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 whitespace-nowrap cursor-pointer"
+              className="inline-flex min-h-11 sm:min-h-[34px] items-center gap-1.5 rounded-lg bg-blue-600 px-3 sm:px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 whitespace-nowrap cursor-pointer"
             >
               <Check className="h-3.5 w-3.5" />
               <span>Done</span>
@@ -1713,8 +1758,8 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close hand anchor studio"
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+              aria-label="关闭手部锚点精调 Close" title="关闭 (Esc)"
+              className="flex h-11 w-11 sm:h-9 sm:w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
@@ -1722,11 +1767,11 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
         </header>
 
         {/* Main 2-Column Workspace */}
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:grid lg:grid-cols-12 lg:overflow-hidden">
+        <div className="vf-hand-workspace flex min-h-0 flex-1 flex-col overflow-hidden lg:grid lg:grid-cols-12">
           {/* Left: Interactive Zoomed Viewport */}
-          <div className="flex shrink-0 flex-col bg-slate-950 lg:min-h-0 lg:col-span-7">
+          <div className="vf-hand-left flex shrink-0 flex-col bg-slate-950 lg:min-h-0 lg:col-span-7">
             {/* Stage Controls */}
-            <div className="flex flex-nowrap sm:flex-wrap items-center justify-between gap-2 overflow-x-auto no-scrollbar border-b border-slate-800 bg-slate-900 px-3 py-2 text-xs text-slate-200">
+            <div className="vf-chiprow vf-scroll flex flex-nowrap sm:flex-wrap items-center justify-between gap-2 overflow-x-auto no-scrollbar border-b border-slate-800 bg-slate-900 px-3 py-2 text-xs text-slate-200">
               <div className="flex shrink-0 sm:flex-wrap items-center gap-1.5">
                 <button
                   type="button"
@@ -1888,7 +1933,7 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
                       step={0.05}
                       value={currentOpacity}
                       onChange={(e) => handleOpacityChange(Number(e.target.value))}
-                      className="h-1.5 w-16 cursor-pointer accent-amber-400"
+                      className="h-1.5 w-24 sm:w-16 cursor-pointer accent-amber-400"
                       title={`主角底图透明度: ${Math.round(currentOpacity * 100)}%`}
                     />
                     <span className="font-mono text-[10px] text-amber-200 tabular-nums">
@@ -1906,7 +1951,7 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
                       step={0.05}
                       value={currentAnchorOpacity}
                       onChange={(e) => handleAnchorOpacityChange(Number(e.target.value))}
-                      className="h-1.5 w-16 cursor-pointer accent-cyan-400"
+                      className="h-1.5 w-24 sm:w-16 cursor-pointer accent-cyan-400"
                       title={`锚点与线条透明度: ${Math.round(currentAnchorOpacity * 100)}%`}
                     />
                     <span className="font-mono text-[10px] text-cyan-200 tabular-nums">
@@ -1918,6 +1963,7 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setRigidHandMove((v) => !v)}
+                  aria-pressed={rigidHandMove}
                   title="Drag Wrist or Palm Center to translate all 21 hand points together"
                   className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
                     rigidHandMove
@@ -1930,6 +1976,7 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setChainFollow((v) => !v)}
+                  aria-pressed={chainFollow}
                   title="Dragging MCP/PIP moves distal finger joints together"
                   className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
                     chainFollow
@@ -1942,6 +1989,8 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowCapsulePreview((v) => !v)}
+                  aria-pressed={showCapsulePreview}
+                  title="显示/隐藏手掌抠图胶囊范围预览"
                   className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
                     showCapsulePreview
                       ? 'bg-cyan-500/25 text-cyan-200'
@@ -1953,6 +2002,8 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowJointLabels((v) => !v)}
+                  aria-pressed={showJointLabels}
+                  title="显示/隐藏全部关节点名称标签"
                   className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
                     showJointLabels
                       ? 'bg-violet-500/25 text-violet-200'
@@ -1983,7 +2034,7 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
                   startPanY: pan.y,
                 };
               }}
-              className="relative flex min-h-[250px] max-h-[340px] sm:max-h-[420px] lg:max-h-none lg:flex-1 items-center justify-center overflow-hidden bg-slate-950 p-2.5 sm:p-3 select-none cursor-grab active:cursor-grabbing"
+              className="vf-hand-stage relative flex h-[34dvh] min-h-[200px] max-h-[340px] sm:h-[42dvh] sm:max-h-[420px] lg:h-auto lg:min-h-0 lg:max-h-none lg:flex-1 items-center justify-center overflow-hidden bg-slate-950 p-2.5 sm:p-3 select-none cursor-grab active:cursor-grabbing"
             >
               {placingStep !== 'idle' && (
                 <div className="pointer-events-none absolute top-3 left-1/2 z-20 -translate-x-1/2 rounded-lg border border-emerald-400/50 bg-slate-900/95 px-3.5 py-1.5 text-xs font-semibold text-emerald-200 shadow-lg whitespace-nowrap">
@@ -2027,6 +2078,43 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
                   viewBox={`0 0 ${CANVAS_SIZE} ${CANVAS_SIZE}`}
                   preserveAspectRatio="none"
                   onPointerDown={handleStageClickForPlace}
+                  onPointerDownCapture={(e) => {
+                    if (placingStep !== 'idle' || e.button !== 0 || dragRef.current) return;
+                    const svg = svgRef.current;
+                    if (!svg) return;
+                    const target = e.target as Element | null;
+                    const hitEl = target?.closest?.('[data-vf-hand]') ?? null;
+                    if (!hitEl) return;
+                    const rect = svg.getBoundingClientRect();
+                    if (rect.width <= 0) return;
+                    let bestEl: Element | null = null;
+                    let bestDist = e.pointerType === 'mouse' ? 24 : 28;
+                    svg.querySelectorAll('[data-vf-hand]').forEach((el) => {
+                      const d = (el as HTMLElement).dataset;
+                      const ax = Number(d.vfX);
+                      const ay = Number(d.vfY);
+                      if (!Number.isFinite(ax) || !Number.isFinite(ay)) return;
+                      const dist = Math.hypot(
+                        e.clientX - (rect.left + (ax / 1000) * rect.width),
+                        e.clientY - (rect.top + (ay / 1000) * rect.height)
+                      );
+                      if (dist < bestDist) {
+                        bestDist = dist;
+                        bestEl = el;
+                      }
+                    });
+                    if (!bestEl || bestEl === hitEl) return;
+                    const id = (bestEl as HTMLElement).dataset.vfHand as HandPointId;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setSelectedPoint(id);
+                    dragRef.current = {
+                      kind: 'point',
+                      id,
+                      pointerId: e.pointerId,
+                      lastPt: { ...getPointValue(id) },
+                    };
+                  }}
                   className={`absolute inset-0 h-full w-full touch-none overflow-visible ${
                     placingStep !== 'idle' ? 'cursor-crosshair' : ''
                   }`}
@@ -2141,7 +2229,8 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
                     }}
                     className="cursor-ew-resize"
                   >
-                    <circle r={13 * invScale} fill="transparent" />
+                    <circle r={handHitR(20)} fill="transparent" />
+                    <title>拖拽调整手掌包裹半径</title>
                     <rect
                       x={-4.5 * invScale}
                       y={-4.5 * invScale}
@@ -2219,6 +2308,9 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
                             return (
                               <g
                                 key={k}
+                                data-vf-hand={isDimmed ? undefined : k}
+                                data-vf-x={pt.x}
+                                data-vf-y={pt.y}
                                 transform={`translate(${pt.x}, ${pt.y})`}
                                 onPointerDown={
                                   isDimmed
@@ -2241,11 +2333,9 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
                                 }
                               >
                                 {!isDimmed && (
-                                  <circle
-                                    r={(isFocused ? 20 : 16) * invScale}
-                                    fill="transparent"
-                                  />
+                                  <circle r={handHitR(isFocused ? 22 : 20)} fill="transparent" />
                                 )}
+                                <title>{`${JOINT_LABELS[k]} · X:${Math.round(pt.x)} Y:${Math.round(pt.y)}（拖拽移动）`}</title>
                                 {isSelected && (
                                   <circle
                                     r={r + 4.5 * invScale}
@@ -2262,7 +2352,7 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
                                 />
                                 {(showJointLabels || isSelected || isFocused) && (
                                   <text
-                                    y={-(r + 7 * invScale)}
+                                    y={-(r + (isSelected ? 24 : 7) * invScale)}
                                     textAnchor="middle"
                                     fill="#ffffff"
                                     fontSize={(isFocused ? 13 : 12) * invScale}
@@ -2286,6 +2376,9 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
 
                   {/* Palm Center Handle */}
                   <g
+                    data-vf-hand="palmCenter"
+                    data-vf-x={palmCenter.x}
+                    data-vf-y={palmCenter.y}
                     transform={`translate(${palmCenter.x}, ${palmCenter.y})`}
                     onPointerDown={(e) => {
                       if (placingStep !== 'idle') return;
@@ -2301,7 +2394,8 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
                     }}
                     className="cursor-grab active:cursor-grabbing"
                   >
-                    <circle r={18 * invScale} fill="transparent" />
+                    <circle r={handHitR(22)} fill="transparent" />
+                    <title>{`掌心 Palm Center · X:${Math.round(palmCenter.x)} Y:${Math.round(palmCenter.y)}（拖拽移动）`}</title>
                     {selectedPoint === 'palmCenter' && (
                       <circle
                         r={12 * invScale}
@@ -2318,7 +2412,7 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
                     />
                     <circle r={2.5 * invScale} fill={handThemeColor} pointerEvents="none" />
                     <text
-                      y={17 * invScale}
+                      y={(selectedPoint === 'palmCenter' ? 26 : 17) * invScale}
                       textAnchor="middle"
                       fill={handThemeColor}
                       fontSize={12 * invScale}
@@ -2336,6 +2430,9 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
 
                   {/* Wrist Handle */}
                   <g
+                    data-vf-hand="wrist"
+                    data-vf-x={arm.wrist.x}
+                    data-vf-y={arm.wrist.y}
                     transform={`translate(${arm.wrist.x}, ${arm.wrist.y})`}
                     onPointerDown={(e) => {
                       if (placingStep !== 'idle') return;
@@ -2351,7 +2448,8 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
                     }}
                     className="cursor-grab active:cursor-grabbing"
                   >
-                    <circle r={20 * invScale} fill="transparent" />
+                    <circle r={handHitR(24)} fill="transparent" />
+                    <title>{`手腕 Wrist · X:${Math.round(arm.wrist.x)} Y:${Math.round(arm.wrist.y)}（拖拽移动）`}</title>
                     {selectedPoint === 'wrist' && (
                       <circle
                         r={13.5 * invScale}
@@ -2368,7 +2466,7 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
                     />
                     <circle r={3.2 * invScale} fill={handThemeColor} pointerEvents="none" />
                     <text
-                      y={-(13 * invScale)}
+                      y={-((selectedPoint === 'wrist' ? 30 : 13) * invScale)}
                       textAnchor="middle"
                       fill="#ffffff"
                       fontSize={13 * invScale}
@@ -2390,10 +2488,13 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
 
             {/* Bottom Precision Nudge Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 bg-slate-900 px-3 py-2 sm:px-4 sm:py-2.5 text-xs text-slate-200">
-              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              <div className="flex flex-1 items-center gap-2.5 sm:gap-3 min-w-0">
                 <span className="truncate font-medium text-slate-100">{JOINT_LABELS[selectedPoint]}</span>
                 <span className="shrink-0 font-mono text-[11px] tabular-nums text-cyan-300">
                   X: {selectedCoord.x} · Y: {selectedCoord.y}
+                </span>
+                <span className="hidden md:inline shrink-0 text-[10px] text-slate-400">
+                  拖拽锚点或用方向键微调（Shift 粗调）
                 </span>
               </div>
 
@@ -2424,7 +2525,7 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
                       })
                     }
                     aria-label="Nudge left"
-                    className="flex h-9 w-9 sm:h-8 sm:w-8 items-center justify-center rounded border border-slate-700 bg-slate-800 hover:bg-slate-700 cursor-pointer"
+                    className="flex h-11 w-11 sm:h-8 sm:w-8 items-center justify-center rounded border border-slate-700 bg-slate-800 hover:bg-slate-700 active:bg-slate-600 cursor-pointer"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" />
                   </button>
@@ -2437,7 +2538,7 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
                       })
                     }
                     aria-label="Nudge up"
-                    className="flex h-9 w-9 sm:h-8 sm:w-8 items-center justify-center rounded border border-slate-700 bg-slate-800 hover:bg-slate-700 cursor-pointer"
+                    className="flex h-11 w-11 sm:h-8 sm:w-8 items-center justify-center rounded border border-slate-700 bg-slate-800 hover:bg-slate-700 active:bg-slate-600 cursor-pointer"
                   >
                     <ArrowUp className="h-3.5 w-3.5" />
                   </button>
@@ -2450,7 +2551,7 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
                       })
                     }
                     aria-label="Nudge down"
-                    className="flex h-9 w-9 sm:h-8 sm:w-8 items-center justify-center rounded border border-slate-700 bg-slate-800 hover:bg-slate-700 cursor-pointer"
+                    className="flex h-11 w-11 sm:h-8 sm:w-8 items-center justify-center rounded border border-slate-700 bg-slate-800 hover:bg-slate-700 active:bg-slate-600 cursor-pointer"
                   >
                     <ArrowDown className="h-3.5 w-3.5" />
                   </button>
@@ -2463,7 +2564,7 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
                       })
                     }
                     aria-label="Nudge right"
-                    className="flex h-9 w-9 sm:h-8 sm:w-8 items-center justify-center rounded border border-slate-700 bg-slate-800 hover:bg-slate-700 cursor-pointer"
+                    className="flex h-11 w-11 sm:h-8 sm:w-8 items-center justify-center rounded border border-slate-700 bg-slate-800 hover:bg-slate-700 active:bg-slate-600 cursor-pointer"
                   >
                     <ArrowRight className="h-3.5 w-3.5" />
                   </button>
@@ -2473,10 +2574,10 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
           </div>
 
           {/* Right: Precision Hand Calibration Inspector */}
-          <div className="shrink-0 border-t border-slate-200 bg-white lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:col-span-5 lg:border-t-0 lg:border-l">
+          <div className="vf-hand-inspector vf-scroll vf-safe-b min-h-0 flex-1 overflow-y-auto border-t border-slate-200 bg-white lg:col-span-5 lg:border-t-0 lg:border-l">
             <div className="divide-y divide-slate-200">
               {/* Section 1: State & Quick Calibration Actions */}
-              <section className="p-4 space-y-3">
+              <section className="p-3.5 sm:p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-900">
                     {isLeft ? 'Left Arm 状态与精定位' : 'Right Arm 状态与精定位'} ·{' '}
@@ -2604,7 +2705,7 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
               </section>
 
               {/* Section 2: Capsule Geometry & Root Coordinates */}
-              <section className="p-4 space-y-3">
+              <section className="p-3.5 sm:p-4 space-y-3">
                 <h3 className="text-xs font-semibold text-slate-900">
                   手掌胶囊尺寸与腕/掌中心 · Capsule &amp; Root
                 </h3>
@@ -2778,7 +2879,7 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
               </section>
 
               {/* Section 2.5: Finger Count & Digit Enable */}
-              <section className="p-4 space-y-2.5">
+              <section className="p-3.5 sm:p-4 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h3 className="text-xs font-semibold text-slate-900">
@@ -2831,7 +2932,7 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
               </section>
 
               {/* Section 3: Pose Presets & Finger Curls */}
-              <section className="p-4 space-y-3">
+              <section className="p-3.5 sm:p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs font-semibold text-slate-900">
                     手势预设与手指弯曲度 · Pose &amp; Finger Curls
@@ -2947,7 +3048,12 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
                     ))}
                   </div>
 
-                  <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
+                  <div className="vf-scroll max-h-56 space-y-2 overflow-y-auto pr-1">
+                    {enabledFingerMeta.length === 0 && (
+                      <p className="rounded-md bg-slate-50 px-2.5 py-2 text-[11px] text-slate-500">
+                        当前为 0 指模式，没有可调的指关节；如需关节旋转请在上方选择 1–5 指。
+                      </p>
+                    )}
                     {enabledFingerMeta.filter(
                       (fMeta) => jointAngleFilter === 'all' || jointAngleFilter === fMeta.id
                     ).map((fMeta) => {
@@ -3011,7 +3117,7 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
               </section>
 
               {/* Section 4: 21-Point Keypoint Table */}
-              <section className="p-4 space-y-2.5">
+              <section className="p-3.5 sm:p-4 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-xs font-semibold text-slate-900">
                     21 关键点坐标列表 · Keypoints
@@ -3059,7 +3165,7 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
                   </div>
                 </div>
 
-                <div className="max-h-56 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100">
+                <div className="vf-scroll max-h-64 lg:max-h-56 overflow-y-auto rounded-lg border border-slate-200 divide-y divide-slate-100">
                   {keypointRows.map((kpId) => {
                     const pt = getPointValue(kpId);
                     const isSel = selectedPoint === kpId;
@@ -3067,7 +3173,9 @@ export const HandAnchorStudioModal: React.FC<HandAnchorStudioModalProps> = ({
                       <div
                         key={kpId}
                         onClick={() => setSelectedPoint(kpId)}
-                        className={`grid grid-cols-12 items-center gap-2 px-2.5 py-1.5 text-xs cursor-pointer transition-colors ${
+                        aria-current={isSel || undefined}
+                        title={`${JOINT_LABELS[kpId]}（点击选中，拖拽或方向键微调）`}
+                        className={`grid grid-cols-12 items-center gap-2 px-2.5 py-2.5 lg:py-1.5 text-xs cursor-pointer transition-colors ${
                           isSel ? 'bg-blue-50/80' : 'hover:bg-slate-50'
                         }`}
                       >

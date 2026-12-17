@@ -80,6 +80,7 @@ import { clampTongueShapeConfig } from '../../lib/dentalConfig';
 import type { AnchorEditorRegionProps } from './types';
 import {
   BODY_JOINT_LABELS,
+  SectionHeader,
   getAnchorDisplayLabel,
   resolveBodyJointPoint,
   resolveAnySelectedAnchorPoint,
@@ -260,11 +261,19 @@ export const BodyRegion: React.FC<AnchorEditorRegionProps> = (props) => {
   return (
     <>
         {anchorOrganTab === 'body' && (
-          <div className="rounded-xl border border-rose-500/25 bg-slate-950/55 p-2.5 flex flex-wrap items-center gap-2">
+          <div className="rounded-xl border border-rose-500/25 bg-slate-950/55 p-2.5 space-y-2">
+            <SectionHeader
+              title="身体骨骼与 IK"
+              hint="IK 模式拖腕部目标自动求解手臂；骨骼安装模式逐个摆放关节点"
+              titleCls="text-rose-300"
+            />
+            <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => onSetBodyDragMode('ik')}
-              className={`min-h-[36px] rounded-lg px-3 py-1 text-[11px] font-semibold cursor-pointer ${
+              aria-pressed={bodyDragMode === 'ik'}
+              title="拖动腕部目标，肘部自动弯曲求解"
+              className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-3 py-1 text-[11px] font-semibold cursor-pointer ${
                 bodyDragMode === 'ik' ? 'bg-rose-500 text-white' : 'bg-white/10 text-slate-300'
               }`}
             >
@@ -273,7 +282,9 @@ export const BodyRegion: React.FC<AnchorEditorRegionProps> = (props) => {
             <button
               type="button"
               onClick={() => onSetBodyDragMode('setup')}
-              className={`min-h-[36px] rounded-lg px-3 py-1 text-[11px] font-semibold cursor-pointer ${
+              aria-pressed={bodyDragMode === 'setup'}
+              title="逐个拖动关节点摆放骨骼"
+              className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-3 py-1 text-[11px] font-semibold cursor-pointer ${
                 bodyDragMode === 'setup' ? 'bg-violet-500 text-white' : 'bg-white/10 text-slate-300'
               }`}
             >
@@ -283,7 +294,7 @@ export const BodyRegion: React.FC<AnchorEditorRegionProps> = (props) => {
               <button
                 type="button"
                 onClick={onResetBodyIk}
-                className="min-h-[36px] rounded-lg bg-white/10 px-3 py-1 text-[11px] text-slate-200 cursor-pointer"
+                className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-white/10 px-3 py-1 text-[11px] text-slate-200 cursor-pointer"
               >
                 重置 IK
               </button>
@@ -291,18 +302,19 @@ export const BodyRegion: React.FC<AnchorEditorRegionProps> = (props) => {
             <button
               type="button"
               onClick={onResetBodyRigToFace}
-              className="min-h-[36px] rounded-lg bg-white/10 px-3 py-1 text-[11px] text-slate-200 cursor-pointer"
+              className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-white/10 px-3 py-1 text-[11px] text-slate-200 cursor-pointer"
             >
               重置身体骨骼
             </button>
             <button
               type="button"
               onClick={onOpenHandStudio}
-              className="min-h-[36px] inline-flex items-center gap-1 rounded-lg bg-blue-500/25 px-3 py-1 text-[11px] font-semibold text-blue-200 cursor-pointer"
+              className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1 rounded-lg bg-blue-500/25 px-3 py-1 text-[11px] font-semibold text-blue-200 cursor-pointer"
             >
               <Hand className="h-3.5 w-3.5" />
               Hand Studio 手部精调
             </button>
+            </div>
           </div>
         )}
     </>

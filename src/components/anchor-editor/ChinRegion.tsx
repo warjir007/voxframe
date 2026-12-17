@@ -80,6 +80,7 @@ import { clampTongueShapeConfig } from '../../lib/dentalConfig';
 import type { AnchorEditorRegionProps } from './types';
 import {
   BODY_JOINT_LABELS,
+  SliderRow,
   getAnchorDisplayLabel,
   resolveBodyJointPoint,
   resolveAnySelectedAnchorPoint,
@@ -272,7 +273,8 @@ export const ChinRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                     <button
                       type="button"
                       onClick={onToggleSyncJawWithMouth}
-                      className={`min-h-[32px] rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                      aria-pressed={syncJawWithMouth}
+                      className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
                         syncJawWithMouth ? 'bg-violet-500 text-white' : 'bg-white/10 text-slate-300'
                       }`}
                     >
@@ -281,7 +283,8 @@ export const ChinRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                     <button
                       type="button"
                       onClick={() => onUpdateThroatConfig?.({ enabled: !throatCfg.enabled })}
-                      className={`min-h-[32px] rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                      aria-pressed={throatCfg.enabled}
+                      className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
                         throatCfg.enabled ? 'bg-teal-500 text-slate-950 font-bold' : 'bg-white/10 text-slate-300'
                       }`}
                     >
@@ -292,66 +295,50 @@ export const ChinRegion: React.FC<AnchorEditorRegionProps> = (props) => {
 
                 {throatCfg.enabled && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1.5 border-t border-white/10">
-                    <label className="flex flex-col gap-1 text-[10.5px] text-slate-300">
-                      <span className="flex items-center justify-between">
-                        <span>喉咙微动幅度</span>
-                        <span className="font-mono text-teal-300">{throatCfg.intensity.toFixed(2)}</span>
-                      </span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={2.0}
-                        step={0.05}
-                        value={throatCfg.intensity}
-                        onChange={(e) => onUpdateThroatConfig?.({ intensity: Number(e.target.value) })}
-                        className="accent-teal-400 cursor-pointer"
-                      />
-                    </label>
-                    <label className="flex flex-col gap-1 text-[10.5px] text-slate-300">
-                      <span className="flex items-center justify-between">
-                        <span>影响半径范围</span>
-                        <span className="font-mono text-teal-300">{throatCfg.radiusScale.toFixed(2)}</span>
-                      </span>
-                      <input
-                        type="range"
-                        min={0.5}
-                        max={1.8}
-                        step={0.05}
-                        value={throatCfg.radiusScale}
-                        onChange={(e) => onUpdateThroatConfig?.({ radiusScale: Number(e.target.value) })}
-                        className="accent-teal-400 cursor-pointer"
-                      />
-                    </label>
-                    <label className="flex flex-col gap-1 text-[10.5px] text-slate-300">
-                      <span className="flex items-center justify-between">
-                        <span>舌骨/颌底牵引</span>
-                        <span className="font-mono text-teal-300">{throatCfg.submentalPull.toFixed(2)}</span>
-                      </span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={1.5}
-                        step={0.05}
-                        value={throatCfg.submentalPull}
-                        onChange={(e) => onUpdateThroatConfig?.({ submentalPull: Number(e.target.value) })}
-                        className="accent-teal-400 cursor-pointer"
-                      />
-                    </label>
-                    <label className="flex flex-col gap-1 text-[10.5px] text-slate-300">
-                      <span className="flex items-center justify-between">
-                        <span>音高随动升降</span>
-                        <span className="font-mono text-teal-300">{throatCfg.pitchFollow.toFixed(2)}</span>
-                      </span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={1.5}
-                        step={0.05}
-                        value={throatCfg.pitchFollow}
-                        onChange={(e) => onUpdateThroatConfig?.({ pitchFollow: Number(e.target.value) })}
-                        className="accent-teal-400 cursor-pointer"
-                      />
-                    </label>
+                    <SliderRow
+                      label="喉咙微动幅度"
+                      value={throatCfg.intensity}
+                      min={0}
+                      max={2.0}
+                      step={0.05}
+                      onChange={(v) => onUpdateThroatConfig?.({ intensity: v })}
+                      editable
+                      valueCls="text-teal-300"
+                      sliderCls="accent-teal-400"
+                    />
+                    <SliderRow
+                      label="影响半径范围"
+                      value={throatCfg.radiusScale}
+                      min={0.5}
+                      max={1.8}
+                      step={0.05}
+                      onChange={(v) => onUpdateThroatConfig?.({ radiusScale: v })}
+                      editable
+                      valueCls="text-teal-300"
+                      sliderCls="accent-teal-400"
+                    />
+                    <SliderRow
+                      label="舌骨/颌底牵引"
+                      value={throatCfg.submentalPull}
+                      min={0}
+                      max={1.5}
+                      step={0.05}
+                      onChange={(v) => onUpdateThroatConfig?.({ submentalPull: v })}
+                      editable
+                      valueCls="text-teal-300"
+                      sliderCls="accent-teal-400"
+                    />
+                    <SliderRow
+                      label="音高随动升降"
+                      value={throatCfg.pitchFollow}
+                      min={0}
+                      max={1.5}
+                      step={0.05}
+                      onChange={(v) => onUpdateThroatConfig?.({ pitchFollow: v })}
+                      editable
+                      valueCls="text-teal-300"
+                      sliderCls="accent-teal-400"
+                    />
                     <div className="sm:col-span-2 flex items-center justify-between pt-0.5">
                       <span className="text-[10px] text-slate-400">
                         随音高、舌根发声与张口联动，青绿点可拖至颈部喉结处
@@ -359,7 +346,7 @@ export const ChinRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                       <button
                         type="button"
                         onClick={() => onUpdateThroatConfig?.(DEFAULT_THROAT_CONFIG, true)}
-                        className="min-h-[28px] rounded-md bg-white/10 hover:bg-white/20 px-2 py-0.5 text-[10.5px] text-slate-200 cursor-pointer"
+                        className="min-h-[44px] sm:min-h-[38px] rounded-md bg-white/10 hover:bg-white/20 px-2 py-0.5 text-[10.5px] text-slate-200 cursor-pointer"
                       >
                         重置喉咙参数
                       </button>

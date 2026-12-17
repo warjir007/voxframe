@@ -80,6 +80,8 @@ import { clampTongueShapeConfig } from '../../lib/dentalConfig';
 import type { AnchorEditorRegionProps } from './types';
 import {
   BODY_JOINT_LABELS,
+  SliderRow,
+  FOCUS_RING,
   getAnchorDisplayLabel,
   resolveBodyJointPoint,
   resolveAnySelectedAnchorPoint,
@@ -274,13 +276,14 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
+                  aria-pressed={isNativeLid}
                   onClick={() =>
                     onUpdateEyeCustomConfig(
                       (cur) => ({ ...cur, eyeRenderMode: 'native-lid' }),
                       effectiveEyeSide
                     )
                   }
-                  className={`flex flex-col items-start gap-1 rounded-lg border p-2 text-left transition-colors cursor-pointer ${
+                  className={`flex min-h-[44px] flex-col items-start gap-1 rounded-lg border p-3 text-left transition-colors cursor-pointer touch-manipulation ${FOCUS_RING} ${
                     isNativeLid
                       ? 'border-emerald-500/80 bg-emerald-950/45 text-white ring-1 ring-emerald-500/50'
                       : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
@@ -297,13 +300,14 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
 
                 <button
                   type="button"
+                  aria-pressed={!isNativeLid}
                   onClick={() =>
                     onUpdateEyeCustomConfig(
                       (cur) => ({ ...cur, eyeRenderMode: 'overlay' }),
                       effectiveEyeSide
                     )
                   }
-                  className={`flex flex-col items-start gap-1 rounded-lg border p-2 text-left transition-colors cursor-pointer ${
+                  className={`flex min-h-[44px] flex-col items-start gap-1 rounded-lg border p-3 text-left transition-colors cursor-pointer touch-manipulation ${FOCUS_RING} ${
                     !isNativeLid
                       ? 'border-purple-500/80 bg-purple-950/45 text-white ring-1 ring-purple-500/50'
                       : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
@@ -331,7 +335,7 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                       onPointerDown={() => onHoldPreviewBlink?.(true)}
                       onPointerUp={() => onHoldPreviewBlink?.(false)}
                       onPointerLeave={() => onHoldPreviewBlink?.(false)}
-                      className={`min-h-[28px] rounded-md px-2.5 py-0.5 text-[10.5px] font-bold select-none cursor-pointer transition-colors ${
+                      className={`min-h-[44px] sm:min-h-[38px] rounded-md px-2.5 py-0.5 text-[10.5px] font-bold select-none cursor-pointer transition-colors ${
                         previewBlinkHold
                           ? 'bg-amber-400 text-slate-950 shadow-md'
                           : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
@@ -352,21 +356,21 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                         <button
                           type="button"
                           onClick={() => onAddEyeContourAnchor(effectiveEyeSide === 'right' ? 'right' : 'left')}
-                          className="rounded bg-emerald-500/25 px-2 py-0.5 text-[10px] text-emerald-200 hover:bg-emerald-500/35 cursor-pointer"
+                          className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center rounded-lg bg-emerald-500/25 px-3 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/35 cursor-pointer touch-manipulation ${FOCUS_RING}`}
                         >
                           +加眼眶点
                         </button>
                         <button
                           type="button"
                           onClick={() => onRemoveEyeContourAnchor(effectiveEyeSide === 'right' ? 'right' : 'left')}
-                          className="rounded bg-white/10 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-white/15 cursor-pointer"
+                          className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center rounded-lg bg-white/10 px-3 py-1 text-[11px] font-semibold text-slate-200 hover:bg-white/15 cursor-pointer touch-manipulation ${FOCUS_RING}`}
                         >
                           -减点
                         </button>
                         <button
                           type="button"
                           onClick={onToggleInsertEyePointMode}
-                          className={`rounded px-2 py-0.5 text-[10px] font-semibold cursor-pointer ${
+                          className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center rounded-lg px-3 py-1 text-[11px] font-semibold cursor-pointer touch-manipulation ${FOCUS_RING} ${
                             insertEyePointMode ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-cyan-200'
                           }`}
                         >
@@ -384,21 +388,21 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                         <button
                           type="button"
                           onClick={() => onAddHiddenLidAnchor?.(effectiveEyeSide === 'right' ? 'right' : 'left')}
-                          className="rounded bg-amber-500/25 px-2 py-0.5 text-[10px] text-amber-200 hover:bg-amber-500/35 cursor-pointer"
+                          className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center rounded-lg bg-amber-500/25 px-3 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/35 cursor-pointer touch-manipulation ${FOCUS_RING}`}
                         >
                           +加眼睑点
                         </button>
                         <button
                           type="button"
                           onClick={() => onRemoveHiddenLidAnchor?.(effectiveEyeSide === 'right' ? 'right' : 'left')}
-                          className="rounded bg-white/10 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-white/15 cursor-pointer"
+                          className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center rounded-lg bg-white/10 px-3 py-1 text-[11px] font-semibold text-slate-200 hover:bg-white/15 cursor-pointer touch-manipulation ${FOCUS_RING}`}
                         >
                           -减眼睑点
                         </button>
                         <button
                           type="button"
                           onClick={onToggleInsertHiddenLidPointMode}
-                          className={`rounded px-2 py-0.5 text-[10px] font-semibold cursor-pointer ${
+                          className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center rounded-lg px-3 py-1 text-[11px] font-semibold cursor-pointer touch-manipulation ${FOCUS_RING} ${
                             insertHiddenLidPointMode ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-amber-200'
                           }`}
                         >
@@ -428,7 +432,7 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                         effectiveEyeSide === 'right' ? 'right' : 'left'
                       )
                     }
-                    className={`min-h-[30px] rounded-lg px-2.5 py-0.5 text-[10.5px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-0.5 text-[10.5px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                       landmarks.syncBothEyes !== false
                         ? 'bg-cyan-500 text-white'
                         : 'bg-amber-500/25 text-amber-200'
@@ -447,7 +451,7 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                   <button
                     type="button"
                     onClick={onStartPlaceEyes}
-                    className={`min-h-[34px] rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                    className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
                       placingEyeStep !== 'idle'
                         ? 'bg-purple-500 text-white'
                         : 'bg-purple-500/25 text-purple-200 hover:bg-purple-500/35'
@@ -462,7 +466,7 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                   <button
                     type="button"
                     onClick={onStartPlaceLeftEye}
-                    className={`min-h-[34px] rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                    className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
                       placingEyeStep === 'left'
                         ? 'bg-amber-400 text-slate-950 font-bold'
                         : 'bg-white/10 text-slate-200 hover:bg-white/15'
@@ -473,7 +477,7 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                   <button
                     type="button"
                     onClick={onStartPlaceRightEye}
-                    className={`min-h-[34px] rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                    className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
                       placingEyeStep === 'right'
                         ? 'bg-amber-400 text-slate-950 font-bold'
                         : 'bg-white/10 text-slate-200 hover:bg-white/15'
@@ -484,7 +488,7 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                   <button
                     type="button"
                     onClick={onFocusEyesZoom}
-                    className="min-h-[34px] rounded-lg bg-white/10 px-2.5 py-1 text-[11px] text-slate-200 hover:bg-white/15 cursor-pointer"
+                    className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-white/10 px-2.5 py-1 text-[11px] text-slate-200 hover:bg-white/15 cursor-pointer"
                   >
                     放大对焦
                   </button>
@@ -509,7 +513,7 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                         if (item.id === 'leftEye') setEyeEditSide('left');
                         if (item.id === 'rightEye') setEyeEditSide('right');
                       }}
-                      className={`min-h-[30px] rounded-lg px-2.5 py-0.5 text-[11px] font-semibold cursor-pointer ${
+                      className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-0.5 text-[11px] font-semibold cursor-pointer ${
                         anchorNudgeTarget === item.id
                           ? 'bg-sky-500 text-white'
                           : 'bg-white/10 text-slate-300 hover:bg-white/15'
@@ -522,96 +526,91 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
 
                 {/* Step 2: Intuitive Beginner Sliders */}
                 <div className="space-y-2.5 border-t border-white/10 pt-2">
-                  <label className="flex flex-col gap-1">
-                    <span className="flex items-center justify-between text-[11px]">
-                      <span className="font-semibold text-slate-200">眼球大小 (圈半径)</span>
-                      <span className="flex items-center gap-1.5">
+                  <SliderRow
+                    label="眼球大小 (圈半径)"
+                    value={eyeRadiusNorm}
+                    min={0.025}
+                    max={0.135}
+                    step={0.001}
+                    onChange={(val) => {
+                      if (onSetEyeRadius) {
+                        onSetEyeRadius(val, eyeSizeSide);
+                      } else if (eyeRadiusNorm > 0.001) {
+                        onScaleEyes(val / eyeRadiusNorm);
+                      }
+                    }}
+                    editable
+                    unit="%"
+                    toDisplay={(v) => Math.round(v * 1000) / 10}
+                    fromDisplay={(n) => n / 100}
+                    valueCls="text-sky-300"
+                    sliderCls="accent-sky-400"
+                    headerExtra={
+                      <>
                         <button
                           type="button"
                           onClick={() => onScaleEyes(0.92)}
-                          className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-sky-200 hover:bg-white/20 cursor-pointer"
+                          title="眼球缩小 8%"
+                          className={`inline-flex min-h-[40px] sm:min-h-[32px] items-center rounded-md bg-white/10 px-2 font-mono text-[10.5px] text-sky-200 hover:bg-white/20 cursor-pointer touch-manipulation ${FOCUS_RING}`}
                         >
                           -8%
                         </button>
                         <button
                           type="button"
                           onClick={() => onScaleEyes(1.08)}
-                          className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-sky-200 hover:bg-white/20 cursor-pointer"
+                          title="眼球放大 8%"
+                          className={`inline-flex min-h-[40px] sm:min-h-[32px] items-center rounded-md bg-white/10 px-2 font-mono text-[10.5px] text-sky-200 hover:bg-white/20 cursor-pointer touch-manipulation ${FOCUS_RING}`}
                         >
                           +8%
                         </button>
-                        <span className="font-mono text-sky-300 w-11 text-right">
-                          {(eyeRadiusNorm * 100).toFixed(1)}%
-                        </span>
-                      </span>
-                    </span>
-                    <input
-                      type="range"
-                      min={0.025}
-                      max={0.135}
-                      step={0.001}
-                      value={eyeRadiusNorm}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        if (onSetEyeRadius) {
-                          onSetEyeRadius(val, eyeSizeSide);
-                        } else if (eyeRadiusNorm > 0.001) {
-                          onScaleEyes(val / eyeRadiusNorm);
-                        }
-                      }}
-                      className="accent-sky-400 h-1.5 w-full cursor-pointer"
-                    />
-                  </label>
+                      </>
+                    }
+                  />
 
-                  <label className="flex flex-col gap-1">
-                    <span className="flex items-center justify-between text-[11px]">
-                      <span className="font-semibold text-slate-200">黑眼珠大小 (虹膜比例)</span>
-                      <span className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => onSetIrisScale(1.0, eyeSizeSide)}
-                          className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-cyan-200 hover:bg-white/20 cursor-pointer"
-                        >
-                          恢复默认
-                        </button>
-                        <span className="font-mono text-cyan-300 w-11 text-right">
-                          {Math.round(irisScaleVal * 100)}%
-                        </span>
-                      </span>
-                    </span>
-                    <input
-                      type="range"
-                      min={MIN_IRIS_SCALE}
-                      max={MAX_IRIS_SCALE}
-                      step={0.01}
-                      value={irisScaleVal}
-                      onChange={(e) => onSetIrisScale(Number(e.target.value), eyeSizeSide)}
-                      className="accent-cyan-400 h-1.5 w-full cursor-pointer"
-                    />
-                  </label>
+                  <SliderRow
+                    label="黑眼珠大小 (虹膜比例)"
+                    value={irisScaleVal}
+                    min={MIN_IRIS_SCALE}
+                    max={MAX_IRIS_SCALE}
+                    step={0.01}
+                    onChange={(v) => onSetIrisScale(v, eyeSizeSide)}
+                    editable
+                    unit="%"
+                    toDisplay={(v) => Math.round(v * 100)}
+                    fromDisplay={(n) => n / 100}
+                    valueCls="text-cyan-300"
+                    sliderCls="accent-cyan-400"
+                    headerExtra={
+                      <button
+                        type="button"
+                        onClick={() => onSetIrisScale(1.0, eyeSizeSide)}
+                        title="虹膜比例恢复为 100%"
+                        className={`inline-flex min-h-[40px] sm:min-h-[32px] items-center rounded-md bg-white/10 px-2 text-[10.5px] text-cyan-200 hover:bg-white/20 cursor-pointer touch-manipulation ${FOCUS_RING}`}
+                      >
+                        恢复默认
+                      </button>
+                    }
+                  />
 
-                  <label className="flex flex-col gap-1">
-                    <span className="flex items-center justify-between text-[11px]">
-                      <span className="font-semibold text-slate-200">自然睁闭眼幅度</span>
-                      <span className="font-mono text-purple-300">
-                        {Math.round(activeEyeCfg.eyelidClosure * 100)}%
-                      </span>
-                    </span>
-                    <input
-                      type="range"
-                      min={0}
-                      max={0.85}
-                      step={0.01}
-                      value={activeEyeCfg.eyelidClosure}
-                      onChange={(e) =>
-                        onUpdateEyeCustomConfig(
-                          (cur) => ({ ...cur, eyelidClosure: Number(e.target.value) }),
-                          effectiveEyeSide
-                        )
-                      }
-                      className="accent-purple-400 h-1.5 w-full cursor-pointer"
-                    />
-                  </label>
+                  <SliderRow
+                    label="自然睁闭眼幅度"
+                    value={activeEyeCfg.eyelidClosure}
+                    min={0}
+                    max={0.85}
+                    step={0.01}
+                    onChange={(v) =>
+                      onUpdateEyeCustomConfig(
+                        (cur) => ({ ...cur, eyelidClosure: v }),
+                        effectiveEyeSide
+                      )
+                    }
+                    editable
+                    unit="%"
+                    toDisplay={(v) => Math.round(v * 100)}
+                    fromDisplay={(n) => n / 100}
+                    valueCls="text-purple-300"
+                    sliderCls="accent-purple-400"
+                  />
                 </div>
 
                 {/* Quick rotation & eyebrow link */}
@@ -619,21 +618,22 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                   <button
                     type="button"
                     onClick={() => onRotateSelected(-nudgeStep)}
-                    className="min-h-[32px] inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 font-mono text-[11px] hover:bg-white/15 cursor-pointer"
+                    className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 font-mono text-[11px] hover:bg-white/15 cursor-pointer"
                   >
                     <RotateCcw className="h-3 w-3" />-{nudgeStep}°
                   </button>
                   <button
                     type="button"
                     onClick={() => onRotateSelected(nudgeStep)}
-                    className="min-h-[32px] inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 font-mono text-[11px] hover:bg-white/15 cursor-pointer"
+                    className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1 font-mono text-[11px] hover:bg-white/15 cursor-pointer"
                   >
                     <RotateCw className="h-3 w-3" />+{nudgeStep}°
                   </button>
                   <button
                     type="button"
                     onClick={onToggleSyncBrowWithEyes}
-                    className={`min-h-[32px] rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                    aria-pressed={syncBrowWithEyes}
+                    className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
                       syncBrowWithEyes ? 'bg-indigo-500 text-white' : 'bg-white/10 text-slate-300'
                     }`}
                   >
@@ -655,7 +655,7 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                   type="button"
                   onClick={onToggleFineEyeContour}
                   aria-pressed={showFineEyeContour}
-                  className={`min-h-[34px] rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                     showFineEyeContour
                       ? 'bg-sky-500 text-white'
                       : 'bg-white/10 text-sky-200 hover:bg-white/15'
@@ -667,7 +667,7 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                   type="button"
                   onClick={onToggleEyeRigAnchors}
                   aria-pressed={showEyeRigAnchors}
-                  className={`min-h-[34px] rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                     showEyeRigAnchors
                       ? 'bg-emerald-500 text-slate-950 font-bold'
                       : 'bg-white/10 text-emerald-200 hover:bg-white/15'
@@ -679,7 +679,7 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                   type="button"
                   onClick={onToggleOcclusionInEditor}
                   aria-pressed={showOcclusionInEditor}
-                  className={`min-h-[34px] rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                     showOcclusionInEditor ||
                     landmarks.leftEyeConfig?.perspectiveOcclusion?.enabled ||
                     landmarks.rightEyeConfig?.perspectiveOcclusion?.enabled
@@ -714,7 +714,7 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                         key={side}
                         type="button"
                         onClick={() => setEyeEditSide(side)}
-                        className={`min-h-[32px] rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                        className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                           eyeEditSide === side
                             ? 'bg-cyan-400 text-slate-950 font-bold'
                             : 'bg-white/10 text-slate-300'
@@ -730,7 +730,7 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                         (eyeEditSide === 'left' ? leftEyeCnt : rightEyeCnt) >=
                         MAX_EYE_CONTOUR_ANCHORS_PER_EYE
                       }
-                      className="min-h-[32px] rounded-lg bg-emerald-500/25 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+                      className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-emerald-500/25 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       +加点
                     </button>
@@ -746,14 +746,16 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                               (landmarks.rightLowerLidExtra?.length ?? 0) ===
                             0
                       }
-                      className="min-h-[32px] rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-slate-200 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+                      className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-slate-200 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       -减点
                     </button>
                     <button
                       type="button"
                       onClick={onToggleInsertEyePointMode}
-                      className={`min-h-[32px] rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                      aria-pressed={insertEyePointMode}
+                      title="开启后点击眼眶线任意位置插入锚点"
+                      className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                         insertEyePointMode
                           ? 'bg-amber-400 text-slate-950 font-bold'
                           : 'bg-white/10 text-cyan-200'
@@ -764,7 +766,7 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                     <button
                       type="button"
                       onClick={() => onResetEyeFineContour(eyeEditSide)}
-                      className="min-h-[32px] rounded-lg bg-white/10 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-white/20 whitespace-nowrap shrink-0 cursor-pointer"
+                      className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-white/10 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-white/20 whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       重置轮廓
                     </button>
@@ -786,7 +788,7 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                         <button
                           type="button"
                           onClick={onAutoAdaptEyeOcclusionFromPerspective}
-                          className="min-h-[30px] rounded-lg bg-cyan-500/30 px-2.5 py-0.5 text-[10.5px] font-semibold text-cyan-200 cursor-pointer"
+                          className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-cyan-500/30 px-2.5 py-0.5 text-[10.5px] font-semibold text-cyan-200 cursor-pointer"
                         >
                           按侧颜角自动适配
                         </button>
@@ -797,7 +799,7 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                             key={s}
                             type="button"
                             onClick={() => onChangeOcclusionEditSide(s)}
-                            className={`min-h-[32px] rounded-lg px-2.5 py-1 text-[10.5px] font-semibold cursor-pointer ${
+                            className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-1 text-[10.5px] font-semibold cursor-pointer ${
                               occlusionEditSide === s
                                 ? 'bg-rose-400 text-slate-950 font-bold'
                                 : 'bg-white/10 text-slate-200'
@@ -815,7 +817,7 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                               inset: !occ.enabled && occ.inset < 0.08 ? 0.32 : occ.inset,
                             })
                           }
-                          className={`min-h-[32px] rounded-lg px-2.5 py-1 text-[10.5px] font-bold cursor-pointer ${
+                          className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-1 text-[10.5px] font-bold cursor-pointer ${
                             occ.enabled ? 'bg-emerald-400 text-slate-950' : 'bg-white/10 text-slate-300'
                           }`}
                         >
@@ -828,74 +830,67 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                               side: occ.side === 'outer' ? 'inner' : 'outer',
                             })
                           }
-                          className="min-h-[32px] rounded-lg bg-white/10 px-2.5 py-1 text-[10.5px] text-slate-200 cursor-pointer"
+                          className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-white/10 px-2.5 py-1 text-[10.5px] text-slate-200 cursor-pointer"
                         >
                           遮挡侧: {occ.side === 'outer' ? '外眼角' : '内眼角'}
                         </button>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                        <label className="flex flex-col gap-0.5">
-                          <span className="flex justify-between text-[10px] text-slate-300">
-                            <span>深度 Inset</span>
-                            <span className="font-mono text-rose-300">{Math.round(occ.inset * 100)}%</span>
-                          </span>
-                          <input
-                            type="range"
-                            min={0}
-                            max={0.85}
-                            step={0.01}
-                            value={occ.inset}
-                            onChange={(e) =>
-                              onUpdateEyePerspectiveOcclusion(occlusionEditSide, {
-                                enabled: true,
-                                inset: Number(e.target.value),
-                              })
-                            }
-                            className="accent-rose-400 h-1.5 cursor-pointer"
-                          />
-                        </label>
-                        <label className="flex flex-col gap-0.5">
-                          <span className="flex justify-between text-[10px] text-slate-300">
-                            <span>倾角 Angle</span>
-                            <span className="font-mono text-rose-300">{occ.angleDeg}°</span>
-                          </span>
-                          <input
-                            type="range"
-                            min={-45}
-                            max={45}
-                            step={1}
-                            value={occ.angleDeg}
-                            onChange={(e) =>
-                              onUpdateEyePerspectiveOcclusion(occlusionEditSide, {
-                                enabled: true,
-                                angleDeg: Number(e.target.value),
-                              })
-                            }
-                            className="accent-rose-400 h-1.5 cursor-pointer"
-                          />
-                        </label>
-                        <label className="flex flex-col gap-0.5">
-                          <span className="flex justify-between text-[10px] text-slate-300">
-                            <span>弧度 Curvature</span>
-                            <span className="font-mono text-rose-300">
-                              {Math.round(occ.curvature * 100)}%
-                            </span>
-                          </span>
-                          <input
-                            type="range"
-                            min={-0.5}
-                            max={0.5}
-                            step={0.02}
-                            value={occ.curvature}
-                            onChange={(e) =>
-                              onUpdateEyePerspectiveOcclusion(occlusionEditSide, {
-                                enabled: true,
-                                curvature: Number(e.target.value),
-                              })
-                            }
-                            className="accent-rose-400 h-1.5 cursor-pointer"
-                          />
-                        </label>
+                        <SliderRow
+                          label="深度 Inset"
+                          value={occ.inset}
+                          min={0}
+                          max={0.85}
+                          step={0.01}
+                          onChange={(v) =>
+                            onUpdateEyePerspectiveOcclusion(occlusionEditSide, {
+                              enabled: true,
+                              inset: v,
+                            })
+                          }
+                          editable
+                          unit="%"
+                          toDisplay={(v) => Math.round(v * 100)}
+                          fromDisplay={(n) => n / 100}
+                          valueCls="text-rose-300"
+                          sliderCls="accent-rose-400"
+                        />
+                        <SliderRow
+                          label="倾角 Angle"
+                          value={occ.angleDeg}
+                          min={-45}
+                          max={45}
+                          step={1}
+                          onChange={(v) =>
+                            onUpdateEyePerspectiveOcclusion(occlusionEditSide, {
+                              enabled: true,
+                              angleDeg: v,
+                            })
+                          }
+                          editable
+                          unit="°"
+                          valueCls="text-rose-300"
+                          sliderCls="accent-rose-400"
+                        />
+                        <SliderRow
+                          label="弧度 Curvature"
+                          value={occ.curvature}
+                          min={-0.5}
+                          max={0.5}
+                          step={0.02}
+                          onChange={(v) =>
+                            onUpdateEyePerspectiveOcclusion(occlusionEditSide, {
+                              enabled: true,
+                              curvature: v,
+                            })
+                          }
+                          editable
+                          unit="%"
+                          toDisplay={(v) => Math.round(v * 100)}
+                          fromDisplay={(n) => n / 100}
+                          valueCls="text-rose-300"
+                          sliderCls="accent-rose-400"
+                        />
                       </div>
                     </div>
                   );
@@ -919,7 +914,7 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                         onClick={() =>
                           onUpdateEyeCustomConfig((cur) => ({ ...cur, scleraColor: 'auto' }), effectiveEyeSide)
                         }
-                        className={`min-h-[28px] rounded px-2 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
+                        className={`min-h-[44px] sm:min-h-[38px] rounded px-2 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
                           scleraHex === 'auto' ? 'bg-purple-500 text-white' : 'bg-white/10 text-slate-300'
                         }`}
                       >
@@ -935,7 +930,7 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                             effectiveEyeSide
                           )
                         }
-                        className="h-7 w-8 cursor-pointer rounded border border-white/20 bg-slate-900 p-0.5"
+                        className={`h-11 w-12 sm:h-9 sm:w-10 cursor-pointer touch-manipulation rounded-lg border border-white/20 bg-slate-900 p-0.5 ${FOCUS_RING}`}
                       />
                     </div>
                   </div>
@@ -945,13 +940,14 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                         key={sw.hex}
                         type="button"
                         title={sw.label}
+                        aria-label={sw.label}
                         onClick={() =>
                           onUpdateEyeCustomConfig(
                             (cur) => ({ ...cur, scleraColor: sw.hex }),
                             effectiveEyeSide
                           )
                         }
-                        className={`h-6 w-6 rounded-full border cursor-pointer transition-transform hover:scale-110 ${
+                        className={`h-10 w-10 sm:h-8 sm:w-8 rounded-full border cursor-pointer touch-manipulation transition-transform hover:scale-110 active:scale-95 ${FOCUS_RING} ${
                           scleraHex.toLowerCase() === sw.hex
                             ? 'ring-2 ring-purple-400 ring-offset-2 ring-offset-slate-950 border-white'
                             : 'border-white/30'
@@ -975,7 +971,7 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                         onClick={() =>
                           onUpdateEyeCustomConfig((cur) => ({ ...cur, eyelidColor: 'auto' }), effectiveEyeSide)
                         }
-                        className={`min-h-[28px] rounded px-2 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
+                        className={`min-h-[44px] sm:min-h-[38px] rounded px-2 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
                           lidHex === 'auto' ? 'bg-purple-500 text-white' : 'bg-white/10 text-slate-300'
                         }`}
                       >
@@ -991,7 +987,7 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                             effectiveEyeSide
                           )
                         }
-                        className="h-7 w-8 cursor-pointer rounded border border-white/20 bg-slate-900 p-0.5"
+                        className={`h-11 w-12 sm:h-9 sm:w-10 cursor-pointer touch-manipulation rounded-lg border border-white/20 bg-slate-900 p-0.5 ${FOCUS_RING}`}
                       />
                     </div>
                   </div>
@@ -1001,13 +997,14 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                         key={sw.hex}
                         type="button"
                         title={sw.label}
+                        aria-label={sw.label}
                         onClick={() =>
                           onUpdateEyeCustomConfig(
                             (cur) => ({ ...cur, eyelidColor: sw.hex }),
                             effectiveEyeSide
                           )
                         }
-                        className={`h-6 w-6 rounded-full border cursor-pointer transition-transform hover:scale-110 ${
+                        className={`h-10 w-10 sm:h-8 sm:w-8 rounded-full border cursor-pointer touch-manipulation transition-transform hover:scale-110 active:scale-95 ${FOCUS_RING} ${
                           lidHex.toLowerCase() === sw.hex
                             ? 'ring-2 ring-purple-400 ring-offset-2 ring-offset-slate-950 border-white'
                             : 'border-white/30'
@@ -1028,7 +1025,7 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                         onClick={() =>
                           onUpdateEyeCustomConfig((cur) => ({ ...cur, irisColor: 'auto' }), effectiveEyeSide)
                         }
-                        className={`min-h-[28px] rounded px-2 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
+                        className={`min-h-[44px] sm:min-h-[38px] rounded px-2 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
                           irisHex === 'auto' ? 'bg-purple-500 text-white' : 'bg-white/10 text-slate-300'
                         }`}
                       >
@@ -1044,7 +1041,7 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                             effectiveEyeSide
                           )
                         }
-                        className="h-7 w-8 cursor-pointer rounded border border-white/20 bg-slate-900 p-0.5"
+                        className={`h-11 w-12 sm:h-9 sm:w-10 cursor-pointer touch-manipulation rounded-lg border border-white/20 bg-slate-900 p-0.5 ${FOCUS_RING}`}
                       />
                     </div>
                   </div>
@@ -1054,10 +1051,11 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                         key={sw.hex}
                         type="button"
                         title={sw.label}
+                        aria-label={sw.label}
                         onClick={() =>
                           onUpdateEyeCustomConfig((cur) => ({ ...cur, irisColor: sw.hex }), effectiveEyeSide)
                         }
-                        className={`h-6 w-6 rounded-full border cursor-pointer transition-transform hover:scale-110 ${
+                        className={`h-10 w-10 sm:h-8 sm:w-8 rounded-full border cursor-pointer touch-manipulation transition-transform hover:scale-110 active:scale-95 ${FOCUS_RING} ${
                           irisHex.toLowerCase() === sw.hex
                             ? 'ring-2 ring-purple-400 ring-offset-2 ring-offset-slate-950 border-white'
                             : 'border-white/30'

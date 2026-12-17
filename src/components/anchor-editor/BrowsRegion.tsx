@@ -270,7 +270,7 @@ export const BrowsRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                   type="button"
                   onClick={onToggleFineBrowContour}
                   aria-pressed={showFineBrowContour}
-                  className={`min-h-[34px] rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                  className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
                     showFineBrowContour ? 'bg-indigo-500 text-white' : 'bg-white/10 text-indigo-200'
                   }`}
                 >
@@ -279,7 +279,7 @@ export const BrowsRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                 <button
                   type="button"
                   onClick={onFocusBrowsZoom}
-                  className="min-h-[34px] rounded-lg bg-white/10 px-2.5 py-1 text-[11px] text-slate-200 cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-white/10 px-2.5 py-1 text-[11px] text-slate-200 cursor-pointer"
                 >
                   对焦眉毛
                 </button>
@@ -292,7 +292,8 @@ export const BrowsRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                   key={side}
                   type="button"
                   onClick={() => setBrowEditSide(side)}
-                  className={`min-h-[34px] rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                  aria-pressed={browEditSide === side}
+                  className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
                     browEditSide === side ? 'bg-indigo-400 text-slate-950 font-bold' : 'bg-white/10 text-slate-300'
                   }`}
                 >
@@ -303,7 +304,7 @@ export const BrowsRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                 type="button"
                 onClick={() => onAddBrowContourAnchor(browEditSide)}
                 disabled={(browEditSide === 'left' ? leftBrowCnt : rightBrowCnt) >= MAX_BROW_ANCHORS_PER_BROW}
-                className="min-h-[34px] rounded-lg bg-emerald-500/25 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 disabled:opacity-40 cursor-pointer"
+                className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-emerald-500/25 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 disabled:opacity-40 cursor-pointer"
               >
                 +加点
               </button>
@@ -315,14 +316,16 @@ export const BrowsRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                     ? (landmarks.leftBrowExtra?.length ?? 0) === 0
                     : (landmarks.rightBrowExtra?.length ?? 0) === 0
                 }
-                className="min-h-[34px] rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-slate-200 disabled:opacity-40 cursor-pointer"
+                className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-slate-200 disabled:opacity-40 cursor-pointer"
               >
                 -减点
               </button>
               <button
                 type="button"
                 onClick={onToggleInsertBrowPointMode}
-                className={`min-h-[34px] rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                aria-pressed={insertBrowPointMode}
+                title="开启后点击眉线任意位置插入锚点"
+                className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
                   insertBrowPointMode ? 'bg-amber-400 text-slate-950 font-bold' : 'bg-white/10 text-indigo-200'
                 }`}
               >
@@ -335,7 +338,9 @@ export const BrowsRegion: React.FC<AnchorEditorRegionProps> = (props) => {
               <button
                 type="button"
                 onClick={() => onChangeEyebrowRaise(Math.max(-20, eyebrowRaise - 1))}
-                className="min-h-[32px] rounded-lg bg-white/10 px-2.5 font-mono cursor-pointer"
+                aria-label="眉毛降低 1"
+                title="眉毛降低 1"
+                className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-white/10 px-2.5 font-mono cursor-pointer"
               >
                 -1
               </button>
@@ -345,14 +350,16 @@ export const BrowsRegion: React.FC<AnchorEditorRegionProps> = (props) => {
               <button
                 type="button"
                 onClick={() => onChangeEyebrowRaise(Math.min(20, eyebrowRaise + 1))}
-                className="min-h-[32px] rounded-lg bg-white/10 px-2.5 font-mono cursor-pointer"
+                aria-label="眉毛抬高 1"
+                title="眉毛抬高 1"
+                className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-white/10 px-2.5 font-mono cursor-pointer"
               >
                 +1
               </button>
               <button
                 type="button"
                 onClick={() => onChangeEyebrowRaise(0)}
-                className="min-h-[32px] rounded-lg bg-white/10 px-2.5 text-[10.5px] text-slate-300 cursor-pointer"
+                className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-white/10 px-2.5 text-[10.5px] text-slate-300 cursor-pointer"
               >
                 归零
               </button>
@@ -373,7 +380,7 @@ export const BrowsRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                   key={preset.id}
                   type="button"
                   onClick={() => onApplyEyebrowPreset(preset.id)}
-                  className="min-h-[32px] rounded-lg bg-indigo-500/20 hover:bg-indigo-500/40 text-indigo-200 px-2.5 py-1 text-[11px] font-medium cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-indigo-500/20 hover:bg-indigo-500/40 text-indigo-200 px-2.5 py-1 text-[11px] font-medium cursor-pointer"
                 >
                   {preset.label}
                 </button>

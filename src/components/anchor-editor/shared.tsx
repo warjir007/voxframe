@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -13,7 +13,9 @@ import {
   Hand,
   Lock,
   Mic,
+  Minus,
   Pause,
+  Plus,
   PersonStanding,
   Play,
   Redo2,
@@ -293,3 +295,338 @@ export function useDragScroll<T extends HTMLElement = HTMLDivElement>() {
   return { ref, onPointerDown, onClickCapture };
 }
 
+
+/* ------------------------------------------------------------------ */
+/* Shared control primitives (presentation only).                      */
+/* Mobile-first: >=44px touch targets on small screens, denser from    */
+/* sm: up. Hover is enhancement only; every control is fully usable    */
+/* by touch and keyboard (visible focus ring, aria-pressed/labels).    */
+/* ------------------------------------------------------------------ */
+
+/** Visible keyboard-focus ring shared by panel controls. */
+export const FOCUS_RING =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/90 focus-visible:ring-offset-1 focus-visible:ring-offset-slate-950';
+
+/**
+ * Press-and-hold repeat for nudge/stepper buttons.
+ * - Quick tap fires once on release (so starting a scroll on the button
+ *   and sliding away does not fire, matching native click behaviour).
+ * - Holding >=380ms starts repeating every 70ms until release/leave/cancel.
+ * - Keyboard activation (Enter/Space -> click without pointer) fires once.
+ * Spread the returned handlers onto a <button> and do NOT also pass onClick.
+ */
+export function usePressRepeat(onStep: () => void) {
+  const cbRef = useRef(onStep);
+  cbRef.current = onStep;
+  const delayRef = useRef<number | null>(null);
+  const intervalRef = useRef<number | null>(null);
+  const holdingRef = useRef(false);
+  const repeatedRef = useRef(false);
+  const pointerFiredRef = useRef(false);
+
+  const clearTimers = useCallback(() => {
+    if (delayRef.current !== null) window.clearTimeout(delayRef.current);
+    if (intervalRef.current !== null) window.clearInterval(intervalRef.current);
+    delayRef.current = null;
+    intervalRef.current = null;
+  }, []);
+
+  useEffect(() => clearTimers, [clearTimers]);
+
+  const onPointerDown = useCallback(
+    (e: React.PointerEvent) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      holdingRef.current = true;
+      repeatedRef.current = false;
+      clearTimers();
+      delayRef.current = window.setTimeout(() => {
+        if (!holdingRef.current) return;
+        repeatedRef.current = true;
+        cbRef.current();
+        intervalRef.current = window.setInterval(() => cbRef.current(), 70);
+      }, 380);
+    },
+    [clearTimers]
+  );
+
+  const finish = useCallback(
+    (fireTap: boolean) => {
+      const wasHolding = holdingRef.current;
+      holdingRef.current = false;
+      clearTimers();
+      if (fireTap && wasHolding && !repeatedRef.current) {
+        pointerFiredRef.current = true;
+        cbRef.current();
+      } else if (wasHolding && repeatedRef.current) {
+        pointerFiredRef.current = true;
+      }
+      repeatedRef.current = false;
+    },
+    [clearTimers]
+  );
+
+  const onPointerUp = useCallback(() => finish(true), [finish]);
+  const onPointerLeave = useCallback(() => finish(false), [finish]);
+  const onPointerCancel = useCallback(() => finish(false), [finish]);
+  const onContextMenu = useCallback((e: React.MouseEvent) => e.preventDefault(), []);
+  const onClick = useCallback(() => {
+    if (pointerFiredRef.current) {
+      pointerFiredRef.current = false;
+      return;
+    }
+    cbRef.current();
+  }, []);
+
+  return { onPointerDown, onPointerUp, onPointerLeave, onPointerCancel, onContextMenu, onClick };
+}
+
+/** Small keyboard-shortcut hint chip, e.g. <Kbd>Shift</Kbd>. */
+export const Kbd: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <kbd className="inline-flex min-h-[20px] items-center rounded border border-white/20 bg-white/10 px-1.5 font-mono text-[10px] font-semibold text-slate-200">
+    {children}
+  </kbd>
+);
+
+/** Consistent card section header: title (+hint) left, actions right. */
+export const SectionHeader: React.FC<{
+  title: React.ReactNode;
+  hint?: React.ReactNode;
+  titleCls?: string;
+  right?: React.ReactNode;
+}> = ({ title, hint, titleCls = 'text-slate-200', right }) => (
+  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+    <div className="min-w-0">
+      <span className={`text-[12px] font-bold ${titleCls}`}>{title}</span>
+      {hint ? <div className="mt-0.5 text-[10.5px] leading-snug text-slate-400">{hint}</div> : null}
+    </div>
+    {right ? <div className="flex flex-wrap items-center gap-1.5">{right}</div> : null}
+  </div>
+);
+
+export interface ToggleChipProps {
+  /** When defined, renders aria-pressed and picks active/idle styling. */
+  active?: boolean;
+  activeCls?: string;
+  idleCls?: string;
+  onClick: () => void;
+  disabled?: boolean;
+  title?: string;
+  ariaLabel?: string;
+  className?: string;
+  children: React.ReactNode;
+}
+
+/** Unified toggle/action button: 44px touch target on mobile, 36px from sm. */
+export const ToggleChip: React.FC<ToggleChipProps> = ({
+  active,
+  activeCls = 'bg-sky-500 text-white font-bold',
+  idleCls = 'bg-white/10 text-slate-200 hover:bg-white/20 active:bg-white/25',
+  onClick,
+  disabled,
+  title,
+  ariaLabel,
+  className = '',
+  children,
+}) => (
+  <button
+    type="button"
+    onClick={onClick}
+    disabled={disabled}
+    title={title}
+    aria-label={ariaLabel}
+    aria-pressed={active === undefined ? undefined : active}
+    className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-[11.5px] font-semibold whitespace-nowrap shrink-0 cursor-pointer touch-manipulation select-none transition-colors active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed ${FOCUS_RING} ${
+      active ? activeCls : idleCls
+    } ${className}`}
+  >
+    {children}
+  </button>
+);
+
+export interface SliderRowProps {
+  label: React.ReactNode;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  onChange: (next: number) => void;
+  /** Readout text, e.g. (v) => `${Math.round(v * 100)}%`. Defaults to raw value. */
+  format?: (v: number) => string;
+  /** Tailwind text colour for the readout, e.g. 'text-cyan-300'. */
+  valueCls?: string;
+  /** Tailwind accent colour for the range input, e.g. 'accent-cyan-400'. */
+  sliderCls?: string;
+  hint?: string;
+  disabled?: boolean;
+  className?: string;
+  /**
+   * Allow typing the value. Display units may differ from raw units via
+   * toDisplay/fromDisplay (e.g. fraction <-> percent). Commits on
+   * Enter/blur, clamped to [min, max] and snapped to step; Esc cancels.
+   */
+  editable?: boolean;
+  /** Unit suffix shown after the numeric input, e.g. '%', '°', 'px'. */
+  unit?: string;
+  toDisplay?: (v: number) => number;
+  fromDisplay?: (n: number) => number;
+  /** Optional reset affordance shown next to the readout. */
+  onReset?: () => void;
+  resetTitle?: string;
+  /** Extra controls rendered in the header row, before the readout. */
+  headerExtra?: React.ReactNode;
+}
+
+const StepperButton: React.FC<{
+  label: string;
+  disabled?: boolean;
+  onStep: () => void;
+  children: React.ReactNode;
+}> = ({ label, disabled, onStep, children }) => {
+  const press = usePressRepeat(onStep);
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={`${label}（长按连续）`}
+      disabled={disabled}
+      {...press}
+      className={`flex h-11 w-11 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-slate-100 hover:bg-white/20 active:bg-sky-500/60 cursor-pointer touch-manipulation select-none disabled:opacity-40 disabled:cursor-not-allowed ${FOCUS_RING}`}
+    >
+      {children}
+    </button>
+  );
+};
+
+/**
+ * Unified slider row: label + value readout (+optional numeric input and
+ * reset) on the first line, [-] slider [+] on the second. Steppers move by
+ * one step and support press-and-hold repeat.
+ */
+export const SliderRow: React.FC<SliderRowProps> = ({
+  label,
+  value,
+  min,
+  max,
+  step,
+  onChange,
+  format,
+  valueCls = 'text-sky-300',
+  sliderCls = 'accent-sky-400',
+  hint,
+  disabled,
+  className = '',
+  editable = false,
+  unit,
+  toDisplay,
+  fromDisplay,
+  onReset,
+  resetTitle = '恢复默认值',
+  headerExtra,
+}) => {
+  const [draft, setDraft] = useState<string | null>(null);
+  const clampSnap = useCallback(
+    (v: number) => {
+      const clamped = Math.min(max, Math.max(min, v));
+      const snapped = min + Math.round((clamped - min) / step) * step;
+      // Avoid float dust like 0.30000000004 reaching callbacks.
+      return Math.round(snapped * 1e6) / 1e6;
+    },
+    [min, max, step]
+  );
+  const displayNum = toDisplay ? toDisplay(value) : value;
+  const readout = format ? format(value) : String(Math.round(displayNum * 100) / 100);
+  const labelText = typeof label === 'string' ? label : '参数';
+
+  const commitDraft = () => {
+    if (draft === null) return;
+    const parsed = Number(draft);
+    setDraft(null);
+    if (!Number.isFinite(parsed)) return;
+    onChange(clampSnap(fromDisplay ? fromDisplay(parsed) : parsed));
+  };
+
+  return (
+    <div className={`flex min-w-0 flex-col gap-1 ${className}`}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="min-w-0 truncate text-[11.5px] font-medium text-slate-200" title={hint}>
+          {label}
+        </span>
+        <span className="flex shrink-0 items-center gap-1.5">
+          {headerExtra}
+          {onReset && (
+            <button
+              type="button"
+              onClick={onReset}
+              disabled={disabled}
+              title={resetTitle}
+              aria-label={`${labelText}：${resetTitle}`}
+              className={`inline-flex min-h-[40px] sm:min-h-[32px] items-center gap-0.5 rounded-md bg-white/10 px-2 text-[10.5px] text-slate-300 hover:bg-white/20 cursor-pointer touch-manipulation disabled:opacity-40 ${FOCUS_RING}`}
+            >
+              <RotateCcw className="h-3 w-3" />
+              重置
+            </button>
+          )}
+          {editable ? (
+            <input
+              type="text"
+              inputMode="decimal"
+              aria-label={`${labelText}数值`}
+              title="点击输入精确数值，回车确认"
+              disabled={disabled}
+              value={draft ?? String(Math.round(displayNum * 100) / 100)}
+              onFocus={(e) => {
+                setDraft(String(Math.round(displayNum * 100) / 100));
+                e.target.select();
+              }}
+              onChange={(e) => setDraft(e.target.value)}
+              onBlur={commitDraft}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                if (e.key === 'Escape') {
+                  setDraft(null);
+                  (e.target as HTMLInputElement).blur();
+                }
+              }}
+              className={`h-9 sm:h-7 w-[64px] rounded-md border border-white/10 bg-white/5 px-1.5 text-right font-mono text-[11.5px] font-semibold tabular-nums ${valueCls} ${FOCUS_RING}`}
+            />
+          ) : (
+            <span className={`font-mono text-[11.5px] font-semibold tabular-nums ${valueCls}`}>
+              {readout}
+            </span>
+          )}
+          {editable && unit ? (
+            <span className="font-mono text-[10.5px] text-slate-400">{unit}</span>
+          ) : null}
+        </span>
+      </div>
+      <div className="flex items-center gap-1.5">
+        <StepperButton
+          label={`${labelText}减小`}
+          disabled={disabled || value <= min}
+          onStep={() => onChange(clampSnap(value - step))}
+        >
+          <Minus className="h-4 w-4" />
+        </StepperButton>
+        <input
+          type="range"
+          aria-label={labelText}
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          disabled={disabled}
+          onChange={(e) => onChange(Number(e.target.value))}
+          className={`min-w-0 flex-1 cursor-pointer touch-pan-y disabled:opacity-40 ${sliderCls}`}
+        />
+        <StepperButton
+          label={`${labelText}增大`}
+          disabled={disabled || value >= max}
+          onStep={() => onChange(clampSnap(value + step))}
+        >
+          <Plus className="h-4 w-4" />
+        </StepperButton>
+      </div>
+      {hint ? <div className="text-[10px] leading-snug text-slate-500">{hint}</div> : null}
+    </div>
+  );
+};
