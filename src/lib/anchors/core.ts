@@ -4,30 +4,16 @@ import { MAX_EYE_CONTOUR_ANCHORS_PER_EYE, MAX_HIDDEN_LID_ANCHORS_PER_EYE, clampE
 import { clampMouthPerspectiveConfig, clampThroatConfig, deriveThroatAnchor, getMouthPerspectiveConfig, getThroatConfig } from './mouthConfig';
 import { LipAnchorRef, LipFixedIntermediateKey, MultiAnchorContourGroup } from './types';
 import { R } from './state';
-import { BigLaughConfig, EyePerspectiveOcclusion, FaceLandmarks, GlassesFrameConfig, GlassesFrameShapePreset, OPuckerConfig, Point2D, PupilSymmetryMode } from '../../types';
+import { EyePerspectiveOcclusion, FaceLandmarks, GlassesFrameConfig, GlassesFrameShapePreset, Point2D, PupilSymmetryMode } from '../../types';
+
+// Shared defaults live in the dependency-free `./defaults` leaf; re-exported here
+// so the public `anchorStorage` barrel keeps the same API. See ./defaults.ts.
+export { DEFAULT_BIG_LAUGH_CONFIG, DEFAULT_O_PUCKER_CONFIG } from './defaults';
 
 export function clampNum(val: unknown, min: number, max: number, fallback: number, prec = 1000): number {
   if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
   return Math.round(Math.max(min, Math.min(max, val)) * prec) / prec;
 }
-
-export const DEFAULT_BIG_LAUGH_CONFIG: BigLaughConfig = {
-  widthBoost: 1.35,
-  cornerLift: 1.35,
-  upperTeethReveal: 1.30,
-  cheekLift: 1.25,
-  idleAmount: 0.0,
-  emotionCoupling: 0.70,
-};
-
-export const DEFAULT_O_PUCKER_CONFIG: OPuckerConfig = {
-  pinchStrength: 1.35,
-  ringRoundness: 1.35,
-  lipProtrusion: 1.30,
-  teethRecession: 0.78,
-  idleAmount: 0.0,
-  emotionCoupling: 0.40,
-};
 
 export function normalizeAutoOrHexColor(raw: unknown): string {
   if (typeof raw === 'string') {

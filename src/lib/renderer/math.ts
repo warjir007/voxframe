@@ -1,7 +1,31 @@
 // Pure curve/sampling math helpers. No state, no DOM.
 // Split from lipSyncRenderer.ts (behaviour-preserving modularization).
 import { LocalPt } from './types';
-import { CHEEK_VERTS, LUT_BELL_N, buildTeethLayout } from './mouth';
+// Shared constants live in the dependency-free leaf module './constants'.
+// Importing them from './mouth' instead would create a circular import and
+// a temporal-dead-zone error under native ESM (dev server). See constants.ts.
+import {
+  CHEEK_VERTS,
+  LUT_BELL_N,
+  MAX_CUSTOM_TEETH,
+  NUM_NAT_SAMPLES,
+  TEMPORAL_BUF_CAP,
+  TEMPORAL_CHANNELS,
+  UPPER_MUZZLE_TEETH,
+  _cheekSoftOut,
+} from './constants';
+
+// Re-exported so the existing public API of this module is unchanged.
+export {
+  CHEEK_VERTS,
+  LUT_BELL_N,
+  MAX_CUSTOM_TEETH,
+  NUM_NAT_SAMPLES,
+  TEMPORAL_BUF_CAP,
+  TEMPORAL_CHANNELS,
+  UPPER_MUZZLE_TEETH,
+  _cheekSoftOut,
+};
 
 export function evalCatmullRomChainZeroAlloc(
   ptsX: Float32Array,
@@ -99,24 +123,6 @@ export const cheekVertDispV = new Float32Array(CHEEK_VERTS);
 export const cheekVertShade = new Float32Array(CHEEK_VERTS);
 
 export const MESH_BROW_COLS = 9;
-
-export const UPPER_MUZZLE_TEETH = buildTeethLayout([0.82, 0.98, 1.1, 1.1, 0.98, 0.82]);
-
-export const MAX_CUSTOM_TEETH = 16;
-
-// Temporal Predictive Buffer for High-Frequency Articulation Stabilization (zero per-frame alloc)
-export const TEMPORAL_BUF_CAP = 6;
-
-export const TEMPORAL_CHANNELS = 9;
-
-export const _cheekSoftOut = {
-  openness: 0,
-  spread: 0,
-  roundness: 0,
-  cornerLift: 0,
-  labioPress: 0,
-  smileGate: 0,
-};
 
 /**
  * Zero-allocation monotone piecewise cubic Hermite (PCHIP) evaluation across N ordered lip contour anchors (up to 11 per lip / 20 total).
@@ -226,8 +232,6 @@ export function sampleBilinearInto(
     pixels[i01 + 2] * w01 +
     pixels[i11 + 2] * w11;
 }
-
-export const NUM_NAT_SAMPLES = 48;
 
 export function sortCtrlPointsByU(ptsU: Float32Array, ptsV: Float32Array, count: number): void {
   for (let i = 0; i < count - 1; i++) {

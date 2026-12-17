@@ -1,9 +1,36 @@
 // Mouth geometry, teeth, tongue, cheek soft-tissue and temporal predictor.
 // Split from lipSyncRenderer.ts (behaviour-preserving modularization).
 import { AnatomicalToothRole, LocalPt, MouthTemporalBuffer } from './types';
-import { MAX_CUSTOM_TEETH, NUM_NAT_SAMPLES, TEMPORAL_BUF_CAP, TEMPORAL_CHANNELS, UPPER_MUZZLE_TEETH, _cheekSoftOut, smoothstep } from './math';
+// Shared constants live in the dependency-free leaf module './constants'.
+// Importing them from './math' instead would create a circular import and
+// a temporal-dead-zone error under native ESM (dev server). See constants.ts.
+import {
+  CHEEK_GRID_NX,
+  CHEEK_GRID_NY,
+  CHEEK_GRID_STRIDE,
+  CHEEK_VERTS,
+  LUT_BELL_N,
+  MAX_CUSTOM_TEETH,
+  NUM_NAT_SAMPLES,
+  TEMPORAL_BUF_CAP,
+  TEMPORAL_CHANNELS,
+  UPPER_MUZZLE_TEETH,
+  _cheekSoftOut,
+  buildTeethLayout,
+} from './constants';
+import { smoothstep } from './math';
 import { DentalArchConfig, MouthStyle, ToothSpec } from '../../types';
 import { getBaseToothWeights, getTongueShapeConfigFast, resolveOralPaletteFast } from '../dentalConfig';
+
+// Re-exported so the existing public API of this module is unchanged.
+export {
+  CHEEK_GRID_NX,
+  CHEEK_GRID_NY,
+  CHEEK_GRID_STRIDE,
+  CHEEK_VERTS,
+  LUT_BELL_N,
+  buildTeethLayout,
+};
 
 export const cachedCssRgbMap = new Map<string, [number, number, number]>();
 
@@ -71,8 +98,6 @@ export const LUT_JAW_ARCH = (() => {
   }
   return lut;
 })();
-
-export const LUT_BELL_N = 256;
 
 export const LUT_COS_BELL = (() => {
   const lut = new Float32Array(LUT_BELL_N + 1);
@@ -155,13 +180,8 @@ export const _gumPapApexY = new Float32Array(24);
 export const _gumEnabled = new Uint8Array(24);
 
 // Pre-allocated 2D Cheek Vertex Deformation Lattice (25 x 21 = 525 vertices)
-export const CHEEK_GRID_NX = 24;
-
-export const CHEEK_GRID_NY = 20;
-
-export const CHEEK_GRID_STRIDE = CHEEK_GRID_NX + 1;
-
-export const CHEEK_VERTS = CHEEK_GRID_STRIDE * (CHEEK_GRID_NY + 1);
+// CHEEK_GRID_NX / CHEEK_GRID_NY / CHEEK_GRID_STRIDE / CHEEK_VERTS now live in
+// './constants' (leaf module) and are re-exported above.
 
 // Pre-allocated zero-GC scratch buffers & state for optional real-time Mesh Deformation Overlay
 export const MESH_LIP_COLS = 17;
@@ -205,20 +225,7 @@ export const _meshMouthLive = {
 };
 
 // Precomputed tooth layout tables (zero per-frame allocations in drawUpperTeethLocal / drawLowerTeethLocal)
-export function buildTeethLayout(weights: readonly number[]) {
-  const count = weights.length;
-  const weightSum = weights.reduce((a, b) => a + b, 0);
-  const order: number[] = [];
-  for (let i = 0; i < count; i++) order.push(i);
-  order.sort((a, b) => Math.abs(b + 0.5 - count / 2) - Math.abs(a + 0.5 - count / 2));
-  const cumS = new Float64Array(count + 1);
-  let accW = 0;
-  for (let i = 0; i < count; i++) {
-    accW += weights[i] / weightSum;
-    cumS[i + 1] = accW;
-  }
-  return { weights, count, order, cumS };
-}
+// buildTeethLayout now lives in './constants' (leaf module) and is re-exported above.
 
 export const UPPER_LIPS_TEETH = buildTeethLayout([0.76, 0.84, 0.94, 0.84, 1.08, 1.08, 0.84, 0.94, 0.84, 0.76]);
 

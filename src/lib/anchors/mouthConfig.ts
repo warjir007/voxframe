@@ -1,5 +1,6 @@
 // Split from anchorStorage.ts (behaviour-preserving modularization): mouthConfig responsibility.
-import { DEFAULT_BIG_LAUGH_CONFIG, DEFAULT_O_PUCKER_CONFIG, clampNum, isValidPoint, roundSub } from './core';
+import { clampNum, isValidPoint, roundSub } from './core';
+import { DEFAULT_BIG_LAUGH_CONFIG, DEFAULT_O_PUCKER_CONFIG } from './defaults';
 import { BigLaughConfig, FaceLandmarks, MouthExpressiveConfig, MouthPerspectiveConfig, OPuckerConfig, Point2D, ThroatMotionConfig, VisemeTuningEntry, VisemeTuningId, VisemeTuningMap } from '../../types';
 
 export const VISEME_TUNING_IDS: readonly VisemeTuningId[] = [
