@@ -1,0 +1,13 @@
+export type { AnchorEditorPanelProps, AnchorEditorDerived, AnchorEditorRegionProps } from './types';
+export { AnchorChips } from './AnchorChips';
+export { AnchorNudgePad } from './AnchorNudgePad';
+export { AnchorFadeStrip } from './AnchorFadeStrip';
+export { MouthRegion } from './MouthRegion';
+export { FaceContourRegion } from './FaceContourRegion';
+export { HairRegion } from './HairRegion';
+export { HeadTurnRegion } from './HeadTurnRegion';
+export { EyesRegion } from './EyesRegion';
+export { BrowsRegion } from './BrowsRegion';
+export { ChinRegion } from './ChinRegion';
+export { GlassesRegion } from './GlassesRegion';
+export { BodyRegion } from './BodyRegion';

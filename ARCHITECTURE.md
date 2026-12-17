@@ -29,3 +29,20 @@ imports for state). Pure helpers (math, codecs) have no state and no DOM.
 - Large studio components (AnchorOverlay, AnchorEditorPanel, OralDebugStudio,
   HandAnchorStudioModal): already separate lazy-loaded components; internal
   split is a follow-up.
+
+## Anchor editor (per-region split)
+- `src/components/AnchorEditorPanel.tsx` thin shell: header, organ tabs,
+  derived state, composition only.
+- `src/components/anchor-editor/` one module per body part （不同部位）:
+  `MouthRegion` 嘴巴 · `EyesRegion` 眼睛 · `BrowsRegion` 眉毛 ·
+  `FaceContourRegion` 脸部轮廓 · `HairRegion` 头发 · `ChinRegion` 下巴/喉咙 ·
+  `GlassesRegion` 眼镜 · `BodyRegion` 身体 · `HeadTurnRegion` 转头调试.
+  Shared chrome: `AnchorChips` （锚点选择） · `AnchorNudgePad` (D-pad) ·
+  `AnchorFadeStrip` (fade controls).
+- `anchor-editor/types.ts` single props contract (`AnchorEditorPanelProps` +
+  read-only `AnchorEditorDerived`); `anchor-editor/shared.tsx` labels, point
+  resolvers, swatches, drag-scroll. Regions import only types/shared, never
+  each other; all state stays lifted in App.
+- `anchor-editor/overlayPaths.ts` pure SVG path builders extracted from
+  AnchorOverlay (its drag/render body remains one component: handlers and
+  per-region SVG groups share hundreds of locals).
