@@ -1,6 +1,6 @@
 import React from 'react';
 import { ORAL_VISEME_PRESETS } from '../../../../core/oralPresets';
-import { Eye, EyeOff, Play, RotateCcw, Square } from 'lucide-react';
+import { Download, Eye, EyeOff, FileJson2, Play, RotateCcw, Square } from 'lucide-react';
 import type { OralStudioViewModel } from '../types';
 
 export const OralHeader: React.FC<Pick<
@@ -10,7 +10,9 @@ export const OralHeader: React.FC<Pick<
     'oralDebugAutoCycle' |
     'onToggleOralDebugAutoCycle' |
     'onChangeOralParams' |
-    'isLive'
+    'isLive' |
+    'onDownloadLipSyncShapeJson' |
+    'onOpenLipSyncShapeModal'
   >> = ({
   oralDebugActive,
   onToggleOralDebugActive,
@@ -18,6 +20,8 @@ export const OralHeader: React.FC<Pick<
   onToggleOralDebugAutoCycle,
   onChangeOralParams,
   isLive,
+  onDownloadLipSyncShapeJson,
+  onOpenLipSyncShapeModal,
 }) => {
   return (
     <>
@@ -27,10 +31,32 @@ export const OralHeader: React.FC<Pick<
               口型 · 牙齿 · 舌头 专属调试台
             </h2>
             <p className="text-[11px] text-slate-500">
-              定义每颗牙齿类型与口腔材质，并在左侧画布实时调试张合、音素口型及舌位
+              定义每颗牙齿类型与口腔材质，在数字人面部实时拖拽边缘锚点并保存为 lipsyn_shape.json（支持其他 AI 生成导入）
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
+            {onDownloadLipSyncShapeJson && (
+              <button
+                type="button"
+                onClick={onDownloadLipSyncShapeJson}
+                title="将当前全部生效的音素、边缘锚点、齿舌及灵敏度保存下载为 lipsyn_shape.json"
+                className="inline-flex min-h-11 sm:min-h-[34px] items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100 whitespace-nowrap cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" />
+                保存 lipsyn_shape.json
+              </button>
+            )}
+            {onOpenLipSyncShapeModal && (
+              <button
+                type="button"
+                onClick={() => onOpenLipSyncShapeModal('import')}
+                title="导入 lipsyn_shape.json 或复制 AI 提示词让其他 AI 调节生成"
+                className="inline-flex min-h-11 sm:min-h-[34px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+              >
+                <FileJson2 className="h-3.5 w-3.5 text-indigo-600" />
+                导入 / AI生成
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onToggleOralDebugActive(!oralDebugActive)}
@@ -42,7 +68,7 @@ export const OralHeader: React.FC<Pick<
               }`}
             >
               {oralDebugActive ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-              画布预览 {oralDebugActive ? '开' : '关'}
+              真人口型预览 {oralDebugActive ? '开' : '关'}
             </button>
             <button
               type="button"

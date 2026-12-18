@@ -39,32 +39,201 @@ export function buildOralSchematic(input: BuildOralSchematicInput) {
 
   const laughCfg = mouthExpressiveConfig.bigLaugh;
   const puckerCfg = mouthExpressiveConfig.oPucker;
-  const effOpen = Math.min(1, Math.max(oralParams.openness, laughCfg.idleAmount * 0.35));
-  const effSpread = Math.max(
-    -0.55,
-    Math.min(0.85, oralParams.spread + laughCfg.idleAmount * 0.45 - puckerCfg.idleAmount * 0.35)
-  );
-  const effRound = Math.min(1, Math.max(oralParams.roundness, puckerCfg.idleAmount * 0.8));
+  const vt = mouthExpressiveConfig.visemeTuning;
 
-  const laughRatio = Math.max(0, Math.min(1, (effSpread - 0.16) / 0.58)) * (1 - effRound * 0.72);
+  // Apply per-viseme fine-tuning weights so schematic matches live avatar mouth when inspecting teeth
+  let vtOpenScale = 1;
+  let vtWidthScale = 1;
+  let vtRoundAdd = 0;
+  let vtLiftAdd = 0;
+  let vtCurlAdd = 0;
+  let vtBladeAdd = 0;
+  let vtProtAdd = 0;
+  let vtLipPressScale = 1;
+  let eaMlU = 0;
+  let eaMlV = 0;
+  let eaUlLU = 0;
+  let eaUlLV = 0;
+  let eaUlU = 0;
+  let eaUlV = 0;
+  let eaUlRU = 0;
+  let eaUlRV = 0;
+  let eaMrU = 0;
+  let eaMrV = 0;
+  let eaLlRU = 0;
+  let eaLlRV = 0;
+  let eaLlU = 0;
+  let eaLlV = 0;
+  let eaLlLU = 0;
+  let eaLlLV = 0;
+
+  if (vt) {
+    const smoothstepLocal = (lo: number, hi: number, x: number) => {
+      const t = Math.max(0, Math.min(1, (x - lo) / Math.max(1e-5, hi - lo)));
+      return t * t * (3 - 2 * t);
+    };
+    const vo = Math.max(0, Math.min(1.25, oralParams.openness));
+    const vs = Math.max(-1.25, Math.min(1.25, oralParams.spread));
+    const vr = Math.max(0, Math.min(1.15, oralParams.roundness));
+    const vp = Math.max(0, Math.min(1, oralParams.lipPress));
+    const vf = Math.max(0, Math.min(1, oralParams.labiodental));
+    const vtl = Math.max(0, Math.min(1, oralParams.tongueLift));
+    const vtc = Math.max(0, Math.min(1, oralParams.tongueCurl));
+    const vtb = Math.max(0, Math.min(1, oralParams.tongueBlade));
+    const vtp = Math.max(0, Math.min(1, oralParams.tongueProtrusion));
+    const posS = Math.max(0, vs);
+
+    const wBpm = smoothstepLocal(0.24, 0.68, vp) * (1 - vf * 0.7) * (1 - smoothstepLocal(0.14, 0.36, vo));
+    const wFv = smoothstepLocal(0.22, 0.60, vf) * (1 - vp * 0.6);
+    const wTh = smoothstepLocal(0.18, 0.52, vtp) * (1 - vp) * (1 - vf);
+    const wDtnl =
+      smoothstepLocal(0.35, 0.74, vtl) *
+      (1 - smoothstepLocal(0.18, 0.45, vtc)) *
+      (1 - smoothstepLocal(0.18, 0.45, vtp)) *
+      (1 - smoothstepLocal(0.35, 0.75, vr)) *
+      (1 - vf) *
+      (1 - vp * 0.6);
+    const lrHint = vt.lr
+      ? Math.max(
+          smoothstepLocal(0.24, 0.40, vtb) * smoothstepLocal(0.45, 0.85, vtc),
+          smoothstepLocal(0.03, 0.09, vtp) * smoothstepLocal(0.45, 0.85, vtc)
+        )
+      : 0;
+    const wZh =
+      smoothstepLocal(0.22, 0.52, vtc) *
+      (1 - smoothstepLocal(0.25, 0.60, vtp)) *
+      (1 - vf) *
+      (1 - lrHint * 0.92);
+    const wLr = vt.lr ? lrHint * (1 - smoothstepLocal(0.22, 0.55, vtp)) * (1 - vf) : 0;
+    const consMask = Math.max(0, 1 - Math.max(wBpm, wFv, wTh, wDtnl, wZh, wLr) * 1.1);
+    const wOo = vr * smoothstepLocal(0.36, 0.80, vr) * (1 - smoothstepLocal(0.0, 0.35, posS)) * (1 - smoothstepLocal(0.34, 0.54, vo)) * consMask;
+    const wOh = vr * smoothstepLocal(0.34, 0.56, vo) * smoothstepLocal(0.28, 0.68, vr) * (1 - smoothstepLocal(0.0, 0.35, posS)) * consMask;
+    const wEe = posS * smoothstepLocal(0.56, 0.88, posS) * (1 - smoothstepLocal(0.22, 0.60, vr)) * (1 - smoothstepLocal(0.32, 0.58, vo)) * (1 - vf * 0.7) * consMask;
+    const wAa = vo * smoothstepLocal(0.38, 0.68, vo) * (1 - smoothstepLocal(0.30, 0.65, vr)) * (1 - smoothstepLocal(0.28, 0.55, posS)) * consMask;
+    const wEh =
+      vo *
+      smoothstepLocal(0.14, 0.38, vo) *
+      (1 - smoothstepLocal(0.42, 0.72, vo)) *
+      (1 - smoothstepLocal(0.32, 0.68, vr)) *
+      (1 - smoothstepLocal(0.55, 0.82, posS)) *
+      consMask;
+
+    const pairs = [
+      [wAa, vt.aa],
+      [wEh, vt.eh],
+      [wEe, vt.ee],
+      [wOh, vt.oh],
+      [wOo, vt.oo],
+      [wFv, vt.fv],
+      [wTh, vt.th],
+      [wDtnl, vt.dtnl],
+      [wZh, vt.zh],
+      [wLr, vt.lr],
+      [wBpm, vt.bpm],
+    ] as const;
+
+    let wSum = 0;
+    let wOpen = 0;
+    let wWidth = 0;
+    for (let i = 0; i < pairs.length; i++) {
+      const [wRaw, entry] = pairs[i];
+      const wEff = entry ? wRaw : wRaw * 0.35;
+      if (wEff > 0.001) {
+        wSum += wEff;
+        wOpen += wEff * (entry?.opennessScale ?? 1);
+        wWidth += wEff * (entry?.widthScale ?? 1);
+        if (entry) {
+          vtRoundAdd += wRaw * entry.roundnessOffset;
+          vtLiftAdd += wRaw * entry.tongueLiftOffset;
+          vtCurlAdd += wRaw * (entry.tongueCurlOffset ?? 0);
+          vtBladeAdd += wRaw * (entry.tongueBladeOffset ?? 0);
+          vtProtAdd += wRaw * (entry.tongueProtrusionOffset ?? 0);
+        }
+      }
+    }
+    if (wSum > 0.02) {
+      const blend = Math.min(1, wSum);
+      const invW = 1 / wSum;
+      const gate = Math.min(1, wSum < 0.25 ? wSum * 4 : 1);
+      vtOpenScale = (1 - blend) + blend * (wOpen / wSum);
+      vtWidthScale = (1 - blend) + blend * (wWidth / wSum);
+      for (let i = 0; i < pairs.length; i++) {
+        const [wRaw, entry] = pairs[i];
+        const ea = entry?.edgeAnchors;
+        if (!ea || wRaw <= 0.001) continue;
+        const wg = wRaw * invW * gate;
+        if (ea.ml) { eaMlU += ea.ml.du * wg; eaMlV += ea.ml.dv * wg; }
+        if (ea.ulL) { eaUlLU += ea.ulL.du * wg; eaUlLV += ea.ulL.dv * wg; }
+        if (ea.ul) { eaUlU += ea.ul.du * wg; eaUlV += ea.ul.dv * wg; }
+        if (ea.ulR) { eaUlRU += ea.ulR.du * wg; eaUlRV += ea.ulR.dv * wg; }
+        if (ea.mr) { eaMrU += ea.mr.du * wg; eaMrV += ea.mr.dv * wg; }
+        if (ea.llR) { eaLlRU += ea.llR.du * wg; eaLlRV += ea.llR.dv * wg; }
+        if (ea.ll) { eaLlU += ea.ll.du * wg; eaLlV += ea.ll.dv * wg; }
+        if (ea.llL) { eaLlLU += ea.llL.du * wg; eaLlLV += ea.llL.dv * wg; }
+        if (ea.extraPoints && ea.extraPoints.length > 0) {
+          for (let j = 0; j < ea.extraPoints.length; j++) {
+            const ex = ea.extraPoints[j];
+            const wEx = wg * 0.45;
+            if (ex.rim === 'upper') {
+              if (ex.t < 0.36) { eaUlLU += ex.du * wEx; eaUlLV += ex.dv * wEx; }
+              else if (ex.t > 0.64) { eaUlRU += ex.du * wEx; eaUlRV += ex.dv * wEx; }
+              else { eaUlU += ex.du * wEx; eaUlV += ex.dv * wEx; }
+            } else {
+              if (ex.t < 0.36) { eaLlLU += ex.du * wEx; eaLlLV += ex.dv * wEx; }
+              else if (ex.t > 0.64) { eaLlRU += ex.du * wEx; eaLlRV += ex.dv * wEx; }
+              else { eaLlU += ex.du * wEx; eaLlV += ex.dv * wEx; }
+            }
+          }
+        }
+      }
+    }
+    if (wBpm > 0.35 && vtOpenScale > 1.02) {
+      vtLipPressScale = Math.max(0.15, 1 - wBpm * (vtOpenScale - 1) * 1.4);
+    }
+  }
+
+  const effOpen = Math.min(
+    1.45,
+    Math.max(
+      oralParams.openness * vtOpenScale + (oralParams.lipPress > 0.3 ? (vtOpenScale - 1) * 0.35 : 0),
+      laughCfg.idleAmount * 0.35
+    )
+  );
+  const effSpread = Math.max(
+    -0.85,
+    Math.min(1.0, oralParams.spread + laughCfg.idleAmount * 0.45 - puckerCfg.idleAmount * 0.35)
+  );
+  const effRound = Math.max(0, Math.min(1.2, Math.max(oralParams.roundness, puckerCfg.idleAmount * 0.8) + vtRoundAdd));
+
+  const laughRatio = Math.max(0, Math.min(1, (effSpread - 0.16) / 0.58)) * (1 - Math.min(1, effRound) * 0.72);
   const puckerRatio = Math.max(0, effRound * 0.75 + Math.max(0, -effSpread) * 0.55);
 
   const spreadScaleRaw =
-    1 +
-    effSpread * (0.36 + laughRatio * (laughCfg.widthBoost - 1) * 0.28) -
-    effRound * (0.28 + (puckerCfg.pinchStrength - 1) * 0.24);
-  const spreadScale = Math.max(0.24, Math.min(1.52, spreadScaleRaw));
-  const mouthHalfW = 114 * spreadScale;
+    (1 +
+      effSpread * (0.36 + laughRatio * (laughCfg.widthBoost - 1) * 0.28) -
+      effRound * (0.28 + (puckerCfg.pinchStrength - 1) * 0.24)) *
+    vtWidthScale;
+  const spreadScale = Math.max(0.24, Math.min(1.62, spreadScaleRaw));
+  const baseMouthHalfW = 114 * spreadScale;
+  const refMouthSpan = 228;
+  const cornerLeftX = Math.min(cx - 12, cx - baseMouthHalfW + eaMlU * refMouthSpan);
+  const cornerRightX = Math.max(cx + 12, cx + baseMouthHalfW + eaMrU * refMouthSpan);
+  const mouthHalfW = 0.5 * (cornerRightX - cornerLeftX);
+  const effProtForOpen = Math.max(0, Math.min(1, oralParams.tongueProtrusion + vtProtAdd));
   const rawOpenPx =
-    Math.max(0, effOpen - oralParams.lipPress * 0.45) * 62 +
-    oralParams.tongueProtrusion * 8;
-  const openHalfH = Math.max(2.5, Math.min(68, rawOpenPx));
+    Math.max(0, effOpen - oralParams.lipPress * vtLipPressScale * 0.45) * 62 +
+    effProtForOpen * 8;
+  const openHalfH = Math.max(2.5, Math.min(76, rawOpenPx));
 
   const cornerLiftPx = laughRatio * laughCfg.cornerLift * 15;
   const cornerY = cy - cornerLiftPx;
-  const upperLipY = cy - openHalfH * (0.44 + oralParams.labiodental * 0.08);
+  const cornerLeftY = cornerY + eaMlV * refMouthSpan;
+  const cornerRightY = cornerY + eaMrV * refMouthSpan;
+  const upperLipY = cy - openHalfH * (0.44 + oralParams.labiodental * 0.08) + eaUlV * refMouthSpan;
+  const upperLipX = cx + eaUlU * refMouthSpan;
   const lowerLipY =
-    cy + openHalfH * (0.56 - oralParams.labiodental * 0.26) + oralParams.labiodental * 4;
+    cy + openHalfH * (0.56 - oralParams.labiodental * 0.26) + oralParams.labiodental * 4 + eaLlV * refMouthSpan;
+  const lowerLipX = cx + eaLlU * refMouthSpan;
   const cupidDip = 6 * (1 - effRound * 0.65);
 
   const upperGumY = upperLipY - 2 - laughRatio * (laughCfg.upperTeethReveal - 1) * 2.0;
@@ -254,29 +423,33 @@ export function buildOralSchematic(input: BuildOralSchematicInput) {
   } else {
     const innerUpperCtrlX = puckerRatio > 0.25 ? ringCtrl : laughArchCtrl;
     const innerLowerCtrlX = puckerRatio > 0.25 ? ringCtrl : 0.54;
+    const upCtrlLeftX = cx - mouthHalfW * (puckerRatio > 0.25 ? ringCtrl : 0.48) + eaUlLU * refMouthSpan;
+    const upCtrlRightX = cx + mouthHalfW * (puckerRatio > 0.25 ? ringCtrl : 0.48) + eaUlRU * refMouthSpan;
+    const lowCtrlLeftX = cx - mouthHalfW * (puckerRatio > 0.25 ? ringCtrl : 0.52) + eaLlLU * refMouthSpan;
+    const lowCtrlRightX = cx + mouthHalfW * (puckerRatio > 0.25 ? ringCtrl : 0.52) + eaLlRU * refMouthSpan;
     lipOuterPath = [
-      `M ${(cx - mouthHalfW).toFixed(1)} ${cornerY.toFixed(1)}`,
-      `Q ${(cx - mouthHalfW * (puckerRatio > 0.25 ? ringCtrl : 0.48)).toFixed(1)} ${(upperLipY - upThickPx * 1.15).toFixed(1)} ${cx.toFixed(1)} ${(upperLipY - upThickPx * 0.68 + cupidDip * 0.35).toFixed(1)}`,
-      `Q ${(cx + mouthHalfW * (puckerRatio > 0.25 ? ringCtrl : 0.48)).toFixed(1)} ${(upperLipY - upThickPx * 1.15).toFixed(1)} ${(cx + mouthHalfW).toFixed(1)} ${cornerY.toFixed(1)}`,
-      `Q ${(cx + mouthHalfW * (puckerRatio > 0.25 ? ringCtrl : 0.52)).toFixed(1)} ${(lowerLipY + lowThickPx * 1.12).toFixed(1)} ${cx.toFixed(1)} ${(lowerLipY + lowThickPx * 1.24).toFixed(1)}`,
-      `Q ${(cx - mouthHalfW * (puckerRatio > 0.25 ? ringCtrl : 0.52)).toFixed(1)} ${(lowerLipY + lowThickPx * 1.12).toFixed(1)} ${(cx - mouthHalfW).toFixed(1)} ${cornerY.toFixed(1)} Z`,
+      `M ${cornerLeftX.toFixed(1)} ${cornerLeftY.toFixed(1)}`,
+      `Q ${upCtrlLeftX.toFixed(1)} ${(upperLipY - upThickPx * 1.15 + eaUlLV * refMouthSpan).toFixed(1)} ${upperLipX.toFixed(1)} ${(upperLipY - upThickPx * 0.68 + cupidDip * 0.35).toFixed(1)}`,
+      `Q ${upCtrlRightX.toFixed(1)} ${(upperLipY - upThickPx * 1.15 + eaUlRV * refMouthSpan).toFixed(1)} ${cornerRightX.toFixed(1)} ${cornerRightY.toFixed(1)}`,
+      `Q ${lowCtrlRightX.toFixed(1)} ${(lowerLipY + lowThickPx * 1.12 + eaLlRV * refMouthSpan).toFixed(1)} ${lowerLipX.toFixed(1)} ${(lowerLipY + lowThickPx * 1.24).toFixed(1)}`,
+      `Q ${lowCtrlLeftX.toFixed(1)} ${(lowerLipY + lowThickPx * 1.12 + eaLlLV * refMouthSpan).toFixed(1)} ${cornerLeftX.toFixed(1)} ${cornerLeftY.toFixed(1)} Z`,
     ].join(' ');
     innerCavityPath = [
-      `M ${(cx - mouthHalfW).toFixed(1)} ${cornerY.toFixed(1)}`,
-      `Q ${(cx - mouthHalfW * innerUpperCtrlX).toFixed(1)} ${(upperLipY - puckerRatio * 4).toFixed(1)} ${cx.toFixed(1)} ${(upperLipY + cupidDip * 0.2).toFixed(1)}`,
-      `Q ${(cx + mouthHalfW * innerUpperCtrlX).toFixed(1)} ${(upperLipY - puckerRatio * 4).toFixed(1)} ${(cx + mouthHalfW).toFixed(1)} ${cornerY.toFixed(1)}`,
-      `Q ${(cx + mouthHalfW * innerLowerCtrlX).toFixed(1)} ${(lowerLipY + puckerRatio * 4).toFixed(1)} ${cx.toFixed(1)} ${lowerLipY.toFixed(1)}`,
-      `Q ${(cx - mouthHalfW * innerLowerCtrlX).toFixed(1)} ${(lowerLipY + puckerRatio * 4).toFixed(1)} ${(cx - mouthHalfW).toFixed(1)} ${cornerY.toFixed(1)} Z`,
+      `M ${cornerLeftX.toFixed(1)} ${cornerLeftY.toFixed(1)}`,
+      `Q ${(cx - mouthHalfW * innerUpperCtrlX + eaUlLU * refMouthSpan).toFixed(1)} ${(upperLipY - puckerRatio * 4 + eaUlLV * refMouthSpan).toFixed(1)} ${upperLipX.toFixed(1)} ${(upperLipY + cupidDip * 0.2).toFixed(1)}`,
+      `Q ${(cx + mouthHalfW * innerUpperCtrlX + eaUlRU * refMouthSpan).toFixed(1)} ${(upperLipY - puckerRatio * 4 + eaUlRV * refMouthSpan).toFixed(1)} ${cornerRightX.toFixed(1)} ${cornerRightY.toFixed(1)}`,
+      `Q ${(cx + mouthHalfW * innerLowerCtrlX + eaLlRU * refMouthSpan).toFixed(1)} ${(lowerLipY + puckerRatio * 4 + eaLlRV * refMouthSpan).toFixed(1)} ${lowerLipX.toFixed(1)} ${lowerLipY.toFixed(1)}`,
+      `Q ${(cx - mouthHalfW * innerLowerCtrlX + eaLlLU * refMouthSpan).toFixed(1)} ${(lowerLipY + puckerRatio * 4 + eaLlLV * refMouthSpan).toFixed(1)} ${cornerLeftX.toFixed(1)} ${cornerLeftY.toFixed(1)} Z`,
     ].join(' ');
   }
 
   const tc = getTongueShapeConfigFast(dentalConfig);
-  const effLift = Math.max(0, Math.min(1, oralParams.tongueLift * tc.liftGain));
-  const effCurl = Math.max(-1, Math.min(1, oralParams.tongueCurl * tc.curlGain));
+  const effLift = Math.max(0, Math.min(1, (oralParams.tongueLift + vtLiftAdd) * tc.liftGain));
+  const effCurl = Math.max(-1, Math.min(1, (oralParams.tongueCurl + vtCurlAdd) * tc.curlGain));
   const curlUp = Math.max(0, effCurl);
   const curlDown = Math.max(0, -effCurl);
-  const effBlade = Math.max(0, Math.min(1, oralParams.tongueBlade * tc.bladeGain));
-  const effProt = Math.max(0, Math.min(1, oralParams.tongueProtrusion * tc.protrusionGain));
+  const effBlade = Math.max(0, Math.min(1, (oralParams.tongueBlade + vtBladeAdd) * tc.bladeGain));
+  const effProt = Math.max(0, Math.min(1, (oralParams.tongueProtrusion + vtProtAdd) * tc.protrusionGain));
   const effArchSlope = Math.max(0, Math.min(2, tc.archSlopeGain ?? 1.0));
   const effThicknessGain = Math.max(0, Math.min(2, tc.thicknessGain ?? 1.0));
 

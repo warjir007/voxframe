@@ -1,5 +1,7 @@
 import React from 'react';
+import { VISEME_TUNING_IDS } from '../../../../core/anchorStorage';
 import { ORAL_VISEME_PRESETS } from '../../../../core/oralPresets';
+import type { VisemeTuningId } from '../../../../core/types';
 import type { OralStudioViewModel } from '../types';
 
 export const VisemePresetColumn: React.FC<Pick<
@@ -9,7 +11,8 @@ export const VisemePresetColumn: React.FC<Pick<
     'oralDebugAutoCycle' |
     'onToggleOralDebugAutoCycle' |
     'oralParams' |
-    'onChangeOralParams'
+    'onChangeOralParams' |
+    'setSelectedVisemeTune'
   >> = ({
   oralDebugActive,
   onToggleOralDebugActive,
@@ -17,13 +20,14 @@ export const VisemePresetColumn: React.FC<Pick<
   onToggleOralDebugAutoCycle,
   oralParams,
   onChangeOralParams,
+  setSelectedVisemeTune,
 }) => {
   return (
     <>
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-slate-800">快速音素与口型预设</span>
-              <span className="text-[11px] text-slate-400">点击立即应用到画布</span>
+              <span className="text-[11px] text-slate-400">点击实时预览到数字人</span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
               {ORAL_VISEME_PRESETS.map((vp) => {
@@ -43,6 +47,9 @@ export const VisemePresetColumn: React.FC<Pick<
                       if (!oralDebugActive) onToggleOralDebugActive(true);
                       if (oralDebugAutoCycle) onToggleOralDebugAutoCycle(false);
                       onChangeOralParams({ ...vp.pose });
+                      if ((VISEME_TUNING_IDS as readonly string[]).includes(vp.id)) {
+                        setSelectedVisemeTune(vp.id as VisemeTuningId);
+                      }
                     }}
                     className={`rounded-md border px-2 py-1.5 text-left transition-colors cursor-pointer ${
                       isMatch

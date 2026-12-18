@@ -30,6 +30,100 @@ export const lutRestChinV = new Float32Array(LIP_LUT_N + 1);
 
 export const lutChinDropW = new Float32Array(LIP_LUT_N + 1);
 
+export const lutEdgeTopU01 = new Float32Array(LIP_LUT_N + 1);
+
+export const lutEdgeTopDv = new Float32Array(LIP_LUT_N + 1);
+
+export const lutEdgeBotU01 = new Float32Array(LIP_LUT_N + 1);
+
+export const lutEdgeBotDv = new Float32Array(LIP_LUT_N + 1);
+
+export const _edgePtsTopU: LocalPt[] = [
+  { u: 0, v: 0 },
+  { u: 0.25, v: 0.25 },
+  { u: 0.5, v: 0.5 },
+  { u: 0.75, v: 0.75 },
+  { u: 1, v: 1 },
+];
+
+export const _edgePtsTopV: LocalPt[] = [
+  { u: 0, v: 0 },
+  { u: 0.25, v: 0 },
+  { u: 0.5, v: 0 },
+  { u: 0.75, v: 0 },
+  { u: 1, v: 0 },
+];
+
+export const _edgePtsBotU: LocalPt[] = [
+  { u: 0, v: 0 },
+  { u: 0.25, v: 0.25 },
+  { u: 0.5, v: 0.5 },
+  { u: 0.75, v: 0.75 },
+  { u: 1, v: 1 },
+];
+
+export const _edgePtsBotV: LocalPt[] = [
+  { u: 0, v: 0 },
+  { u: 0.25, v: 0 },
+  { u: 0.5, v: 0 },
+  { u: 0.75, v: 0 },
+  { u: 1, v: 0 },
+];
+
+export const MAX_EDGE_RIM_PTS = 24;
+
+export const _rimPtsU = new Float32Array(MAX_EDGE_RIM_PTS);
+export const _rimPtsNom = new Float32Array(MAX_EDGE_RIM_PTS);
+export const _rimPtsDv = new Float32Array(MAX_EDGE_RIM_PTS);
+
+export const MOUTH_EDGE_CURVE_SAMPLES = 65;
+
+export interface LiveMouthEdgeContour {
+  active: boolean;
+  targetCanvas: HTMLCanvasElement | null;
+  anchorNormX: Float32Array; // 8 canonical anchors: ml, ulL, ul, ulR, mr, llR, ll, llL
+  anchorNormY: Float32Array;
+  upperCurveNormX: Float32Array; // 65 samples ml -> mr (linear in u01)
+  upperCurveNormY: Float32Array;
+  lowerCurveNormX: Float32Array; // 65 samples ml -> mr (linear in u01)
+  lowerCurveNormY: Float32Array;
+  mouthWidthSrcPx: number;
+  piv01: number;
+  effSpanL: number;
+  effSpanR: number;
+  cosT: number;
+  sinT: number;
+  matA: number;
+  matB: number;
+  matC: number;
+  matD: number;
+  canvasWidth: number;
+  canvasHeight: number;
+}
+
+export const _liveMouthEdgeContour: LiveMouthEdgeContour = {
+  active: false,
+  targetCanvas: null,
+  anchorNormX: new Float32Array(8),
+  anchorNormY: new Float32Array(8),
+  upperCurveNormX: new Float32Array(MOUTH_EDGE_CURVE_SAMPLES),
+  upperCurveNormY: new Float32Array(MOUTH_EDGE_CURVE_SAMPLES),
+  lowerCurveNormX: new Float32Array(MOUTH_EDGE_CURVE_SAMPLES),
+  lowerCurveNormY: new Float32Array(MOUTH_EDGE_CURVE_SAMPLES),
+  mouthWidthSrcPx: 40,
+  piv01: 0.5,
+  effSpanL: 20,
+  effSpanR: 20,
+  cosT: 1,
+  sinT: 0,
+  matA: 1,
+  matB: 0,
+  matC: 0,
+  matD: 1,
+  canvasWidth: 1000,
+  canvasHeight: 1000,
+};
+
 export const LUT_JAW_ARCH = (() => {
   const lut = new Float32Array(LIP_LUT_N + 1);
   for (let i = 0; i <= LIP_LUT_N; i++) {

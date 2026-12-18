@@ -8,6 +8,7 @@ import {
   Crosshair,
   Eye,
   FileUp,
+  FlipHorizontal2,
   Glasses,
   Grid3x3,
   Hand,
@@ -16,21 +17,27 @@ import {
   Pause,
   PersonStanding,
   Play,
+  Plus,
   Redo2,
   Repeat,
+  RotateCcw,
   Save,
   Shield,
   Smile,
   Sparkles,
   Square,
+  Trash2,
   Undo2,
   Unlock,
 } from 'lucide-react';
 import {
   BASE_LIP_CONTOUR_ANCHORS,
+  clampVisemeEdgeAnchors,
+  countDirtyVisemeEdgeAnchors,
   DEFAULT_PERSPECTIVE_OCCLUSION,
   DEFAULT_THROAT_CONFIG,
   DEFAULT_VISEME_TUNING_ENTRY,
+  findMirrorExtraEdgeAnchor,
   formatLipAnchorKeyString,
   getBrowAnchorCount,
   getCoincidentLipPairsSummary,
@@ -42,6 +49,7 @@ import {
   getMouthPerspectiveConfig,
   getThroatConfig,
   getTotalLipContourAnchorCount,
+  isVisemeTuningEntryDirty,
   MAX_BROW_ANCHORS_PER_BROW,
   MAX_EYE_CONTOUR_ANCHORS_PER_EYE,
   MAX_FACE_EXTRA,
@@ -49,9 +57,14 @@ import {
   MAX_HIDDEN_LID_ANCHORS_PER_EYE,
   MAX_IRIS_SCALE,
   MAX_LIP_CONTOUR_ANCHORS,
+  MAX_VISEME_EXTRA_EDGE_ANCHORS,
   MIN_IRIS_SCALE,
   resolveContourPointByKey,
   resolveFullLandmarks,
+  suggestNextVisemeExtraT,
+  VISEME_EDGE_ANCHOR_KEYS,
+  VISEME_EDGE_ANCHOR_LABELS,
+  VISEME_EDGE_ANCHOR_MIRROR,
   VISEME_TUNING_IDS,
 } from '../../../core/anchorStorage';
 import {
@@ -71,6 +84,10 @@ import type {
   MouthExpressiveConfig,
   Point2D,
   ThroatMotionConfig,
+  VisemeEdgeAnchorKey,
+  VisemeEdgeAnchors,
+  VisemeEdgeRim,
+  VisemeExtraEdgeAnchor,
   VisemeTuningEntry,
   VisemeTuningId,
 } from '../../../core/types';
@@ -91,6 +108,10 @@ import {
 /** 嘴巴 Mouth/lips region controls.
  *  Owns only this region's controls; state is lifted via AnchorEditorRegionProps. */
 export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
+  const [selectedEdgeTarget, setSelectedEdgeTarget] = useState<
+    { kind: 'canon'; key: VisemeEdgeAnchorKey } | { kind: 'extra'; id: string }
+  >({ kind: 'canon', key: 'ul' });
+  const [edgeSymmetry, setEdgeSymmetry] = useState(true);
   const {
     landmarks,
     anchorOrganTab,
@@ -680,6 +701,12 @@ export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                     },
                   },
                 }));
+                if (!isLive && !oralDebugActive) {
+                  onSetOralDebugActive(true);
+                  onSetOralDebugAutoCycle(false);
+                  const matched = ORAL_VISEME_PRESETS.find((p) => p.id === selectedVisemeInEditor);
+                  if (matched) onSetOralDebugParams({ ...matched.pose });
+                }
               };
               const resetVt = () => {
                 onUpdateMouthExpressiveConfig((prev) => {
@@ -713,7 +740,7 @@ export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                           oralDebugActive ? 'bg-emerald-400 text-slate-950 font-bold' : 'bg-white/10 text-emerald-200'
                         }`}
                       >
-                        {oralDebugActive ? '静态预览中' : '静态预览'}
+                        {oralDebugActive ? '真人口型预览中' : '真人口型预览'}
                       </button>
                       <button
                         type="button"
@@ -726,16 +753,8 @@ export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                   <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
                     {VISEME_TUNING_IDS.map((vid) => {
                       const presetMeta = ORAL_VISEME_PRESETS.find((p) => p.id === vid);
-                      const ve = mouthExpressiveConfig.visemeTuning?.[vid];
-                      const isDirty = Boolean(
-                        ve &&
-                          (Math.abs(ve.opennessScale - 1) > 0.005 ||
-                            Math.abs(ve.widthScale - 1) > 0.005 ||
-                            Math.abs(ve.roundnessOffset) > 0.005 ||
-                            Math.abs(ve.tongueLiftOffset) > 0.005 ||
-                            Math.abs(ve.tongueCurlOffset ?? 0) > 0.005 ||
-                            Math.abs(ve.tongueBladeOffset ?? 0) > 0.005 ||
-                            Math.abs(ve.tongueProtrusionOffset ?? 0) > 0.005)
+                      const isDirty = isVisemeTuningEntryDirty(
+                        mouthExpressiveConfig.visemeTuning?.[vid]
                       );
                       return (
                         <button
@@ -743,7 +762,8 @@ export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                           type="button"
                           onClick={() => {
                             onSelectVisemeInEditor(vid);
-                            if (oralDebugActive && presetMeta) {
+                            if (!isLive && presetMeta) {
+                              onSetOralDebugActive(true);
                               onSetOralDebugAutoCycle(false);
                               onSetOralDebugParams({ ...presetMeta.pose });
                             }
@@ -863,6 +883,308 @@ export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                       className="sm:col-span-2"
                     />
                   </div>
+
+                  {(() => {
+                    const edgeAnchors = curVt.edgeAnchors;
+                    const extraList = edgeAnchors?.extraPoints ?? [];
+                    const dirtyEdgeCount = countDirtyVisemeEdgeAnchors(edgeAnchors);
+                    const selectedExtraPt =
+                      selectedEdgeTarget.kind === 'extra'
+                        ? extraList.find((p) => p.id === selectedEdgeTarget.id)
+                        : undefined;
+                    const resolvedCanonKey: VisemeEdgeAnchorKey =
+                      selectedEdgeTarget.kind === 'canon' ? selectedEdgeTarget.key : 'ul';
+                    const curCanonPt = edgeAnchors?.[resolvedCanonKey];
+                    const activeLabel = selectedExtraPt
+                      ? `${selectedExtraPt.rim === 'upper' ? '上唇加点' : '下唇加点'} ${Math.round(selectedExtraPt.t * 100)}%`
+                      : VISEME_EDGE_ANCHOR_LABELS[resolvedCanonKey];
+                    const activeDu = selectedExtraPt ? selectedExtraPt.du : (curCanonPt?.du ?? 0);
+                    const activeDv = selectedExtraPt ? selectedExtraPt.dv : (curCanonPt?.dv ?? 0);
+                    const hasActiveOffset =
+                      Math.abs(activeDu) >= 0.002 || Math.abs(activeDv) >= 0.002;
+                    const canAddMore = extraList.length < MAX_VISEME_EXTRA_EDGE_ANCHORS;
+
+                    const addExtraEdgeAnchor = (rim: VisemeEdgeRim) => {
+                      if (!canAddMore) return;
+                      const t = suggestNextVisemeExtraT(extraList, rim);
+                      const id = `ea_${rim === 'upper' ? 'u' : 'l'}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+                      const nextPt: VisemeExtraEdgeAnchor = { id, rim, t, du: 0, dv: 0 };
+                      const nextList = [...extraList, nextPt];
+                      if (
+                        edgeSymmetry &&
+                        Math.abs(t - 0.5) >= 0.04 &&
+                        nextList.length < MAX_VISEME_EXTRA_EDGE_ANCHORS &&
+                        !findMirrorExtraEdgeAnchor(nextList, nextPt)
+                      ) {
+                        const mt = Math.round((1 - t) * 1000) / 1000;
+                        const mId = `ea_${rim === 'upper' ? 'u' : 'l'}_${Date.now().toString(36)}m_${Math.random().toString(36).slice(2, 4)}`;
+                        nextList.push({ id: mId, rim, t: mt, du: 0, dv: 0 });
+                      }
+                      updateVt({
+                        edgeAnchors: clampVisemeEdgeAnchors({
+                          ...(edgeAnchors ?? {}),
+                          extraPoints: nextList,
+                        }),
+                      });
+                      setSelectedEdgeTarget({ kind: 'extra', id });
+                    };
+
+                    const nudgeEdgePoint = (dDu: number, dDv: number) => {
+                      const nextDu = Math.max(-0.38, Math.min(0.38, activeDu + dDu));
+                      const nextDv = Math.max(-0.38, Math.min(0.38, activeDv + dDv));
+                      if (selectedExtraPt) {
+                        const mirrorPt = edgeSymmetry
+                          ? findMirrorExtraEdgeAnchor(extraList, selectedExtraPt)
+                          : undefined;
+                        const nextList = extraList.map((pt) => {
+                          if (pt.id === selectedExtraPt.id) return { ...pt, du: nextDu, dv: nextDv };
+                          if (mirrorPt && pt.id === mirrorPt.id) return { ...pt, du: -nextDu, dv: nextDv };
+                          return pt;
+                        });
+                        updateVt({
+                          edgeAnchors: clampVisemeEdgeAnchors({
+                            ...(edgeAnchors ?? {}),
+                            extraPoints: nextList,
+                          }),
+                        });
+                        return;
+                      }
+                      const draft: VisemeEdgeAnchors = {
+                        ...(edgeAnchors ?? {}),
+                        [resolvedCanonKey]: { du: nextDu, dv: nextDv },
+                      };
+                      if (edgeSymmetry) {
+                        const mKey = VISEME_EDGE_ANCHOR_MIRROR[resolvedCanonKey];
+                        if (mKey !== resolvedCanonKey) {
+                          draft[mKey] = { du: -nextDu, dv: nextDv };
+                        }
+                      }
+                      updateVt({ edgeAnchors: clampVisemeEdgeAnchors(draft) });
+                    };
+
+                    const zeroSelectedEdgePoint = () => {
+                      if (selectedExtraPt) {
+                        const mirrorPt = edgeSymmetry
+                          ? findMirrorExtraEdgeAnchor(extraList, selectedExtraPt)
+                          : undefined;
+                        const nextList = extraList.map((pt) => {
+                          if (pt.id === selectedExtraPt.id) return { ...pt, du: 0, dv: 0 };
+                          if (mirrorPt && pt.id === mirrorPt.id) return { ...pt, du: 0, dv: 0 };
+                          return pt;
+                        });
+                        updateVt({
+                          edgeAnchors: clampVisemeEdgeAnchors({
+                            ...(edgeAnchors ?? {}),
+                            extraPoints: nextList,
+                          }),
+                        });
+                        return;
+                      }
+                      const draft: VisemeEdgeAnchors = { ...(edgeAnchors ?? {}) };
+                      delete draft[resolvedCanonKey];
+                      if (edgeSymmetry) {
+                        const mKey = VISEME_EDGE_ANCHOR_MIRROR[resolvedCanonKey];
+                        delete draft[mKey];
+                      }
+                      updateVt({ edgeAnchors: clampVisemeEdgeAnchors(draft) });
+                    };
+
+                    const removeSelectedExtraPoint = () => {
+                      if (!selectedExtraPt) return;
+                      const mirrorPt = edgeSymmetry
+                        ? findMirrorExtraEdgeAnchor(extraList, selectedExtraPt)
+                        : undefined;
+                      const filtered = extraList.filter(
+                        (pt) => pt.id !== selectedExtraPt.id && (!mirrorPt || pt.id !== mirrorPt.id)
+                      );
+                      updateVt({
+                        edgeAnchors: clampVisemeEdgeAnchors({
+                          ...(edgeAnchors ?? {}),
+                          extraPoints: filtered,
+                        }),
+                      });
+                      setSelectedEdgeTarget({ kind: 'canon', key: 'ul' });
+                    };
+
+                    return (
+                      <div className="mt-2 rounded-lg border border-indigo-400/25 bg-slate-950/50 p-2 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <span className="text-[11px] font-semibold text-indigo-200">
+                            口型边缘线锚点微调
+                            {dirtyEdgeCount > 0 && (
+                              <span className="ml-1 font-mono text-[10px] text-teal-300">
+                                ({dirtyEdgeCount})
+                              </span>
+                            )}
+                          </span>
+                          <div className="flex flex-wrap items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={!canAddMore}
+                              onClick={() => addExtraEdgeAnchor('upper')}
+                              title="在上唇缘追加一个可调锚点"
+                              className="inline-flex items-center gap-0.5 rounded bg-sky-500/20 px-2 py-0.5 text-[10px] text-sky-200 hover:bg-sky-500/30 disabled:opacity-40 cursor-pointer"
+                            >
+                              <Plus className="h-2.5 w-2.5" />
+                              上唇点
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!canAddMore}
+                              onClick={() => addExtraEdgeAnchor('lower')}
+                              title="在下唇缘追加一个可调锚点"
+                              className="inline-flex items-center gap-0.5 rounded bg-pink-500/20 px-2 py-0.5 text-[10px] text-pink-200 hover:bg-pink-500/30 disabled:opacity-40 cursor-pointer"
+                            >
+                              <Plus className="h-2.5 w-2.5" />
+                              下唇点
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEdgeSymmetry((s) => !s)}
+                              aria-pressed={edgeSymmetry}
+                              className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium cursor-pointer ${
+                                edgeSymmetry
+                                  ? 'bg-indigo-500 text-white'
+                                  : 'bg-white/10 text-slate-300'
+                              }`}
+                            >
+                              <FlipHorizontal2 className="h-3 w-3" />
+                              对称
+                            </button>
+                            {dirtyEdgeCount > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => updateVt({ edgeAnchors: undefined })}
+                                className="inline-flex items-center gap-1 rounded bg-rose-500/20 px-2 py-0.5 text-[10px] text-rose-200 hover:bg-rose-500/30 cursor-pointer"
+                              >
+                                <RotateCcw className="h-2.5 w-2.5" />
+                                重置边缘
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1">
+                          {VISEME_EDGE_ANCHOR_KEYS.map((key) => {
+                            const off = edgeAnchors?.[key];
+                            const hasOff = Boolean(
+                              off && (Math.abs(off.du) >= 0.002 || Math.abs(off.dv) >= 0.002)
+                            );
+                            const isSel =
+                              selectedEdgeTarget.kind === 'canon' &&
+                              selectedEdgeTarget.key === key;
+                            return (
+                              <button
+                                key={key}
+                                type="button"
+                                onClick={() => setSelectedEdgeTarget({ kind: 'canon', key })}
+                                className={`rounded px-2 py-1 text-[10px] font-medium cursor-pointer transition-colors ${
+                                  isSel
+                                    ? 'bg-teal-400 text-slate-950 font-bold'
+                                    : hasOff
+                                      ? 'bg-teal-500/25 text-teal-100 ring-1 ring-teal-400/50'
+                                      : 'bg-white/10 text-slate-300 hover:bg-white/15'
+                                }`}
+                              >
+                                {VISEME_EDGE_ANCHOR_LABELS[key]}
+                                {hasOff ? ' •' : ''}
+                              </button>
+                            );
+                          })}
+                          {extraList.map((pt) => {
+                            const hasOff =
+                              Math.abs(pt.du) >= 0.002 || Math.abs(pt.dv) >= 0.002;
+                            const isSel =
+                              selectedEdgeTarget.kind === 'extra' &&
+                              selectedEdgeTarget.id === pt.id;
+                            return (
+                              <button
+                                key={pt.id}
+                                type="button"
+                                onClick={() =>
+                                  setSelectedEdgeTarget({ kind: 'extra', id: pt.id })
+                                }
+                                className={`rounded px-2 py-1 text-[10px] font-medium cursor-pointer transition-colors ${
+                                  isSel
+                                    ? 'bg-sky-400 text-slate-950 font-bold'
+                                    : hasOff
+                                      ? 'bg-sky-500/25 text-sky-100 ring-1 ring-sky-400/50'
+                                      : 'bg-white/10 text-sky-200/80 hover:bg-white/15'
+                                }`}
+                              >
+                                {pt.rim === 'upper' ? '上' : '下'}·{Math.round(pt.t * 100)}%
+                                {hasOff ? ' •' : ''}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                          <span className="font-mono text-[10px] text-slate-300">
+                            {activeLabel}:{' '}
+                            {activeDu >= 0 ? '+' : ''}
+                            {Math.round(activeDu * 100)}%,{' '}
+                            {activeDv >= 0 ? '+' : ''}
+                            {Math.round(activeDv * 100)}%
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => nudgeEdgePoint(-0.02, 0)}
+                              title="向左 (-2%)"
+                              className="rounded bg-white/10 p-1.5 text-slate-100 hover:bg-white/20 cursor-pointer"
+                            >
+                              <ArrowLeft className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => nudgeEdgePoint(0, -0.02)}
+                              title="向上 (-2%)"
+                              className="rounded bg-white/10 p-1.5 text-slate-100 hover:bg-white/20 cursor-pointer"
+                            >
+                              <ArrowUp className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => nudgeEdgePoint(0, 0.02)}
+                              title="向下 (+2%)"
+                              className="rounded bg-white/10 p-1.5 text-slate-100 hover:bg-white/20 cursor-pointer"
+                            >
+                              <ArrowDown className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => nudgeEdgePoint(0.02, 0)}
+                              title="向右 (+2%)"
+                              className="rounded bg-white/10 p-1.5 text-slate-100 hover:bg-white/20 cursor-pointer"
+                            >
+                              <ArrowRight className="h-3.5 w-3.5" />
+                            </button>
+                            {hasActiveOffset && (
+                              <button
+                                type="button"
+                                onClick={zeroSelectedEdgePoint}
+                                className="rounded bg-white/10 px-2 py-1 text-[10px] text-slate-200 hover:bg-white/20 cursor-pointer"
+                              >
+                                归零
+                              </button>
+                            )}
+                            {selectedExtraPt && (
+                              <button
+                                type="button"
+                                onClick={removeSelectedExtraPoint}
+                                title="删除当前加点"
+                                className="inline-flex items-center gap-0.5 rounded bg-rose-500/20 px-2 py-1 text-[10px] text-rose-200 hover:bg-rose-500/30 cursor-pointer"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                                删点
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </CollapsibleSection>
               );
             })()}

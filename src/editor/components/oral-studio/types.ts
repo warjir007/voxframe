@@ -1,7 +1,8 @@
 /** Props contract and shared view-model for the oral debug studio. */
 import React from 'react';
 import type { OralDebugPoseParams } from '../../../core/oralPresets';
-import type { DentalArchConfig, MouthExpressiveConfig, MouthStyle, ToothSpec, ToothType, VisemeTuningId } from '../../../core/types';
+import type { DentalArchConfig, FaceLandmarks, MouthExpressiveConfig, MouthStyle, ToothSpec, ToothType, VisemeTuningId } from '../../../core/types';
+import type { LipSyncShapeJson, ParseLipSyncShapeResult, PortraitCropGeometry } from '../../lib/avatarProfile';
 import type { OralSchematic, OralPalette } from './schematic';
 
 export interface OralDebugStudioProps {
@@ -34,6 +35,14 @@ export interface OralDebugStudioProps {
   oralParams: OralDebugPoseParams;
   onChangeOralParams: (next: OralDebugPoseParams) => void;
   isLive: boolean;
+  sourceCanvasRef?: { current: HTMLCanvasElement | null };
+  landmarks?: FaceLandmarks;
+  onSpeakSampleText?: (text: string) => void;
+  portraitGeometry?: PortraitCropGeometry | null;
+  buildCurrentLipSyncShape?: () => LipSyncShapeJson;
+  onDownloadLipSyncShapeJson?: () => void;
+  onApplyLipSyncShape?: (res: Extract<ParseLipSyncShapeResult, { ok: true }>) => void;
+  onResetLipSyncShapeToDefault?: () => void;
 }
 
 /**
@@ -65,6 +74,11 @@ export interface OralStudioViewModel {
   oralParams: OralDebugStudioProps['oralParams'];
   onChangeOralParams: OralDebugStudioProps['onChangeOralParams'];
   isLive: OralDebugStudioProps['isLive'];
+  sourceCanvasRef?: OralDebugStudioProps['sourceCanvasRef'];
+  landmarks?: OralDebugStudioProps['landmarks'];
+  onSpeakSampleText?: OralDebugStudioProps['onSpeakSampleText'];
+  onDownloadLipSyncShapeJson?: OralDebugStudioProps['onDownloadLipSyncShapeJson'];
+  onOpenLipSyncShapeModal?: (tab: 'overview' | 'prompt' | 'import') => void;
   activeArch: 'upper' | 'lower';
   setActiveArch: React.Dispatch<React.SetStateAction<'upper' | 'lower'>>;
   selectedIndex: number;

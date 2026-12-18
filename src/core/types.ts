@@ -612,6 +612,43 @@ export type VisemeTuningId =
   | 'lr'
   | 'bpm';
 
+export type VisemeEdgeAnchorKey =
+  | 'ml'
+  | 'ulL'
+  | 'ul'
+  | 'ulR'
+  | 'mr'
+  | 'llR'
+  | 'll'
+  | 'llL';
+
+export type VisemeEdgeRim = 'upper' | 'lower';
+
+export interface VisemeEdgeAnchorOffset {
+  du: number; // -0.38..0.38 normalized mouthWidth horizontal shift (+ right)
+  dv: number; // -0.38..0.38 normalized mouthWidth vertical shift (- up, + down)
+}
+
+export interface VisemeExtraEdgeAnchor {
+  id: string;
+  rim: VisemeEdgeRim;
+  t: number;  // 0.04..0.96 normalized position along mouth span (0 = ml, 1 = mr)
+  du: number; // -0.38..0.38 normalized mouthWidth horizontal shift (+ right)
+  dv: number; // -0.38..0.38 normalized mouthWidth vertical shift (- up, + down)
+}
+
+export interface VisemeEdgeAnchors {
+  ml?: VisemeEdgeAnchorOffset;
+  ulL?: VisemeEdgeAnchorOffset;
+  ul?: VisemeEdgeAnchorOffset;
+  ulR?: VisemeEdgeAnchorOffset;
+  mr?: VisemeEdgeAnchorOffset;
+  llR?: VisemeEdgeAnchorOffset;
+  ll?: VisemeEdgeAnchorOffset;
+  llL?: VisemeEdgeAnchorOffset;
+  extraPoints?: VisemeExtraEdgeAnchor[];
+}
+
 export interface VisemeTuningEntry {
   opennessScale: number;          // 0.50..1.75 vertical jaw/lip openness multiplier (default 1.0)
   widthScale: number;             // 0.55..1.65 horizontal mouth width multiplier (default 1.0)
@@ -620,6 +657,7 @@ export interface VisemeTuningEntry {
   tongueCurlOffset?: number;      // -0.60..0.75 retroflex tongue curl offset (default 0.0)
   tongueBladeOffset?: number;     // -0.60..0.75 tongue dorsum/blade arch offset (default 0.0)
   tongueProtrusionOffset?: number;// -0.50..0.85 interdental tongue protrusion offset (default 0.0)
+  edgeAnchors?: VisemeEdgeAnchors; // Optional 8-point + custom extra mouth-edge contour offsets
 }
 
 export type VisemeTuningMap = Partial<Record<VisemeTuningId, VisemeTuningEntry>>;

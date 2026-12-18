@@ -6,8 +6,11 @@
  * the original section wrappers, so DOM structure, classes and
  * mobile-first behaviour are unchanged from the pre-split component.
  */
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
+import { DEFAULT_VISEME_TUNING_ENTRY } from '../../../core/anchorStorage';
 import { resolveOralPaletteFast } from '../../../core/dentalConfig';
+import { ORAL_VISEME_PRESETS } from '../../../core/oralPresets';
+import type { VisemeEdgeAnchors } from '../../../core/types';
 import { buildOralSchematic } from './schematic';
 import { VF_STUDIO_CSS } from './studioCss';
 import type { OralDebugStudioProps } from './types';
@@ -15,6 +18,7 @@ import type { OralDebugStudioProps } from './types';
 import { useToothArchEditing } from './hooks/useToothArchEditing';
 import { OralHeader } from './panels/OralHeader';
 import { MouthStyleSelector } from './panels/MouthStyleSelector';
+import { RealMouthPreview } from './panels/RealMouthPreview';
 import { SchematicPreview } from './panels/SchematicPreview';
 import { VisemePresetColumn } from './panels/VisemePresetColumn';
 import { ToothArchHeader } from './panels/ToothArchHeader';
@@ -32,6 +36,7 @@ import { BigLaughCard } from './panels/BigLaughCard';
 import { OPuckerCard } from './panels/OPuckerCard';
 import { VisemeTuningPanel } from './panels/VisemeTuningPanel';
 import { EnamelBalanceSection } from './panels/EnamelBalanceSection';
+import { LipSyncShapeModal } from './panels/LipSyncShapeModal';
 
 export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
   mouthStyle,
@@ -57,7 +62,22 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
   oralParams,
   onChangeOralParams,
   isLive,
+  sourceCanvasRef,
+  landmarks,
+  onSpeakSampleText,
+  portraitGeometry,
+  buildCurrentLipSyncShape,
+  onDownloadLipSyncShapeJson,
+  onApplyLipSyncShape,
+  onResetLipSyncShapeToDefault,
 }) => {
+  const [previewMode, setPreviewMode] = useState<'real' | 'schematic'>(
+    sourceCanvasRef && landmarks ? 'real' : 'schematic'
+  );
+  const [shapeModalState, setShapeModalState] = useState<{
+    open: boolean;
+    tab: 'overview' | 'prompt' | 'import';
+  }>({ open: false, tab: 'overview' });
   const {
     activeArch,
     setActiveArch,
@@ -105,6 +125,39 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
     return `rgb(${r}, ${g}, ${bl})`;
   }, [dentalConfig.enamelBright]);
 
+  const selectedVisemeEntry = useMemo(
+    () => ({
+      ...DEFAULT_VISEME_TUNING_ENTRY,
+      ...(mouthExpressiveConfig.visemeTuning?.[selectedVisemeTune] ?? {}),
+    }),
+    [mouthExpressiveConfig.visemeTuning, selectedVisemeTune]
+  );
+
+  const selectedVisemeMeta = useMemo(
+    () => ORAL_VISEME_PRESETS.find((p) => p.id === selectedVisemeTune),
+    [selectedVisemeTune]
+  );
+
+  const handleChangeSelectedEdgeAnchors = (next: VisemeEdgeAnchors | undefined) => {
+    onChangeMouthExpressiveConfig({
+      ...mouthExpressiveConfig,
+      visemeTuning: {
+        ...(mouthExpressiveConfig.visemeTuning ?? {}),
+        [selectedVisemeTune]: {
+          ...selectedVisemeEntry,
+          edgeAnchors: next,
+        },
+      },
+    });
+    if (!isLive) {
+      if (!oralDebugActive) onToggleOralDebugActive(true);
+      if (oralDebugAutoCycle) {
+        onToggleOralDebugAutoCycle(false);
+        if (selectedVisemeMeta) onChangeOralParams({ ...selectedVisemeMeta.pose });
+      }
+    }
+  };
+
 
   return (
     <div className="vf-studio vf-safe-b divide-y divide-slate-100 p-3.5 sm:p-5 space-y-5">
@@ -118,6 +171,12 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
           onToggleOralDebugAutoCycle={onToggleOralDebugAutoCycle}
           onChangeOralParams={onChangeOralParams}
           isLive={isLive}
+          onDownloadLipSyncShapeJson={onDownloadLipSyncShapeJson}
+          onOpenLipSyncShapeModal={
+            buildCurrentLipSyncShape && onApplyLipSyncShape
+              ? (tab) => setShapeModalState({ open: true, tab })
+              : undefined
+          }
         />
 
         {/* Prominent Mouth Shape / Species Selector (Human, Cat :3, Muzzle, Bunny, Beak, Anime) */}
@@ -126,19 +185,63 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
           onChangeMouthStyle={onChangeMouthStyle}
         />
 
-        {/* Interactive Schematic Viewer */}
+        {/* Real Digital Human Mouth Preview (default) + Optional Tooth-Picker Schematic */}
         <div className="grid gap-3 md:grid-cols-[1.05fr_1fr] items-start">
-          <SchematicPreview
-            dentalConfig={dentalConfig}
-            oralParams={oralParams}
-            activeArch={activeArch}
-            setActiveArch={setActiveArch}
-            setSelectedIndex={setSelectedIndex}
-            safeIndex={safeIndex}
-            oralPal={oralPal}
-            schematic={schematic}
-            enamelHex={enamelHex}
-          />
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100/80 p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setPreviewMode('real')}
+                  className={`rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer ${
+                    previewMode === 'real'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  真人口型预览
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewMode('schematic')}
+                  className={`rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer ${
+                    previewMode === 'schematic'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  齿舌结构选牙
+                </button>
+              </div>
+              {previewMode === 'schematic' && (
+                <span className="text-[10.5px] text-slate-500">点击牙齿可逐颗微调</span>
+              )}
+            </div>
+
+            {previewMode === 'real' && sourceCanvasRef && landmarks ? (
+              <RealMouthPreview
+                sourceCanvasRef={sourceCanvasRef}
+                landmarks={landmarks}
+                oralParams={oralParams}
+                oralDebugActive={oralDebugActive}
+                visemeLabel={selectedVisemeMeta?.label ?? selectedVisemeTune.toUpperCase()}
+                edgeAnchors={selectedVisemeEntry.edgeAnchors}
+                onChangeEdgeAnchors={handleChangeSelectedEdgeAnchors}
+              />
+            ) : (
+              <SchematicPreview
+                dentalConfig={dentalConfig}
+                oralParams={oralParams}
+                activeArch={activeArch}
+                setActiveArch={setActiveArch}
+                setSelectedIndex={setSelectedIndex}
+                safeIndex={safeIndex}
+                oralPal={oralPal}
+                schematic={schematic}
+                enamelHex={enamelHex}
+              />
+            )}
+          </div>
 
           {/* Right column: 12 Viseme Quick Presets */}
           <VisemePresetColumn
@@ -148,6 +251,7 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
             onToggleOralDebugAutoCycle={onToggleOralDebugAutoCycle}
             oralParams={oralParams}
             onChangeOralParams={onChangeOralParams}
+            setSelectedVisemeTune={setSelectedVisemeTune}
           />
         </div>
       </div>
@@ -292,9 +396,14 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
           onToggleOralDebugActive={onToggleOralDebugActive}
           oralDebugAutoCycle={oralDebugAutoCycle}
           onToggleOralDebugAutoCycle={onToggleOralDebugAutoCycle}
+          oralParams={oralParams}
           onChangeOralParams={onChangeOralParams}
           selectedVisemeTune={selectedVisemeTune}
           setSelectedVisemeTune={setSelectedVisemeTune}
+          isLive={isLive}
+          sourceCanvasRef={sourceCanvasRef}
+          landmarks={landmarks}
+          onSpeakSampleText={onSpeakSampleText}
         />
       </div>
 
@@ -307,6 +416,19 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
         dentalConfig={dentalConfig}
         onChangeDentalConfig={onChangeDentalConfig}
       />
+
+      {shapeModalState.open && buildCurrentLipSyncShape && onApplyLipSyncShape && (
+        <LipSyncShapeModal
+          isOpen={shapeModalState.open}
+          initialTab={shapeModalState.tab}
+          currentShape={buildCurrentLipSyncShape()}
+          portraitGeometry={portraitGeometry}
+          onClose={() => setShapeModalState((prev) => ({ ...prev, open: false }))}
+          onDownloadShapeJson={() => onDownloadLipSyncShapeJson?.()}
+          onApplyParsedShape={onApplyLipSyncShape}
+          onResetToDefault={onResetLipSyncShapeToDefault}
+        />
+      )}
     </div>
   );
 };

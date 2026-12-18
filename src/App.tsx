@@ -27,6 +27,15 @@ import {
   parseAvatarProfileJson,
   type ParseAvatarProfileResult,
   type PortraitCropGeometry,
+  buildLipSyncShapeJson,
+  parseLipSyncShapeJson,
+  isProbablyLipSyncShapeJson,
+  loadCachedLipSyncShape,
+  saveCachedLipSyncShape,
+  applyMouthLandmarkSubset,
+  LIPSYNC_SHAPE_FILENAME,
+  type LipSyncShapeJson,
+  type ParseLipSyncShapeResult,
 } from './editor/lib/avatarProfile';
 import {
   adaptDentalConfigForMouthStyle,
@@ -6369,12 +6378,225 @@ export default function App() {
     a.click();
   };
 
+  const buildCurrentLipSyncShapePayload = useCallback((): LipSyncShapeJson => {
+    return buildLipSyncShapeJson({
+      name:
+        (typeof anchorConfigName === 'string' && anchorConfigName.trim()) ||
+        `${analysis.speciesOrLabel || 'Avatar'} LipSync Shape`,
+      presetId: selectedPresetId,
+      mouthStyle: analysis.mouthStyle,
+      landmarks,
+      sensitivity,
+      verticalSensitivity,
+      horizontalSensitivity,
+      smoothing,
+      mouthResponse,
+      mouthDamping,
+      visualLeadFrames,
+      teethBalance,
+      teethGap,
+      dentalConfig,
+      mouthExpressiveConfig,
+    });
+  }, [
+    anchorConfigName,
+    analysis.speciesOrLabel,
+    analysis.mouthStyle,
+    selectedPresetId,
+    landmarks,
+    sensitivity,
+    verticalSensitivity,
+    horizontalSensitivity,
+    smoothing,
+    mouthResponse,
+    mouthDamping,
+    visualLeadFrames,
+    teethBalance,
+    teethGap,
+    dentalConfig,
+    mouthExpressiveConfig,
+  ]);
+
+  const handleDownloadLipSyncShapeJson = useCallback(() => {
+    const payload = buildCurrentLipSyncShapePayload();
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = LIPSYNC_SHAPE_FILENAME;
+    a.click();
+    URL.revokeObjectURL(url);
+    saveCachedLipSyncShape(payload);
+    const notice = `已导出并保存 ${LIPSYNC_SHAPE_FILENAME}`;
+    setAnchorSaveNotice(notice);
+    window.setTimeout(() => setAnchorSaveNotice((c) => (c === notice ? null : c)), 2400);
+  }, [buildCurrentLipSyncShapePayload]);
+
+  const applyParsedLipSyncShape = useCallback(
+    (res: Extract<ParseLipSyncShapeResult, { ok: true }>) => {
+      const shape = res.shape;
+      if (shape.mouthStyle && shape.mouthStyle !== analysis.mouthStyle) {
+        handleChangeMouthStyle(shape.mouthStyle);
+      }
+      if (shape.mouthLandmarks) {
+        setLandmarks((prev) => {
+          const updated = applyMouthLandmarkSubset(prev, shape.mouthLandmarks!);
+          landmarksRef.current = updated;
+          standbyOcularVersionRef.current += 1;
+          return updated;
+        });
+      }
+      if (shape.mouthPerspective) {
+        setLandmarks((prev) => {
+          const updated = { ...prev, mouthPerspective: shape.mouthPerspective };
+          landmarksRef.current = updated;
+          return updated;
+        });
+      }
+      if (shape.throatConfig) {
+        setLandmarks((prev) => {
+          const updated = { ...prev, throatConfig: shape.throatConfig };
+          landmarksRef.current = updated;
+          return updated;
+        });
+      }
+      if (shape.lipSync) {
+        const ls = shape.lipSync;
+        if (typeof ls.sensitivity === 'number') {
+          sensitivityRef.current = ls.sensitivity;
+          setSensitivity(ls.sensitivity);
+          setSensitivityInput(ls.sensitivity.toFixed(2));
+        }
+        if (typeof ls.verticalSensitivity === 'number') {
+          verticalSensitivityRef.current = ls.verticalSensitivity;
+          setVerticalSensitivity(ls.verticalSensitivity);
+          setVerticalSensitivityInput(ls.verticalSensitivity.toFixed(2));
+        }
+        if (typeof ls.horizontalSensitivity === 'number') {
+          horizontalSensitivityRef.current = ls.horizontalSensitivity;
+          setHorizontalSensitivity(ls.horizontalSensitivity);
+          setHorizontalSensitivityInput(ls.horizontalSensitivity.toFixed(2));
+        }
+        if (typeof ls.smoothing === 'number') {
+          smoothingRef.current = ls.smoothing;
+          setSmoothing(ls.smoothing);
+        }
+        if (typeof ls.mouthResponse === 'number') {
+          mouthResponseRef.current = ls.mouthResponse;
+          setMouthResponse(ls.mouthResponse);
+        }
+        if (typeof ls.mouthDamping === 'number') {
+          mouthDampingRef.current = ls.mouthDamping;
+          setMouthDamping(ls.mouthDamping);
+        }
+        if (typeof ls.visualLeadFrames === 'number') {
+          visualLeadFramesRef.current = ls.visualLeadFrames;
+          setVisualLeadFrames(ls.visualLeadFrames);
+          setVisualLeadInput(ls.visualLeadFrames.toFixed(2));
+        }
+        if (typeof ls.teethBalance === 'number') {
+          teethBalanceRef.current = ls.teethBalance;
+          setTeethBalance(ls.teethBalance);
+        }
+        if (typeof ls.teethGap === 'number') {
+          teethGapRef.current = ls.teethGap;
+          setTeethGap(ls.teethGap);
+        }
+      }
+      if (shape.dentalConfig) {
+        dentalConfigRef.current = shape.dentalConfig;
+        oralDebugVersionRef.current += 1;
+        setDentalConfig(shape.dentalConfig);
+      }
+      if (shape.mouthExpressiveConfig) {
+        mouthExpressiveConfigRef.current = shape.mouthExpressiveConfig;
+        oralDebugVersionRef.current += 1;
+        setMouthExpressiveConfig(shape.mouthExpressiveConfig);
+      }
+      saveCachedLipSyncShape(buildCurrentLipSyncShapePayload());
+      const notice = `已应用 ${LIPSYNC_SHAPE_FILENAME}（${res.appliedGroups.join('、')}）`;
+      setAnchorSaveNotice(notice);
+      window.setTimeout(() => setAnchorSaveNotice((c) => (c === notice ? null : c)), 2600);
+    },
+    [analysis.mouthStyle, handleChangeMouthStyle, buildCurrentLipSyncShapePayload]
+  );
+
+  const handleResetLipSyncShapeToDefault = useCallback(() => {
+    const defaultMouth = clampMouthExpressiveConfig({});
+    const defaultDental = createDefaultDentalConfig(analysis.mouthStyle);
+    mouthExpressiveConfigRef.current = defaultMouth;
+    dentalConfigRef.current = defaultDental;
+    oralDebugVersionRef.current += 1;
+    standbyOcularVersionRef.current += 1;
+    setMouthExpressiveConfig(defaultMouth);
+    setDentalConfig(defaultDental);
+    setLandmarks((prev) => {
+      if (!prev.upperLipExtra && !prev.lowerLipExtra) return prev;
+      const { upperLipExtra: _u, lowerLipExtra: _l, ...rest } = prev;
+      landmarksRef.current = rest;
+      return rest;
+    });
+    setAnchorSaveNotice('已将口型与齿列重置为标准预设');
+    window.setTimeout(() => setAnchorSaveNotice((c) => (c?.includes('重置') ? null : c)), 2200);
+  }, [analysis.mouthStyle]);
+
+  // Debounced auto-save of current lipsyn_shape configuration to local storage
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        const payload = buildCurrentLipSyncShapePayload();
+        saveCachedLipSyncShape(payload);
+      } catch {
+        // Ignore storage errors
+      }
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [
+    buildCurrentLipSyncShapePayload,
+    mouthExpressiveConfig,
+    dentalConfig,
+    sensitivity,
+    verticalSensitivity,
+    horizontalSensitivity,
+    smoothing,
+    mouthResponse,
+    mouthDamping,
+    visualLeadFrames,
+    teethBalance,
+    teethGap,
+    analysis.mouthStyle,
+    landmarks,
+  ]);
+
   const handleImportAnchorJson = async (file: File) => {
     try {
       const text = await file.text();
+      if (isProbablyLipSyncShapeJson(text)) {
+        const parsed = parseLipSyncShapeJson(text, {
+          portraitGeometry,
+          fallbackMouthStyle: analysis.mouthStyle,
+        });
+        if (!parsed.ok) {
+          setAnalyzeError(parsed.error || 'Invalid lipsyn_shape.json file format.');
+          return;
+        }
+        applyParsedLipSyncShape(parsed);
+        return;
+      }
       const parsed = parseAvatarProfileJson(text, { portraitGeometry });
       if (!parsed.ok) {
-        setAnalyzeError(parsed.error || 'Invalid avatar.json file format.');
+        // If avatar parse failed, check if it was actually a lipsyn_shape file without explicit schema
+        const fallbackShape = parseLipSyncShapeJson(text, {
+          portraitGeometry,
+          fallbackMouthStyle: analysis.mouthStyle,
+        });
+        if (fallbackShape.ok && fallbackShape.appliedGroups.length > 0) {
+          applyParsedLipSyncShape(fallbackShape);
+          return;
+        }
+        setAnalyzeError(parsed.error || 'Invalid configuration file format.');
         return;
       }
       applyParsedAvatarProfile(parsed, {
@@ -6382,7 +6604,7 @@ export default function App() {
         customName: parsed.profile.name || file.name.replace(/\.json$/i, '') || 'Imported Avatar',
       });
     } catch {
-      setAnalyzeError('Could not read avatar.json configuration file.');
+      setAnalyzeError('Could not read configuration file.');
     }
   };
 
@@ -9365,6 +9587,38 @@ export default function App() {
     setPlacingEyeStep('right');
   }, []);
 
+  const handleChangeMouthExpressiveConfig = useCallback(
+    (action: React.SetStateAction<MouthExpressiveConfig>) => {
+      const next =
+        typeof action === 'function'
+          ? action(mouthExpressiveConfigRef.current)
+          : action;
+      mouthExpressiveConfigRef.current = next;
+      oralDebugVersionRef.current += 1;
+      standbyOcularVersionRef.current += 1;
+      setMouthExpressiveConfig(next);
+    },
+    []
+  );
+
+  const handleToggleOralDebugActive = useCallback((active: boolean) => {
+    oralDebugActiveRef.current = active;
+    oralDebugVersionRef.current += 1;
+    setOralDebugActive(active);
+  }, []);
+
+  const handleToggleOralDebugAutoCycle = useCallback((auto: boolean) => {
+    oralDebugAutoCycleRef.current = auto;
+    oralDebugVersionRef.current += 1;
+    setOralDebugAutoCycle(auto);
+  }, []);
+
+  const handleChangeOralParams = useCallback((next: OralDebugPoseParams) => {
+    oralDebugParamsRef.current = next;
+    oralDebugVersionRef.current += 1;
+    setOralDebugParams(next);
+  }, []);
+
   return (
     <div className="min-h-screen bg-slate-50/80 text-slate-900">
       <h1 className="sr-only">VoxFrame — Lip-Sync Avatar Studio</h1>
@@ -9833,11 +10087,11 @@ export default function App() {
                       selectedVisemeInEditor={selectedVisemeInEditor}
                       onSelectVisemeInEditor={setSelectedVisemeInEditor}
                       mouthExpressiveConfig={mouthExpressiveConfig}
-                      onUpdateMouthExpressiveConfig={setMouthExpressiveConfig}
+                      onUpdateMouthExpressiveConfig={handleChangeMouthExpressiveConfig}
                       oralDebugActive={oralDebugActive}
-                      onSetOralDebugActive={setOralDebugActive}
-                      onSetOralDebugAutoCycle={setOralDebugAutoCycle}
-                      onSetOralDebugParams={setOralDebugParams}
+                      onSetOralDebugActive={handleToggleOralDebugActive}
+                      onSetOralDebugAutoCycle={handleToggleOralDebugAutoCycle}
+                      onSetOralDebugParams={handleChangeOralParams}
                       dentalConfig={dentalConfig}
                       onUpdateDentalConfig={setDentalConfig}
                       onUpdateThroatConfig={handleUpdateThroatConfig}
@@ -10315,14 +10569,31 @@ export default function App() {
                     setDentalConfig(next);
                   }}
                   mouthExpressiveConfig={mouthExpressiveConfig}
-                  onChangeMouthExpressiveConfig={setMouthExpressiveConfig}
+                  onChangeMouthExpressiveConfig={handleChangeMouthExpressiveConfig}
                   oralDebugActive={oralDebugActive}
-                  onToggleOralDebugActive={setOralDebugActive}
+                  onToggleOralDebugActive={handleToggleOralDebugActive}
                   oralDebugAutoCycle={oralDebugAutoCycle}
-                  onToggleOralDebugAutoCycle={setOralDebugAutoCycle}
+                  onToggleOralDebugAutoCycle={handleToggleOralDebugAutoCycle}
                   oralParams={oralDebugParams}
-                  onChangeOralParams={setOralDebugParams}
+                  onChangeOralParams={handleChangeOralParams}
                   isLive={isLive}
+                  sourceCanvasRef={canvasRef}
+                  landmarks={landmarks}
+                  onSpeakSampleText={(text: string) => {
+                    stopGeneratedAudioPlayback();
+                    void speakTextWithAvatar(text, {
+                      browserOnly: chatVoiceMode === 'browser',
+                      label: '音素口型试听',
+                      onNotice: setAnalyzeError,
+                    }).catch(() => {
+                      speakWithBrowserFallback(text);
+                    });
+                  }}
+                  portraitGeometry={portraitGeometry}
+                  buildCurrentLipSyncShape={buildCurrentLipSyncShapePayload}
+                  onDownloadLipSyncShapeJson={handleDownloadLipSyncShapeJson}
+                  onApplyLipSyncShape={applyParsedLipSyncShape}
+                  onResetLipSyncShapeToDefault={handleResetLipSyncShapeToDefault}
                 />
               </Suspense>
             )}

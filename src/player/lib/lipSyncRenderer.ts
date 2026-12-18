@@ -46,8 +46,15 @@ import { renderEyeStage } from './renderer/eyeStage';
 import { renderFinishOverlays } from './renderer/finishOverlays';
 import { renderPhotoBlink } from './renderer/photoBlink';
 
+import { _liveMouthEdgeContour, type LiveMouthEdgeContour } from './renderer/mouth';
+
 export { computeSquareCoverCrop, getSubjectCutoutCanvas, getSubjectCutoutData, preparePortraitBuffer, sampleCleanEyelidColors, sampleColorAt, sampleLuminanceAt } from './renderer/portrait';
 export type { ArmGestureRig, PreparedPortrait, RenderFrameParams, SideArmPart } from './renderer/types';
+export type { LiveMouthEdgeContour };
+
+export function getLiveMouthEdgeContour(): LiveMouthEdgeContour {
+  return _liveMouthEdgeContour;
+}
 
 /**
  * Renders a single 60fps lip-synced frame onto the main video canvas using
@@ -125,7 +132,7 @@ export function renderLipSyncFrame({
 
 
   // Expressive oral pose + temporal prediction
-  const { hasManualOralPose, suppressMotion, openness, spread, roundness, lipPress, labiodental, tongueLift, tongueCurl, tongueBlade, tongueProtrusion, hfCrispness } = resolveExpressiveOralPose({ outCtx, rawOpenness, rawSpread, rawRoundness, rawTongueLift, rawTongueCurl, rawTongueBlade, rawTongueProtrusion, rawLipPress, rawLabiodental, speechRate, timeSec, isLive, expression, mouthResponse, mouthDamping, isPrecomputedTimeline, temporalFilterApplied, editingAnchors, previewSpeakingDeform, effEmotionIntensity, effIsLive, expressiveCfg, tongueCfg });
+  const { hasManualOralPose, suppressMotion, openness, spread, roundness, widthScale, lipPress, labiodental, tongueLift, tongueCurl, tongueBlade, tongueProtrusion, hfCrispness, edgeOffsets, hasEdgeAnchors, activeEdgeVisemes, activeEdgeVisemeCount, hasExtraEdgeAnchors } = resolveExpressiveOralPose({ outCtx, rawOpenness, rawSpread, rawRoundness, rawTongueLift, rawTongueCurl, rawTongueBlade, rawTongueProtrusion, rawLipPress, rawLabiodental, speechRate, timeSec, isLive, expression, mouthResponse, mouthDamping, isPrecomputedTimeline, temporalFilterApplied, editingAnchors, previewSpeakingDeform, effEmotionIntensity, effIsLive, expressiveCfg, tongueCfg });
 
   // Frame setup (may replace source with the subject cutout)
   const frameSetup = prepareFrame({ outCtx, sourceCanvas, sourcePixels, width, height, landmarks, speechRate, timeSec, isLive, heartbeat, heartbeatIntensity, gesture, expression, ocular, eyebrowRaise, browLidCoupling, dentalConfig, backdropMode, editingAnchors, previewEyeCustomization, customBgImage, isolateSubjectCutout, effEmotionIntensity, effIsLive, openness, suppressMotion });
@@ -152,7 +159,7 @@ export function renderLipSyncFrame({
   const { hasHeadPose, applyHeadAffineToCtx } = renderHeadPose({ sourcePixels, width, height, landmarks, peakHz, timeSec, isLive, heartbeat, bodyRig, externalMotionDrive, evaluatedAnimation, editingAnchors, headTurnDebug, showMeshDeformOverlay, activeOcular, allowEyeOverlay, cg, chin, ctx, effIsLive, effScale, hasManualOralPose, isMiniature, labiodental, le, lipPress, mouthCenterX, mouthWidth, openness, perspEnabled, perspYawDeg, re, size, throat });
 
   // 2. Mouth mesh warp + oral cavity + cheek flush
-  const { eyeSpan } = renderMouthStage({ sourcePixels, width, height, landmarks, mouthStyle, timeSec, isLive, skinLuminance, teethBalance, teethGap, dentalConfig, editingAnchors, showMeshDeformOverlay, activeOcular, cg, chin, chinSpan, cosT, ctx, dentalHash, effIsLive, expressiveCfg, halfW, hasHeadPose, hbLub, hfCrispness, labiodental, le, lipPress, ll, ml, mouthCenterX, mouthCenterY, mouthWidth, mr, openness, perspCfg, perspEnabled, perspFarDampen, perspPitchDeg, perspYawDeg, re, roundness, sinT, size, spread, theta, tongueBlade, tongueCurl, tongueLift, tongueProtrusion, ul });
+  const { eyeSpan } = renderMouthStage({ sourcePixels, width, height, landmarks, mouthStyle, timeSec, isLive, skinLuminance, teethBalance, teethGap, dentalConfig, editingAnchors, showMeshDeformOverlay, activeOcular, cg, chin, chinSpan, cosT, ctx, dentalHash, effIsLive, expressiveCfg, halfW, hasHeadPose, hbLub, hfCrispness, labiodental, le, lipPress, ll, ml, mouthCenterX, mouthCenterY, mouthWidth, mr, openness, perspCfg, perspEnabled, perspFarDampen, perspPitchDeg, perspYawDeg, re, roundness, widthScale, sinT, size, spread, theta, tongueBlade, tongueCurl, tongueLift, tongueProtrusion, ul, edgeOffsets, hasEdgeAnchors, activeEdgeVisemes, activeEdgeVisemeCount, hasExtraEdgeAnchors });
 
   // 2c. Brow shaping + supraorbital warp
   renderBrowStage({ sourcePixels, width, height, landmarks, mouthStyle, isLive, expression, ocular, eyebrowRaise, browLidCoupling, editingAnchors, previewMaxEyelidClosure, showMeshDeformOverlay, activeOcular, allowEyeOverlay, browCfg, cg, ctx, effIsLive, eyeSpan, hasCustomBrow, le, leTop, re, reTop, size });

@@ -370,7 +370,13 @@ export function stepMouthTemporalPredictor(
     }
 
     let nextVal = buf.filtered[c] + delta;
-    if (c === 1) {
+    if (c === 0) {
+      nextVal = Math.max(0, Math.min(1.45, nextVal));
+    } else if (c === 1) {
+      nextVal = Math.max(-1.25, Math.min(1.25, nextVal));
+    } else if (c === 2) {
+      nextVal = Math.max(0, Math.min(1.20, nextVal));
+    } else if (c === 6) {
       nextVal = Math.max(-1.0, Math.min(1.0, nextVal));
     } else {
       nextVal = Math.max(0, Math.min(1, nextVal));

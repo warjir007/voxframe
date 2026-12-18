@@ -5,13 +5,14 @@
 import { getGlassesConfigFast } from '../../../core/anchorStorage';
 import { resolveOralPaletteFast } from '../../../core/dentalConfig';
 import { getGlassesProtectMask } from './eye';
-import { sampleBellLut, sampleCrispBicubicInto, smoothstep } from './math';
+import { evalPchipN, evalPchipZeroAlloc, sampleBellLut, sampleCrispBicubicInto, smoothstep } from './math';
 import { JAW_DROP_HEADROOM, jawDropGain } from './mouthMotion';
-import { CHEEK_GRID_NX, CHEEK_GRID_NY, CHEEK_GRID_STRIDE, CHEEK_VERTS, LIP_LUT_N, LUT_COS_BELL, LUT_JAW_ARCH, LUT_SIN_BELL, _meshMouthLive, _rgbScratch, cheekVertDispU, cheekVertDispV, cheekVertShade, drawLowerTeethLocal, drawTongueLocal, drawUpperTeethLocal, lutChinDropW, lutLowerArch, lutRestChinV, lutRestInnerBot, lutRestInnerTop, lutRestThickBot, lutRestThickTop, lutUpperArch, sampleLipLut, stepCheekSoftTissueInto } from './mouth';
+import { CHEEK_GRID_NX, CHEEK_GRID_NY, CHEEK_GRID_STRIDE, CHEEK_VERTS, LIP_LUT_N, LUT_COS_BELL, LUT_JAW_ARCH, LUT_SIN_BELL, MAX_EDGE_RIM_PTS, MOUTH_EDGE_CURVE_SAMPLES, _edgePtsBotU, _edgePtsBotV, _edgePtsTopU, _edgePtsTopV, _liveMouthEdgeContour, _meshMouthLive, _rgbScratch, _rimPtsDv, _rimPtsNom, _rimPtsU, cheekVertDispU, cheekVertDispV, cheekVertShade, drawLowerTeethLocal, drawTongueLocal, drawUpperTeethLocal, lutChinDropW, lutEdgeBotDv, lutEdgeBotU01, lutEdgeTopDv, lutEdgeTopU01, lutLowerArch, lutRestChinV, lutRestInnerBot, lutRestInnerTop, lutRestThickBot, lutRestThickTop, lutUpperArch, sampleLipLut, stepCheekSoftTissueInto } from './mouth';
+import type { WeightedEdgeViseme } from './expressivePose';
 import { R } from './state';
 import { getReusableRoiBuffers } from './warp';
 import type { CachedMouthGeometry } from './types';
-import type { DentalArchConfig, FaceLandmarks, MouthExpressiveConfig, MouthPerspectiveConfig, MouthStyle } from '../../../core/types';
+import type { DentalArchConfig, FaceLandmarks, MouthExpressiveConfig, MouthPerspectiveConfig, MouthStyle, VisemeEdgeAnchors } from '../../../core/types';
 import type { OcularFrameState } from '../ocularExpression';
 
 export interface MouthStageContext {
@@ -58,6 +59,7 @@ export interface MouthStageContext {
   perspYawDeg: number;
   re: CachedMouthGeometry['re'];
   roundness: number;
+  widthScale?: number;
   sinT: number;
   size: number;
   spread: number;
@@ -67,23 +69,176 @@ export interface MouthStageContext {
   tongueLift: number;
   tongueProtrusion: number;
   ul: CachedMouthGeometry['ul'];
+  edgeOffsets?: Float32Array;
+  hasEdgeAnchors?: boolean;
+  activeEdgeVisemes?: WeightedEdgeViseme[];
+  activeEdgeVisemeCount?: number;
+  hasExtraEdgeAnchors?: boolean;
 }
 
 export interface MouthStageResult {
   eyeSpan: number;
 }
 
+function clampEdge01(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+function bakeSingleRimEdgeLuts(
+  ea: VisemeEdgeAnchors,
+  rim: 'upper' | 'lower',
+  wg: number,
+  mouthWidth: number,
+  piv01: number,
+  omPiv01: number,
+  invEffSpanL: number,
+  invEffSpanR: number,
+  outU01: Float32Array,
+  outDv: Float32Array
+): void {
+  const shiftToU01 = (uPx: number) =>
+    uPx >= 0 ? uPx * invEffSpanR * omPiv01 : uPx * invEffSpanL * piv01;
+  const mlDv = (ea.ml?.dv ?? 0) * mouthWidth;
+  const mrDv = (ea.mr?.dv ?? 0) * mouthWidth;
+  let count = 0;
+
+  // 0: left corner (ml)
+  _rimPtsU[count] = 0;
+  _rimPtsNom[count] = 0;
+  _rimPtsDv[count] = mlDv;
+  count++;
+
+  // 1..3: canonical upper/lower quarter/mid/quarter points
+  const cKeys =
+    rim === 'upper'
+      ? ([ea.ulL, ea.ul, ea.ulR] as const)
+      : ([ea.llL, ea.ll, ea.llR] as const);
+  const cNoms = [piv01 * 0.5, piv01, piv01 + omPiv01 * 0.5];
+  for (let i = 0; i < 3; i++) {
+    const pt = cKeys[i];
+    const nom = cNoms[i];
+    const duPx = (pt?.du ?? 0) * mouthWidth;
+    const dvPx = (pt?.dv ?? 0) * mouthWidth;
+    _rimPtsU[count] = clampEdge01(nom + shiftToU01(duPx), 0.03, 0.97);
+    _rimPtsNom[count] = nom;
+    _rimPtsDv[count] = dvPx;
+    count++;
+  }
+
+  // User-added extra points along the rim
+  const extras = ea.extraPoints;
+  if (extras && extras.length > 0) {
+    for (let i = 0; i < extras.length && count < MAX_EDGE_RIM_PTS - 1; i++) {
+      const ex = extras[i];
+      if (ex.rim !== rim) continue;
+      const nom =
+        ex.t <= 0.5
+          ? (ex.t / 0.5) * piv01
+          : piv01 + ((ex.t - 0.5) / 0.5) * omPiv01;
+      const duPx = ex.du * mouthWidth;
+      const dvPx = ex.dv * mouthWidth;
+      _rimPtsU[count] = clampEdge01(nom + shiftToU01(duPx), 0.025, 0.975);
+      _rimPtsNom[count] = nom;
+      _rimPtsDv[count] = dvPx;
+      count++;
+    }
+  }
+
+  // Last: right corner (mr)
+  _rimPtsU[count] = 1;
+  _rimPtsNom[count] = 1;
+  _rimPtsDv[count] = mrDv;
+  count++;
+
+  // In-place insertion sort on interior indices [1 .. count - 2] by deformed u01
+  for (let i = 2; i < count - 1; i++) {
+    const ku = _rimPtsU[i];
+    const kn = _rimPtsNom[i];
+    const kd = _rimPtsDv[i];
+    let j = i - 1;
+    while (j >= 1 && _rimPtsU[j] > ku) {
+      _rimPtsU[j + 1] = _rimPtsU[j];
+      _rimPtsNom[j + 1] = _rimPtsNom[j];
+      _rimPtsDv[j + 1] = _rimPtsDv[j];
+      j--;
+    }
+    _rimPtsU[j + 1] = ku;
+    _rimPtsNom[j + 1] = kn;
+    _rimPtsDv[j + 1] = kd;
+  }
+
+  // Enforce strict monotonic progression inside (0, 1)
+  for (let i = 1; i < count - 1; i++) {
+    const minU = _rimPtsU[i - 1] + 0.008;
+    const maxU = 1 - (count - 1 - i) * 0.008;
+    if (_rimPtsU[i] < minU) _rimPtsU[i] = minU;
+    if (_rimPtsU[i] > maxU) _rimPtsU[i] = maxU;
+  }
+
+  for (let i = 0; i <= LIP_LUT_N; i++) {
+    const uq = i / LIP_LUT_N;
+    outU01[i] += wg * (evalPchipZeroAlloc(_rimPtsU, _rimPtsNom, count, uq) - uq);
+    outDv[i] += wg * evalPchipZeroAlloc(_rimPtsU, _rimPtsDv, count, uq);
+  }
+}
+
+function recordCanvasNormPt(
+  u: number,
+  v: number,
+  mA: number,
+  mB: number,
+  mC: number,
+  mD: number,
+  mE: number,
+  mF: number,
+  invCw: number,
+  invCh: number,
+  cosT: number,
+  sinT: number,
+  mouthCenterX: number,
+  mouthCenterY: number,
+  outX: Float32Array,
+  outY: Float32Array,
+  idx: number
+): void {
+  const sx = mouthCenterX + u * cosT - v * sinT;
+  const sy = mouthCenterY + u * sinT + v * cosT;
+  outX[idx] = (mA * sx + mC * sy + mE) * invCw;
+  outY[idx] = (mB * sx + mD * sy + mF) * invCh;
+}
+
 /** Deform the mouth/jaw ROI and composite the oral cavity. */
 export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
-  const { sourcePixels, width, height, landmarks, mouthStyle, timeSec, isLive, skinLuminance, teethBalance, teethGap, dentalConfig, editingAnchors, showMeshDeformOverlay, activeOcular, cg, chin, chinSpan, cosT, ctx, dentalHash, effIsLive, expressiveCfg, halfW, hasHeadPose, hbLub, hfCrispness, labiodental, le, lipPress, ll, ml, mouthCenterX, mouthCenterY, mouthWidth, mr, openness, perspCfg, perspEnabled, perspFarDampen, perspPitchDeg, perspYawDeg, re, roundness, sinT, size, spread, theta, tongueBlade, tongueCurl, tongueLift, tongueProtrusion, ul } = frame;
+  const { sourcePixels, width, height, landmarks, mouthStyle, timeSec, isLive, skinLuminance, teethBalance, teethGap, dentalConfig, editingAnchors, showMeshDeformOverlay, activeOcular, cg, chin, chinSpan, cosT, ctx, dentalHash, effIsLive, expressiveCfg, halfW, hasHeadPose, hbLub, hfCrispness, labiodental, le, lipPress, ll, ml, mouthCenterX, mouthCenterY, mouthWidth, mr, openness, perspCfg, perspEnabled, perspFarDampen, perspPitchDeg, perspYawDeg, re, roundness, widthScale = 1.0, sinT, size, spread, theta, tongueBlade, tongueCurl, tongueLift, tongueProtrusion, ul, edgeOffsets, hasEdgeAnchors = false, activeEdgeVisemes, activeEdgeVisemeCount = 0, hasExtraEdgeAnchors = false } = frame;
+  const tunedWidthScale = Math.max(0.5, Math.min(1.65, widthScale));
+  const hasEdge = Boolean(hasEdgeAnchors && edgeOffsets);
+  const eaMlU = hasEdge ? edgeOffsets![0] * mouthWidth : 0;
+  const eaMlV = hasEdge ? edgeOffsets![1] * mouthWidth : 0;
+  const eaUlLU = hasEdge ? edgeOffsets![2] * mouthWidth : 0;
+  const eaUlLV = hasEdge ? edgeOffsets![3] * mouthWidth : 0;
+  const eaUlU = hasEdge ? edgeOffsets![4] * mouthWidth : 0;
+  const eaUlV = hasEdge ? edgeOffsets![5] * mouthWidth : 0;
+  const eaUlRU = hasEdge ? edgeOffsets![6] * mouthWidth : 0;
+  const eaUlRV = hasEdge ? edgeOffsets![7] * mouthWidth : 0;
+  const eaMrU = hasEdge ? edgeOffsets![8] * mouthWidth : 0;
+  const eaMrV = hasEdge ? edgeOffsets![9] * mouthWidth : 0;
+  const eaLlRU = hasEdge ? edgeOffsets![10] * mouthWidth : 0;
+  const eaLlRV = hasEdge ? edgeOffsets![11] * mouthWidth : 0;
+  const eaLlU = hasEdge ? edgeOffsets![12] * mouthWidth : 0;
+  const eaLlV = hasEdge ? edgeOffsets![13] * mouthWidth : 0;
+  const eaLlLU = hasEdge ? edgeOffsets![14] * mouthWidth : 0;
+  const eaLlLV = hasEdge ? edgeOffsets![15] * mouthWidth : 0;
+
   // 2. Smooth 2D Bilinear Inverse Mesh Warp + Oral Cavity Composite (Lips, Oral Slit, Jaw & Chin ROI only)
   const shouldDeform =
     sourcePixels &&
     (openness > 0.008 ||
       Math.abs(spread) > 0.015 ||
+      Math.abs(tunedWidthScale - 1) > 0.015 ||
       roundness > 0.015 ||
       lipPress > 0.03 ||
-      labiodental > 0.03);
+      labiodental > 0.03 ||
+      hasEdge);
   if (!shouldDeform) {
     _meshMouthLive.active = false;
   }
@@ -107,8 +262,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
     (roundness * 0.28 + negSpreadVal * 0.13) * Math.min(1.5, expressiveCfg.oPucker.pinchStrength) +
     openPerimeterNarrowCheek;
   const widthModForCheek = Math.max(
-    0.45,
-    Math.min(1.44, 1 + spreadExtend - puckerPinch)
+    0.42,
+    Math.min(1.58, (1 + spreadExtend - puckerPinch) * (1 + (tunedWidthScale - 1) * 0.55))
   );
   const cheekTopReach = cg.cheekTopReach;
   const cheekHalfW = cg.cheekLatCheekW;
@@ -132,8 +287,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
     const inv2ChinHalfSpanU = cg.inv2ChinHalfSpanU;
     const submentalTaperSpan = cg.submentalTaperSpan;
 
-    const padX = Math.ceil(Math.max(mouthWidth * 1.38, cheekHalfW + 8));
-    const padTop = Math.ceil(Math.max(mouthWidth * 0.68, cheekTopReach + 6));
+    const padX = Math.ceil(Math.max(mouthWidth * 1.48, cheekHalfW + 8));
+    const padTop = Math.ceil(Math.max(mouthWidth * 0.78, cheekTopReach + 6));
     const padBottom = Math.ceil(
       Math.max(
         chinSpan * 1.35,
@@ -250,10 +405,11 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       const openPerimeterAdjust =
         (openness - effectiveOpenness) * 0.08 * (1 - Math.min(1, posSpreadVal * 1.15));
       const widthMod = Math.max(
-        0.45,
+        0.38,
         Math.min(
-          1.44,
-          (widthModForCheek + openPerimeterAdjust) * (1 - oAspectMix) + targetOWidthMod * oAspectMix
+          1.62,
+          ((widthModForCheek + openPerimeterAdjust) * (1 - oAspectMix) + targetOWidthMod * oAspectMix) *
+            (1 + (tunedWidthScale - 1) * 0.45)
         )
       );
       const effectiveHalfW = halfW * widthMod;
@@ -287,12 +443,41 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       const lumScale = Math.max(0.76, Math.min(1.04, 0.72 + skinLuminance * 0.45));
       const cavityMidV = 0.5 * (ulLocalV + llLocalV);
 
-      const cavTop = ulLocalV - upLiftCenter - Math.max(6, Math.max(0, cornerLift) * 0.88);
-      const cavBot = llLocalV + jawDropCenter + Math.max(12, Math.abs(cornerLift) * 0.65 + 10);
+      let extraTopDvMin = 0;
+      let extraBotDvMax = 0;
+      let extraCavHash = 0;
+      if (hasEdge && hasExtraEdgeAnchors && activeEdgeVisemes) {
+        for (let k = 0; k < activeEdgeVisemeCount; k++) {
+          const slot = activeEdgeVisemes[k];
+          const extras = slot.edgeAnchors?.extraPoints;
+          if (!extras || slot.weight <= 0.0005) continue;
+          for (let j = 0; j < extras.length; j++) {
+            const ex = extras[j];
+            const wDv = ex.dv * mouthWidth * slot.weight;
+            if (ex.rim === 'upper') {
+              if (wDv < extraTopDvMin) extraTopDvMin = wDv;
+            } else {
+              if (wDv > extraBotDvMax) extraBotDvMax = wDv;
+            }
+            extraCavHash = (extraCavHash * 31 + Math.round((ex.t * 100 + ex.du * 120 + ex.dv * 180) * slot.weight)) | 0;
+          }
+        }
+      }
+
+      const cavMinTopDv = hasEdge ? Math.min(0, eaMlV, eaUlLV, eaUlV, eaUlRV, eaMrV, extraTopDvMin) : 0;
+      const cavMaxBotDv = hasEdge ? Math.max(0, eaMlV, eaLlLV, eaLlV, eaLlRV, eaMrV, extraBotDvMax) : 0;
+      const cavEffHalfW = hasEdge
+        ? Math.max(effectiveHalfW, effectiveHalfW - eaMlU, effectiveHalfW + eaMrU)
+        : effectiveHalfW;
+      const cavEffSpan = cavEffHalfW * 2;
+      const cavTop = ulLocalV - upLiftCenter - Math.max(6, Math.max(0, cornerLift) * 0.88) + cavMinTopDv - 2;
+      const cavBot = llLocalV + jawDropCenter + Math.max(12, Math.abs(cornerLift) * 0.65 + 10) + cavMaxBotDv + 2;
       const cavH = Math.max(6, cavBot - cavTop);
 
       // Skip oral cavity rendering and synchronous GPU->CPU getImageData readback completely when mouth is closed
-      const needsOralCavity = bilabialSeal < 0.72 && (jawDropCenter > 0.48 || upLiftCenter > 0.95);
+      const eaOpenExtra = hasEdge ? Math.max(0, eaLlV - eaUlV, eaLlLV - eaUlLV, eaLlRV - eaUlRV, extraBotDvMax - extraTopDvMin) : 0;
+      const effSealForCavity = Math.max(0, bilabialSeal - Math.max(0, eaOpenExtra - 1.2) * 0.14);
+      const needsOralCavity = effSealForCavity < 0.72 && (jawDropCenter > 0.48 || upLiftCenter > 0.95 || eaOpenExtra > 1.2);
       let cavSubX = 0;
       let cavSubY = 0;
       let cavSubW = 2;
@@ -300,8 +485,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       let cavData: Uint8ClampedArray | null = null;
 
       const teethSpreadScale = Math.max(
-        0.75,
-        Math.min(1.42, 1 + posSpreadVal * 0.32 * expressiveCfg.bigLaugh.widthBoost)
+        0.65,
+        Math.min(1.52, (1 + posSpreadVal * 0.32 * expressiveCfg.bigLaugh.widthBoost) * (1 + (tunedWidthScale - 1) * 0.35))
       );
       const puckerTeethHide = Math.max(
         0,
@@ -331,8 +516,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         const cavCenterV = 0.5 * (cavTop + cavBot);
         const cavRotCx = cavAnchorShiftU * cosT - cavCenterV * sinT;
         const cavRotCy = cavAnchorShiftU * sinT + cavCenterV * cosT;
-        const cavHalfExtX = (effectiveHalfW + 14 + cavHalfShearMargin) * absCosT + (cavH * 0.5 + 4) * absSinT + 3;
-        const cavHalfExtY = (effectiveHalfW + 14 + cavHalfShearMargin) * absSinT + (cavH * 0.5 + 4) * absCosT + 3;
+        const cavHalfExtX = (cavEffHalfW + 14 + cavHalfShearMargin) * absCosT + (cavH * 0.5 + 4) * absSinT + 3;
+        const cavHalfExtY = (cavEffHalfW + 14 + cavHalfShearMargin) * absSinT + (cavH * 0.5 + 4) * absCosT + 3;
         cavSubX = Math.max(0, Math.floor(localOriginX + cavRotCx - cavHalfExtX));
         cavSubY = Math.max(0, Math.floor(localOriginY + cavRotCy - cavHalfExtY));
         const cavSubR = Math.min(roiW, Math.ceil(localOriginX + cavRotCx + cavHalfExtX));
@@ -363,6 +548,13 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         const qCavLaughReveal = Math.round(laughTeethReveal * 30);
         const qCavYaw = Math.abs(perspTeethYaw) < 1 ? 0 : Math.round(perspTeethYaw * 0.5);
         const qCavPitch = Math.abs(perspTeethPitch) < 1 ? 0 : Math.round(perspTeethPitch * 0.5);
+        const qCavEdgeHash = hasEdge
+          ? (Math.round(eaUlV * 4) * 73856093) ^
+            (Math.round(eaLlV * 4) * 19349663) ^
+            (Math.round(eaMlU * 4) * 83492791) ^
+            (Math.round(eaMrU * 4) * 297121507) ^
+            extraCavHash
+          : 0;
 
         const cavCacheHit =
           R.cachedCavValid &&
@@ -393,7 +585,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           R.cachedCavPuckerHide === qCavPuckerHide &&
           R.cachedCavLaughReveal === qCavLaughReveal &&
           R.cachedCavYaw === qCavYaw &&
-          R.cachedCavPitch === qCavPitch;
+          R.cachedCavPitch === qCavPitch &&
+          R.cachedCavEdgeHash === qCavEdgeHash;
 
         if (cavCacheHit) {
           cavData = R.cachedCavPixels;
@@ -408,8 +601,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           const cavMidRgb = cavPal.cavityMid;
           const cavBotRgb = cavPal.cavityBot;
           const cavStyle = cavPal.cavityStyle;
-          const cavLeft = -effectiveHalfW - 14 - cavHalfShearMargin;
-          const cavSpanW = currentSpan + 28 + cavHalfShearMargin * 2;
+          const cavLeft = -cavEffHalfW - 14 - cavHalfShearMargin;
+          const cavSpanW = cavEffSpan + 28 + cavHalfShearMargin * 2;
 
           if (cavStyle === 'anime-cel') {
             cavCtx.fillStyle = `rgb(${cavMidRgb[0]}, ${cavMidRgb[1]}, ${cavMidRgb[2]})`;
@@ -500,16 +693,20 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           const labioC = labioTuck > 0.05 ? 1 : 0;
           const labioTopC = labioTuck * mouthWidth * 0.026 * labioC;
           const labioBotC = labioTuck * mouthWidth * 0.062 * labioC;
-          const topEdgeCenter =
+          const topEdgeCenterRaw =
             innerMidRestC -
             (innerMidRestC - ulInnerRestC) * restRimBlend -
             upLiftCenter -
-            labioTopC;
-          const botEdgeCenter =
+            labioTopC +
+            eaUlV;
+          const botEdgeCenterRaw =
             innerMidRestC +
             (llInnerRestC - innerMidRestC) * restRimBlend +
             jawDropCenter -
-            labioBotC;
+            labioBotC +
+            eaLlV;
+          const topEdgeCenter = Math.min(topEdgeCenterRaw, 0.5 * (topEdgeCenterRaw + botEdgeCenterRaw));
+          const botEdgeCenter = Math.max(botEdgeCenterRaw, 0.5 * (topEdgeCenterRaw + botEdgeCenterRaw));
 
           const upperTeethAnchorY =
             topEdgeCenter -
@@ -666,6 +863,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           R.cachedCavLaughReveal = qCavLaughReveal;
           R.cachedCavYaw = qCavYaw;
           R.cachedCavPitch = qCavPitch;
+          R.cachedCavEdgeHash = qCavEdgeHash;
         }
       }
 
@@ -1136,10 +1334,10 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         perspEnabled && Math.abs(perspPitchDeg) > 0.5
           ? -Math.sin((perspPitchDeg * Math.PI) / 180) * mouthWidth * 0.045 * Math.max(0.25, effectiveOpenness)
           : 0;
-      const widthModL = farSideSign < 0 ? 1 + (widthMod - 1) * farStretchGain : widthMod;
-      const widthModR = farSideSign > 0 ? 1 + (widthMod - 1) * farStretchGain : widthMod;
       const baseSpanL = perspEnabled ? Math.max(4, perspPivotU - uLeft) : halfW;
       const baseSpanR = perspEnabled ? Math.max(4, cg.uRight - perspPivotU) : halfW;
+      const widthModLBase = farSideSign < 0 ? 1 + (widthMod - 1) * farStretchGain : widthMod;
+      const widthModRBase = farSideSign > 0 ? 1 + (widthMod - 1) * farStretchGain : widthMod;
       const obliquePoutGain = perspEnabled
         ? Math.min(1, absSinYawFrame * 0.42 + sideProfileMix * 0.58)
         : 0;
@@ -1151,8 +1349,10 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         obliquePoutGain > 0.01 && posSpreadVal > 0.18
           ? posSpreadVal * mouthWidth * 0.048 * obliquePoutGain
           : 0;
-      const effSpanL = Math.max(4, baseSpanL * widthModL + (farSideSign < 0 ? sideOPoutPx : 0));
-      const effSpanR = Math.max(4, baseSpanR * widthModR + (farSideSign > 0 ? sideOPoutPx : 0));
+      const effSpanL = Math.max(6, baseSpanL * widthModLBase + (farSideSign < 0 ? sideOPoutPx : 0) - eaMlU);
+      const effSpanR = Math.max(6, baseSpanR * widthModRBase + (farSideSign > 0 ? sideOPoutPx : 0) + eaMrU);
+      const widthModL = hasEdge ? effSpanL / Math.max(4, baseSpanL) : widthModLBase;
+      const widthModR = hasEdge ? effSpanR / Math.max(4, baseSpanR) : widthModRBase;
       const invEffSpanL = 1 / effSpanL;
       const invEffSpanR = 1 / effSpanR;
       const piv01 = perspEnabled ? baseSpanL * invLocalSpan : 0.5;
@@ -1162,10 +1362,107 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           ? 0.024 * Math.sin(timeSec * 0.85)
           : 0;
       const cornerLiftL =
-        cornerLift * (farSideSign < 0 ? farCornerGain : 1) * (1 + liveAsymWave) + pitchCornerBias;
+        cornerLift * (farSideSign < 0 ? farCornerGain : 1) * (1 + liveAsymWave) + pitchCornerBias - eaMlV * 0.35;
       const cornerLiftR =
-        cornerLift * (farSideSign > 0 ? farCornerGain : 1) * (1 - liveAsymWave) + pitchCornerBias;
+        cornerLift * (farSideSign > 0 ? farCornerGain : 1) * (1 - liveAsymWave) + pitchCornerBias - eaMrV * 0.35;
       const jawApertureShearU = jawShearSlope !== 0 ? jawShearSlope * jawDropCenter * 0.55 : 0;
+
+      // Bake per-viseme 8-point mouth-edge deformation LUTs when custom edge anchors are active (257 samples, zero GC)
+      let edgeTopX1 = piv01 * 0.5;
+      let edgeTopX2 = piv01;
+      let edgeTopX3 = piv01 + omPiv01 * 0.5;
+      let edgeBotX1 = piv01 * 0.5;
+      let edgeBotX2 = piv01;
+      let edgeBotX3 = piv01 + omPiv01 * 0.5;
+      const cornerOutFadeSpan = Math.max(6, mouthWidth * 0.22);
+      const invCornerOutFadeSpan = 1 / cornerOutFadeSpan;
+      if (hasEdge) {
+        const nom1 = piv01 * 0.5;
+        const nom2 = piv01;
+        const nom3 = piv01 + omPiv01 * 0.5;
+        const shiftToU01 = (uPx: number) =>
+          uPx >= 0 ? uPx * invEffSpanR * omPiv01 : uPx * invEffSpanL * piv01;
+        edgeTopX2 = clampEdge01(nom2 + shiftToU01(eaUlU), 0.14, 0.86);
+        edgeTopX1 = clampEdge01(nom1 + shiftToU01(eaUlLU), 0.05, edgeTopX2 - 0.05);
+        edgeTopX3 = clampEdge01(nom3 + shiftToU01(eaUlRU), edgeTopX2 + 0.05, 0.95);
+        edgeBotX2 = clampEdge01(nom2 + shiftToU01(eaLlU), 0.14, 0.86);
+        edgeBotX1 = clampEdge01(nom1 + shiftToU01(eaLlLU), 0.05, edgeBotX2 - 0.05);
+        edgeBotX3 = clampEdge01(nom3 + shiftToU01(eaLlRU), edgeBotX2 + 0.05, 0.95);
+
+        if (hasExtraEdgeAnchors && activeEdgeVisemes && activeEdgeVisemeCount > 0) {
+          for (let i = 0; i <= LIP_LUT_N; i++) {
+            const uq = i / LIP_LUT_N;
+            lutEdgeTopU01[i] = uq;
+            lutEdgeTopDv[i] = 0;
+            lutEdgeBotU01[i] = uq;
+            lutEdgeBotDv[i] = 0;
+          }
+          for (let k = 0; k < activeEdgeVisemeCount; k++) {
+            const slot = activeEdgeVisemes[k];
+            if (!slot.edgeAnchors || slot.weight <= 0.0005) continue;
+            bakeSingleRimEdgeLuts(
+              slot.edgeAnchors,
+              'upper',
+              slot.weight,
+              mouthWidth,
+              piv01,
+              omPiv01,
+              invEffSpanL,
+              invEffSpanR,
+              lutEdgeTopU01,
+              lutEdgeTopDv
+            );
+            bakeSingleRimEdgeLuts(
+              slot.edgeAnchors,
+              'lower',
+              slot.weight,
+              mouthWidth,
+              piv01,
+              omPiv01,
+              invEffSpanL,
+              invEffSpanR,
+              lutEdgeBotU01,
+              lutEdgeBotDv
+            );
+          }
+          for (let i = 0; i <= LIP_LUT_N; i++) {
+            lutEdgeTopU01[i] = clampEdge01(lutEdgeTopU01[i], 0, 1);
+            lutEdgeBotU01[i] = clampEdge01(lutEdgeBotU01[i], 0, 1);
+          }
+        } else {
+          _edgePtsTopU[0].u = 0; _edgePtsTopU[0].v = 0;
+          _edgePtsTopU[1].u = edgeTopX1; _edgePtsTopU[1].v = nom1;
+          _edgePtsTopU[2].u = edgeTopX2; _edgePtsTopU[2].v = nom2;
+          _edgePtsTopU[3].u = edgeTopX3; _edgePtsTopU[3].v = nom3;
+          _edgePtsTopU[4].u = 1; _edgePtsTopU[4].v = 1;
+
+          _edgePtsTopV[0].u = 0; _edgePtsTopV[0].v = eaMlV;
+          _edgePtsTopV[1].u = edgeTopX1; _edgePtsTopV[1].v = eaUlLV;
+          _edgePtsTopV[2].u = edgeTopX2; _edgePtsTopV[2].v = eaUlV;
+          _edgePtsTopV[3].u = edgeTopX3; _edgePtsTopV[3].v = eaUlRV;
+          _edgePtsTopV[4].u = 1; _edgePtsTopV[4].v = eaMrV;
+
+          _edgePtsBotU[0].u = 0; _edgePtsBotU[0].v = 0;
+          _edgePtsBotU[1].u = edgeBotX1; _edgePtsBotU[1].v = nom1;
+          _edgePtsBotU[2].u = edgeBotX2; _edgePtsBotU[2].v = nom2;
+          _edgePtsBotU[3].u = edgeBotX3; _edgePtsBotU[3].v = nom3;
+          _edgePtsBotU[4].u = 1; _edgePtsBotU[4].v = 1;
+
+          _edgePtsBotV[0].u = 0; _edgePtsBotV[0].v = eaMlV;
+          _edgePtsBotV[1].u = edgeBotX1; _edgePtsBotV[1].v = eaLlLV;
+          _edgePtsBotV[2].u = edgeBotX2; _edgePtsBotV[2].v = eaLlV;
+          _edgePtsBotV[3].u = edgeBotX3; _edgePtsBotV[3].v = eaLlRV;
+          _edgePtsBotV[4].u = 1; _edgePtsBotV[4].v = eaMrV;
+
+          for (let i = 0; i <= LIP_LUT_N; i++) {
+            const uq = i / LIP_LUT_N;
+            lutEdgeTopU01[i] = clampEdge01(evalPchipN(_edgePtsTopU, uq), 0, 1);
+            lutEdgeTopDv[i] = evalPchipN(_edgePtsTopV, uq);
+            lutEdgeBotU01[i] = clampEdge01(evalPchipN(_edgePtsBotU, uq), 0, 1);
+            lutEdgeBotDv[i] = evalPchipN(_edgePtsBotV, uq);
+          }
+        }
+      }
 
       const uRight = cg.uRight;
       const frontSilhouetteU = farSideSign > 0 ? uRight + sideOPoutPx : uLeft - sideOPoutPx;
@@ -1317,7 +1614,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           let restThickBotOut = 0;
           if (hx < 1) {
             const outU01 = isRightSide ? piv01 + hx * omPiv01 : piv01 - hx * piv01;
-            upperArch = sampleLipLut(lutUpperArch, outU01);
+            const archTopU01 = hasEdge ? sampleLipLut(lutEdgeTopU01, outU01) : outU01;
+            upperArch = sampleLipLut(lutUpperArch, archTopU01);
             restTopOut = sampleLipLut(lutRestInnerTop, outU01);
             restThickTopOut = sampleLipLut(lutRestThickTop, outU01);
             restOuterTopOut = restTopOut - restThickTopOut;
@@ -1329,7 +1627,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
               const lowHx = lowDist * (lowRight ? invEffSpanR : invEffSpanL);
               if (lowHx < 1) {
                 const lowU01 = lowRight ? piv01 + lowHx * omPiv01 : piv01 - lowHx * piv01;
-                lowerArch = sampleLipLut(lutLowerArch, lowU01);
+                const archBotU01 = hasEdge ? sampleLipLut(lutEdgeBotU01, lowU01) : lowU01;
+                lowerArch = sampleLipLut(lutLowerArch, archBotU01);
                 restBotOut = sampleLipLut(lutRestInnerBot, lowU01);
                 restThickBotOut = sampleLipLut(lutRestThickBot, lowU01);
                 restOuterBotOut = restBotOut + restThickBotOut;
@@ -1338,7 +1637,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
                 restOuterBotOut = restBotOut;
               }
             } else {
-              lowerArch = sampleLipLut(lutLowerArch, outU01);
+              const archBotU01 = hasEdge ? sampleLipLut(lutEdgeBotU01, outU01) : outU01;
+              lowerArch = sampleLipLut(lutLowerArch, archBotU01);
               restBotOut = sampleLipLut(lutRestInnerBot, outU01);
               restThickBotOut = sampleLipLut(lutRestThickBot, outU01);
               restOuterBotOut = restBotOut + restThickBotOut;
@@ -1385,18 +1685,57 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           const labioTuckBotOffset = labioTuck * mouthWidth * 0.062 * labioTuckCenterW;
           const labioTuckTopOffset = labioTuck * mouthWidth * 0.026 * labioTuckCenterW;
 
-          const topEdge =
+          let edgeTopDv = 0;
+          let edgeBotDv = 0;
+          if (hasEdge) {
+            if (hx < 1) {
+              const outU01Edge = isRightSide ? piv01 + hx * omPiv01 : piv01 - hx * piv01;
+              edgeTopDv = sampleLipLut(lutEdgeTopDv, outU01Edge);
+              if (jawApertureShearU !== 0) {
+                const shearCornerFade = hx > 0.68 ? 1 - smoothstep(0.68, 1.0, hx) : 1;
+                const uLowFromPiv = u - jawApertureShearU * shearCornerFade - perspPivotU;
+                const lowRight = uLowFromPiv >= 0;
+                const lowDist = lowRight ? uLowFromPiv : -uLowFromPiv;
+                const lowHx = lowDist * (lowRight ? invEffSpanR : invEffSpanL);
+                if (lowHx < 1) {
+                  const lowU01 = lowRight ? piv01 + lowHx * omPiv01 : piv01 - lowHx * piv01;
+                  edgeBotDv = sampleLipLut(lutEdgeBotDv, lowU01);
+                } else {
+                  edgeBotDv = lowRight ? eaMrV : eaMlV;
+                }
+              } else {
+                edgeBotDv = sampleLipLut(lutEdgeBotDv, outU01Edge);
+              }
+            } else {
+              const dOut = sideDist - (isRightSide ? effSpanR : effSpanL);
+              if (dOut < cornerOutFadeSpan) {
+                const wOut = sampleBellLut(LUT_COS_BELL, dOut * invCornerOutFadeSpan);
+                const cDv = (isRightSide ? eaMrV : eaMlV) * wOut;
+                edgeTopDv = cDv;
+                edgeBotDv = cDv;
+              }
+            }
+          }
+
+          let topEdge =
             restMidOut -
             (restMidOut - restTopOut) * restRimBlend -
             upLiftCenter * upperArch -
             labioTuckTopOffset -
-            smileLiftUpper;
-          const botEdge =
+            smileLiftUpper +
+            edgeTopDv;
+          let botEdge =
             restMidOut +
             (restBotOut - restMidOut) * restRimBlend +
             jawDropCenter * lowerArch -
             labioTuckBotOffset -
-            smileLiftLower;
+            smileLiftLower +
+            edgeBotDv;
+          if (hasEdge && botEdge < topEdge && lipArch > 0.02) {
+            const midFlip = 0.5 * (topEdge + botEdge);
+            topEdge = midFlip;
+            botEdge = midFlip;
+          }
           const defThickTop = restThickTopOut * thickScaleTop;
           const defThickBot = restThickBotOut * thickScaleBot;
           const outerTopEdge = topEdge - defThickTop;
@@ -1989,6 +2328,199 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         dirtyW,
         dirtyH
       );
+
+      // Export exact transformed live lip-edge curves & 8 draggable anchors (zero heap allocations)
+      const cnv = ctx.canvas;
+      if (cnv && cnv.width > 0 && cnv.height > 0) {
+        const m = ctx.getTransform();
+        const invCw = 1000 / cnv.width;
+        const invCh = 1000 / cnv.height;
+        const live = _liveMouthEdgeContour;
+        live.active = true;
+        live.targetCanvas = cnv;
+        live.mouthWidthSrcPx = mouthWidth;
+        live.piv01 = piv01;
+        live.effSpanL = effSpanL;
+        live.effSpanR = effSpanR;
+        live.cosT = cosT;
+        live.sinT = sinT;
+        live.matA = m.a;
+        live.matB = m.b;
+        live.matC = m.c;
+        live.matD = m.d;
+        live.canvasWidth = cnv.width;
+        live.canvasHeight = cnv.height;
+
+        const evalTopUV = (u01: number): [number, number] => {
+          const isR = u01 >= piv01;
+          const hxv = isR
+            ? (u01 - piv01) / Math.max(1e-5, omPiv01)
+            : (piv01 - u01) / Math.max(1e-5, piv01);
+          const u = perspPivotU + (isR ? hxv * effSpanR : -hxv * effSpanL);
+          const sDist = isR ? hxv * effSpanR : hxv * effSpanL;
+          const aU01 = hasEdge ? sampleLipLut(lutEdgeTopU01, u01) : u01;
+          const uA = hxv < 1 ? sampleLipLut(lutUpperArch, aU01) : 0;
+          const bU01 = hasEdge ? sampleLipLut(lutEdgeBotU01, u01) : u01;
+          const lA = hxv < 1 ? sampleLipLut(lutLowerArch, bU01) : 0;
+          const rT = hxv < 1 ? sampleLipLut(lutRestInnerTop, u01) : (u < 0 ? restTopEdgeL : restTopEdgeR);
+          const rB = hxv < 1 ? sampleLipLut(lutRestInnerBot, u01) : (u < 0 ? restBotEdgeL : restBotEdgeR);
+          const rM = 0.5 * (rT + rB);
+          const jxV = (u < 0 ? -u : u) * invJawHalfW;
+          let jA = jxV >= 1 ? 0 : sampleLipLut(LUT_JAW_ARCH, jxV);
+          let fClamp = 1;
+          if (sideProfileMix > 0.002 && farSideSign !== 0) {
+            const fOut = (u - frontSilhouetteU) * farSideSign;
+            if (fOut > 0) {
+              const fT = fOut * invFrontAirFadeSpan;
+              fClamp = fT >= 1 ? 0 : 1 - fT * fT * (3 - 2 * fT) * sideProfileMix;
+              jA *= fClamp;
+            }
+          }
+          const cPinW = Math.max(
+            jA,
+            sampleBellLut(LUT_COS_BELL, Math.min(1, sDist / Math.max(8, effectiveHalfW * 1.25))) * fClamp
+          );
+          const cLift = isR ? cornerLiftR : cornerLiftL;
+          const la = uA > lA ? uA : lA;
+          const smU = cLift > 0 ? cLift * (1 - uA) * cPinW : cLift * (1 - la) * cPinW;
+          const lbW = labioTuck > 0.05 && hxv < 0.82 ? sampleBellLut(LUT_COS_BELL, hxv / 0.82) * 2 - 1 : 0;
+          const eDv = hasEdge ? sampleLipLut(lutEdgeTopDv, u01) : 0;
+          let topV = rM - (rM - rT) * restRimBlend - upLiftCenter * uA - labioTuck * mouthWidth * 0.026 * lbW - smU + eDv;
+          if (hasEdge && la > 0.02) {
+            const smL = cLift > 0 ? cLift * (1 - lA) * cPinW : cLift * (1 - la) * cPinW;
+            const eBDv = sampleLipLut(lutEdgeBotDv, u01);
+            const botV = rM + (rB - rM) * restRimBlend + jawDropCenter * lA - labioTuck * mouthWidth * 0.062 * lbW - smL + eBDv;
+            if (botV < topV) topV = 0.5 * (topV + botV);
+          }
+          return [u, topV];
+        };
+
+        const evalBotUV = (u01: number): [number, number] => {
+          const isR = u01 >= piv01;
+          const hxv = isR
+            ? (u01 - piv01) / Math.max(1e-5, omPiv01)
+            : (piv01 - u01) / Math.max(1e-5, piv01);
+          const shearFade = hxv > 0.68 ? 1 - smoothstep(0.68, 1.0, hxv) : 1;
+          const u = perspPivotU + (isR ? hxv * effSpanR : -hxv * effSpanL) + jawApertureShearU * shearFade;
+          const sDist = isR ? hxv * effSpanR : hxv * effSpanL;
+          const aU01 = hasEdge ? sampleLipLut(lutEdgeTopU01, u01) : u01;
+          const uA = hxv < 1 ? sampleLipLut(lutUpperArch, aU01) : 0;
+          const bU01 = hasEdge ? sampleLipLut(lutEdgeBotU01, u01) : u01;
+          const lA = hxv < 1 ? sampleLipLut(lutLowerArch, bU01) : 0;
+          const rT = hxv < 1 ? sampleLipLut(lutRestInnerTop, u01) : (u < 0 ? restTopEdgeL : restTopEdgeR);
+          const rB = hxv < 1 ? sampleLipLut(lutRestInnerBot, u01) : (u < 0 ? restBotEdgeL : restBotEdgeR);
+          const rM = 0.5 * (rT + rB);
+          const jxV = (u < 0 ? -u : u) * invJawHalfW;
+          let jA = jxV >= 1 ? 0 : sampleLipLut(LUT_JAW_ARCH, jxV);
+          let fClamp = 1;
+          if (sideProfileMix > 0.002 && farSideSign !== 0) {
+            const fOut = (u - frontSilhouetteU) * farSideSign;
+            if (fOut > 0) {
+              const fT = fOut * invFrontAirFadeSpan;
+              fClamp = fT >= 1 ? 0 : 1 - fT * fT * (3 - 2 * fT) * sideProfileMix;
+              jA *= fClamp;
+            }
+          }
+          const cPinW = Math.max(
+            jA,
+            sampleBellLut(LUT_COS_BELL, Math.min(1, sDist / Math.max(8, effectiveHalfW * 1.25))) * fClamp
+          );
+          const cLift = isR ? cornerLiftR : cornerLiftL;
+          const la = uA > lA ? uA : lA;
+          const smL = cLift > 0 ? cLift * (1 - lA) * cPinW : cLift * (1 - la) * cPinW;
+          const lbW = labioTuck > 0.05 && hxv < 0.82 ? sampleBellLut(LUT_COS_BELL, hxv / 0.82) * 2 - 1 : 0;
+          const eBDv = hasEdge ? sampleLipLut(lutEdgeBotDv, u01) : 0;
+          let botV = rM + (rB - rM) * restRimBlend + jawDropCenter * lA - labioTuck * mouthWidth * 0.062 * lbW - smL + eBDv;
+          if (hasEdge && la > 0.02) {
+            const smU = cLift > 0 ? cLift * (1 - uA) * cPinW : cLift * (1 - la) * cPinW;
+            const eDv = sampleLipLut(lutEdgeTopDv, u01);
+            const topV = rM - (rM - rT) * restRimBlend - upLiftCenter * uA - labioTuck * mouthWidth * 0.026 * lbW - smU + eDv;
+            if (botV < topV) botV = 0.5 * (topV + botV);
+          }
+          return [u, botV];
+        };
+
+        for (let k = 0; k < MOUTH_EDGE_CURVE_SAMPLES; k++) {
+          const t01 = k / (MOUTH_EDGE_CURVE_SAMPLES - 1);
+          const [tu, tv] = evalTopUV(t01);
+          recordCanvasNormPt(tu, tv, m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.upperCurveNormX, live.upperCurveNormY, k);
+          const [bu, bv] = evalBotUV(t01);
+          recordCanvasNormPt(bu, bv, m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.lowerCurveNormX, live.lowerCurveNormY, k);
+        }
+
+        // 8 canonical handles: 0:ml, 1:ulL, 2:ul, 3:ulR, 4:mr, 5:llR, 6:ll, 7:llL
+        const [mlTu, mlTv] = evalTopUV(0);
+        const [mlBu, mlBv] = evalBotUV(0);
+        recordCanvasNormPt(0.5 * (mlTu + mlBu), 0.5 * (mlTv + mlBv), m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 0);
+
+        const [ulLu, ulLv] = evalTopUV(edgeTopX1);
+        recordCanvasNormPt(ulLu, ulLv, m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 1);
+
+        const [ulCu, ulCv] = evalTopUV(edgeTopX2);
+        recordCanvasNormPt(ulCu, ulCv, m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 2);
+
+        const [ulRu, ulRv] = evalTopUV(edgeTopX3);
+        recordCanvasNormPt(ulRu, ulRv, m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 3);
+
+        const [mrTu, mrTv] = evalTopUV(1);
+        const [mrBu, mrBv] = evalBotUV(1);
+        recordCanvasNormPt(0.5 * (mrTu + mrBu), 0.5 * (mrTv + mrBv), m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 4);
+
+        const [llRu, llRv] = evalBotUV(edgeBotX3);
+        recordCanvasNormPt(llRu, llRv, m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 5);
+
+        const [llCu, llCv] = evalBotUV(edgeBotX2);
+        recordCanvasNormPt(llCu, llCv, m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 6);
+
+        const [llLu, llLv] = evalBotUV(edgeBotX1);
+        recordCanvasNormPt(llLu, llLv, m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 7);
+      }
+    }
+  }
+
+  if (!shouldDeform) {
+    const cnv = ctx.canvas;
+    if (cnv && cnv.width > 0 && cnv.height > 0) {
+      const m = ctx.getTransform();
+      const invCw = 1000 / cnv.width;
+      const invCh = 1000 / cnv.height;
+      const live = _liveMouthEdgeContour;
+      live.active = true;
+      live.targetCanvas = cnv;
+      live.mouthWidthSrcPx = mouthWidth;
+      live.piv01 = 0.5;
+      live.effSpanL = halfW;
+      live.effSpanR = halfW;
+      live.cosT = cosT;
+      live.sinT = sinT;
+      live.matA = m.a;
+      live.matB = m.b;
+      live.matC = m.c;
+      live.matD = m.d;
+      live.canvasWidth = cnv.width;
+      live.canvasHeight = cnv.height;
+
+      const uLeft = cg.uLeft;
+      const localSpan = cg.localSpan;
+      for (let k = 0; k < MOUTH_EDGE_CURVE_SAMPLES; k++) {
+        const u01 = k / (MOUTH_EDGE_CURVE_SAMPLES - 1);
+        const u = uLeft + u01 * localSpan;
+        const tv = sampleLipLut(lutRestInnerTop, u01);
+        const bv = sampleLipLut(lutRestInnerBot, u01);
+        recordCanvasNormPt(u, tv, m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.upperCurveNormX, live.upperCurveNormY, k);
+        recordCanvasNormPt(u, bv, m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.lowerCurveNormX, live.lowerCurveNormY, k);
+      }
+      const restCols = [0, 0.25, 0.5, 0.75, 1];
+      recordCanvasNormPt(uLeft, 0.5 * (lutRestInnerTop[0] + lutRestInnerBot[0]), m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 0);
+      for (let idxA = 1; idxA <= 3; idxA++) {
+        const u01 = restCols[idxA];
+        const u = uLeft + u01 * localSpan;
+        recordCanvasNormPt(u, sampleLipLut(lutRestInnerTop, u01), m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, idxA);
+      }
+      recordCanvasNormPt(cg.uRight, 0.5 * (lutRestInnerTop[LIP_LUT_N] + lutRestInnerBot[LIP_LUT_N]), m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 4);
+      recordCanvasNormPt(uLeft + 0.75 * localSpan, sampleLipLut(lutRestInnerBot, 0.75), m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 5);
+      recordCanvasNormPt(uLeft + 0.5 * localSpan, sampleLipLut(lutRestInnerBot, 0.5), m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 6);
+      recordCanvasNormPt(uLeft + 0.25 * localSpan, sampleLipLut(lutRestInnerBot, 0.25), m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 7);
     }
   }
 

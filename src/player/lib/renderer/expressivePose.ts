@@ -4,7 +4,66 @@
 
 import { smoothstep } from './math';
 import { stepMouthTemporalPredictor } from './mouth';
-import type { AvatarExpression, MouthExpressiveConfig, TongueShapeConfig } from '../../../core/types';
+import type { AvatarExpression, MouthExpressiveConfig, TongueShapeConfig, VisemeEdgeAnchors, VisemeTuningEntry } from '../../../core/types';
+
+export interface WeightedEdgeViseme {
+  weight: number;
+  edgeAnchors: VisemeEdgeAnchors | null;
+}
+
+const _visemeEdgeOffsets = new Float32Array(16);
+const _activeEdgeVisemes: WeightedEdgeViseme[] = Array.from({ length: 11 }, () => ({
+  weight: 0,
+  edgeAnchors: null,
+}));
+let _activeEdgeVisemeCount = 0;
+let _hasExtraEdgeInFrame = false;
+
+function accumulateEdgeOffsets(w: number, entry: VisemeTuningEntry | undefined, scale: number): void {
+  if (w <= 0.0005 || !entry?.edgeAnchors) return;
+  const ea = entry.edgeAnchors;
+  const wg = w * scale;
+  if (wg > 0.0005 && _activeEdgeVisemeCount < _activeEdgeVisemes.length) {
+    const slot = _activeEdgeVisemes[_activeEdgeVisemeCount++];
+    slot.weight = wg;
+    slot.edgeAnchors = ea;
+    if (ea.extraPoints && ea.extraPoints.length > 0) {
+      _hasExtraEdgeInFrame = true;
+    }
+  }
+  if (ea.ml) {
+    _visemeEdgeOffsets[0] += ea.ml.du * wg;
+    _visemeEdgeOffsets[1] += ea.ml.dv * wg;
+  }
+  if (ea.ulL) {
+    _visemeEdgeOffsets[2] += ea.ulL.du * wg;
+    _visemeEdgeOffsets[3] += ea.ulL.dv * wg;
+  }
+  if (ea.ul) {
+    _visemeEdgeOffsets[4] += ea.ul.du * wg;
+    _visemeEdgeOffsets[5] += ea.ul.dv * wg;
+  }
+  if (ea.ulR) {
+    _visemeEdgeOffsets[6] += ea.ulR.du * wg;
+    _visemeEdgeOffsets[7] += ea.ulR.dv * wg;
+  }
+  if (ea.mr) {
+    _visemeEdgeOffsets[8] += ea.mr.du * wg;
+    _visemeEdgeOffsets[9] += ea.mr.dv * wg;
+  }
+  if (ea.llR) {
+    _visemeEdgeOffsets[10] += ea.llR.du * wg;
+    _visemeEdgeOffsets[11] += ea.llR.dv * wg;
+  }
+  if (ea.ll) {
+    _visemeEdgeOffsets[12] += ea.ll.du * wg;
+    _visemeEdgeOffsets[13] += ea.ll.dv * wg;
+  }
+  if (ea.llL) {
+    _visemeEdgeOffsets[14] += ea.llL.du * wg;
+    _visemeEdgeOffsets[15] += ea.llL.dv * wg;
+  }
+}
 
 export interface ExpressiveOralPoseContext {
   outCtx: CanvasRenderingContext2D;
@@ -39,6 +98,7 @@ export interface ExpressiveOralPoseResult {
   openness: number;
   spread: number;
   roundness: number;
+  widthScale: number;
   lipPress: number;
   labiodental: number;
   tongueLift: number;
@@ -46,6 +106,11 @@ export interface ExpressiveOralPoseResult {
   tongueBlade: number;
   tongueProtrusion: number;
   hfCrispness: number;
+  edgeOffsets: Float32Array;
+  hasEdgeAnchors: boolean;
+  activeEdgeVisemes: WeightedEdgeViseme[];
+  activeEdgeVisemeCount: number;
+  hasExtraEdgeAnchors: boolean;
 }
 
 /** Resolve the adjusted, temporally-predicted oral pose for one frame. */
@@ -55,17 +120,27 @@ export function resolveExpressiveOralPose(frame: ExpressiveOralPoseContext): Exp
   let adjRawOpen = rawOpenness;
   let adjRawSpread = rawSpread;
   let adjRawRound = rawRoundness;
+  let adjRawLipPress = rawLipPress;
   let adjRawTongueLift = rawTongueLift;
   let adjRawTongueCurl = rawTongueCurl;
   let adjRawTongueBlade = rawTongueBlade;
   let adjRawTongueProtrusion = rawTongueProtrusion;
+  let effWidthScale = 1.0;
+  _visemeEdgeOffsets.fill(0);
+  _activeEdgeVisemeCount = 0;
+  _hasExtraEdgeInFrame = false;
+  let hasEdgeOffsets = false;
   const hasManualOralPose =
     !isLive &&
     (rawOpenness > 0.005 ||
       Math.abs(rawSpread) > 0.005 ||
       rawRoundness > 0.005 ||
       rawLipPress > 0.005 ||
-      rawLabiodental > 0.005);
+      rawLabiodental > 0.005 ||
+      rawTongueLift > 0.10 ||
+      Math.abs(rawTongueCurl) > 0.05 ||
+      rawTongueBlade > 0.05 ||
+      rawTongueProtrusion > 0.05);
   const isNeutral = !expression || expression === 'neutral';
   if (!editingAnchors || isLive || hasManualOralPose) {
     if (isNeutral) {
@@ -150,155 +225,238 @@ export function resolveExpressiveOralPose(frame: ExpressiveOralPoseContext): Exp
 
     const vt = expressiveCfg.visemeTuning;
     if (vt) {
-      const vo = adjRawOpen < 0 ? 0 : adjRawOpen > 1 ? 1 : adjRawOpen;
-      const vs = adjRawSpread < -1 ? -1 : adjRawSpread > 1 ? 1 : adjRawSpread;
-      const vr = adjRawRound < 0 ? 0 : adjRawRound > 1 ? 1 : adjRawRound;
+      // Classify on raw acoustic/phoneme mouth pose so gentle neutral idle smile never steals spread vowels
+      const vo = rawOpenness < 0 ? 0 : rawOpenness > 1.25 ? 1.25 : rawOpenness;
+      const vs = rawSpread < -1.25 ? -1.25 : rawSpread > 1.25 ? 1.25 : rawSpread;
+      const vr = rawRoundness < 0 ? 0 : rawRoundness > 1.15 ? 1.15 : rawRoundness;
       const vp = rawLipPress < 0 ? 0 : rawLipPress > 1 ? 1 : rawLipPress;
       const vf = rawLabiodental < 0 ? 0 : rawLabiodental > 1 ? 1 : rawLabiodental;
-      const vtl = adjRawTongueLift < 0 ? 0 : adjRawTongueLift > 1 ? 1 : adjRawTongueLift;
-      const vtc = adjRawTongueCurl < 0 ? 0 : adjRawTongueCurl > 1 ? 1 : adjRawTongueCurl;
-      const vtp = adjRawTongueProtrusion < 0 ? 0 : adjRawTongueProtrusion > 1 ? 1 : adjRawTongueProtrusion;
+      const vtl = rawTongueLift < 0 ? 0 : rawTongueLift > 1 ? 1 : rawTongueLift;
+      const vtc = rawTongueCurl < 0 ? 0 : rawTongueCurl > 1 ? 1 : rawTongueCurl;
+      const vtb = rawTongueBlade < 0 ? 0 : rawTongueBlade > 1 ? 1 : rawTongueBlade;
+      const vtp = rawTongueProtrusion < 0 ? 0 : rawTongueProtrusion > 1 ? 1 : rawTongueProtrusion;
       const posS = vs > 0 ? vs : 0;
 
-      const wBpm = vp * (1 - vf * 0.7) * Math.max(0.25, 1 - vo * 2.0);
-      const wFv = vf * (1 - vp * 0.4);
-      const wTh = vtp * smoothstep(0.15, 0.55, vtp) * (1 - vp) * (1 - vf);
-      const wDtnl =
-        vtl * smoothstep(0.30, 0.72, vtl) * (1 - vtc * 0.82) * (1 - vtp * 0.7) * (1 - vr * 0.5) * (1 - vf);
-      const wZh = vtc * smoothstep(0.28, 0.72, vtc) * (1 - vtp * 0.7) * (1 - vf);
-      const hasSplitCons = Boolean(vt.dtnl || vt.zh);
-      const wLr =
-        Math.max(vtl * 0.55, vtc * 0.9) *
-        smoothstep(0.32, 0.72, Math.max(vtl, vtc)) *
-        (1 - vtp * 0.7) *
-        (1 - vr * 0.5) *
-        (1 - vf) *
-        (hasSplitCons ? 0.42 : 1.0);
-      const wOo = vr * smoothstep(0.40, 0.85, vr) * (1 - posS) * Math.max(0.2, 1 - Math.max(0, vo - 0.45) * 1.4);
-      const wOh = vr * smoothstep(0.20, 0.70, vo) * smoothstep(0.22, 0.65, vr) * (1 - posS);
-      const wEe = posS * smoothstep(0.20, 0.68, posS) * (1 - vr * 0.85) * (1 - vf * 0.6);
-      const wAa = vo * smoothstep(0.42, 0.85, vo) * (1 - vr * 0.8) * (1 - posS * 0.4);
-      const wEh = vo * smoothstep(0.08, 0.42, vo) * (1 - smoothstep(0.55, 0.85, vo)) * (1 - vr * 0.75) * (1 - posS * 0.45) * (1 - vf * 0.7) * (1 - vp * 0.7);
+      const eAa = vt.aa;
+      const eEh = vt.eh;
+      const eEe = vt.ee;
+      const eOh = vt.oh;
+      const eOo = vt.oo;
+      const eFv = vt.fv;
+      const eTh = vt.th;
+      const eDtnl = vt.dtnl;
+      const eZh = vt.zh;
+      const eLr = vt.lr;
+      const eBpm = vt.bpm;
 
-      const sumW = wBpm + wFv + wTh + wDtnl + wZh + wLr + wOo + wOh + wEe + wAa + wEh;
-      if (sumW > 0.02) {
+      // Orthogonalized viseme classification weights (0..1)
+      const wBpm = smoothstep(0.24, 0.68, vp) * (1 - vf * 0.7) * (1 - smoothstep(0.14, 0.36, vo));
+      const wFv = smoothstep(0.22, 0.60, vf) * (1 - vp * 0.6);
+      const wTh = smoothstep(0.18, 0.52, vtp) * (1 - vp) * (1 - vf);
+      const wDtnl =
+        smoothstep(0.35, 0.74, vtl) *
+        (1 - smoothstep(0.18, 0.45, vtc)) *
+        (1 - smoothstep(0.18, 0.45, vtp)) *
+        (1 - smoothstep(0.35, 0.75, vr)) *
+        (1 - vf) *
+        (1 - vp * 0.6);
+      const lrHint = eLr
+        ? Math.max(
+            smoothstep(0.24, 0.40, vtb) * smoothstep(0.45, 0.85, vtc),
+            smoothstep(0.03, 0.09, vtp) * smoothstep(0.45, 0.85, vtc),
+            !eZh ? smoothstep(0.28, 0.72, Math.max(vtc, vtl * 0.8)) : 0
+          )
+        : 0;
+      const wZh =
+        smoothstep(0.22, 0.52, vtc) *
+        (1 - smoothstep(0.25, 0.60, vtp)) *
+        (1 - vf) *
+        (1 - lrHint * 0.92);
+      const wLr = eLr
+        ? Math.max(
+            lrHint * (1 - smoothstep(0.22, 0.55, vtp)) * (1 - vf),
+            !eDtnl && !eZh ? smoothstep(0.35, 0.75, Math.max(vtc, vtl * 0.85)) * (1 - smoothstep(0.22, 0.55, vtp)) * (1 - vf) : 0
+          )
+        : 0;
+
+      const consMask = Math.max(0, 1 - Math.max(wBpm, wFv, wTh, wDtnl, wZh, wLr) * 1.1);
+      const wOo =
+        vr *
+        smoothstep(0.36, 0.80, vr) *
+        (1 - smoothstep(0.0, 0.35, posS)) *
+        (1 - smoothstep(0.34, 0.54, vo)) *
+        consMask;
+      const wOh =
+        vr *
+        smoothstep(0.34, 0.56, vo) *
+        smoothstep(0.28, 0.68, vr) *
+        (1 - smoothstep(0.0, 0.35, posS)) *
+        consMask;
+      const wEe =
+        posS *
+        smoothstep(0.56, 0.88, posS) *
+        (1 - smoothstep(0.22, 0.60, vr)) *
+        (1 - smoothstep(0.32, 0.58, vo)) *
+        (1 - vf * 0.7) *
+        consMask;
+      const wAa =
+        vo *
+        smoothstep(0.38, 0.68, vo) *
+        (1 - smoothstep(0.30, 0.65, vr)) *
+        (1 - smoothstep(0.28, 0.55, posS)) *
+        consMask;
+      const wEh =
+        smoothstep(0.14, 0.36, vo) *
+        (1 - smoothstep(0.46, 0.68, vo)) *
+        (1 - smoothstep(0.28, 0.62, vr)) *
+        (1 - smoothstep(0.56, 0.84, posS)) *
+        (1 - vf * 0.8) *
+        (1 - vp * 0.8) *
+        consMask;
+
+      // Normalize across active viseme matches; untuned buckets still participate smoothly ONLY when matched strongly,
+      // while avoiding weak overlap dilution of tuned neighbors.
+      const wEffAa = eAa ? wAa : wAa * 0.35;
+      const wEffEh = eEh ? wEh : wEh * 0.35;
+      const wEffEe = eEe ? wEe : wEe * 0.35;
+      const wEffOh = eOh ? wOh : wOh * 0.35;
+      const wEffOo = eOo ? wOo : wOo * 0.35;
+      const wEffFv = eFv ? wFv : wFv * 0.35;
+      const wEffTh = eTh ? wTh : wTh * 0.35;
+      const wEffDtnl = eDtnl ? wDtnl : wDtnl * 0.35;
+      const wEffZh = eZh ? wZh : wZh * 0.35;
+      const wEffLr = eLr ? wLr : 0;
+      const wEffBpm = eBpm ? wBpm : wBpm * 0.35;
+
+      const sumW =
+        wEffAa +
+        wEffEh +
+        wEffEe +
+        wEffOh +
+        wEffOo +
+        wEffFv +
+        wEffTh +
+        wEffDtnl +
+        wEffZh +
+        wEffLr +
+        wEffBpm;
+      if (sumW > 0.015) {
         const invW = 1 / sumW;
         const gate = sumW < 0.25 ? sumW * 4 : 1;
-        const eAa = vt.aa;
-        const eEh = vt.eh;
-        const eEe = vt.ee;
-        const eOh = vt.oh;
-        const eOo = vt.oo;
-        const eFv = vt.fv;
-        const eTh = vt.th;
-        const eDtnl = vt.dtnl;
-        const eZh = vt.zh;
-        const eLr = vt.lr;
-        const eBpm = vt.bpm;
 
         const avgOpenScale =
-          (wAa * (eAa ? eAa.opennessScale : 1) +
-            wEh * (eEh ? eEh.opennessScale : 1) +
-            wEe * (eEe ? eEe.opennessScale : 1) +
-            wOh * (eOh ? eOh.opennessScale : 1) +
-            wOo * (eOo ? eOo.opennessScale : 1) +
-            wFv * (eFv ? eFv.opennessScale : 1) +
-            wTh * (eTh ? eTh.opennessScale : 1) +
-            wDtnl * (eDtnl ? eDtnl.opennessScale : 1) +
-            wZh * (eZh ? eZh.opennessScale : 1) +
-            wLr * (eLr ? eLr.opennessScale : 1) +
-            wBpm * (eBpm ? eBpm.opennessScale : 1)) *
+          (wEffAa * (eAa ? eAa.opennessScale : 1) +
+            wEffEh * (eEh ? eEh.opennessScale : 1) +
+            wEffEe * (eEe ? eEe.opennessScale : 1) +
+            wEffOh * (eOh ? eOh.opennessScale : 1) +
+            wEffOo * (eOo ? eOo.opennessScale : 1) +
+            wEffFv * (eFv ? eFv.opennessScale : 1) +
+            wEffTh * (eTh ? eTh.opennessScale : 1) +
+            wEffDtnl * (eDtnl ? eDtnl.opennessScale : 1) +
+            wEffZh * (eZh ? eZh.opennessScale : 1) +
+            wEffLr * (eLr ? eLr.opennessScale : 1) +
+            wEffBpm * (eBpm ? eBpm.opennessScale : 1)) *
           invW;
 
         const avgWidthScale =
-          (wAa * (eAa ? eAa.widthScale : 1) +
-            wEh * (eEh ? eEh.widthScale : 1) +
-            wEe * (eEe ? eEe.widthScale : 1) +
-            wOh * (eOh ? eOh.widthScale : 1) +
-            wOo * (eOo ? eOo.widthScale : 1) +
-            wFv * (eFv ? eFv.widthScale : 1) +
-            wTh * (eTh ? eTh.widthScale : 1) +
-            wDtnl * (eDtnl ? eDtnl.widthScale : 1) +
-            wZh * (eZh ? eZh.widthScale : 1) +
-            wLr * (eLr ? eLr.widthScale : 1) +
-            wBpm * (eBpm ? eBpm.widthScale : 1)) *
+          (wEffAa * (eAa ? eAa.widthScale : 1) +
+            wEffEh * (eEh ? eEh.widthScale : 1) +
+            wEffEe * (eEe ? eEe.widthScale : 1) +
+            wEffOh * (eOh ? eOh.widthScale : 1) +
+            wEffOo * (eOo ? eOo.widthScale : 1) +
+            wEffFv * (eFv ? eFv.widthScale : 1) +
+            wEffTh * (eTh ? eTh.widthScale : 1) +
+            wEffDtnl * (eDtnl ? eDtnl.widthScale : 1) +
+            wEffZh * (eZh ? eZh.widthScale : 1) +
+            wEffLr * (eLr ? eLr.widthScale : 1) +
+            wEffBpm * (eBpm ? eBpm.widthScale : 1)) *
           invW;
 
         const avgRoundOff =
-          (wAa * (eAa ? eAa.roundnessOffset : 0) +
-            wEh * (eEh ? eEh.roundnessOffset : 0) +
-            wEe * (eEe ? eEe.roundnessOffset : 0) +
-            wOh * (eOh ? eOh.roundnessOffset : 0) +
-            wOo * (eOo ? eOo.roundnessOffset : 0) +
-            wFv * (eFv ? eFv.roundnessOffset : 0) +
-            wTh * (eTh ? eTh.roundnessOffset : 0) +
-            wDtnl * (eDtnl ? eDtnl.roundnessOffset : 0) +
-            wZh * (eZh ? eZh.roundnessOffset : 0) +
-            wLr * (eLr ? eLr.roundnessOffset : 0) +
-            wBpm * (eBpm ? eBpm.roundnessOffset : 0)) *
+          (wEffAa * (eAa ? eAa.roundnessOffset : 0) +
+            wEffEh * (eEh ? eEh.roundnessOffset : 0) +
+            wEffEe * (eEe ? eEe.roundnessOffset : 0) +
+            wEffOh * (eOh ? eOh.roundnessOffset : 0) +
+            wEffOo * (eOo ? eOo.roundnessOffset : 0) +
+            wEffFv * (eFv ? eFv.roundnessOffset : 0) +
+            wEffTh * (eTh ? eTh.roundnessOffset : 0) +
+            wEffDtnl * (eDtnl ? eDtnl.roundnessOffset : 0) +
+            wEffZh * (eZh ? eZh.roundnessOffset : 0) +
+            wEffLr * (eLr ? eLr.roundnessOffset : 0) +
+            wEffBpm * (eBpm ? eBpm.roundnessOffset : 0)) *
           invW;
 
         const avgTongueLiftOff =
-          (wAa * (eAa ? eAa.tongueLiftOffset : 0) +
-            wEh * (eEh ? eEh.tongueLiftOffset : 0) +
-            wEe * (eEe ? eEe.tongueLiftOffset : 0) +
-            wOh * (eOh ? eOh.tongueLiftOffset : 0) +
-            wOo * (eOo ? eOo.tongueLiftOffset : 0) +
-            wFv * (eFv ? eFv.tongueLiftOffset : 0) +
-            wTh * (eTh ? eTh.tongueLiftOffset : 0) +
-            wDtnl * (eDtnl ? eDtnl.tongueLiftOffset : 0) +
-            wZh * (eZh ? eZh.tongueLiftOffset : 0) +
-            wLr * (eLr ? eLr.tongueLiftOffset : 0) +
-            wBpm * (eBpm ? eBpm.tongueLiftOffset : 0)) *
+          (wEffAa * (eAa ? eAa.tongueLiftOffset : 0) +
+            wEffEh * (eEh ? eEh.tongueLiftOffset : 0) +
+            wEffEe * (eEe ? eEe.tongueLiftOffset : 0) +
+            wEffOh * (eOh ? eOh.tongueLiftOffset : 0) +
+            wEffOo * (eOo ? eOo.tongueLiftOffset : 0) +
+            wEffFv * (eFv ? eFv.tongueLiftOffset : 0) +
+            wEffTh * (eTh ? eTh.tongueLiftOffset : 0) +
+            wEffDtnl * (eDtnl ? eDtnl.tongueLiftOffset : 0) +
+            wEffZh * (eZh ? eZh.tongueLiftOffset : 0) +
+            wEffLr * (eLr ? eLr.tongueLiftOffset : 0) +
+            wEffBpm * (eBpm ? eBpm.tongueLiftOffset : 0)) *
           invW;
 
         const avgTongueCurlOff =
-          (wAa * (eAa?.tongueCurlOffset ?? 0) +
-            wEh * (eEh?.tongueCurlOffset ?? 0) +
-            wEe * (eEe?.tongueCurlOffset ?? 0) +
-            wOh * (eOh?.tongueCurlOffset ?? 0) +
-            wOo * (eOo?.tongueCurlOffset ?? 0) +
-            wFv * (eFv?.tongueCurlOffset ?? 0) +
-            wTh * (eTh?.tongueCurlOffset ?? 0) +
-            wDtnl * (eDtnl?.tongueCurlOffset ?? 0) +
-            wZh * (eZh?.tongueCurlOffset ?? 0) +
-            wLr * (eLr?.tongueCurlOffset ?? 0) +
-            wBpm * (eBpm?.tongueCurlOffset ?? 0)) *
+          (wEffAa * (eAa?.tongueCurlOffset ?? 0) +
+            wEffEh * (eEh?.tongueCurlOffset ?? 0) +
+            wEffEe * (eEe?.tongueCurlOffset ?? 0) +
+            wEffOh * (eOh?.tongueCurlOffset ?? 0) +
+            wEffOo * (eOo?.tongueCurlOffset ?? 0) +
+            wEffFv * (eFv?.tongueCurlOffset ?? 0) +
+            wEffTh * (eTh?.tongueCurlOffset ?? 0) +
+            wEffDtnl * (eDtnl?.tongueCurlOffset ?? 0) +
+            wEffZh * (eZh?.tongueCurlOffset ?? 0) +
+            wEffLr * (eLr?.tongueCurlOffset ?? 0) +
+            wEffBpm * (eBpm?.tongueCurlOffset ?? 0)) *
           invW;
 
         const avgTongueBladeOff =
-          (wAa * (eAa?.tongueBladeOffset ?? 0) +
-            wEh * (eEh?.tongueBladeOffset ?? 0) +
-            wEe * (eEe?.tongueBladeOffset ?? 0) +
-            wOh * (eOh?.tongueBladeOffset ?? 0) +
-            wOo * (eOo?.tongueBladeOffset ?? 0) +
-            wFv * (eFv?.tongueBladeOffset ?? 0) +
-            wTh * (eTh?.tongueBladeOffset ?? 0) +
-            wDtnl * (eDtnl?.tongueBladeOffset ?? 0) +
-            wZh * (eZh?.tongueBladeOffset ?? 0) +
-            wLr * (eLr?.tongueBladeOffset ?? 0) +
-            wBpm * (eBpm?.tongueBladeOffset ?? 0)) *
+          (wEffAa * (eAa?.tongueBladeOffset ?? 0) +
+            wEffEh * (eEh?.tongueBladeOffset ?? 0) +
+            wEffEe * (eEe?.tongueBladeOffset ?? 0) +
+            wEffOh * (eOh?.tongueBladeOffset ?? 0) +
+            wEffOo * (eOo?.tongueBladeOffset ?? 0) +
+            wEffFv * (eFv?.tongueBladeOffset ?? 0) +
+            wEffTh * (eTh?.tongueBladeOffset ?? 0) +
+            wEffDtnl * (eDtnl?.tongueBladeOffset ?? 0) +
+            wEffZh * (eZh?.tongueBladeOffset ?? 0) +
+            wEffLr * (eLr?.tongueBladeOffset ?? 0) +
+            wEffBpm * (eBpm?.tongueBladeOffset ?? 0)) *
           invW;
 
         const avgTongueProtOff =
-          (wAa * (eAa?.tongueProtrusionOffset ?? 0) +
-            wEh * (eEh?.tongueProtrusionOffset ?? 0) +
-            wEe * (eEe?.tongueProtrusionOffset ?? 0) +
-            wOh * (eOh?.tongueProtrusionOffset ?? 0) +
-            wOo * (eOo?.tongueProtrusionOffset ?? 0) +
-            wFv * (eFv?.tongueProtrusionOffset ?? 0) +
-            wTh * (eTh?.tongueProtrusionOffset ?? 0) +
-            wDtnl * (eDtnl?.tongueProtrusionOffset ?? 0) +
-            wZh * (eZh?.tongueProtrusionOffset ?? 0) +
-            wLr * (eLr?.tongueProtrusionOffset ?? 0) +
-            wBpm * (eBpm?.tongueProtrusionOffset ?? 0)) *
+          (wEffAa * (eAa?.tongueProtrusionOffset ?? 0) +
+            wEffEh * (eEh?.tongueProtrusionOffset ?? 0) +
+            wEffEe * (eEe?.tongueProtrusionOffset ?? 0) +
+            wEffOh * (eOh?.tongueProtrusionOffset ?? 0) +
+            wEffOo * (eOo?.tongueProtrusionOffset ?? 0) +
+            wEffFv * (eFv?.tongueProtrusionOffset ?? 0) +
+            wEffTh * (eTh?.tongueProtrusionOffset ?? 0) +
+            wEffDtnl * (eDtnl?.tongueProtrusionOffset ?? 0) +
+            wEffZh * (eZh?.tongueProtrusionOffset ?? 0) +
+            wEffLr * (eLr?.tongueProtrusionOffset ?? 0) +
+            wEffBpm * (eBpm?.tongueProtrusionOffset ?? 0)) *
           invW;
 
         const effOpenScale = 1 + (avgOpenScale - 1) * gate;
-        const effWidthDelta = (avgWidthScale - 1) * gate;
-        adjRawOpen = Math.max(0, Math.min(1.35, adjRawOpen * effOpenScale));
-        adjRawSpread = Math.max(-0.85, Math.min(1.0, adjRawSpread + effWidthDelta * 0.72));
-        adjRawRound = Math.max(0, Math.min(1.15, adjRawRound + avgRoundOff * gate));
+        effWidthScale = 1 + (avgWidthScale - 1) * gate;
+        const effWidthDelta = effWidthScale - 1;
+        // Support opening M/B/P bilabials cleanly when user increases bpm opennessScale (> 1)
+        if (wBpm > 0.35 && adjRawOpen < 0.08) {
+          if (effOpenScale > 1.02) {
+            adjRawOpen = Math.max(adjRawOpen, (effOpenScale - 1) * 0.28);
+            adjRawLipPress = Math.max(0, adjRawLipPress - (effOpenScale - 1) * 1.05);
+          } else if (effOpenScale < 0.98) {
+            adjRawLipPress = Math.min(1, adjRawLipPress + (1 - effOpenScale) * 0.25);
+          }
+        }
+        adjRawOpen = Math.max(0, Math.min(1.45, adjRawOpen * effOpenScale));
+        adjRawSpread = Math.max(-1.25, Math.min(1.25, adjRawSpread + effWidthDelta * 0.55));
+        adjRawRound = Math.max(0, Math.min(1.20, adjRawRound + avgRoundOff * gate));
         adjRawTongueLift = Math.max(0, Math.min(1.0, adjRawTongueLift + avgTongueLiftOff * gate));
         adjRawTongueCurl = Math.max(-1.0, Math.min(1.0, adjRawTongueCurl + avgTongueCurlOff * gate));
         adjRawTongueBlade = Math.max(0, Math.min(1.0, adjRawTongueBlade + avgTongueBladeOff * gate));
@@ -306,6 +464,29 @@ export function resolveExpressiveOralPose(frame: ExpressiveOralPoseContext): Exp
           0,
           Math.min(1.0, adjRawTongueProtrusion + avgTongueProtOff * gate)
         );
+
+        const edgeScale = invW * gate;
+        accumulateEdgeOffsets(wEffAa, eAa, edgeScale);
+        accumulateEdgeOffsets(wEffEh, eEh, edgeScale);
+        accumulateEdgeOffsets(wEffEe, eEe, edgeScale);
+        accumulateEdgeOffsets(wEffOh, eOh, edgeScale);
+        accumulateEdgeOffsets(wEffOo, eOo, edgeScale);
+        accumulateEdgeOffsets(wEffFv, eFv, edgeScale);
+        accumulateEdgeOffsets(wEffTh, eTh, edgeScale);
+        accumulateEdgeOffsets(wEffDtnl, eDtnl, edgeScale);
+        accumulateEdgeOffsets(wEffZh, eZh, edgeScale);
+        accumulateEdgeOffsets(wEffLr, eLr, edgeScale);
+        accumulateEdgeOffsets(wEffBpm, eBpm, edgeScale);
+        if (_hasExtraEdgeInFrame) {
+          hasEdgeOffsets = true;
+        } else {
+          for (let k = 0; k < 16; k++) {
+            if (Math.abs(_visemeEdgeOffsets[k]) > 0.001) {
+              hasEdgeOffsets = true;
+              break;
+            }
+          }
+        }
       }
     }
   }
@@ -318,7 +499,7 @@ export function resolveExpressiveOralPose(frame: ExpressiveOralPoseContext): Exp
     adjRawOpen,
     adjRawSpread,
     adjRawRound,
-    rawLipPress,
+    adjRawLipPress,
     rawLabiodental,
     adjRawTongueLift,
     adjRawTongueCurl,
@@ -341,5 +522,11 @@ export function resolveExpressiveOralPose(frame: ExpressiveOralPoseContext): Exp
   const tongueBlade = suppressMotion ? 0 : pred.tongueBlade;
   const tongueProtrusion = suppressMotion ? 0 : pred.tongueProtrusion;
   const hfCrispness = pred.hfCrispness;
-  return { hasManualOralPose, suppressMotion, openness, spread, roundness, lipPress, labiodental, tongueLift, tongueCurl, tongueBlade, tongueProtrusion, hfCrispness };
+  const hasEdgeAnchors = !suppressMotion && hasEdgeOffsets;
+  if (!hasEdgeAnchors) {
+    _visemeEdgeOffsets.fill(0);
+    _activeEdgeVisemeCount = 0;
+    _hasExtraEdgeInFrame = false;
+  }
+  return { hasManualOralPose, suppressMotion, openness, spread, roundness, widthScale: suppressMotion ? 1 : effWidthScale, lipPress, labiodental, tongueLift, tongueCurl, tongueBlade, tongueProtrusion, hfCrispness, edgeOffsets: _visemeEdgeOffsets, hasEdgeAnchors, activeEdgeVisemes: _activeEdgeVisemes, activeEdgeVisemeCount: hasEdgeAnchors ? _activeEdgeVisemeCount : 0, hasExtraEdgeAnchors: hasEdgeAnchors && _hasExtraEdgeInFrame };
 }

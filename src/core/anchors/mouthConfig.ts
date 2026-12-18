@@ -1,6 +1,21 @@
 // Split from anchorStorage.ts (behaviour-preserving modularization): mouthConfig responsibility.
 import { clampNum, isValidPoint, roundSub } from './core';
-import { BigLaughConfig, FaceLandmarks, MouthExpressiveConfig, MouthPerspectiveConfig, OPuckerConfig, Point2D, ThroatMotionConfig, VisemeTuningEntry, VisemeTuningId, VisemeTuningMap } from '../types';
+import {
+  BigLaughConfig,
+  FaceLandmarks,
+  MouthExpressiveConfig,
+  MouthPerspectiveConfig,
+  OPuckerConfig,
+  Point2D,
+  ThroatMotionConfig,
+  VisemeEdgeAnchorKey,
+  VisemeEdgeAnchors,
+  VisemeEdgeRim,
+  VisemeExtraEdgeAnchor,
+  VisemeTuningEntry,
+  VisemeTuningId,
+  VisemeTuningMap,
+} from '../types';
 
 export const VISEME_TUNING_IDS: readonly VisemeTuningId[] = [
   'aa',
@@ -16,6 +31,165 @@ export const VISEME_TUNING_IDS: readonly VisemeTuningId[] = [
   'bpm',
 ] as const;
 
+export const VISEME_EDGE_ANCHOR_KEYS: readonly VisemeEdgeAnchorKey[] = [
+  'ml',
+  'ulL',
+  'ul',
+  'ulR',
+  'mr',
+  'llR',
+  'll',
+  'llL',
+] as const;
+
+export const VISEME_EDGE_ANCHOR_LABELS: Record<VisemeEdgeAnchorKey, string> = {
+  ml: '左嘴角',
+  ulL: '左上唇',
+  ul: '上唇中',
+  ulR: '右上唇',
+  mr: '右嘴角',
+  llR: '右下唇',
+  ll: '下唇中',
+  llL: '左下唇',
+};
+
+export const VISEME_EDGE_ANCHOR_MIRROR: Record<VisemeEdgeAnchorKey, VisemeEdgeAnchorKey> = {
+  ml: 'mr',
+  mr: 'ml',
+  ulL: 'ulR',
+  ulR: 'ulL',
+  llL: 'llR',
+  llR: 'llL',
+  ul: 'ul',
+  ll: 'll',
+};
+
+export const MAX_VISEME_EXTRA_EDGE_ANCHORS = 16;
+
+export function clampVisemeEdgeAnchors(raw: unknown): VisemeEdgeAnchors | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const src = raw as Partial<Record<VisemeEdgeAnchorKey, unknown>> & { extraPoints?: unknown };
+  let out: VisemeEdgeAnchors | undefined;
+  for (let i = 0; i < VISEME_EDGE_ANCHOR_KEYS.length; i++) {
+    const key = VISEME_EDGE_ANCHOR_KEYS[i];
+    const item = src[key] as { du?: unknown; dv?: unknown } | undefined;
+    if (!item || typeof item !== 'object') continue;
+    const du = clampNum(item.du, -0.38, 0.38, 0, 1000);
+    const dv = clampNum(item.dv, -0.38, 0.38, 0, 1000);
+    if (Math.abs(du) >= 0.002 || Math.abs(dv) >= 0.002) {
+      if (!out) out = {};
+      out[key] = { du, dv };
+    }
+  }
+  if (Array.isArray(src.extraPoints) && src.extraPoints.length > 0) {
+    const cleanExtras: VisemeExtraEdgeAnchor[] = [];
+    const seenIds = new Set<string>();
+    for (let i = 0; i < src.extraPoints.length && cleanExtras.length < MAX_VISEME_EXTRA_EDGE_ANCHORS; i++) {
+      const rawPt = src.extraPoints[i] as Partial<VisemeExtraEdgeAnchor> | null | undefined;
+      if (!rawPt || typeof rawPt !== 'object') continue;
+      const rim: VisemeEdgeRim = rawPt.rim === 'lower' ? 'lower' : rawPt.rim === 'upper' ? 'upper' : 'upper';
+      const t = clampNum(rawPt.t, 0.04, 0.96, 0.5, 1000);
+      const du = clampNum(rawPt.du, -0.38, 0.38, 0, 1000);
+      const dv = clampNum(rawPt.dv, -0.38, 0.38, 0, 1000);
+      const rawId = typeof rawPt.id === 'string' && rawPt.id.trim() ? rawPt.id.trim() : `${rim}-${Math.round(t * 1000)}-${i}`;
+      let id = rawId;
+      let suffix = 1;
+      while (seenIds.has(id)) {
+        id = `${rawId}_${suffix++}`;
+      }
+      seenIds.add(id);
+      cleanExtras.push({ id, rim, t, du, dv });
+    }
+    cleanExtras.sort((a, b) => (a.rim !== b.rim ? (a.rim === 'upper' ? -1 : 1) : a.t - b.t));
+    if (cleanExtras.length > 0) {
+      if (!out) out = {};
+      out.extraPoints = cleanExtras;
+    }
+  }
+  return out;
+}
+
+export function findMirrorExtraEdgeAnchor(
+  list: readonly VisemeExtraEdgeAnchor[] | undefined,
+  pt: VisemeExtraEdgeAnchor
+): VisemeExtraEdgeAnchor | undefined {
+  if (!list || list.length === 0 || Math.abs(pt.t - 0.5) < 0.03) return undefined;
+  const targetT = 1 - pt.t;
+  let best: VisemeExtraEdgeAnchor | undefined;
+  let bestDist = 0.045;
+  for (let i = 0; i < list.length; i++) {
+    const cand = list[i];
+    if (cand.id === pt.id || cand.rim !== pt.rim) continue;
+    const d = Math.abs(cand.t - targetT);
+    if (d <= bestDist) {
+      bestDist = d;
+      best = cand;
+    }
+  }
+  return best;
+}
+
+export function suggestNextVisemeExtraT(
+  list: readonly VisemeExtraEdgeAnchor[] | undefined,
+  rim: VisemeEdgeRim
+): number {
+  const occupied: number[] = [0, 0.25, 0.5, 0.75, 1];
+  if (list) {
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].rim === rim) occupied.push(list[i].t);
+    }
+  }
+  occupied.sort((a, b) => a - b);
+  let bestMid = 0.375;
+  let bestGap = -1;
+  for (let i = 0; i < occupied.length - 1; i++) {
+    const gap = occupied[i + 1] - occupied[i];
+    if (gap > bestGap) {
+      bestGap = gap;
+      bestMid = 0.5 * (occupied[i] + occupied[i + 1]);
+    }
+  }
+  return clampNum(bestMid, 0.06, 0.94, 0.375, 1000);
+}
+
+export function hasDirtyVisemeEdgeAnchors(edgeAnchors?: VisemeEdgeAnchors | null): boolean {
+  if (!edgeAnchors) return false;
+  if (edgeAnchors.extraPoints && edgeAnchors.extraPoints.length > 0) return true;
+  for (let i = 0; i < VISEME_EDGE_ANCHOR_KEYS.length; i++) {
+    const pt = edgeAnchors[VISEME_EDGE_ANCHOR_KEYS[i]];
+    if (pt && (Math.abs(pt.du) >= 0.002 || Math.abs(pt.dv) >= 0.002)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function countDirtyVisemeEdgeAnchors(edgeAnchors?: VisemeEdgeAnchors | null): number {
+  if (!edgeAnchors) return 0;
+  let count = edgeAnchors.extraPoints ? edgeAnchors.extraPoints.length : 0;
+  for (let i = 0; i < VISEME_EDGE_ANCHOR_KEYS.length; i++) {
+    const pt = edgeAnchors[VISEME_EDGE_ANCHOR_KEYS[i]];
+    if (pt && (Math.abs(pt.du) >= 0.002 || Math.abs(pt.dv) >= 0.002)) {
+      count++;
+    }
+  }
+  return count;
+}
+
+export function isVisemeTuningEntryDirty(e?: VisemeTuningEntry | null): boolean {
+  return Boolean(
+    e &&
+      (Math.abs(e.opennessScale - 1) > 0.005 ||
+        Math.abs(e.widthScale - 1) > 0.005 ||
+        Math.abs(e.roundnessOffset) > 0.005 ||
+        Math.abs(e.tongueLiftOffset) > 0.005 ||
+        Math.abs(e.tongueCurlOffset ?? 0) > 0.005 ||
+        Math.abs(e.tongueBladeOffset ?? 0) > 0.005 ||
+        Math.abs(e.tongueProtrusionOffset ?? 0) > 0.005 ||
+        hasDirtyVisemeEdgeAnchors(e.edgeAnchors))
+  );
+}
+
 export const DEFAULT_VISEME_TUNING_ENTRY: VisemeTuningEntry = {
   opennessScale: 1.0,
   widthScale: 1.0,
@@ -28,6 +202,7 @@ export const DEFAULT_VISEME_TUNING_ENTRY: VisemeTuningEntry = {
 
 export function clampVisemeTuningEntry(raw: unknown): VisemeTuningEntry {
   const src = (raw && typeof raw === 'object' ? raw : {}) as Partial<VisemeTuningEntry>;
+  const edgeAnchors = clampVisemeEdgeAnchors(src.edgeAnchors);
   return {
     opennessScale: clampNum(src.opennessScale, 0.5, 1.75, 1.0, 100),
     widthScale: clampNum(src.widthScale, 0.55, 1.65, 1.0, 100),
@@ -35,7 +210,8 @@ export function clampVisemeTuningEntry(raw: unknown): VisemeTuningEntry {
     tongueLiftOffset: clampNum(src.tongueLiftOffset, -0.6, 0.75, 0.0, 100),
     tongueCurlOffset: clampNum(src.tongueCurlOffset, -0.6, 0.75, 0.0, 100),
     tongueBladeOffset: clampNum(src.tongueBladeOffset, -0.6, 0.75, 0.0, 100),
-    tongueProtrusionOffset: clampNum(src.tongueProtrusionOffset, -0.5, 0.85, 0.0, 100),
+    tongueProtrusionOffset: clampNum(src.tongueProtrusionOffset, -0.6, 0.85, 0.0, 100),
+    ...(edgeAnchors ? { edgeAnchors } : {}),
   };
 }
 
@@ -48,15 +224,7 @@ export function clampVisemeTuningMap(raw: unknown): VisemeTuningMap | undefined 
     const entryRaw = src[id];
     if (!entryRaw || typeof entryRaw !== 'object') continue;
     const clamped = clampVisemeTuningEntry(entryRaw);
-    if (
-      clamped.opennessScale !== 1.0 ||
-      clamped.widthScale !== 1.0 ||
-      clamped.roundnessOffset !== 0.0 ||
-      clamped.tongueLiftOffset !== 0.0 ||
-      (clamped.tongueCurlOffset ?? 0) !== 0.0 ||
-      (clamped.tongueBladeOffset ?? 0) !== 0.0 ||
-      (clamped.tongueProtrusionOffset ?? 0) !== 0.0
-    ) {
+    if (isVisemeTuningEntryDirty(clamped)) {
       if (!result) result = {};
       result[id] = clamped;
     }

@@ -160,6 +160,59 @@ export function evalPchipN(pts: LocalPt[], uQuery: number): number {
   return h00 * pCurr.v + h10 * h * mStart + h01 * pNext.v + h11 * h * mEnd;
 }
 
+/**
+ * Zero-allocation monotone PCHIP evaluation on pre-allocated Float32Arrays (safe for 60fps per-viseme edge LUTs).
+ */
+export function evalPchipZeroAlloc(
+  ptsU: Float32Array,
+  ptsV: Float32Array,
+  count: number,
+  uQuery: number
+): number {
+  if (count <= 0) return 0;
+  if (count === 1) return ptsV[0];
+  const uMin = ptsU[0];
+  const uMax = ptsU[count - 1];
+  const u = uQuery < uMin ? uMin : uQuery > uMax ? uMax : uQuery;
+
+  let i = 0;
+  while (i < count - 2 && u > ptsU[i + 1]) {
+    i++;
+  }
+
+  const h = ptsU[i + 1] - ptsU[i];
+  if (h <= 1e-4) return ptsV[i];
+
+  const vCurr = ptsV[i];
+  const vNext = ptsV[i + 1];
+  const dCurr = (vNext - vCurr) / h;
+
+  let mStart = dCurr;
+  if (i > 0) {
+    const duPrev = ptsU[i] - ptsU[i - 1];
+    const dPrev = duPrev > 1e-4 ? (vCurr - ptsV[i - 1]) / duPrev : 0;
+    mStart = dPrev * dCurr > 0 ? (2 * dPrev * dCurr) / (dPrev + dCurr) : 0;
+  }
+
+  let mEnd = dCurr;
+  if (i + 2 < count) {
+    const duNext = ptsU[i + 2] - ptsU[i + 1];
+    const dNext = duNext > 1e-4 ? (ptsV[i + 2] - vNext) / duNext : 0;
+    mEnd = dCurr * dNext > 0 ? (2 * dCurr * dNext) / (dCurr + dNext) : 0;
+  }
+
+  const tRaw = (u - ptsU[i]) / h;
+  const t = tRaw < 0 ? 0 : tRaw > 1 ? 1 : tRaw;
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return (
+    (2 * t3 - 3 * t2 + 1) * vCurr +
+    (t3 - 2 * t2 + t) * h * mStart +
+    (-2 * t3 + 3 * t2) * vNext +
+    (t3 - t2) * h * mEnd
+  );
+}
+
 export const BROW_SEGMENTS = 28;
 
 export function smoothstep(edge0: number, edge1: number, x: number): number {

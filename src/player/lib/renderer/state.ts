@@ -48,6 +48,7 @@ export const R = {
   cachedCavLaughReveal: 0,
   cachedCavYaw: 0,
   cachedCavPitch: 0,
+  cachedCavEdgeHash: 0,
   _cachedMouthGeom: null as CachedMouthGeometry | null,
   _geomVersionCounter: 1,
   cachedMotionCanvas: null as HTMLCanvasElement | null,
