@@ -137,6 +137,11 @@ export function drawTongueLocal(
 
   // Keep entire tongue strictly inside inner dental arch so dark buccal corridors remain visible
   const innerArchLimit = mouthSpan * 0.445 * (1 - absSinYaw * 0.22);
+  // Wide-open vowels: the tongue relaxes flat and spreads laterally to fill the
+  // lower mouth (broad dorsum) instead of staying a narrow column. Tip-raised
+  // consonants (l/t/d/n/r) keep the narrower, more muscular shape.
+  const openWide = smooth01(0.55, 1.0, openness);
+  const openSpread = 1 + 0.36 * openWide * (1 - Math.min(1, upReach * 0.6 + curlDrive * 0.4 + effProt * 0.5));
   const baseWidth =
     (mouthStyle === 'beak'
       ? mouthSpan * 0.38
@@ -148,7 +153,8 @@ export function drawTongueLocal(
             ? mouthSpan * 0.47
             : mouthSpan * 0.45) *
     (1 - absSinYaw * 0.24) *
-    styleWidthMul;
+    styleWidthMul *
+    openSpread;
 
   const effectiveLift = Math.max(upReach, bladeReach * 0.55);
   const retractNarrow = 1 - closedTeethFactor * 0.14;
@@ -190,7 +196,7 @@ export function drawTongueLocal(
   // raised upward linearly by positive "舌位" or dropped smoothly downward by negative "舌位".
   const tongueHeightNorm01 = Math.max(
     0.04,
-    Math.min(0.96, 0.68 - restHeightBias * 0.72)
+    Math.min(0.96, 0.68 + 0.14 * openWide * (1 - upReach) - restHeightBias * 0.72)
   );
   const neutralTongueLevelY = safeClampTopY + cavSpanSafe * tongueHeightNorm01;
   const upperPalateTargetY = Math.max(

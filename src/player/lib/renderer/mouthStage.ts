@@ -6,6 +6,7 @@ import { getGlassesConfigFast } from '../../../core/anchorStorage';
 import { resolveOralPaletteFast } from '../../../core/dentalConfig';
 import { getGlassesProtectMask } from './eye';
 import { sampleBellLut, sampleCrispBicubicInto, smoothstep } from './math';
+import { JAW_DROP_HEADROOM, jawDropGain } from './mouthMotion';
 import { CHEEK_GRID_NX, CHEEK_GRID_NY, CHEEK_GRID_STRIDE, CHEEK_VERTS, LIP_LUT_N, LUT_COS_BELL, LUT_JAW_ARCH, LUT_SIN_BELL, _meshMouthLive, _rgbScratch, cheekVertDispU, cheekVertDispV, cheekVertShade, drawLowerTeethLocal, drawTongueLocal, drawUpperTeethLocal, lutChinDropW, lutLowerArch, lutRestChinV, lutRestInnerBot, lutRestInnerTop, lutRestThickBot, lutRestThickTop, lutUpperArch, sampleLipLut, stepCheekSoftTissueInto } from './mouth';
 import { R } from './state';
 import { getReusableRoiBuffers } from './warp';
@@ -208,7 +209,12 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           oUpperLiftAdd
       );
       const tmjJawDropCurve = effectiveOpenness * (0.91 + 0.09 * jawCondyleSlide);
-      let jawDropCenter = Math.max(0, tmjJawDropCurve * maxJawDrop - pressOffset);
+      // maxJawDrop carries JAW_DROP_HEADROOM; spend only the base range at low
+      // openness and ease into the headroom for wide-open vowels. Rounded
+      // vowels keep their own vertical-oval shaping, big laughs their own.
+      const jawDropRef = maxJawDrop / JAW_DROP_HEADROOM;
+      const openJawGain = jawDropGain(effectiveOpenness, Math.max(oShapeWeight * 0.85, laughStrength * 0.5));
+      let jawDropCenter = Math.max(0, tmjJawDropCurve * jawDropRef * openJawGain - pressOffset);
 
       const localOriginX = mouthCenterX - roiX;
       const localOriginY = mouthCenterY - roiY;
@@ -742,7 +748,10 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         cg.lastArchOpenness = effectiveOpenness;
         const cupidFlatten = 1 - 0.55 * smoothstep(0.45, 1.0, effectiveOpenness);
         const upperArchExp = Math.max(0.52, 1.18 - ringRoundWeight * 0.42 - laughArchWeight * 0.32);
-        const lowerArchExp = Math.max(0.68, 1.16 - ringRoundWeight * 0.36 + laughArchWeight * 0.12);
+        // Wide-open mouths need a broad, rounded lower rim (ellipse-like U), not
+        // the peaked cos^1.16 hump that made "ah" an inverted triangle.
+        const openRoundLower = smoothstep(0.35, 1.0, effectiveOpenness) * (1 - Math.min(1, laughArchWeight * 0.6));
+        const lowerArchExp = Math.max(0.58, 1.16 - ringRoundWeight * 0.36 + laughArchWeight * 0.12 - 0.5 * openRoundLower);
         const oCircleMix =
           Math.max(0, Math.min(1, (ringRoundWeight - 0.16) / 0.62)) *
           (mouthStyle === 'beak' ? 0.35 : 1.0);
@@ -940,7 +949,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       const cHinge = smoothstep(0.0, 0.42, cOpen);
       const cCondyleSlide = smoothstep(0.36, 1.0, cOpen);
       const openDrive = Math.min(1.15, cHinge * 0.72 + cCondyleSlide * 0.43);
-      const cJawDropEst = cOpen * (0.86 + 0.14 * cCondyleSlide) * maxJawDrop;
+      const cJawDropEst =
+        cOpen * (0.86 + 0.14 * cCondyleSlide) * (maxJawDrop / JAW_DROP_HEADROOM) * jawDropGain(cOpen, Math.max(oShapeWeight * 0.85, laughStrength * 0.5));
       const smileCheekSpread = cPosSpread * (0.28 + 0.72 * cSmileGate);
       const cSmileNorm = Math.max(0, cCornerLift) / Math.max(12, mouthWidth * 0.22);
       const zygomaticDrive =

@@ -6,6 +6,7 @@ import { deriveThroatAnchor, estimateMouthPerspectiveFromLandmarks, resolveFullL
 import { evalPchipN, smoothstep, toPx } from './math';
 import { CHEEK_GRID_NX, CHEEK_GRID_NY, CHEEK_GRID_STRIDE, CHEEK_VERTS, LIP_LUT_N, dedupeSortedLipPts, lutChinDropW, lutRestBot, lutRestChinV, lutRestInnerBot, lutRestInnerTop, lutRestThickBot, lutRestThickTop, lutRestTop } from './mouth';
 import { R } from './state';
+import { JAW_DROP_HEADROOM } from './mouthMotion';
 import { LocalPt } from './types';
 import type { CachedMouthGeometry } from './types';
 import type { FaceLandmarks, MouthStyle } from '../../../core/types';
@@ -208,16 +209,21 @@ export function resolveMouthGeometry(frame: MouthGeometryContext): MouthGeometry
             chinRightL.v,
             chinJawRightL.v
           );
-          const maxJawDrop = Math.min(
+          // Resting-range jaw travel (unchanged for ordinary speech)...
+          const maxJawDropBase = Math.min(
             chinSpan * 0.72,
             Math.max(mouthWidth * 0.36, Math.min(mouthWidth * 0.56, chinSpan * 0.64))
           );
+          // ...plus headroom so wide-open vowels (a/ah/aw) can drop the jaw much
+          // further than the linear range. The mouth stage only spends this extra
+          // travel at high openness (see JAW_DROP_HEADROOM in mouthStage).
+          const maxJawDrop = Math.min(chinSpan * 0.92, maxJawDropBase * JAW_DROP_HEADROOM);
           const submentalTaperSpan = Math.max(
             14,
-            Math.min(chinSpan * 0.56, Math.max(chinEarlyDist * 0.52, maxJawDrop * 0.92))
+            Math.min(chinSpan * 0.56, Math.max(chinEarlyDist * 0.52, maxJawDropBase * 0.92))
           );
           const chinFloorEndPre = chinMaxRestV + maxJawDrop + submentalTaperSpan;
-          const cheekBotEnd = chinMaxRestV + maxJawDrop * 0.48 + Math.max(8, eyeSpan * 0.10);
+          const cheekBotEnd = chinMaxRestV + maxJawDropBase * 0.48 + Math.max(8, eyeSpan * 0.10);
 
           const upperExtraL = fullLm.upperLipExtra.map(toLF);
           const lowerExtraL = fullLm.lowerLipExtra.map(toLF);
