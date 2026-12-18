@@ -1238,6 +1238,10 @@ export function applyHeadPoseWarp(
   const jawPitchShift = Math.max(-faceH * 0.12, Math.min(faceH * 0.25, headTy * 0.78));
   const crownPitchShift = Math.min(0, headTy * 0.85);
   const headPivotShiftX = (headCx - neckPivotX) * (cosHeadRot * headSx - 1);
+  const ellRy = faceH * 0.95;
+  const invEllRx = 1 / Math.max(40, eyeSpan * 1.55);
+  const neckHalfW = Math.max(eyeSpan * 0.60, mouthWidth * 0.55);
+  const neckTaperFeather = Math.min(eyeSpan * 0.6, Math.max(eyeSpan * 0.30, dispMag * 2.2 + 12));
 
   for (let gy = minGy; gy <= maxGy; gy++) {
     const y = Math.min(height - 1, gy * step);
@@ -1257,7 +1261,19 @@ export function applyHeadPoseWarp(
       const gi = gy * gw + gx;
 
       // Per-column curved jawline transition + upper crown fade tracked smoothly with pitch/nod translation
-      const jawStartY = Math.max(eyeMidYApprox + faceH * 0.16, Math.min(height - 6, hull.jawBottomY[gx] + jawPitchShift));
+      // Without a user face contour the hull's jaw line is flat across the
+      // whole canvas width, so the body at the shoulders sat "under the chin"
+      // and was dragged with the head. Use a head-ellipse jaw estimate per
+      // column instead: columns outside the head's lower curve start fading
+      // (and tapering to neck width) well above the shoulder line.
+      let jawBase = hull.jawBottomY[gx];
+      if (!faceContourActive) {
+        const du = (x - headCx) * invEllRx;
+        const e = du * du;
+        const ellJaw = e >= 1 ? faceCenterY : chinY - ellRy * (1 - Math.sqrt(1 - e));
+        if (ellJaw < jawBase) jawBase = ellJaw;
+      }
+      const jawStartY = Math.max(eyeMidYApprox + faceH * 0.16, Math.min(height - 6, jawBase + jawPitchShift));
       const jawBotY = Math.min(height - 3, jawStartY + neckFadeSpan);
       const vertNeckFade =
         y <= jawStartY ? 1.0 : 1.0 - smootherstep(jawStartY, jawBotY, y);
@@ -1273,6 +1289,14 @@ export function applyHeadPoseWarp(
       const vertMask = vertNeckFade * vertCrownFade;
       const shiftedCx =
         headCx + (headTx + headPivotShiftX - (y - neckPivotY) * sinHeadRot) * vertMask;
+
+      // Below the jaw only the neck belongs to the head layer. Without this
+      // taper the head-wide hull kept dragging collar/lapels/shoulders along
+      // (stair-step notches on the shoulder line, bent collar). `neckT` ramps
+      // 0->1 just under the jawline; the horizontal footprint then narrows to
+      // the neck column with a feather wide enough to keep the displacement
+      // gradient bounded.
+      const neckT = smootherstep(jawStartY, jawStartY + neckFadeSpan * 0.30, y);
 
       let horizMask = 1.0;
       let horizMarginRatio = 0; // >0 only outside inner boundary
@@ -1290,6 +1314,11 @@ export function applyHeadPoseWarp(
           horizMarginRatio = (dxRight - effRightInner) / span;
           horizMask = 1.0 - smootherstep(effRightInner, effRightOuter, dxRight);
         }
+      }
+
+      if (neckT > 0) {
+        const neckHoriz = 1 - smootherstep(neckHalfW, neckHalfW + neckTaperFeather, Math.abs(x - shiftedCx));
+        horizMask = horizMask * (1 - neckT) + Math.min(horizMask, neckHoriz) * neckT;
       }
 
       const headWeight = horizMask * vertMask * bottomEdge * (faceContourActive || hairContourActive ? 1.0 : topEdge);
