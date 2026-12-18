@@ -1,0 +1,1278 @@
+// Cast & Calibration tab: portraits, AI landmarks, mouth/eye calibration and profiles.
+// Split from App.tsx (behaviour-preserving modularization); JSX moved verbatim,
+// former App locals arrive as props.
+import { type Dispatch, type SetStateAction } from 'react';
+import { VISUAL_AUDIO_LEAD_FRAMES_25FPS } from '../../lib/audioFeatures';
+import { type PreparedPortrait } from '../../lib/lipSyncRenderer';
+import { MOUTH_STYLE_OPTIONS } from '../../lib/oralPresets';
+import { AVATAR_PRESETS } from '../../lib/presets';
+import { type SubtitleStyle } from '../../lib/subtitleEngine';
+import { type VoiceTimbreSettings } from '../../lib/voiceTimbre';
+import {
+  type AvatarExpression,
+  type AvatarVfxMode,
+  type BackdropMode,
+  type BodyMotionMode,
+  type BodyRigState,
+  type DefaultLanguage,
+  type DentalArchConfig,
+  type EmotionOcularConfigMap,
+  type EyebrowConfig,
+  type EyebrowStylePreset,
+  type EyeCustomConfig,
+  type EyeMaskPreset,
+  type EyeMaskShape,
+  type EyePerspectiveOcclusion,
+  type FaceAnalysisResult,
+  type FaceLandmarks,
+  type GlassesFrameConfig,
+  type GlassesFrameShapePreset,
+  type MouthExpressiveConfig,
+  type MouthPerspectiveConfig,
+  type MouthStyle,
+  type PupilSymmetryMode,
+  type RigAnimationClip,
+  type SavedAnchorConfig,
+  type SavedPortrait,
+  type SubjectType,
+  type VoiceOption,
+} from '../../types';
+import {
+  Check,
+  ChevronDown,
+  Download,
+  FileDown,
+  FileUp,
+  ImagePlus,
+  RefreshCw,
+  Save,
+  Sparkles,
+  Star,
+  Trash2,
+} from 'lucide-react';
+import { MouthPerspectivePanel } from './MouthPerspectivePanel';
+import { EyeCustomizationPanel } from './EyeCustomizationPanel';
+
+export interface CastTabProps {
+  activeAnchorConfig: any;
+  activeSavedPortraitId: string | null;
+  analysis: FaceAnalysisResult;
+  analyzeError: string | null;
+  anchorConfigName: string;
+  anchorImportInputRef: { current: HTMLInputElement | null | null };
+  anchorSaveNotice: string | null;
+  autoDetectMouth: boolean;
+  bufferRef: { current: PreparedPortrait | null | null };
+  closedEyeAlignNote: string;
+  closedEyeName: string;
+  defaultAnchorId: string | null;
+  glassesSymmetric: boolean;
+  handleApplyEyeMaskPreset: (preset: Exclude<EyeMaskPreset, 'custom'>, side?: 'both' | 'left' | 'right') => any;
+  handleApplyEyebrowPreset: (presetId: EyebrowStylePreset) => any;
+  handleApplyGlassesPreset: (presetId: GlassesFrameShapePreset) => any;
+  handleApplySavedAnchor: (config: SavedAnchorConfig, noticeText?: string) => any;
+  handleApplySavedPortrait: (item: SavedPortrait) => any;
+  handleAutoAdaptEyeOcclusionFromPerspective: () => any;
+  handleAutoEstimateMouthPerspective: () => any;
+  handleChangeMouthStyle: (nextStyle: MouthStyle) => any;
+  handleChangePupilSymmetry: (nextMode: PupilSymmetryMode, referenceSide?: 'left' | 'right') => any;
+  handleClosedEyeUpload: (file: File) => any;
+  handleDeleteSavedAnchor: (id: string) => any;
+  handleDeleteSavedPortrait: (id: string) => any;
+  handleDownloadCurrentPic: () => any;
+  handleExportAnchorJson: () => any;
+  handleImportAnchorJson: (file: File) => any;
+  handlePhotoUpload: (file: File) => any;
+  handleReanalyzeCurrent: () => any;
+  handleResetEyeCustomization: (side?: 'both' | 'left' | 'right') => any;
+  handleResetEyebrowConfig: () => any;
+  handleResetGlassesConfig: () => any;
+  handleSaveAnchorConfig: (customName?: string, tuningOverrides?: {
+      subjectType?: SubjectType;
+      speciesOrLabel?: string;
+      mouthStyle?: MouthStyle;
+      landmarks?: FaceLandmarks;
+      sensitivity?: number;
+      verticalSensitivity?: number;
+      horizontalSensitivity?: number;
+      smoothing?: number;
+      mouthResponse?: number;
+      mouthDamping?: number;
+      teethBalance?: number;
+      teethGap?: number;
+      dentalConfig?: DentalArchConfig;
+      mouthExpressiveConfig?: MouthExpressiveConfig;
+      mouthPerspective?: MouthPerspectiveConfig;
+      visualLeadFrames?: number;
+      eyebrowRaise?: number;
+      browLidCoupling?: number;
+      emotionOcularMap?: EmotionOcularConfigMap;
+      emotionTransitionMs?: number;
+      autoExpression?: boolean;
+      avatarExpression?: AvatarExpression;
+      avatarEmotionIntensity?: number;
+      vfxMode?: AvatarVfxMode;
+      defaultLanguage?: DefaultLanguage;
+      ttsVoice?: VoiceOption;
+      ttsStyle?: string;
+      browserPitch?: number;
+      browserRate?: number;
+      voiceTimbre?: VoiceTimbreSettings;
+      heartbeatEnabled?: boolean;
+      heartbeatBpm?: number;
+      gesturesEnabled?: boolean;
+      gestureIntensity?: number;
+      bodyMotionEnabled?: boolean;
+      bodyMotionMode?: BodyMotionMode;
+      bodyMotionIntensity?: number;
+      subtitlesEnabled?: boolean;
+      subtitleStyle?: SubtitleStyle;
+      bodyRig?: BodyRigState;
+      animations?: RigAnimationClip[];
+      activeAnimationId?: string | null;
+      avatarScale?: number;
+      avatarOffsetY?: number;
+      backdropMode?: BackdropMode;
+      customStageBgUrl?: string | null;
+      isolateSubjectCutout?: boolean;
+      savedPortraitId?: string;
+      saveToCurrentProfile?: boolean;
+    }) => any;
+  handleSaveUploadedPortrait: () => any;
+  handleSelectPreset: (presetId: string) => any;
+  handleSetIrisScale: (nextScale: number, side?: 'both' | 'left' | 'right') => any;
+  handleToggleAutoDetectMouth: () => any;
+  handleToggleDefaultAnchor: (config: SavedAnchorConfig) => any;
+  handleToggleMouthPerspective: () => any;
+  handleToggleSyncBothEyes: (nextSync: boolean, sourceSide?: 'left' | 'right') => any;
+  handleUpdateEyeCustomConfig: (updater: (prev: EyeCustomConfig) => EyeCustomConfig, side?: 'both' | 'left' | 'right') => any;
+  handleUpdateEyeMaskShape: (patch: Partial<EyeMaskShape>, side?: 'both' | 'left' | 'right') => any;
+  handleUpdateEyePerspectiveOcclusion: (side: 'left' | 'right', patch: Partial<EyePerspectiveOcclusion>) => any;
+  handleUpdateEyebrowConfig: (patch: Partial<EyebrowConfig>) => any;
+  handleUpdateGlassesConfig: (patch: Partial<GlassesFrameConfig>) => any;
+  handleUpdateMouthPerspective: (patch: Partial<NonNullable<FaceLandmarks['mouthPerspective']>>) => any;
+  handleUpdateSymmetricPupilPosition: (sourceSide: 'left' | 'right', offsetX: number, offsetY: number) => any;
+  horizontalSensitivity: number;
+  horizontalSensitivityInput: string;
+  irisScaleTarget: 'both' | 'left' | 'right';
+  isAnalyzingFace: boolean;
+  isDraggingFile: boolean;
+  isLiveRef: { current: boolean };
+  isSavingPortrait: boolean;
+  isolateGlassesLayer: boolean;
+  landmarks: FaceLandmarks;
+  landmarksRef: { current: FaceLandmarks };
+  mouthDamping: number;
+  mouthResponse: number;
+  occlusionEditSide: 'left' | 'right';
+  portraitSaveName: string;
+  portraitSaveNotice: string | null;
+  previewEyeInEditor: boolean;
+  previewMaxClosureRef: { current: boolean };
+  pupilSymmetry: PupilSymmetryMode;
+  savedAnchors: SavedAnchorConfig[];
+  savedPortraits: SavedPortrait[];
+  selectedPresetId: string;
+  sensitivity: number;
+  sensitivityInput: string;
+  setAnchorConfigName: Dispatch<SetStateAction<string>>;
+  setAvatarOffsetY: Dispatch<SetStateAction<number>>;
+  setAvatarProfileModalTab: Dispatch<SetStateAction<'overview' | 'prompt' | 'import'>>;
+  setAvatarScale: Dispatch<SetStateAction<number>>;
+  setAvatarScaleInput: Dispatch<SetStateAction<string>>;
+  setBackdropMode: Dispatch<SetStateAction<BackdropMode>>;
+  setEditingAnchors: Dispatch<SetStateAction<boolean>>;
+  setEyebrowRaise: Dispatch<SetStateAction<number>>;
+  setGlassesSymmetric: Dispatch<SetStateAction<boolean>>;
+  setHorizontalSensitivity: Dispatch<SetStateAction<number>>;
+  setHorizontalSensitivityInput: Dispatch<SetStateAction<string>>;
+  setIrisScaleTarget: Dispatch<SetStateAction<'both' | 'left' | 'right'>>;
+  setIsDraggingFile: Dispatch<SetStateAction<boolean>>;
+  setIsolateGlassesLayer: Dispatch<SetStateAction<boolean>>;
+  setLandmarks: Dispatch<SetStateAction<FaceLandmarks>>;
+  setMouthDamping: Dispatch<SetStateAction<number>>;
+  setMouthResponse: Dispatch<SetStateAction<number>>;
+  setOcclusionEditSide: Dispatch<SetStateAction<'left' | 'right'>>;
+  setOralDebugActive: Dispatch<SetStateAction<boolean>>;
+  setPortraitSaveName: Dispatch<SetStateAction<string>>;
+  setPreviewEyeInEditor: Dispatch<SetStateAction<boolean>>;
+  setPreviewMaxClosure: Dispatch<SetStateAction<boolean>>;
+  setSensitivity: Dispatch<SetStateAction<number>>;
+  setSensitivityInput: Dispatch<SetStateAction<string>>;
+  setShowAvatarProfileModal: Dispatch<SetStateAction<boolean>>;
+  setShowSavedAnchors: Dispatch<SetStateAction<boolean>>;
+  setSmoothing: Dispatch<SetStateAction<number>>;
+  setStudioInspectorTab: Dispatch<SetStateAction<'voice' | 'cast' | 'oral' | 'performance' | 'export'>>;
+  setTeethBalance: Dispatch<SetStateAction<number>>;
+  setTeethGap: Dispatch<SetStateAction<number>>;
+  setVerticalSensitivity: Dispatch<SetStateAction<number>>;
+  setVerticalSensitivityInput: Dispatch<SetStateAction<string>>;
+  setVisualLeadFrames: Dispatch<SetStateAction<number>>;
+  setVisualLeadInput: Dispatch<SetStateAction<string>>;
+  showSavedAnchors: boolean;
+  smoothing: number;
+  standbyOcularVersionRef: { current: number };
+  verticalSensitivity: number;
+  verticalSensitivityInput: string;
+  visualLeadFrames: number;
+  visualLeadInput: string;
+}
+
+export function CastTab(props: CastTabProps) {
+  const {
+    activeAnchorConfig, activeSavedPortraitId, analysis, analyzeError,
+    anchorConfigName, anchorImportInputRef, anchorSaveNotice, autoDetectMouth,
+    bufferRef, closedEyeAlignNote, closedEyeName, defaultAnchorId,
+    glassesSymmetric, handleApplyEyeMaskPreset, handleApplyEyebrowPreset, handleApplyGlassesPreset,
+    handleApplySavedAnchor, handleApplySavedPortrait, handleAutoAdaptEyeOcclusionFromPerspective, handleAutoEstimateMouthPerspective,
+    handleChangeMouthStyle, handleChangePupilSymmetry, handleClosedEyeUpload, handleDeleteSavedAnchor,
+    handleDeleteSavedPortrait, handleDownloadCurrentPic, handleExportAnchorJson, handleImportAnchorJson,
+    handlePhotoUpload, handleReanalyzeCurrent, handleResetEyeCustomization, handleResetEyebrowConfig,
+    handleResetGlassesConfig, handleSaveAnchorConfig, handleSaveUploadedPortrait, handleSelectPreset,
+    handleSetIrisScale, handleToggleAutoDetectMouth, handleToggleDefaultAnchor, handleToggleMouthPerspective,
+    handleToggleSyncBothEyes, handleUpdateEyeCustomConfig, handleUpdateEyeMaskShape, handleUpdateEyePerspectiveOcclusion,
+    handleUpdateEyebrowConfig, handleUpdateGlassesConfig, handleUpdateMouthPerspective, handleUpdateSymmetricPupilPosition,
+    horizontalSensitivity, horizontalSensitivityInput, irisScaleTarget, isAnalyzingFace,
+    isDraggingFile, isLiveRef, isSavingPortrait, isolateGlassesLayer,
+    landmarks, landmarksRef, mouthDamping, mouthResponse,
+    occlusionEditSide, portraitSaveName, portraitSaveNotice, previewEyeInEditor,
+    previewMaxClosureRef, pupilSymmetry, savedAnchors, savedPortraits,
+    selectedPresetId, sensitivity, sensitivityInput, setAnchorConfigName,
+    setAvatarOffsetY, setAvatarProfileModalTab, setAvatarScale, setAvatarScaleInput,
+    setBackdropMode, setEditingAnchors, setEyebrowRaise, setGlassesSymmetric,
+    setHorizontalSensitivity, setHorizontalSensitivityInput, setIrisScaleTarget, setIsDraggingFile,
+    setIsolateGlassesLayer, setLandmarks, setMouthDamping, setMouthResponse,
+    setOcclusionEditSide, setOralDebugActive, setPortraitSaveName, setPreviewEyeInEditor,
+    setPreviewMaxClosure, setSensitivity, setSensitivityInput, setShowAvatarProfileModal,
+    setShowSavedAnchors, setSmoothing, setStudioInspectorTab, setTeethBalance,
+    setTeethGap, setVerticalSensitivity, setVerticalSensitivityInput, setVisualLeadFrames,
+    setVisualLeadInput, showSavedAnchors, smoothing, standbyOcularVersionRef,
+    verticalSensitivity, verticalSensitivityInput, visualLeadFrames, visualLeadInput,
+  } = props;
+  return (
+    <div id="presets" className="divide-y divide-slate-100 p-5">
+      {/* Group A: Portrait Source & AI Landmark Detection */}
+      <div className="pb-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">
+              Portrait Source &amp; Landmarks
+            </h2>
+            <p className="text-[11px] text-slate-500">
+              Upload any human or animal portrait, or choose a studio sample below
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleToggleAutoDetectMouth}
+              aria-pressed={autoDetectMouth}
+              title="Toggle automatic mouth & face detection when uploading a photo"
+              className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                autoDetectMouth
+                  ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                  : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              Auto-Detect {autoDetectMouth ? 'On' : 'Off'}
+            </button>
+            <button
+              type="button"
+              onClick={handleReanalyzeCurrent}
+              disabled={isAnalyzingFace}
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-blue-600 transition-colors hover:bg-blue-50/60 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+            >
+              <RefreshCw
+                className={`h-3 w-3 ${isAnalyzingFace ? 'animate-spin' : ''}`}
+              />
+              Detect Mouth
+            </button>
+          </div>
+        </div>
+
+    {/* Upload Dropzone */}
+    <label
+      onDragOver={(e) => {
+        e.preventDefault();
+        setIsDraggingFile(true);
+      }}
+      onDragLeave={() => setIsDraggingFile(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setIsDraggingFile(false);
+        const file = e.dataTransfer.files?.[0];
+        if (file) handlePhotoUpload(file);
+      }}
+      className={`mt-3 flex cursor-pointer items-center gap-3.5 rounded-lg border border-dashed p-3.5 transition-colors ${
+        isDraggingFile
+          ? 'border-blue-600 bg-blue-50/70'
+          : 'border-slate-300 bg-slate-50 hover:border-slate-400 hover:bg-slate-100/70'
+      }`}
+    >
+      <input
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        className="sr-only"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) handlePhotoUpload(file);
+          e.target.value = '';
+        }}
+      />
+      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white text-slate-700 shadow-xs ring-1 ring-slate-200">
+        <ImagePlus className="h-5 w-5" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium text-slate-900">
+          Upload human or animal photo
+        </p>
+        <p className="truncate text-xs text-slate-500">
+          {autoDetectMouth
+            ? 'JPG, PNG, or WebP · Auto-detects mouth & eyes on upload'
+            : 'JPG, PNG, or WebP · Manual anchors mode (auto-detect off)'}
+        </p>
+      </div>
+      <span className="rounded-md bg-white px-2.5 py-1 text-xs font-medium text-slate-700 ring-1 ring-slate-200 whitespace-nowrap">
+        Browse
+      </span>
+    </label>
+    <label className="mt-2 flex cursor-pointer items-center gap-3.5 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3.5 transition-colors hover:border-slate-400 hover:bg-slate-100/70">
+      <input
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        className="sr-only"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) handleClosedEyeUpload(file);
+          e.target.value = '';
+        }}
+      />
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium text-slate-900">闭眼照片（眨眼用）</p>
+        <p className="truncate text-xs text-slate-500">
+          {closedEyeName
+            ? `已启用照片眨眼：${closedEyeName}${closedEyeAlignNote ? ` · ${closedEyeAlignNote}` : ''}`
+            : '上传完全闭眼的照片（构图略有差异会自动对齐），眨眼时与睁眼主照片过渡'}
+        </p>
+      </div>
+      <span className="rounded-md bg-white px-2.5 py-1 text-xs font-medium text-slate-700 ring-1 ring-slate-200 whitespace-nowrap">
+        Browse
+      </span>
+    </label>
+
+    {!analysis.detected &&
+      selectedPresetId === 'custom' &&
+      !isAnalyzingFace &&
+      !analyzeError && (
+        <p className="mt-2.5 text-xs text-slate-600">
+          Manual mode active — drag markers on the portrait to align the mouth, or click{' '}
+          <button
+            type="button"
+            onClick={handleReanalyzeCurrent}
+            className="font-medium text-blue-600 hover:underline"
+          >
+            Detect Mouth
+          </button>{' '}
+          anytime.
+        </p>
+      )}
+
+    {selectedPresetId === 'custom' && (
+      <div className="mt-3 pt-3 border-t border-slate-100">
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            value={portraitSaveName}
+            onChange={(e) => setPortraitSaveName(e.target.value)}
+            placeholder="Name photo (e.g. Octopus)"
+            className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={handleSaveUploadedPortrait}
+            disabled={isSavingPortrait}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+          >
+            <Save className="h-3.5 w-3.5" />
+            {isSavingPortrait
+              ? 'Saving...'
+              : activeSavedPortraitId
+                ? 'Update Saved'
+                : 'Save Photo'}
+          </button>
+          <button
+            type="button"
+            onClick={handleDownloadCurrentPic}
+            title="Download uploaded picture file"
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Download
+          </button>
+        </div>
+        {portraitSaveNotice && (
+          <p className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700">
+            <Check className="h-3 w-3" />
+            {portraitSaveNotice}
+          </p>
+        )}
+      </div>
+    )}
+
+    {analyzeError && (
+      <p className="mt-2.5 text-xs font-medium text-red-600">
+        {analyzeError}
+      </p>
+    )}
+
+      </div>
+
+      {/* Group B: Sample Faces & Saved Portraits */}
+      <div className="py-5 space-y-4">
+        <div>
+          <p className="text-xs font-semibold text-slate-800">
+            Quick Sample Faces
+          </p>
+      <div className="mt-2 grid grid-cols-3 sm:grid-cols-5 gap-2">
+        {AVATAR_PRESETS.map((preset) => {
+          const active = selectedPresetId === preset.id;
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => handleSelectPreset(preset.id)}
+              className={`group flex flex-col overflow-hidden rounded-lg border text-left transition-colors ${
+                active
+                  ? 'border-blue-600 ring-1 ring-blue-600'
+                  : 'border-slate-200 hover:border-slate-300'
+              }`}
+            >
+              <div className="aspect-square w-full overflow-hidden bg-slate-100">
+                <img
+                  src={preset.imageUrl}
+                  alt={preset.name}
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+                />
+              </div>
+              <span className="truncate px-1.5 py-1 text-[11px] font-medium text-slate-700">
+                {preset.name.split(' ')[0]}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+
+    {/* Saved Uploaded Photos */}
+    {savedPortraits.length > 0 && (
+      <div className="mt-4 border-t border-slate-100 pt-3.5">
+        <div className="flex items-center justify-between">
+          <p className="text-xs font-medium text-slate-500">
+            Saved Uploaded Photos ({savedPortraits.length})
+          </p>
+        </div>
+        <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-5">
+          {savedPortraits.map((item) => {
+            const active =
+              selectedPresetId === 'custom' &&
+              activeSavedPortraitId === item.id;
+            return (
+              <div
+                key={item.id}
+                className={`group relative flex flex-col overflow-hidden rounded-lg border transition-colors ${
+                  active
+                    ? 'border-blue-600 ring-1 ring-blue-600'
+                    : 'border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => handleApplySavedPortrait(item)}
+                  className="flex flex-1 flex-col text-left cursor-pointer"
+                  title={`Load ${item.name}`}
+                >
+                  <div className="aspect-square w-full overflow-hidden bg-slate-100">
+                    <img
+                      src={item.thumbnailDataUrl || item.imageDataUrl}
+                      alt={item.name}
+                      className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+                    />
+                  </div>
+                  <span className="truncate px-1.5 py-1 text-[11px] font-medium text-slate-700">
+                    {item.name}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleDeleteSavedPortrait(item.id);
+                  }}
+                  title={`Delete ${item.name}`}
+                  aria-label={`Delete ${item.name}`}
+                  className="absolute top-1 right-1 flex h-7 w-7 items-center justify-center rounded-md bg-slate-950/75 text-white opacity-100 sm:opacity-0 transition-opacity sm:group-hover:opacity-100 hover:bg-red-600 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    )}
+
+      </div>
+
+      {/* Group C: Lip & Teeth Kinematics */}
+      <div className="py-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-col gap-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-semibold text-slate-900">
+                Mouth &amp; Lip Kinematics
+              </h3>
+              <span className="text-[11px] text-slate-400">·</span>
+              <span className="text-[11px] font-medium text-blue-700">
+                {activeAnchorConfig ? activeAnchorConfig.name : 'Custom Profile'}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Articulation sensitivity, response speed, anti-jitter damping, audio lead, teeth, eyebrows, and stature/dwarf settings saved to active archive profile
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setSensitivity(1.25);
+                setSensitivityInput('1.25');
+                setVerticalSensitivity(1.0);
+                setVerticalSensitivityInput('1.00');
+                setHorizontalSensitivity(1.0);
+                setHorizontalSensitivityInput('1.00');
+                setSmoothing(0.25);
+                setMouthResponse(1.25);
+                setMouthDamping(0.25);
+                setVisualLeadFrames(VISUAL_AUDIO_LEAD_FRAMES_25FPS);
+                setVisualLeadInput(VISUAL_AUDIO_LEAD_FRAMES_25FPS.toFixed(2));
+                setTeethBalance(1.0);
+                setTeethGap(1.0);
+                setEyebrowRaise(0);
+                setAvatarScale(1.0);
+                setAvatarScaleInput('1.00');
+                setAvatarOffsetY(0);
+                setBackdropMode('ambient-blur');
+              }}
+              className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+            >
+              Reset Defaults
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSaveAnchorConfig()}
+              className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+            >
+              <Save className="h-3 w-3" />
+              Save to Profile
+            </button>
+          </div>
+        </div>
+
+        <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2.5 space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-800">
+              嘴型结构模式（支持猫咪 / 犬狐 / 兔兔 / 鸟喙等动物嘴型）
+            </span>
+            <span className="text-[11px] text-slate-500">
+              {MOUTH_STYLE_OPTIONS.find((o) => o.id === analysis.mouthStyle)?.zh ?? analysis.mouthStyle}
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {MOUTH_STYLE_OPTIONS.map((opt) => {
+              const active = analysis.mouthStyle === opt.id;
+              const isAnimal = opt.group === '动物';
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => handleChangeMouthStyle(opt.id)}
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'border-blue-600 bg-blue-600 text-white'
+                      : isAnimal
+                        ? 'border-amber-200 bg-amber-50/60 text-amber-900 hover:border-amber-300 hover:bg-amber-100/70'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <span>{opt.zh}</span>
+                  <span className={`text-[10px] ${active ? 'text-blue-100' : 'text-slate-400'}`}>
+                    {opt.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Optional Side-Profile / Off-Axis Lip-Sync */}
+        <MouthPerspectivePanel
+    handleAutoEstimateMouthPerspective={handleAutoEstimateMouthPerspective}
+    handleToggleMouthPerspective={handleToggleMouthPerspective}
+    handleUpdateMouthPerspective={handleUpdateMouthPerspective}
+    landmarks={landmarks}
+    />
+
+        <div className="grid grid-cols-1 gap-x-5 gap-y-3.5 sm:grid-cols-3">
+          <div>
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <label
+                htmlFor="jaw-sensitivity"
+                title="Direct lip & jaw opening sensitivity multiplier"
+                className="font-medium text-slate-700"
+              >
+                Lip Sensitivity
+              </label>
+              <div className="flex items-center gap-1">
+                <input
+                  id="jaw-sensitivity-number"
+                  type="number"
+                  min={0}
+                  max={3.0}
+                  step={0.05}
+                  value={sensitivityInput}
+                  aria-label="Lip Sensitivity multiplier"
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setSensitivityInput(raw);
+                    if (raw.trim() === '' || raw === '.' || raw === '-.') {
+                      return;
+                    }
+                    const num = Number(raw);
+                    if (Number.isFinite(num)) {
+                      const clamped = Math.round(Math.max(0, Math.min(3.0, num)) * 100) / 100;
+                      setSensitivity(clamped);
+                    }
+                  }}
+                  onBlur={() => {
+                    const num = Number(sensitivityInput);
+                    const next = Number.isFinite(num)
+                      ? Math.round(Math.max(0, Math.min(3.0, num)) * 100) / 100
+                      : sensitivity;
+                    setSensitivity(next);
+                    setSensitivityInput(next.toFixed(2));
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      (e.currentTarget as HTMLInputElement).blur();
+                    }
+                  }}
+                  className="w-16 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-right font-mono text-[11px] tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+                <span className="font-mono text-[11px] text-slate-500">x</span>
+              </div>
+            </div>
+            <input
+              id="jaw-sensitivity"
+              type="range"
+              min={0}
+              max={2.2}
+              step={0.05}
+              value={sensitivity}
+              onChange={(e) => {
+                const next = Math.round(Number(e.target.value) * 100) / 100;
+                setSensitivity(next);
+                setSensitivityInput(next.toFixed(2));
+              }}
+              title="Master lip & jaw sensitivity multiplier"
+              className="mt-2 h-1.5 w-full cursor-pointer"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <label
+                htmlFor="vertical-jaw-sensitivity"
+                title="Vertical jaw drop & mouth aperture opening sensitivity (纵向敏感度)"
+                className="font-medium text-slate-700"
+              >
+                纵向敏感度 Vertical
+              </label>
+              <div className="flex items-center gap-1">
+                <input
+                  id="vertical-jaw-sensitivity-number"
+                  type="number"
+                  min={0}
+                  max={2.5}
+                  step={0.05}
+                  value={verticalSensitivityInput}
+                  aria-label="Vertical lip-sync sensitivity multiplier"
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setVerticalSensitivityInput(raw);
+                    if (raw.trim() === '' || raw === '.' || raw === '-.') {
+                      return;
+                    }
+                    const num = Number(raw);
+                    if (Number.isFinite(num)) {
+                      const clamped = Math.round(Math.max(0, Math.min(2.5, num)) * 100) / 100;
+                      setVerticalSensitivity(clamped);
+                    }
+                  }}
+                  onBlur={() => {
+                    const num = Number(verticalSensitivityInput);
+                    const next = Number.isFinite(num)
+                      ? Math.round(Math.max(0, Math.min(2.5, num)) * 100) / 100
+                      : verticalSensitivity;
+                    setVerticalSensitivity(next);
+                    setVerticalSensitivityInput(next.toFixed(2));
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      (e.currentTarget as HTMLInputElement).blur();
+                    }
+                  }}
+                  className="w-16 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-right font-mono text-[11px] tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+                <span className="font-mono text-[11px] text-slate-500">x</span>
+              </div>
+            </div>
+            <input
+              id="vertical-jaw-sensitivity"
+              type="range"
+              min={0}
+              max={2.5}
+              step={0.05}
+              value={verticalSensitivity}
+              onChange={(e) => {
+                const next = Math.round(Number(e.target.value) * 100) / 100;
+                setVerticalSensitivity(next);
+                setVerticalSensitivityInput(next.toFixed(2));
+              }}
+              title="Vertical jaw drop & mouth opening sensitivity (纵向敏感度)"
+              className="mt-2 h-1.5 w-full cursor-pointer"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <label
+                htmlFor="horizontal-lip-sensitivity"
+                title="Horizontal corner spread, smile stretch & O-pucker width sensitivity (横向敏感度)"
+                className="font-medium text-slate-700"
+              >
+                横向敏感度 Horizontal
+              </label>
+              <div className="flex items-center gap-1">
+                <input
+                  id="horizontal-lip-sensitivity-number"
+                  type="number"
+                  min={0}
+                  max={2.5}
+                  step={0.05}
+                  value={horizontalSensitivityInput}
+                  aria-label="Horizontal lip-sync sensitivity multiplier"
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setHorizontalSensitivityInput(raw);
+                    if (raw.trim() === '' || raw === '.' || raw === '-.') {
+                      return;
+                    }
+                    const num = Number(raw);
+                    if (Number.isFinite(num)) {
+                      const clamped = Math.round(Math.max(0, Math.min(2.5, num)) * 100) / 100;
+                      setHorizontalSensitivity(clamped);
+                    }
+                  }}
+                  onBlur={() => {
+                    const num = Number(horizontalSensitivityInput);
+                    const next = Number.isFinite(num)
+                      ? Math.round(Math.max(0, Math.min(2.5, num)) * 100) / 100
+                      : horizontalSensitivity;
+                    setHorizontalSensitivity(next);
+                    setHorizontalSensitivityInput(next.toFixed(2));
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      (e.currentTarget as HTMLInputElement).blur();
+                    }
+                  }}
+                  className="w-16 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-right font-mono text-[11px] tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+                <span className="font-mono text-[11px] text-slate-500">x</span>
+              </div>
+            </div>
+            <input
+              id="horizontal-lip-sensitivity"
+              type="range"
+              min={0}
+              max={2.5}
+              step={0.05}
+              value={horizontalSensitivity}
+              onChange={(e) => {
+                const next = Math.round(Number(e.target.value) * 100) / 100;
+                setHorizontalSensitivity(next);
+                setHorizontalSensitivityInput(next.toFixed(2));
+              }}
+              title="Horizontal lip corner spread & O-pucker width sensitivity (横向敏感度)"
+              className="mt-2 h-1.5 w-full cursor-pointer"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between text-xs">
+              <label
+                htmlFor="mouth-response"
+                title="Jaw & lip tracking speed — raise for zero-lag snappy speech transitions, lower for heavier inertia"
+                className="font-medium text-slate-700"
+              >
+                Jaw Response
+              </label>
+              <span className="font-mono tabular-nums text-slate-900">
+                {mouthResponse.toFixed(2)}x
+              </span>
+            </div>
+            <input
+              id="mouth-response"
+              type="range"
+              min={0.5}
+              max={2.5}
+              step={0.05}
+              value={mouthResponse}
+              onChange={(e) => setMouthResponse(Number(e.target.value))}
+              title="Jaw & lip tracking speed — raise for zero-lag snappy transitions"
+              className="mt-2 h-1.5 w-full cursor-pointer"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between text-xs">
+              <label
+                htmlFor="mouth-damping"
+                title="Anti-jitter & C1 turnaround damping — 0% disables extra corner/mic-envelope delay; raise to smooth fast wide chatter"
+                className="font-medium text-slate-700"
+              >
+                Anti-Jitter Damping
+              </label>
+              <span className="font-mono tabular-nums text-slate-900">
+                {Math.round(mouthDamping * 100)}%
+              </span>
+            </div>
+            <input
+              id="mouth-damping"
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={mouthDamping}
+              onChange={(e) => setMouthDamping(Number(e.target.value))}
+              title="Anti-jitter & C1 turnaround damping — 0% for lowest lag, raise to tame rapid jitter"
+              className="mt-2 h-1.5 w-full cursor-pointer"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between text-xs">
+              <label
+                htmlFor="mouth-smoothing"
+                title="Filter smoothing strength — 0% passes direct curves cleanly; raise to blend noisy mic audio"
+                className="font-medium text-slate-700"
+              >
+                Smoothing
+              </label>
+              <span className="font-mono tabular-nums text-slate-900">
+                {Math.round(smoothing * 100)}%
+              </span>
+            </div>
+            <input
+              id="mouth-smoothing"
+              type="range"
+              min={0}
+              max={0.85}
+              step={0.05}
+              value={smoothing}
+              onChange={(e) => setSmoothing(Number(e.target.value))}
+              className="mt-2 h-1.5 w-full cursor-pointer"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <label
+                htmlFor="visual-lead-frames"
+                title="Shifts mouth keyframes relative to audio at 25fps (+ = mouth leads audio, - = mouth delays; 0.05f = 2ms)"
+                className="font-medium text-slate-700"
+              >
+                Audio Lead
+              </label>
+              <div className="flex items-center gap-1">
+                <span className="font-mono text-[10px] tabular-nums text-slate-400">
+                  ({Math.round(visualLeadFrames * 40) >= 0 ? '+' : ''}
+                  {Math.round(visualLeadFrames * 40)}ms)
+                </span>
+                <input
+                  id="visual-lead-number"
+                  type="number"
+                  min={-10}
+                  max={15}
+                  step={0.05}
+                  value={visualLeadInput}
+                  aria-label="Audio Lead in frames (25fps)"
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setVisualLeadInput(raw);
+                    if (raw.trim() === '' || raw === '-' || raw === '.' || raw === '-.') {
+                      return;
+                    }
+                    const num = Number(raw);
+                    if (Number.isFinite(num)) {
+                      const clamped = Math.round(Math.max(-10, Math.min(15, num)) * 100) / 100;
+                      setVisualLeadFrames(clamped);
+                    }
+                  }}
+                  onBlur={() => {
+                    const num = Number(visualLeadInput);
+                    const next = Number.isFinite(num)
+                      ? Math.round(Math.max(-10, Math.min(15, num)) * 100) / 100
+                      : visualLeadFrames;
+                    setVisualLeadFrames(next);
+                    setVisualLeadInput(next.toFixed(2));
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      (e.currentTarget as HTMLInputElement).blur();
+                    }
+                  }}
+                  className="w-16 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-right font-mono text-[11px] tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+                <span className="font-mono text-[11px] text-slate-500">f</span>
+              </div>
+            </div>
+            <input
+              id="visual-lead-frames"
+              type="range"
+              min={-10}
+              max={15}
+              step={0.05}
+              value={visualLeadFrames}
+              onChange={(e) => {
+                const next = Math.round(Number(e.target.value) * 100) / 100;
+                setVisualLeadFrames(next);
+                setVisualLeadInput(next.toFixed(2));
+              }}
+              className="mt-2 h-1.5 w-full cursor-pointer"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+          <span className="text-[11px] text-slate-500">
+            Teeth layout, gums, tongue, Big Laugh &amp; O-Pucker settings
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setStudioInspectorTab('oral');
+              if (!isLiveRef.current) setOralDebugActive(true);
+            }}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline whitespace-nowrap cursor-pointer"
+          >
+            Open Oral &amp; Teeth →
+          </button>
+        </div>
+
+        {/* Independent Eye Shape Mask, Eyelid Closure (0-100%) & Pupil/Iris Customization */}
+        <EyeCustomizationPanel
+    bufferRef={bufferRef}
+    glassesSymmetric={glassesSymmetric}
+    handleApplyEyeMaskPreset={handleApplyEyeMaskPreset}
+    handleApplyEyebrowPreset={handleApplyEyebrowPreset}
+    handleApplyGlassesPreset={handleApplyGlassesPreset}
+    handleAutoAdaptEyeOcclusionFromPerspective={handleAutoAdaptEyeOcclusionFromPerspective}
+    handleChangePupilSymmetry={handleChangePupilSymmetry}
+    handleResetEyeCustomization={handleResetEyeCustomization}
+    handleResetEyebrowConfig={handleResetEyebrowConfig}
+    handleResetGlassesConfig={handleResetGlassesConfig}
+    handleSetIrisScale={handleSetIrisScale}
+    handleToggleSyncBothEyes={handleToggleSyncBothEyes}
+    handleUpdateEyeCustomConfig={handleUpdateEyeCustomConfig}
+    handleUpdateEyeMaskShape={handleUpdateEyeMaskShape}
+    handleUpdateEyePerspectiveOcclusion={handleUpdateEyePerspectiveOcclusion}
+    handleUpdateEyebrowConfig={handleUpdateEyebrowConfig}
+    handleUpdateGlassesConfig={handleUpdateGlassesConfig}
+    handleUpdateSymmetricPupilPosition={handleUpdateSymmetricPupilPosition}
+    irisScaleTarget={irisScaleTarget}
+    isolateGlassesLayer={isolateGlassesLayer}
+    landmarks={landmarks}
+    landmarksRef={landmarksRef}
+    occlusionEditSide={occlusionEditSide}
+    previewEyeInEditor={previewEyeInEditor}
+    previewMaxClosureRef={previewMaxClosureRef}
+    pupilSymmetry={pupilSymmetry}
+    setEditingAnchors={setEditingAnchors}
+    setGlassesSymmetric={setGlassesSymmetric}
+    setIrisScaleTarget={setIrisScaleTarget}
+    setIsolateGlassesLayer={setIsolateGlassesLayer}
+    setLandmarks={setLandmarks}
+    setOcclusionEditSide={setOcclusionEditSide}
+    setPreviewEyeInEditor={setPreviewEyeInEditor}
+    setPreviewMaxClosure={setPreviewMaxClosure}
+    setStudioInspectorTab={setStudioInspectorTab}
+    standbyOcularVersionRef={standbyOcularVersionRef}
+    />
+      </div>
+
+      {/* Group D: Avatar Profiles (avatar.json) */}
+      <div className="pt-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setShowSavedAnchors((v) => !v)}
+          aria-expanded={showSavedAnchors}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 hover:text-blue-600 transition-colors cursor-pointer"
+        >
+          <ChevronDown
+            className={`h-3.5 w-3.5 text-slate-500 transition-transform duration-150 ${
+              showSavedAnchors ? 'rotate-180' : ''
+            }`}
+          />
+          <span>Avatar Profiles (avatar.json)</span>
+          <span className="font-normal text-slate-400 tabular-nums">
+            ({savedAnchors.length})
+          </span>
+        </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {anchorSaveNotice && (
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700">
+              <Check className="h-3 w-3" />
+              {anchorSaveNotice}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setAvatarProfileModalTab('overview');
+              setShowAvatarProfileModal(true);
+            }}
+            title="Open Avatar Profile Studio (Overview, AI Prompt, Paste & Apply JSON)"
+            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100 whitespace-nowrap cursor-pointer"
+          >
+            <Sparkles className="h-3 w-3" />
+            <span>Profile &amp; AI Studio</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExportAnchorJson}
+            title="下载完整 avatar.json"
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+          >
+            <FileDown className="h-3 w-3" />
+            Export
+          </button>
+          <button
+            type="button"
+            onClick={() => anchorImportInputRef.current?.click()}
+            title="从文件导入 avatar.json 并应用到当前图片"
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+          >
+            <FileUp className="h-3 w-3" />
+            Import
+          </button>
+          <input
+            ref={anchorImportInputRef}
+            type="file"
+            accept="application/json,.json"
+            className="sr-only"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) handleImportAnchorJson(file);
+              e.target.value = '';
+            }}
+          />
+        </div>
+      </div>
+
+      <div className="mt-2.5 flex items-center gap-2">
+        <input
+          type="text"
+          value={anchorConfigName}
+          onChange={(e) => setAnchorConfigName(e.target.value)}
+          placeholder={`Profile name (e.g. ${analysis.speciesOrLabel.split(' ')[0]} Avatar)`}
+          className="min-w-0 flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+        />
+        <button
+          type="button"
+          onClick={() => {
+            handleSaveAnchorConfig();
+            setShowSavedAnchors(true);
+          }}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+        >
+          <Save className="h-3.5 w-3.5" />
+          Save Profile
+        </button>
+      </div>
+
+      {showSavedAnchors && (
+        savedAnchors.length > 0 ? (
+          <ul className="mt-2.5 max-h-44 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50/40">
+            {savedAnchors.map((cfg) => {
+              const isDefault = defaultAnchorId === cfg.id;
+              return (
+                <li
+                  key={cfg.id}
+                  className={`flex items-center justify-between gap-2 px-2.5 py-2 transition-colors ${
+                    isDefault ? 'bg-amber-50/50' : 'hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    {cfg.thumbnailDataUrl && (
+                      <img
+                        src={cfg.thumbnailDataUrl}
+                        alt={cfg.name}
+                        className="h-7 w-7 shrink-0 rounded object-cover ring-1 ring-slate-200"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <p className="truncate text-xs font-medium text-slate-800">
+                          {cfg.name}
+                        </p>
+                        {isDefault && (
+                          <span className="shrink-0 text-[10px] font-semibold text-amber-700">
+                            · Default
+                          </span>
+                        )}
+                      </div>
+                      <p className="truncate text-[11px] text-slate-500">
+                        <span className="capitalize">{cfg.mouthStyle}</span>
+                        {typeof cfg.sensitivity === 'number' && (
+                          <>
+                            <span aria-hidden="true"> · </span>
+                            <span className="tabular-nums" title="Lip Sensitivity (Master / Vertical / Horizontal)">
+                              Lip {cfg.sensitivity.toFixed(2)}x
+                              {(typeof cfg.verticalSensitivity === 'number' || typeof cfg.horizontalSensitivity === 'number')
+                                ? ` (V ${(cfg.verticalSensitivity ?? 1).toFixed(2)}/H ${(cfg.horizontalSensitivity ?? 1).toFixed(2)})`
+                                : ''}
+                            </span>
+                          </>
+                        )}
+                        {typeof cfg.mouthResponse === 'number' && (
+                          <>
+                            <span aria-hidden="true"> · </span>
+                            <span className="tabular-nums" title="Jaw Response Speed">
+                              Resp {cfg.mouthResponse.toFixed(2)}x
+                            </span>
+                          </>
+                        )}
+                        {typeof cfg.mouthDamping === 'number' && (
+                          <>
+                            <span aria-hidden="true"> · </span>
+                            <span className="tabular-nums" title="Anti-Jitter Damping">
+                              Damp {Math.round(cfg.mouthDamping * 100)}%
+                            </span>
+                          </>
+                        )}
+                        {typeof cfg.smoothing === 'number' && (
+                          <>
+                            <span aria-hidden="true"> · </span>
+                            <span className="tabular-nums" title="Mouth Smoothing">
+                              Smooth {Math.round(cfg.smoothing * 100)}%
+                            </span>
+                          </>
+                        )}
+                        {typeof cfg.visualLeadFrames === 'number' && (
+                          <>
+                            <span aria-hidden="true"> · </span>
+                            <span className="tabular-nums" title="Audio Lead (25fps frames)">
+                              Lead {cfg.visualLeadFrames.toFixed(2)}f
+                            </span>
+                          </>
+                        )}
+                        {typeof cfg.teethBalance === 'number' && (
+                          <>
+                            <span aria-hidden="true"> · </span>
+                            <span className="tabular-nums" title="Teeth Size / Balance">
+                              Teeth {cfg.teethBalance.toFixed(2)}x
+                            </span>
+                          </>
+                        )}
+                        {typeof cfg.teethGap === 'number' && (
+                          <>
+                            <span aria-hidden="true"> · </span>
+                            <span className="tabular-nums" title="Teeth Gap / Spacing">
+                              Gap {cfg.teethGap.toFixed(2)}x
+                            </span>
+                          </>
+                        )}
+                        {typeof cfg.avatarScale === 'number' && cfg.avatarScale < 0.99 && (
+                          <>
+                            <span aria-hidden="true"> · </span>
+                            <span className="font-semibold text-indigo-700 tabular-nums" title="Avatar Stature / Dwarf scale">
+                              Dwarf {Math.round(cfg.avatarScale * 100)}%
+                            </span>
+                          </>
+                        )}
+                        <span aria-hidden="true"> · </span>
+                        <span className="tabular-nums">
+                          {new Date(cfg.updatedAt).toLocaleDateString()}
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleDefaultAnchor(cfg)}
+                      title={
+                        isDefault
+                          ? 'Default anchor profile (click to unset)'
+                          : 'Make default anchor profile on startup'
+                      }
+                      aria-pressed={isDefault}
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                        isDefault
+                          ? 'border-amber-300 bg-amber-100 text-amber-900 hover:bg-amber-200/70'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      <Star
+                        className={`h-3 w-3 ${
+                          isDefault
+                            ? 'fill-amber-500 text-amber-600'
+                            : 'text-slate-400'
+                        }`}
+                      />
+                      {isDefault ? 'Default' : 'Set Default'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleApplySavedAnchor(cfg)}
+                      className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap cursor-pointer"
+                    >
+                      Apply
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSavedAnchor(cfg.id)}
+                      title="Delete saved anchor config"
+                      aria-label={`Delete ${cfg.name}`}
+                      className="rounded-md p-1 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="mt-2 text-[11px] text-slate-500">
+            Adjust anchors on any portrait and click Save Anchors to reuse them anytime.
+          </p>
+        )
+      )}
+      </div>
+    </div>
+  );
+}

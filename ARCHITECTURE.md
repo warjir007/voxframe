@@ -46,3 +46,9 @@ imports for state). Pure helpers (math, codecs) have no state and no DOM.
 - `anchor-editor/overlayPaths.ts` pure SVG path builders extracted from
   AnchorOverlay (its drag/render body remains one component: handlers and
   per-region SVG groups share hundreds of locals).
+
+## Cohesion split (2026-12-18)
+- `src/App.tsx` (10.7k): composition root; top-level helpers/constants/components/hooks extracted to `src/app/{helpers,components,hooks}/`.
+- `src/lib/lipSyncRenderer.ts` (174): thin orchestration; frame stages in `src/lib/renderer/{frameSetup,expressivePose,bodyPose,headPose,contour,eyeStage,browStage,mouthGeometry,mouthStage,photoBlink,bodyComposite,backdrop,finishOverlays}.ts` behind explicit typed contexts.
+- `src/components/AnchorOverlay.tsx` (372): shell; drag/hit-test/geometry in `anchor-editor/overlay/{types,geometry,applyEdits,useOverlayDrag,dragHandlers,useDragPointerMove,useAnchorKeyboard}.ts(x)`, per-region SVG in `overlay/{Body,Eyes,Mouth,Contour,Anchors,Hud,Glasses}Overlay.tsx` (presentational, `Pick<OverlayContext,…>` slices).
+- `server/landmarks.ts`: pure landmark payload sanitization extracted from `server.ts`.
