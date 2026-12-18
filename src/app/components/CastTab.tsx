@@ -268,7 +268,7 @@ export function CastTab(props: CastTabProps) {
               onClick={handleToggleAutoDetectMouth}
               aria-pressed={autoDetectMouth}
               title="Toggle automatic mouth & face detection when uploading a photo"
-              className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap ${
                 autoDetectMouth
                   ? 'bg-emerald-600 text-white hover:bg-emerald-700'
                   : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
@@ -280,7 +280,7 @@ export function CastTab(props: CastTabProps) {
               type="button"
               onClick={handleReanalyzeCurrent}
               disabled={isAnalyzingFace}
-              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-blue-600 transition-colors hover:bg-blue-50/60 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-blue-600 transition-colors hover:bg-blue-50/60 disabled:opacity-50 whitespace-nowrap min-h-[44px] sm:min-h-[36px] cursor-pointer"
             >
               <RefreshCw
                 className={`h-3 w-3 ${isAnalyzingFace ? 'animate-spin' : ''}`}
@@ -391,7 +391,7 @@ export function CastTab(props: CastTabProps) {
             type="button"
             onClick={handleSaveUploadedPortrait}
             disabled={isSavingPortrait}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap min-h-[44px] sm:min-h-[36px] cursor-pointer"
           >
             <Save className="h-3.5 w-3.5" />
             {isSavingPortrait
@@ -404,7 +404,7 @@ export function CastTab(props: CastTabProps) {
             type="button"
             onClick={handleDownloadCurrentPic}
             title="Download uploaded picture file"
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap min-h-[44px] sm:min-h-[36px] cursor-pointer"
           >
             <Download className="h-3.5 w-3.5" />
             Download
@@ -511,7 +511,7 @@ export function CastTab(props: CastTabProps) {
                   }}
                   title={`Delete ${item.name}`}
                   aria-label={`Delete ${item.name}`}
-                  className="absolute top-1 right-1 flex h-7 w-7 items-center justify-center rounded-md bg-slate-950/75 text-white opacity-100 sm:opacity-0 transition-opacity sm:group-hover:opacity-100 hover:bg-red-600 cursor-pointer"
+                  className="absolute top-1 right-1 flex h-11 w-11 sm:h-7 sm:w-7 items-center justify-center rounded-md bg-slate-950/75 text-white opacity-100 sm:opacity-0 transition-opacity sm:group-hover:opacity-100 hover:bg-red-600 cursor-pointer"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -526,7 +526,7 @@ export function CastTab(props: CastTabProps) {
 
       {/* Group C: Lip & Teeth Kinematics */}
       <div className="py-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="sticky top-12 sm:top-14 z-10 -mx-1 flex flex-wrap items-center justify-between gap-2 bg-white/95 px-1 py-2 backdrop-blur">
           <div className="flex flex-col gap-0.5">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-semibold text-slate-900">
@@ -564,14 +564,14 @@ export function CastTab(props: CastTabProps) {
                 setAvatarOffsetY(0);
                 setBackdropMode('ambient-blur');
               }}
-              className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+              className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap"
             >
               Reset Defaults
             </button>
             <button
               type="button"
               onClick={() => handleSaveAnchorConfig()}
-              className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-slate-800 min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap"
             >
               <Save className="h-3 w-3" />
               Save to Profile
@@ -597,7 +597,7 @@ export function CastTab(props: CastTabProps) {
                   key={opt.id}
                   type="button"
                   onClick={() => handleChangeMouthStyle(opt.id)}
-                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap ${
                     active
                       ? 'border-blue-600 bg-blue-600 text-white'
                       : isAnimal
@@ -623,7 +623,7 @@ export function CastTab(props: CastTabProps) {
     landmarks={landmarks}
     />
 
-        <div className="grid grid-cols-1 gap-x-5 gap-y-3.5 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-x-5 gap-y-3.5 sm:grid-cols-2">
           <div>
             <div className="flex items-center justify-between gap-2 text-xs">
               <label
@@ -667,7 +667,7 @@ export function CastTab(props: CastTabProps) {
                       (e.currentTarget as HTMLInputElement).blur();
                     }
                   }}
-                  className="w-16 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-right font-mono text-[11px] tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
+                  className="w-16 rounded border border-slate-200 bg-white min-h-[44px] sm:min-h-[32px] px-1.5 py-0.5 text-right font-mono text-[11px] tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
                 />
                 <span className="font-mono text-[11px] text-slate-500">x</span>
               </div>
@@ -732,7 +732,7 @@ export function CastTab(props: CastTabProps) {
                       (e.currentTarget as HTMLInputElement).blur();
                     }
                   }}
-                  className="w-16 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-right font-mono text-[11px] tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
+                  className="w-16 rounded border border-slate-200 bg-white min-h-[44px] sm:min-h-[32px] px-1.5 py-0.5 text-right font-mono text-[11px] tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
                 />
                 <span className="font-mono text-[11px] text-slate-500">x</span>
               </div>
@@ -797,7 +797,7 @@ export function CastTab(props: CastTabProps) {
                       (e.currentTarget as HTMLInputElement).blur();
                     }
                   }}
-                  className="w-16 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-right font-mono text-[11px] tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
+                  className="w-16 rounded border border-slate-200 bg-white min-h-[44px] sm:min-h-[32px] px-1.5 py-0.5 text-right font-mono text-[11px] tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
                 />
                 <span className="font-mono text-[11px] text-slate-500">x</span>
               </div>
@@ -943,7 +943,7 @@ export function CastTab(props: CastTabProps) {
                       (e.currentTarget as HTMLInputElement).blur();
                     }
                   }}
-                  className="w-16 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-right font-mono text-[11px] tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
+                  className="w-16 rounded border border-slate-200 bg-white min-h-[44px] sm:min-h-[32px] px-1.5 py-0.5 text-right font-mono text-[11px] tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
                 />
                 <span className="font-mono text-[11px] text-slate-500">f</span>
               </div>
@@ -1055,7 +1055,7 @@ export function CastTab(props: CastTabProps) {
               setShowAvatarProfileModal(true);
             }}
             title="Open Avatar Profile Studio (Overview, AI Prompt, Paste & Apply JSON)"
-            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100 whitespace-nowrap cursor-pointer"
+            className="inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700 hover:bg-blue-100 whitespace-nowrap cursor-pointer"
           >
             <Sparkles className="h-3 w-3" />
             <span>Profile &amp; AI Studio</span>
@@ -1064,7 +1064,7 @@ export function CastTab(props: CastTabProps) {
             type="button"
             onClick={handleExportAnchorJson}
             title="下载完整 avatar.json"
-            className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+            className="inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
           >
             <FileDown className="h-3 w-3" />
             Export
@@ -1073,7 +1073,7 @@ export function CastTab(props: CastTabProps) {
             type="button"
             onClick={() => anchorImportInputRef.current?.click()}
             title="从文件导入 avatar.json 并应用到当前图片"
-            className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+            className="inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
           >
             <FileUp className="h-3 w-3" />
             Import
@@ -1106,7 +1106,7 @@ export function CastTab(props: CastTabProps) {
             handleSaveAnchorConfig();
             setShowSavedAnchors(true);
           }}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-slate-800 whitespace-nowrap min-h-[44px] sm:min-h-[36px] cursor-pointer"
         >
           <Save className="h-3.5 w-3.5" />
           Save Profile
@@ -1208,7 +1208,7 @@ export function CastTab(props: CastTabProps) {
                         {typeof cfg.avatarScale === 'number' && cfg.avatarScale < 0.99 && (
                           <>
                             <span aria-hidden="true"> · </span>
-                            <span className="font-semibold text-indigo-700 tabular-nums" title="Avatar Stature / Dwarf scale">
+                            <span className="font-semibold text-blue-700 tabular-nums" title="Avatar Stature / Dwarf scale">
                               Dwarf {Math.round(cfg.avatarScale * 100)}%
                             </span>
                           </>
@@ -1230,7 +1230,7 @@ export function CastTab(props: CastTabProps) {
                           : 'Make default anchor profile on startup'
                       }
                       aria-pressed={isDefault}
-                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                         isDefault
                           ? 'border-amber-300 bg-amber-100 text-amber-900 hover:bg-amber-200/70'
                           : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
@@ -1248,7 +1248,7 @@ export function CastTab(props: CastTabProps) {
                     <button
                       type="button"
                       onClick={() => handleApplySavedAnchor(cfg)}
-                      className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap cursor-pointer"
+                      className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 whitespace-nowrap min-h-[44px] sm:min-h-[36px] cursor-pointer"
                     >
                       Apply
                     </button>

@@ -49,6 +49,7 @@ import {
   VideoOff,
   Volume2,
 } from 'lucide-react';
+import { SliderRow } from '../ui/primitives';
 
 export interface VoiceTabProps {
   analysis: FaceAnalysisResult;
@@ -200,7 +201,7 @@ export function VoiceTab(props: VoiceTabProps) {
               onClick={() => setLoopAudio((v) => !v)}
               aria-pressed={loopAudio}
               title="Loop AI-generated or uploaded audio"
-              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap ${
                 loopAudio
                   ? 'bg-blue-600 text-white hover:bg-blue-700'
                   : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
@@ -218,7 +219,7 @@ export function VoiceTab(props: VoiceTabProps) {
       <button
         type="button"
         onClick={() => handleModeChange('microphone')}
-        className={`flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-md px-3 sm:px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+        className={`flex min-h-[44px] sm:min-h-[36px] shrink-0 items-center justify-center gap-1.5 rounded-md px-3 sm:px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
           audioMode === 'microphone'
             ? 'bg-white text-slate-900 shadow-xs'
             : 'text-slate-600 hover:text-slate-900'
@@ -230,7 +231,7 @@ export function VoiceTab(props: VoiceTabProps) {
       <button
         type="button"
         onClick={() => handleModeChange('livecall')}
-        className={`flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-md px-3 sm:px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+        className={`flex min-h-[44px] sm:min-h-[36px] shrink-0 items-center justify-center gap-1.5 rounded-md px-3 sm:px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
           audioMode === 'livecall'
             ? 'bg-white text-slate-900 shadow-xs'
             : 'text-slate-600 hover:text-slate-900'
@@ -242,7 +243,7 @@ export function VoiceTab(props: VoiceTabProps) {
       <button
         type="button"
         onClick={() => handleModeChange('typetotalk')}
-        className={`flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-md px-3 sm:px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+        className={`flex min-h-[44px] sm:min-h-[36px] shrink-0 items-center justify-center gap-1.5 rounded-md px-3 sm:px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
           audioMode === 'typetotalk'
             ? 'bg-white text-slate-900 shadow-xs'
             : 'text-slate-600 hover:text-slate-900'
@@ -254,7 +255,7 @@ export function VoiceTab(props: VoiceTabProps) {
       <button
         type="button"
         onClick={() => handleModeChange('tts')}
-        className={`flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-md px-3 sm:px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+        className={`flex min-h-[44px] sm:min-h-[36px] shrink-0 items-center justify-center gap-1.5 rounded-md px-3 sm:px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
           audioMode === 'tts'
             ? 'bg-white text-slate-900 shadow-xs'
             : 'text-slate-600 hover:text-slate-900'
@@ -266,7 +267,7 @@ export function VoiceTab(props: VoiceTabProps) {
       <button
         type="button"
         onClick={() => handleModeChange('audiofile')}
-        className={`flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-md px-3 sm:px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+        className={`flex min-h-[44px] sm:min-h-[36px] shrink-0 items-center justify-center gap-1.5 rounded-md px-3 sm:px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
           audioMode === 'audiofile'
             ? 'bg-white text-slate-900 shadow-xs'
             : 'text-slate-600 hover:text-slate-900'
@@ -337,7 +338,7 @@ export function VoiceTab(props: VoiceTabProps) {
               onChange={(e) =>
                 handleDefaultLanguageChange(e.target.value as DefaultLanguage)
               }
-              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none disabled:opacity-60"
+              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none disabled:opacity-60 min-h-[44px] sm:min-h-[36px]"
             >
               {DEFAULT_LANGUAGE_OPTIONS.map((opt) => (
                 <option key={opt.id} value={opt.id}>
@@ -360,7 +361,7 @@ export function VoiceTab(props: VoiceTabProps) {
               onChange={(e) =>
                 setTtsVoice(e.target.value as VoiceOption)
               }
-              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none disabled:opacity-60"
+              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none disabled:opacity-60 min-h-[44px] sm:min-h-[36px]"
             >
               {VOICE_OPTIONS.map((v) => (
                 <option key={v.id} value={v.id}>
@@ -382,7 +383,7 @@ export function VoiceTab(props: VoiceTabProps) {
               disabled={liveCallStatus !== 'idle'}
               value={ttsStyle}
               onChange={(e) => setTtsStyle(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none disabled:opacity-60"
+              className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none disabled:opacity-60 min-h-[44px] sm:min-h-[36px]"
             />
           </div>
         </div>
@@ -392,7 +393,7 @@ export function VoiceTab(props: VoiceTabProps) {
             <button
               type="button"
               onClick={startLiveAudioCall}
-              className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-emerald-700 cursor-pointer whitespace-nowrap"
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-emerald-700 cursor-pointer whitespace-nowrap min-h-[44px] sm:min-h-[36px]"
             >
               {cameraActive ? (
                 <Video className="h-4 w-4" />
@@ -406,7 +407,7 @@ export function VoiceTab(props: VoiceTabProps) {
               <button
                 type="button"
                 onClick={stopLiveAudioCall}
-                className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-red-700 cursor-pointer whitespace-nowrap"
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-red-700 cursor-pointer whitespace-nowrap min-h-[44px] sm:min-h-[36px]"
               >
                 <PhoneOff className="h-4 w-4" />
                 {liveCallStatus === 'connecting'
@@ -446,7 +447,7 @@ export function VoiceTab(props: VoiceTabProps) {
             title="Allow avatar to look up latest real-world knowledge via Google Search"
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-2.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60 ${
               webSearchEnabled
-                ? 'border-sky-300 bg-sky-50 text-sky-800 hover:bg-sky-100'
+                ? 'border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100'
                 : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
             }`}
           >
@@ -515,7 +516,7 @@ export function VoiceTab(props: VoiceTabProps) {
                   className={`h-2 w-2 rounded-full ${
                     liveCallStatus === 'connected'
                       ? 'bg-emerald-400'
-                      : 'bg-sky-400'
+                      : 'bg-blue-400'
                   }`}
                 />
                 {liveCallStatus === 'connected'
@@ -527,7 +528,7 @@ export function VoiceTab(props: VoiceTabProps) {
                   type="button"
                   onClick={() => void flipCameraFacing()}
                   title="Switch front/rear camera"
-                  className="inline-flex items-center gap-1 rounded bg-black/55 px-2 py-1 text-[11px] font-medium text-white transition-colors hover:bg-black/75 cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded bg-black/55 px-2 py-1 text-[11px] font-medium text-white transition-colors hover:bg-black/75 min-h-[44px] sm:min-h-[36px] cursor-pointer"
                 >
                   <RefreshCw className="h-3 w-3" />
                   Flip
@@ -536,7 +537,7 @@ export function VoiceTab(props: VoiceTabProps) {
                   type="button"
                   onClick={stopCameraStream}
                   title="Turn off camera"
-                  className="inline-flex items-center gap-1 rounded bg-black/55 px-2 py-1 text-[11px] font-medium text-white transition-colors hover:bg-red-600/80 cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded bg-black/55 px-2 py-1 text-[11px] font-medium text-white transition-colors hover:bg-red-600/80 min-h-[44px] sm:min-h-[36px] cursor-pointer"
                 >
                   <VideoOff className="h-3 w-3" />
                   Off
@@ -565,12 +566,12 @@ export function VoiceTab(props: VoiceTabProps) {
               value={liveCallTextInput}
               onChange={(e) => setLiveCallTextInput(e.target.value)}
               placeholder="Type a message to the avatar during this call..."
-              className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
+              className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none min-h-[44px] sm:min-h-[36px]"
             />
             <button
               type="submit"
               disabled={!liveCallTextInput.trim()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-slate-800 disabled:opacity-45 cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-slate-800 disabled:opacity-45 cursor-pointer whitespace-nowrap min-h-[44px] sm:min-h-[36px]"
             >
               <Send className="h-3.5 w-3.5" />
               Send
@@ -591,7 +592,7 @@ export function VoiceTab(props: VoiceTabProps) {
         )}
 
         {liveCallSearchingQuery && (
-          <div className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-medium text-sky-800">
+          <div className="inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-800">
             <Search className="h-3.5 w-3.5" />
             Searching Google for latest info: {liveCallSearchingQuery}
           </div>
@@ -617,7 +618,7 @@ export function VoiceTab(props: VoiceTabProps) {
 
         {liveCallSources.length > 0 && (
           <div className="border-t border-slate-100 pt-3">
-            <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-sky-800">
+            <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-blue-800">
               <Globe className="h-3.5 w-3.5" />
               Web Search Sources
             </div>
@@ -628,7 +629,7 @@ export function VoiceTab(props: VoiceTabProps) {
                   href={src.uri}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex max-w-[230px] items-center gap-1 truncate rounded-md border border-sky-200 bg-sky-50/40 px-2 py-1 text-[11px] font-medium text-sky-700 transition-colors hover:bg-sky-50 hover:text-sky-900"
+                  className="inline-flex max-w-[230px] items-center gap-1 truncate rounded-md border border-blue-200 bg-blue-50/40 px-2 py-1 text-[11px] font-medium text-blue-700 transition-colors hover:bg-blue-50 hover:text-blue-900"
                 >
                   <ExternalLink className="h-2.5 w-2.5 shrink-0" />
                   <span className="truncate">{src.title}</span>
@@ -655,9 +656,9 @@ export function VoiceTab(props: VoiceTabProps) {
               type="button"
               onClick={() => setWebSearchEnabled((v) => !v)}
               title="Let avatar look up real-time news, facts, and latest knowledge via Google Search"
-              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                 webSearchEnabled
-                  ? 'border-sky-300 bg-sky-50 text-sky-800 hover:bg-sky-100'
+                  ? 'border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100'
                   : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
               }`}
             >
@@ -667,7 +668,7 @@ export function VoiceTab(props: VoiceTabProps) {
             <button
               type="button"
               onClick={() => void toggleCameraStream()}
-              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                 cameraActive
                   ? 'border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -689,7 +690,7 @@ export function VoiceTab(props: VoiceTabProps) {
               <button
                 type="button"
                 onClick={() => setChatVoiceMode('auto')}
-                className={`rounded px-2 py-1 font-medium transition-colors ${
+                className={`rounded px-2 min-h-[44px] sm:min-h-[36px] py-1 font-medium transition-colors ${
                   chatVoiceMode === 'auto'
                     ? 'bg-white text-slate-900 shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -700,7 +701,7 @@ export function VoiceTab(props: VoiceTabProps) {
               <button
                 type="button"
                 onClick={() => setChatVoiceMode('browser')}
-                className={`rounded px-2 py-1 font-medium transition-colors ${
+                className={`rounded px-2 min-h-[44px] sm:min-h-[36px] py-1 font-medium transition-colors ${
                   chatVoiceMode === 'browser'
                     ? 'bg-white text-slate-900 shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -748,7 +749,7 @@ export function VoiceTab(props: VoiceTabProps) {
                   type="button"
                   onClick={() => void flipCameraFacing()}
                   title="Switch front/rear camera"
-                  className="inline-flex items-center gap-1 rounded bg-black/55 px-2 py-1 text-[11px] font-medium text-white transition-colors hover:bg-black/75 cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded bg-black/55 px-2 py-1 text-[11px] font-medium text-white transition-colors hover:bg-black/75 min-h-[44px] sm:min-h-[36px] cursor-pointer"
                 >
                   <RefreshCw className="h-3 w-3" />
                   Flip
@@ -757,7 +758,7 @@ export function VoiceTab(props: VoiceTabProps) {
                   type="button"
                   onClick={stopCameraStream}
                   title="Turn off camera"
-                  className="inline-flex items-center gap-1 rounded bg-black/55 px-2 py-1 text-[11px] font-medium text-white transition-colors hover:bg-red-600/80 cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded bg-black/55 px-2 py-1 text-[11px] font-medium text-white transition-colors hover:bg-red-600/80 min-h-[44px] sm:min-h-[36px] cursor-pointer"
                 >
                   <VideoOff className="h-3 w-3" />
                   Off
@@ -907,7 +908,7 @@ export function VoiceTab(props: VoiceTabProps) {
                     msg.sources &&
                     msg.sources.length > 0 && (
                       <div className="mt-2 border-t border-slate-100 pt-1.5">
-                        <div className="mb-1 flex items-center gap-1 text-[11px] font-medium text-sky-700">
+                        <div className="mb-1 flex items-center gap-1 text-[11px] font-medium text-blue-700">
                           <Globe className="h-2.5 w-2.5" />
                           Sources
                         </div>
@@ -918,7 +919,7 @@ export function VoiceTab(props: VoiceTabProps) {
                               href={src.uri}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex max-w-[200px] items-center gap-1 truncate rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-sky-700 transition-colors hover:border-sky-300 hover:bg-sky-50"
+                              className="inline-flex max-w-[200px] items-center gap-1 truncate rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-blue-700 transition-colors hover:border-blue-300 hover:bg-blue-50"
                             >
                               <ExternalLink className="h-2.5 w-2.5 shrink-0" />
                               <span className="truncate">{src.title}</span>
@@ -956,12 +957,12 @@ export function VoiceTab(props: VoiceTabProps) {
             value={chatInput}
             onChange={(e) => setChatInput(e.target.value)}
             placeholder="Type what you want to say to the avatar..."
-            className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
+            className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none min-h-[44px] sm:min-h-[36px]"
           />
           <button
             type="submit"
             disabled={isChatThinking || !chatInput.trim()}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-slate-800 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-slate-800 disabled:opacity-50 cursor-pointer whitespace-nowrap min-h-[44px] sm:min-h-[36px]"
           >
             <Send className="h-4 w-4" />
             {isChatThinking ? 'Thinking...' : 'Send'}
@@ -970,7 +971,7 @@ export function VoiceTab(props: VoiceTabProps) {
             <button
               type="button"
               onClick={stopGeneratedAudioPlayback}
-              className="inline-flex items-center justify-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-medium text-red-700 transition-colors hover:bg-red-100 whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-medium text-red-700 transition-colors hover:bg-red-100 whitespace-nowrap min-h-[44px] sm:min-h-[36px]"
             >
               <Square className="h-3 w-3 fill-current" />
               Stop
@@ -1008,7 +1009,7 @@ export function VoiceTab(props: VoiceTabProps) {
                   key={phrase}
                   type="button"
                   onClick={() => setTtsText(phrase)}
-                  className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-700 transition-colors hover:bg-slate-100 cursor-pointer"
+                  className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-700 transition-colors hover:bg-slate-100 min-h-[44px] sm:min-h-[36px] cursor-pointer"
                   title={`Test viseme & transitions: ${phrase}`}
                 >
                   {phrase}
@@ -1017,7 +1018,7 @@ export function VoiceTab(props: VoiceTabProps) {
               <button
                 type="button"
                 onClick={injectHesitationScript}
-                className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900 transition-colors hover:bg-amber-100 cursor-pointer shadow-2xs"
+                className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900 transition-colors hover:bg-amber-100 min-h-[44px] sm:min-h-[36px] cursor-pointer shadow-2xs"
                 title="Inject pauses, hesitations, and vocal tone changes characteristic of convincing lying or guarded speech"
               >
                 <Sparkles className="h-3 w-3 text-amber-600" />
@@ -1031,7 +1032,7 @@ export function VoiceTab(props: VoiceTabProps) {
             value={ttsText}
             onChange={(e) => setTtsText(e.target.value)}
             placeholder="Type what you want your avatar to say..."
-            className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+            className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none min-h-[44px] sm:min-h-[36px]"
           />
         </div>
 
@@ -1049,7 +1050,7 @@ export function VoiceTab(props: VoiceTabProps) {
               onChange={(e) =>
                 setTtsVoice(e.target.value as VoiceOption)
               }
-              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none min-h-[44px] sm:min-h-[36px]"
             >
               {VOICE_OPTIONS.map((v) => (
                 <option key={v.id} value={v.id}>
@@ -1073,7 +1074,7 @@ export function VoiceTab(props: VoiceTabProps) {
               type="text"
               value={ttsStyle}
               onChange={(e) => setTtsStyle(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+              className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none min-h-[44px] sm:min-h-[36px]"
             />
             <div className="mt-1.5 flex flex-wrap gap-1">
               <button
@@ -1083,21 +1084,21 @@ export function VoiceTab(props: VoiceTabProps) {
                     'Hesitant, guarded, nervous deception with subtle pauses and vocal pitch strain'
                   )
                 }
-                className="rounded border border-amber-200 bg-amber-50/80 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 hover:bg-amber-100 cursor-pointer"
+                className="rounded border border-amber-200 bg-amber-50/80 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 hover:bg-amber-100 min-h-[44px] sm:min-h-[36px] cursor-pointer"
               >
                 Hesitant / Deceptive (撒谎迟疑)
               </button>
               <button
                 type="button"
                 onClick={() => setTtsStyle('Friendly, articulate, conversational')}
-                className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] text-slate-600 hover:bg-slate-100 cursor-pointer"
+                className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] text-slate-600 hover:bg-slate-100 min-h-[44px] sm:min-h-[36px] cursor-pointer"
               >
                 Friendly
               </button>
               <button
                 type="button"
                 onClick={() => setTtsStyle('Confident, steady, authoritative')}
-                className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] text-slate-600 hover:bg-slate-100 cursor-pointer"
+                className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] text-slate-600 hover:bg-slate-100 min-h-[44px] sm:min-h-[36px] cursor-pointer"
               >
                 Confident
               </button>
@@ -1118,7 +1119,7 @@ export function VoiceTab(props: VoiceTabProps) {
                 id="browser-voice-select"
                 value={selectedBrowserVoiceUri}
                 onChange={(e) => setSelectedBrowserVoiceUri(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none min-h-[44px] sm:min-h-[36px]"
               >
                 {browserVoices.map((bv) => (
                   <option key={bv.voiceURI} value={bv.voiceURI}>
@@ -1182,7 +1183,7 @@ export function VoiceTab(props: VoiceTabProps) {
                 key={spd}
                 type="button"
                 onClick={() => handleSelectPlaybackSpeed(spd)}
-                className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                   speechPlaybackSpeed === spd
                     ? 'bg-slate-900 text-white'
                     : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
@@ -1199,7 +1200,7 @@ export function VoiceTab(props: VoiceTabProps) {
             type="button"
             onClick={handleSpeakTts}
             disabled={isGeneratingTts || !ttsText.trim()}
-            className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap"
+            className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-slate-800 disabled:opacity-50 whitespace-nowrap min-h-[44px] sm:min-h-[36px]"
           >
             <AudioLines className="h-4 w-4" />
             {isGeneratingTts
@@ -1218,7 +1219,7 @@ export function VoiceTab(props: VoiceTabProps) {
               }
             }}
             disabled={!ttsText.trim()}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap min-h-[44px] sm:min-h-[36px]"
           >
             <Volume2 className="h-3.5 w-3.5" />
             Browser Voice
@@ -1227,7 +1228,7 @@ export function VoiceTab(props: VoiceTabProps) {
             <button
               type="button"
               onClick={stopGeneratedAudioPlayback}
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-medium text-red-700 transition-colors hover:bg-red-100 whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-medium text-red-700 transition-colors hover:bg-red-100 whitespace-nowrap min-h-[44px] sm:min-h-[36px]"
             >
               <Square className="h-3 w-3 fill-current" />
               Stop
@@ -1283,7 +1284,7 @@ export function VoiceTab(props: VoiceTabProps) {
                     key={spd}
                     type="button"
                     onClick={() => handleSelectPlaybackSpeed(spd)}
-                    className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                    className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                       speechPlaybackSpeed === spd
                         ? 'bg-slate-900 text-white'
                         : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
@@ -1298,7 +1299,7 @@ export function VoiceTab(props: VoiceTabProps) {
               <button
                 type="button"
                 onClick={handlePlayUploadedAudio}
-                className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap"
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap min-h-[44px] sm:min-h-[36px]"
               >
                 <Play className="h-3.5 w-3.5" />
                 Replay Audio with Lip Sync
@@ -1307,7 +1308,7 @@ export function VoiceTab(props: VoiceTabProps) {
                 <button
                   type="button"
                   onClick={stopGeneratedAudioPlayback}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 transition-colors hover:bg-red-100 whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 transition-colors hover:bg-red-100 whitespace-nowrap min-h-[44px] sm:min-h-[36px]"
                 >
                   <Square className="h-3 w-3 fill-current" />
                   Stop
@@ -1414,7 +1415,7 @@ export function VoiceTab(props: VoiceTabProps) {
             <button
               type="button"
               onClick={() => setVoiceTimbre(DEFAULT_VOICE_TIMBRE)}
-              className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 transition-colors hover:bg-slate-100 cursor-pointer"
+              className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 transition-colors hover:bg-slate-100 min-h-[44px] sm:min-h-[36px] cursor-pointer"
             >
               Reset
             </button>
@@ -1437,7 +1438,7 @@ export function VoiceTab(props: VoiceTabProps) {
                       })
                     }
                     title={preset.label}
-                    className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap ${
                       active
                         ? 'bg-blue-600 text-white shadow-2xs'
                         : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
@@ -1449,145 +1450,40 @@ export function VoiceTab(props: VoiceTabProps) {
               })}
             </div>
 
-            <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
-              <div>
-                <div className="flex items-center justify-between text-[11px]">
-                  <label htmlFor="timbre-pitch" className="font-medium text-slate-700">
-                    Pitch
-                  </label>
-                  <span className="font-mono tabular-nums text-slate-900">
-                    {voiceTimbre.pitchSemitones >= 0 ? '+' : ''}
-                    {voiceTimbre.pitchSemitones.toFixed(1)} st
-                  </span>
-                </div>
-                <input
-                  id="timbre-pitch"
-                  type="range"
-                  min={-10}
-                  max={10}
-                  step={0.5}
-                  value={voiceTimbre.pitchSemitones}
-                  onChange={(e) =>
-                    setVoiceTimbre((prev) => ({
-                      ...prev,
-                      preset: 'custom',
-                      pitchSemitones: Number(e.target.value),
-                    }))
+            <div className="grid grid-cols-1 gap-x-5 gap-y-3 sm:grid-cols-2">
+              {(
+                [
+                  { key: 'pitchSemitones', label: 'Pitch', min: -10, max: 10, step: 0.5, unit: ' st' },
+                  { key: 'lowGainDb', label: 'Low EQ', min: -12, max: 12, step: 0.5, unit: ' dB' },
+                  { key: 'midGainDb', label: 'Mid EQ', min: -12, max: 12, step: 0.5, unit: ' dB' },
+                  { key: 'highGainDb', label: 'High EQ', min: -12, max: 12, step: 0.5, unit: ' dB' },
+                ] as const
+              ).map((cfg) => (
+                <SliderRow
+                  key={cfg.key}
+                  label={cfg.label}
+                  value={voiceTimbre[cfg.key]}
+                  min={cfg.min}
+                  max={cfg.max}
+                  step={cfg.step}
+                  onChange={(v) =>
+                    setVoiceTimbre((prev) => ({ ...prev, preset: 'custom', [cfg.key]: v }))
                   }
-                  className="mt-1.5 h-1.5 w-full cursor-pointer"
+                  format={(v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)}${cfg.unit}`}
                 />
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between text-[11px]">
-                  <label htmlFor="timbre-low" className="font-medium text-slate-700">
-                    Low EQ
-                  </label>
-                  <span className="font-mono tabular-nums text-slate-900">
-                    {voiceTimbre.lowGainDb >= 0 ? '+' : ''}
-                    {voiceTimbre.lowGainDb.toFixed(1)} dB
-                  </span>
-                </div>
-                <input
-                  id="timbre-low"
-                  type="range"
-                  min={-12}
-                  max={12}
-                  step={0.5}
-                  value={voiceTimbre.lowGainDb}
-                  onChange={(e) =>
-                    setVoiceTimbre((prev) => ({
-                      ...prev,
-                      preset: 'custom',
-                      lowGainDb: Number(e.target.value),
-                    }))
-                  }
-                  className="mt-1.5 h-1.5 w-full cursor-pointer"
-                />
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between text-[11px]">
-                  <label htmlFor="timbre-mid" className="font-medium text-slate-700">
-                    Mid EQ
-                  </label>
-                  <span className="font-mono tabular-nums text-slate-900">
-                    {voiceTimbre.midGainDb >= 0 ? '+' : ''}
-                    {voiceTimbre.midGainDb.toFixed(1)} dB
-                  </span>
-                </div>
-                <input
-                  id="timbre-mid"
-                  type="range"
-                  min={-12}
-                  max={12}
-                  step={0.5}
-                  value={voiceTimbre.midGainDb}
-                  onChange={(e) =>
-                    setVoiceTimbre((prev) => ({
-                      ...prev,
-                      preset: 'custom',
-                      midGainDb: Number(e.target.value),
-                    }))
-                  }
-                  className="mt-1.5 h-1.5 w-full cursor-pointer"
-                />
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between text-[11px]">
-                  <label htmlFor="timbre-high" className="font-medium text-slate-700">
-                    High EQ
-                  </label>
-                  <span className="font-mono tabular-nums text-slate-900">
-                    {voiceTimbre.highGainDb >= 0 ? '+' : ''}
-                    {voiceTimbre.highGainDb.toFixed(1)} dB
-                  </span>
-                </div>
-                <input
-                  id="timbre-high"
-                  type="range"
-                  min={-12}
-                  max={12}
-                  step={0.5}
-                  value={voiceTimbre.highGainDb}
-                  onChange={(e) =>
-                    setVoiceTimbre((prev) => ({
-                      ...prev,
-                      preset: 'custom',
-                      highGainDb: Number(e.target.value),
-                    }))
-                  }
-                  className="mt-1.5 h-1.5 w-full cursor-pointer"
-                />
-              </div>
-
-              <div className="col-span-2 sm:col-span-2">
-                <div className="flex items-center justify-between text-[11px]">
-                  <label htmlFor="timbre-robot" className="font-medium text-slate-700">
-                    Mecha Mod
-                  </label>
-                  <span className="font-mono tabular-nums text-slate-900">
-                    {Math.round(voiceTimbre.robotMix * 100)}%
-                  </span>
-                </div>
-                <input
-                  id="timbre-robot"
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={voiceTimbre.robotMix}
-                  onChange={(e) =>
-                    setVoiceTimbre((prev) => ({
-                      ...prev,
-                      preset: 'custom',
-                      robotMix: Number(e.target.value),
-                    }))
-                  }
-                  className="mt-1.5 h-1.5 w-full cursor-pointer"
-                />
-              </div>
+              ))}
+              <SliderRow
+                label="Mecha Mod"
+                value={voiceTimbre.robotMix}
+                min={0}
+                max={1}
+                step={0.05}
+                onChange={(v) =>
+                  setVoiceTimbre((prev) => ({ ...prev, preset: 'custom', robotMix: v }))
+                }
+                format={(v) => `${Math.round(v * 100)}%`}
+                className="sm:col-span-2"
+              />
             </div>
           </div>
         )}

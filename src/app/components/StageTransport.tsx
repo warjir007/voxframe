@@ -59,7 +59,7 @@ export function StageTransport(props: StageTransportProps) {
         <button
           type="button"
           onClick={isRecording ? stopRecording : startRecording}
-          className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+          className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             isRecording
               ? 'border-red-300 bg-red-50 text-red-700 hover:bg-red-100'
               : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -76,7 +76,7 @@ export function StageTransport(props: StageTransportProps) {
         <button
           type="button"
           onClick={handleTogglePip}
-          className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+          className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             isPipActive
               ? 'border-blue-300 bg-blue-50 text-blue-700'
               : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -100,13 +100,13 @@ export function StageTransport(props: StageTransportProps) {
             }
           }}
           title="Toggle Dwarf Mode (小矮人模式: 缩小人物至 65% 身形并贴地站立)"
-          className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+          className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             avatarScale < 0.9
-              ? 'border-indigo-300 bg-indigo-50 text-indigo-700 font-semibold'
+              ? 'border-blue-300 bg-blue-50 text-blue-700 font-semibold'
               : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
           }`}
         >
-          <PersonStanding className="h-3.5 w-3.5 text-indigo-600" />
+          <PersonStanding className="h-3.5 w-3.5 text-blue-600" />
           <span>{avatarScale < 0.9 ? `Dwarf ${Math.round(avatarScale * 100)}%` : 'Dwarf'}</span>
         </button>
       </div>
@@ -116,7 +116,7 @@ export function StageTransport(props: StageTransportProps) {
           <button
             type="button"
             onClick={handleToggleEditingAnchors}
-            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-l-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-l-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               editingAnchors
                 ? 'border-blue-600 bg-blue-50 text-blue-700'
                 : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -134,7 +134,7 @@ export function StageTransport(props: StageTransportProps) {
             }
             title="Edit anchors in full screen (F)"
             aria-label="Edit anchors in full screen"
-            className={`inline-flex min-h-[38px] items-center justify-center rounded-r-lg border border-l-0 px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+            className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center justify-center rounded-r-lg border border-l-0 px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
               editingAnchors && anchorFullscreen
                 ? 'border-blue-600 bg-blue-600 text-white'
                 : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
@@ -153,7 +153,7 @@ export function StageTransport(props: StageTransportProps) {
             type="button"
             onClick={() => setPreviewSpeakingDeform(!previewSpeakingDeform)}
             title="在编辑锚点时实时预览说话时的网络形变与口型动态"
-            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               previewSpeakingDeform
                 ? 'border-emerald-600 bg-emerald-50 text-emerald-700 font-semibold'
                 : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -171,7 +171,7 @@ export function StageTransport(props: StageTransportProps) {
             setShowHandAnchorStudio(true);
           }}
           title="Open dedicated 21-point Hand Anchor Configuration Studio"
-          className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+          className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             showHandAnchorStudio
               ? 'border-blue-600 bg-blue-50 text-blue-700'
               : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -185,13 +185,13 @@ export function StageTransport(props: StageTransportProps) {
           type="button"
           onClick={() => setShowMotionStudio(true)}
           title="打开动作编排与外部 AI Prompt 调试台"
-          className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+          className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             showMotionStudio
               ? 'border-blue-600 bg-blue-50 text-blue-700'
               : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
           }`}
         >
-          <Film className="h-3.5 w-3.5 text-indigo-600" />
+          <Film className="h-3.5 w-3.5 text-blue-600" />
           <span>Motion<span className="hidden sm:inline"> Studio</span></span>
         </button>
 
@@ -199,7 +199,7 @@ export function StageTransport(props: StageTransportProps) {
           <button
             type="button"
             onClick={() => setSubtitlesEnabled((v) => !v)}
-            className={`inline-flex min-h-[38px] items-center gap-1.5 border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               subtitlesEnabled
                 ? 'rounded-l-lg border-blue-300 bg-blue-50 text-blue-700'
                 : 'rounded-lg border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -216,7 +216,7 @@ export function StageTransport(props: StageTransportProps) {
                 setSubtitleStyle(e.target.value as SubtitleStyle)
               }
               title="Subtitle visual style"
-              className="min-h-[38px] rounded-r-lg border border-l-0 border-blue-300 bg-blue-50/70 px-1.5 py-1.5 text-xs font-medium text-blue-800 focus:outline-none cursor-pointer"
+              className="min-h-[44px] sm:min-h-[36px] rounded-r-lg border border-l-0 border-blue-300 bg-blue-50/70 px-1.5 py-1.5 text-xs font-medium text-blue-800 focus:outline-none cursor-pointer"
             >
               <option value="classic">Classic</option>
               <option value="cinema">Cinema</option>

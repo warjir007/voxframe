@@ -246,7 +246,7 @@ export function MobileEditorHeader(props: MobileEditorHeaderProps) {
           title="编辑锚点时实时查看面部/口型/眼睑/身体网格形变"
           className={`inline-flex h-8 items-center gap-0.5 rounded-md px-2 font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
             showAnchorMeshOverlay
-              ? 'bg-cyan-400 text-slate-950'
+              ? 'bg-blue-400 text-slate-950'
               : 'bg-white/10 text-slate-200'
           }`}
         >
@@ -260,7 +260,7 @@ export function MobileEditorHeader(props: MobileEditorHeaderProps) {
           title={mobileEditorExpandedStage ? '切换紧凑人物窗口' : '放大人物窗口'}
           className={`inline-flex h-8 items-center gap-0.5 rounded-md px-2 font-medium cursor-pointer whitespace-nowrap shrink-0 ${
             mobileEditorExpandedStage
-              ? 'bg-sky-500 text-white'
+              ? 'bg-blue-500 text-white'
               : 'bg-white/10 text-slate-200'
           }`}
         >

@@ -44,6 +44,7 @@ import {
 } from 'lucide-react';
 import { EmotionOcularPanel } from './EmotionOcularPanel';
 import { BrowEyeMotionPanel } from './BrowEyeMotionPanel';
+import { SliderRow, ToggleChip } from '../ui/primitives';
 
 export interface PerformanceTabProps {
   activeAnimationId: string | null;
@@ -225,7 +226,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                     onNotice: setAnalyzeError,
                   }).catch(() => {});
                 }}
-                className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-blue-700 cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-blue-700 min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap"
               >
                 <Play className="h-3 w-3 fill-current" />
                 {isPlayingGeneratedAudio ? 'Replay' : 'Test Voice'}
@@ -234,7 +235,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                 <button
                   type="button"
                   onClick={stopGeneratedAudioPlayback}
-                  className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-white px-2 py-1 text-[11px] font-medium text-red-700 hover:bg-red-50 cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-white px-2 py-1 text-[11px] font-medium text-red-700 hover:bg-red-50 min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap"
                 >
                   <Square className="h-3 w-3 fill-current" />
                   Stop
@@ -243,7 +244,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
               <button
                 type="button"
                 onClick={() => setAutoExpression((prev) => !prev)}
-                className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap ${
                   autoExpression
                     ? 'bg-emerald-600 text-white'
                     : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
@@ -277,7 +278,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                     lastEmotionUpdateTimeRef.current = performance.now();
                     setConfigEmotionId(expr.id);
                   }}
-                  className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap ${
                     avatarExpression === expr.id
                       ? 'bg-blue-600 text-white'
                       : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -336,87 +337,36 @@ export function PerformanceTab(props: PerformanceTabProps) {
     standbyOcularVersionRef={standbyOcularVersionRef}
     />
 
-          <div className="mt-3.5 space-y-3 border-t border-slate-100 pt-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <label
-                  htmlFor="eyebrow-raise"
-                  className="text-xs font-medium text-slate-800 whitespace-nowrap"
-                >
-                  Eyebrow Height (眉毛高低)
-                </label>
-                <p className="text-[11px] text-slate-500">
-                  -100% furrow ↔ Auto ↔ +100% lift · coupled with upper eyelid
-                </p>
-              </div>
-              <div className="flex flex-1 min-w-[190px] max-w-xs items-center gap-2.5">
-                <input
-                  id="eyebrow-raise"
-                  type="range"
-                  min={-1}
-                  max={1}
-                  step={0.05}
-                  value={eyebrowRaise}
-                  onChange={(e) => setEyebrowRaise(Number(e.target.value))}
-                  className="h-1.5 flex-1 cursor-pointer accent-purple-600"
-                  title="Manually override eyebrow height (-1 = furrow down, 0 = auto emotion height, +1 = lift up)"
-                />
-                <span className="w-12 text-right font-mono text-xs tabular-nums text-slate-700">
-                  {Math.abs(eyebrowRaise) <= 0.005
-                    ? 'Auto'
-                    : `${eyebrowRaise > 0 ? '+' : ''}${Math.round(eyebrowRaise * 100)}%`}
-                </span>
-                {Math.abs(eyebrowRaise) > 0.005 && (
-                  <button
-                    type="button"
-                    onClick={() => setEyebrowRaise(0)}
-                    className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-100 cursor-pointer whitespace-nowrap"
-                    title="Return brow height to automatic emotion control"
-                  >
-                    Reset
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <label
-                  htmlFor="brow-lid-coupling"
-                  className="text-xs font-medium text-slate-800 whitespace-nowrap"
-                >
-                  Brow-Lid Muscle Coupling (眉眼肌肉联动)
-                </label>
-                <p className="text-[11px] text-slate-500">
-                  Supraorbital &amp; upper eyelid linkage intensity
-                </p>
-              </div>
-              <div className="flex flex-1 min-w-[190px] max-w-xs items-center gap-2.5">
-                <input
-                  id="brow-lid-coupling"
-                  type="range"
-                  min={0}
-                  max={2}
-                  step={0.05}
-                  value={browLidCoupling}
-                  onChange={(e) => setBrowLidCoupling(Number(e.target.value))}
-                  className="h-1.5 flex-1 cursor-pointer accent-purple-600"
-                  title="Controls how strongly eyebrow lift & furrow move upper eyelid crease, aperture, and squint"
-                />
-                <span className="w-12 text-right font-mono text-xs tabular-nums text-slate-700">
-                  {Math.round(browLidCoupling * 100)}%
-                </span>
-                {Math.abs(browLidCoupling - 1.0) > 0.02 && (
-                  <button
-                    type="button"
-                    onClick={() => setBrowLidCoupling(1.0)}
-                    className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-100 cursor-pointer whitespace-nowrap"
-                    title="Reset brow-eyelid linkage strength to natural 100%"
-                  >
-                    Reset
-                  </button>
-                )}
-              </div>
+          <div className="mt-3.5 space-y-4 border-t border-slate-100 pt-3.5">
+            <div className="grid grid-cols-1 gap-x-5 gap-y-3 sm:grid-cols-2">
+              <SliderRow
+                label="Eyebrow Height (眉毛高低)"
+                hint="-100% furrow ↔ Auto ↔ +100% lift · coupled with upper eyelid"
+                value={eyebrowRaise}
+                min={-1}
+                max={1}
+                step={0.05}
+                onChange={setEyebrowRaise}
+                format={(v) =>
+                  Math.abs(v) <= 0.005 ? 'Auto' : `${v > 0 ? '+' : ''}${Math.round(v * 100)}%`
+                }
+                onReset={Math.abs(eyebrowRaise) > 0.005 ? () => setEyebrowRaise(0) : undefined}
+                resetTitle="Return brow height to automatic emotion control"
+              />
+              <SliderRow
+                label="Brow-Lid Muscle Coupling (眉眼肌肉联动)"
+                hint="Supraorbital & upper eyelid linkage intensity"
+                value={browLidCoupling}
+                min={0}
+                max={2}
+                step={0.05}
+                onChange={setBrowLidCoupling}
+                format={(v) => `${Math.round(v * 100)}%`}
+                onReset={
+                  Math.abs(browLidCoupling - 1.0) > 0.02 ? () => setBrowLidCoupling(1.0) : undefined
+                }
+                resetTitle="Reset brow-eyelid linkage strength to natural 100%"
+              />
             </div>
 
             <BrowEyeMotionPanel
@@ -438,7 +388,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                   Dwarf &amp; Stature (身形缩放)
                 </label>
                 {avatarScale < 0.99 && (
-                  <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
+                  <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
                     Dwarf ({Math.round(avatarScale * 100)}%)
                   </span>
                 )}
@@ -448,50 +398,39 @@ export function PerformanceTab(props: PerformanceTabProps) {
               </p>
             </div>
             <div className="flex flex-1 min-w-[200px] sm:min-w-[220px] max-w-sm flex-col gap-2">
-              <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5">
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
                 {[
                   { s: 1.0, l: '100%' },
                   { s: 0.65, l: '65% 矮人' },
                   { s: 0.45, l: '45% 袖珍' },
                   { s: 1.15, l: '115% 特写' },
                 ].map((p) => (
-                  <button
+                  <ToggleChip
                     key={p.s}
-                    type="button"
+                    active={Math.abs(avatarScale - p.s) < 0.02}
                     onClick={() => {
                       setAvatarScale(p.s);
                       setAvatarScaleInput(p.s.toFixed(2));
                     }}
-                    className={`flex-1 min-h-[32px] sm:min-h-0 rounded px-1.5 py-1 sm:py-0.5 text-center text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                      Math.abs(avatarScale - p.s) < 0.02
-                        ? 'bg-indigo-600 text-white'
-                        : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                    }`}
+                    className="w-full"
                   >
                     {p.l}
-                  </button>
+                  </ToggleChip>
                 ))}
               </div>
-              <div className="flex items-center gap-2">
-                <input
-                  id="performance-avatar-scale"
-                  type="range"
-                  min={0.35}
-                  max={1.3}
-                  step={0.05}
-                  value={avatarScale}
-                  onChange={(e) => {
-                    const s = Math.round(Number(e.target.value) * 100) / 100;
-                    setAvatarScale(s);
-                    setAvatarScaleInput(s.toFixed(2));
-                  }}
-                  className="h-1.5 flex-1 cursor-pointer accent-indigo-600"
-                  title="Scale avatar down into dwarf or enlarge"
-                />
-                <span className="w-12 text-right font-mono text-xs tabular-nums text-slate-700">
-                  {Math.round(avatarScale * 100)}%
-                </span>
-              </div>
+              <SliderRow
+                label="身形缩放"
+                value={avatarScale}
+                min={0.35}
+                max={1.3}
+                step={0.05}
+                onChange={(v) => {
+                  const sc = Math.round(v * 100) / 100;
+                  setAvatarScale(sc);
+                  setAvatarScaleInput(sc.toFixed(2));
+                }}
+                format={(v) => `${Math.round(v * 100)}%`}
+              />
             </div>
           </div>
         </div>
@@ -532,7 +471,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                 key={vfx.id}
                 type="button"
                 onClick={() => setVfxMode(vfx.id)}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap ${
                   vfxMode === vfx.id
                     ? vfx.id === 'auto-emotion'
                       ? 'bg-emerald-600 text-white'
@@ -557,7 +496,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer shadow-xs">
+            <label className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 min-h-[44px] sm:min-h-[36px] cursor-pointer shadow-xs">
               <Upload className="h-3.5 w-3.5 text-blue-600" />
               <span>选择背景图片</span>
               <input
@@ -591,7 +530,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                     localStorage.removeItem('voxframe-custom-stage-bg');
                   } catch {}
                 }}
-                className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100 min-h-[44px] sm:min-h-[36px] cursor-pointer"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>移除背景</span>
@@ -634,7 +573,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                     key={p.v}
                     type="button"
                     onClick={() => setModalBorderTransparency(p.v)}
-                    className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap ${
                       Math.abs(modalBorderTransparency - p.v) < 0.05
                         ? 'bg-blue-600 text-white'
                         : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -655,7 +594,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
               <button
                 type="button"
                 onClick={() => setHeartbeatEnabled((v) => !v)}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                   heartbeatEnabled
                     ? 'bg-slate-900 text-white hover:bg-slate-800'
                     : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
@@ -689,7 +628,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
               <button
                 type="button"
                 onClick={() => setGesturesEnabled((v) => !v)}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                   gesturesEnabled
                     ? 'bg-slate-900 text-white hover:bg-slate-800'
                     : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
@@ -746,7 +685,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                 type="button"
                 onClick={handleDetectBodyRig}
                 disabled={isDetectingBodyRig}
-                className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-2.5 py-1 text-[11px] font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-2.5 py-1 text-[11px] font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-50 min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap"
               >
                 <RefreshCw
                   className={`h-3 w-3 ${isDetectingBodyRig ? 'animate-spin' : ''}`}
@@ -764,7 +703,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                     setEditingAnchors(true);
                   }
                 }}
-                className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 cursor-pointer whitespace-nowrap"
+                className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap"
               >
                 Edit IK Rig
               </button>
@@ -775,7 +714,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                   setHandAnchorStudioSide('right');
                   setShowHandAnchorStudio(true);
                 }}
-                className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700 hover:bg-blue-100 cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700 hover:bg-blue-100 min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap"
               >
                 <Hand className="h-3 w-3" />
                 Hand Studio 手部锚点
@@ -784,7 +723,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
               <button
                 type="button"
                 onClick={() => setShowMotionStudio(true)}
-                className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100 cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700 hover:bg-blue-100 min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap"
               >
                 <Film className="h-3 w-3" />
                 Motion Studio 动作编排
@@ -793,7 +732,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
               <button
                 type="button"
                 onClick={() => setShowBodySkeleton((v) => !v)}
-                className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap ${
                   showBodySkeleton
                     ? 'bg-slate-900 text-white'
                     : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
@@ -805,7 +744,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
               <button
                 type="button"
                 onClick={handleExportBodyRigJson}
-                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap"
               >
                 <Download className="h-3 w-3" />
                 Export JSON
@@ -844,7 +783,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                         },
                       }))
                     }
-                    className={`rounded-md px-2 py-0.5 font-medium transition-colors cursor-pointer ${
+                    className={`rounded-md px-2 py-0.5 font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                       active
                         ? 'bg-slate-800 text-white'
                         : 'border border-slate-200 bg-white text-slate-400'
@@ -887,7 +826,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                         };
                       })
                     }
-                    className={`rounded-md px-2 py-0.5 font-medium transition-colors cursor-pointer ${
+                    className={`rounded-md px-2 py-0.5 font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                       legActive
                         ? 'bg-emerald-700 text-white'
                         : 'border border-slate-200 bg-white text-slate-400'
@@ -915,7 +854,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                     },
                   }))
                 }
-                className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+                className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-600 hover:bg-slate-100 min-h-[44px] sm:min-h-[36px] cursor-pointer"
               >
                 L Depth: {bodyRig.anchors.leftArm.zLayer === 'behind-torso' ? 'Back' : 'Front'}
               </button>
@@ -937,7 +876,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                     },
                   }))
                 }
-                className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+                className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-600 hover:bg-slate-100 min-h-[44px] sm:min-h-[36px] cursor-pointer"
               >
                 R Depth: {bodyRig.anchors.rightArm.zLayer === 'behind-torso' ? 'Back' : 'Front'}
               </button>
@@ -946,7 +885,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
             <button
               type="button"
               onClick={() => setShowExternalDrivePanel((v) => !v)}
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                 externalDriveFrame || showExternalDrivePanel
                   ? 'bg-blue-600 text-white'
                   : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
@@ -979,7 +918,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                           bindingMode: m.id,
                         }))
                       }
-                      className={`rounded-md px-2 py-0.5 font-medium transition-colors cursor-pointer ${
+                      className={`rounded-md px-2 py-0.5 font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                         active
                           ? 'bg-slate-900 text-white'
                           : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
@@ -1030,7 +969,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                       },
                     }))
                   }
-                  className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-amber-700 hover:bg-amber-50 cursor-pointer"
+                  className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-amber-700 hover:bg-amber-50 min-h-[44px] sm:min-h-[36px] cursor-pointer"
                 >
                   Reset Shoulder Edges
                 </button>
@@ -1051,7 +990,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                       },
                     }))
                   }
-                  className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-500 hover:bg-slate-100 cursor-pointer"
+                  className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-500 hover:bg-slate-100 min-h-[44px] sm:min-h-[36px] cursor-pointer"
                 >
                   Reset Weights
                 </button>
@@ -1209,7 +1148,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
             <button
               type="button"
               onClick={() => setManualGestureOverride(null)}
-              className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+              className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                 manualGestureOverride === null
                   ? 'bg-emerald-600 text-white'
                   : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
@@ -1239,7 +1178,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                   setManualGestureOverride(g.id);
                 }}
                 title={INTENT_LABELS[g.id]}
-                className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                   manualGestureOverride === g.id
                     ? 'bg-blue-600 text-white'
                     : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
@@ -1254,9 +1193,9 @@ export function PerformanceTab(props: PerformanceTabProps) {
           <div className="rounded-lg border border-slate-200/80 bg-slate-50/80 p-3 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs">
-                <Play className="h-3.5 w-3.5 text-indigo-600" />
+                <Play className="h-3.5 w-3.5 text-blue-600" />
                 <span className="font-semibold text-slate-800">Character Rig Animations</span>
-                <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700">
+                <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-medium text-blue-700">
                   {characterAnimations.length} Clips
                 </span>
               </div>
@@ -1264,7 +1203,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                 <button
                   type="button"
                   onClick={() => setShowMotionStudio(true)}
-                  className="inline-flex items-center gap-1 rounded border border-indigo-200 bg-indigo-50 px-2 py-0.5 font-medium text-indigo-700 hover:bg-indigo-100 cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 py-0.5 font-medium text-blue-700 hover:bg-blue-100 min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap"
                 >
                   <Sparkles className="h-3 w-3" />
                   动作编排 & AI Prompt 调试台
@@ -1272,8 +1211,8 @@ export function PerformanceTab(props: PerformanceTabProps) {
                 <button
                   type="button"
                   onClick={() => setAnimationLoopMode((v) => !v)}
-                  className={`rounded px-2 py-0.5 font-medium transition-colors cursor-pointer ${
-                    animationLoopMode ? 'bg-indigo-600 text-white' : 'border border-slate-200 bg-white text-slate-600'
+                  className={`rounded px-2 py-0.5 font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
+                    animationLoopMode ? 'bg-blue-600 text-white' : 'border border-slate-200 bg-white text-slate-600'
                   }`}
                 >
                   Loop: {animationLoopMode ? 'On' : 'Once'}
@@ -1282,7 +1221,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                   <button
                     type="button"
                     onClick={() => setActiveAnimationId(null)}
-                    className="rounded border border-red-200 bg-red-50 px-2 py-0.5 font-medium text-red-600 hover:bg-red-100 cursor-pointer"
+                    className="rounded border border-red-200 bg-red-50 px-2 py-0.5 font-medium text-red-600 hover:bg-red-100 min-h-[44px] sm:min-h-[36px] cursor-pointer"
                   >
                     Stop
                   </button>
@@ -1305,9 +1244,9 @@ export function PerformanceTab(props: PerformanceTabProps) {
                       }
                     }}
                     title={`${anim.name} (${anim.durationSec.toFixed(1)}s, ${anim.keyframes.length} kfs)`}
-                    className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                    className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                       isPlaying
-                        ? 'bg-indigo-600 text-white shadow-sm ring-1 ring-indigo-400'
+                        ? 'bg-blue-600 text-white shadow-sm ring-1 ring-blue-400'
                         : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
                     }`}
                   >
@@ -1329,7 +1268,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                   <button
                     type="button"
                     onClick={handleApplyExternalDriveJson}
-                    className="rounded-md bg-blue-600 px-2.5 py-0.5 text-[11px] font-medium text-white hover:bg-blue-700 cursor-pointer"
+                    className="rounded-md bg-blue-600 px-2.5 py-0.5 text-[11px] font-medium text-white hover:bg-blue-700 min-h-[44px] sm:min-h-[36px] cursor-pointer"
                   >
                     Apply Drive
                   </button>
@@ -1340,7 +1279,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                         setExternalDriveFrame(null);
                         setManualGestureOverride(null);
                       }}
-                      className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+                      className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-100 min-h-[44px] sm:min-h-[36px] cursor-pointer"
                     >
                       Clear
                     </button>
@@ -1367,7 +1306,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
               type="button"
               onClick={() => setBodyMotionEnabled((v) => !v)}
               aria-pressed={bodyMotionEnabled}
-              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap ${
                 bodyMotionEnabled
                   ? 'bg-blue-600 text-white hover:bg-blue-700'
                   : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
@@ -1392,7 +1331,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                     setBodyMotionMode(m.id);
                     if (!bodyMotionEnabled) setBodyMotionEnabled(true);
                   }}
-                  className={`rounded px-2 py-0.5 font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`rounded px-2 py-0.5 font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap ${
                     bodyMotionMode === m.id && bodyMotionEnabled
                       ? 'bg-white text-slate-900 shadow-2xs'
                       : 'text-slate-600 hover:text-slate-900'

@@ -146,7 +146,7 @@ const combinedExpressionOptions = [
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="flex items-center gap-1.5">
-            <Eye className="h-3.5 w-3.5 text-cyan-600" />
+            <Eye className="h-3.5 w-3.5 text-blue-600" />
             <span className="text-xs font-semibold text-slate-800">
               Emotion → Pupil &amp; Eyelid Mapping (情绪眼部映射)
             </span>
@@ -159,9 +159,9 @@ const combinedExpressionOptions = [
           <button
             type="button"
             onClick={() => setPreviewEmotionMappingOnStage((p) => !p)}
-            className={`rounded-md px-2 py-1 text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+            className={`rounded-md px-2 py-1 text-[10px] font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap ${
               previewEmotionMappingOnStage
-                ? 'bg-cyan-600 text-white'
+                ? 'bg-blue-600 text-white'
                 : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
             }`}
             title="Auto-switch avatar to the selected emotion while configuring for real-time preview"
@@ -176,7 +176,7 @@ const combinedExpressionOptions = [
               setEmotionTransitionMs(320);
               standbyOcularVersionRef.current += 1;
             }}
-            className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] font-medium text-slate-600 hover:bg-slate-100 cursor-pointer whitespace-nowrap"
+            className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] font-medium text-slate-600 hover:bg-slate-100 min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap"
             title="Reset all emotion-ocular mappings and transition speed to defaults"
           >
             Reset All
@@ -200,11 +200,11 @@ const combinedExpressionOptions = [
                   setAvatarExpression(emo.id);
                 }
               }}
-              className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap ${
                 selected
                   ? 'bg-slate-900 text-white'
                   : hasCustom
-                    ? 'border border-cyan-300 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
+                    ? 'border border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100'
                     : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
               }`}
             >
@@ -223,7 +223,7 @@ const combinedExpressionOptions = [
               setAvatarExpression(nextId);
             }
           }}
-          className="ml-auto rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 cursor-pointer"
+          className="ml-auto rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 min-h-[44px] sm:min-h-[36px] cursor-pointer"
         >
           {(() => {
             const combinedExpressionOptions = [
@@ -262,7 +262,7 @@ const combinedExpressionOptions = [
                     return next;
                   });
                 }}
-                className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+                className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-600 hover:bg-slate-100 min-h-[44px] sm:min-h-[36px] cursor-pointer"
               >
                 Reset {activeCfgMeta.label}
               </button>
@@ -290,7 +290,7 @@ const combinedExpressionOptions = [
               <div className="pointer-events-none absolute inset-x-0 top-1/2 h-px bg-slate-300/80" />
               <div className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-slate-300/80" />
               <div
-                className="pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-cyan-600 shadow-sm"
+                className="pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-blue-600 shadow-sm"
                 style={{
                   left: `${(activeVal.pupilX * 0.42 + 0.5) * 100}%`,
                   top: `${(-activeVal.pupilY * 0.42 + 0.5) * 100}%`,
@@ -300,7 +300,7 @@ const combinedExpressionOptions = [
             <button
               type="button"
               onClick={() => updateMapping({ pupilX: 0, pupilY: 0 })}
-              className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
+              className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-600 hover:bg-slate-50 min-h-[44px] sm:min-h-[36px] cursor-pointer"
             >
               Center (归中)
             </button>
@@ -330,7 +330,7 @@ const combinedExpressionOptions = [
                 onChange={(e) =>
                   updateMapping({ pupilX: Number(e.target.value) / 100 })
                 }
-                className="mt-1 h-1.5 w-full cursor-pointer accent-cyan-600"
+                className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
               />
             </div>
 
@@ -357,7 +357,7 @@ const combinedExpressionOptions = [
                 onChange={(e) =>
                   updateMapping({ pupilY: Number(e.target.value) / 100 })
                 }
-                className="mt-1 h-1.5 w-full cursor-pointer accent-cyan-600"
+                className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
               />
             </div>
 
@@ -385,7 +385,7 @@ const combinedExpressionOptions = [
                 onChange={(e) =>
                   updateMapping({ eyelidClosure: Number(e.target.value) / 100 })
                 }
-                className="mt-1 h-1.5 w-full cursor-pointer accent-emerald-600"
+                className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
               />
             </div>
           </div>
@@ -423,7 +423,7 @@ const combinedExpressionOptions = [
                     catchlight: activeDef.catchlight ?? 1.0,
                   })
                 }
-                className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+                className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-600 hover:bg-slate-100 min-h-[44px] sm:min-h-[36px] cursor-pointer"
                 title="Reset realism dynamics for active emotion to defaults"
               >
                 Reset Realism
@@ -532,7 +532,7 @@ const combinedExpressionOptions = [
                   onChange={(e) =>
                     updateMapping({ browHeight: Number(e.target.value) / 100 })
                   }
-                  className="mt-1 h-1.5 w-full cursor-pointer accent-purple-500"
+                  className="mt-1 h-1.5 w-full cursor-pointer accent-blue-500"
                 />
                 <div className="mt-0.5 flex justify-between text-[9px] text-slate-400">
                   <span>-100% Furrow</span>
@@ -558,7 +558,7 @@ const combinedExpressionOptions = [
                         <button
                           type="button"
                           onClick={() => updateMapping({ browLidCoupling: undefined })}
-                          className="text-[9.5px] text-purple-600 hover:underline cursor-pointer"
+                          className="text-[9.5px] text-blue-600 hover:underline cursor-pointer"
                         >
                           Auto
                         </button>
@@ -577,12 +577,12 @@ const combinedExpressionOptions = [
                     onChange={(e) =>
                       updateMapping({ browLidCoupling: Number(e.target.value) / 100 })
                     }
-                    className="mt-1 h-1.5 w-full cursor-pointer accent-purple-600"
+                    className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
                   />
                 </div>
 
                 {/* Per-Emotion Eyebrow Shape Deformation (Arch, Slant/Tilt, Glabella Pinch) */}
-                <div className="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-2.5 border-t border-slate-100 pt-2">
+                <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2.5 border-t border-slate-100 pt-2">
                   <div>
                     <div className="flex items-center justify-between text-[9.5px]">
                       <label htmlFor="emotion-brow-arch" className="font-medium text-slate-600">
@@ -603,7 +603,7 @@ const combinedExpressionOptions = [
                       onChange={(e) =>
                         updateMapping({ browArch: Number(e.target.value) / 100 })
                       }
-                      className="mt-0.5 h-1.5 w-full cursor-pointer accent-purple-500"
+                      className="mt-0.5 h-1.5 w-full cursor-pointer accent-blue-500"
                     />
                   </div>
 
@@ -627,7 +627,7 @@ const combinedExpressionOptions = [
                       onChange={(e) =>
                         updateMapping({ browTilt: Number(e.target.value) / 100 })
                       }
-                      className="mt-0.5 h-1.5 w-full cursor-pointer accent-purple-500"
+                      className="mt-0.5 h-1.5 w-full cursor-pointer accent-blue-500"
                       title="Negative = oblique sad brow; Positive = fierce V-brow"
                     />
                   </div>
@@ -651,7 +651,7 @@ const combinedExpressionOptions = [
                       onChange={(e) =>
                         updateMapping({ browPinch: Number(e.target.value) / 100 })
                       }
-                      className="mt-0.5 h-1.5 w-full cursor-pointer accent-purple-500"
+                      className="mt-0.5 h-1.5 w-full cursor-pointer accent-blue-500"
                     />
                   </div>
                 </div>
@@ -681,7 +681,7 @@ const combinedExpressionOptions = [
                   onChange={(e) =>
                     updateMapping({ saccadeAmp: Number(e.target.value) / 100 })
                   }
-                  className="mt-1 h-1.5 w-full cursor-pointer accent-sky-500"
+                  className="mt-1 h-1.5 w-full cursor-pointer accent-blue-500"
                 />
                 <div className="mt-0.5 flex justify-between text-[9px] text-slate-400">
                   <span>0.0x Fixed Stare</span>
@@ -714,7 +714,7 @@ const combinedExpressionOptions = [
                   onChange={(e) =>
                     updateMapping({ blinkCadence: Number(e.target.value) / 100 })
                   }
-                  className="mt-1 h-1.5 w-full cursor-pointer accent-indigo-500"
+                  className="mt-1 h-1.5 w-full cursor-pointer accent-blue-500"
                 />
                 <div className="mt-0.5 flex justify-between text-[9px] text-slate-400">
                   <span>0.2x Inhibited</span>
@@ -747,7 +747,7 @@ const combinedExpressionOptions = [
                   onChange={(e) =>
                     updateMapping({ catchlight: Number(e.target.value) / 100 })
                   }
-                  className="mt-1 h-1.5 w-full cursor-pointer accent-cyan-500"
+                  className="mt-1 h-1.5 w-full cursor-pointer accent-blue-500"
                 />
                 <div className="mt-0.5 flex justify-between text-[9px] text-slate-400">
                   <span>40% Dull</span>
@@ -810,9 +810,9 @@ const combinedExpressionOptions = [
                 return next;
               });
             }}
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 min-h-[44px] sm:min-h-[36px] cursor-pointer"
           >
-            <Code2 className="h-3.5 w-3.5 text-indigo-600" />
+            <Code2 className="h-3.5 w-3.5 text-blue-600" />
             <span>
               JSON Import &amp; AI Rule Assistant (JSON 导入 / AI 辅助定义)
             </span>
@@ -826,7 +826,7 @@ const combinedExpressionOptions = [
             <button
               type="button"
               onClick={() => void handleCopyPromptRules()}
-              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-medium transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                 copiedRules
                   ? 'border-emerald-400 bg-emerald-50 text-emerald-700'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
@@ -836,7 +836,7 @@ const combinedExpressionOptions = [
               {copiedRules ? (
                 <Check className="h-3 w-3 text-emerald-600" />
               ) : (
-                <Copy className="h-3 w-3 text-indigo-600" />
+                <Copy className="h-3 w-3 text-blue-600" />
               )}
               <span>{copiedRules ? 'Copied' : 'Copy Rules'}</span>
             </button>
@@ -856,7 +856,7 @@ const combinedExpressionOptions = [
             <button
               type="button"
               onClick={() => emotionJsonFileInputRef.current?.click()}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] font-medium text-slate-700 hover:bg-slate-100 min-h-[44px] sm:min-h-[36px] cursor-pointer"
               title="Import emotion eyeball & eyelid closure definitions from a JSON file"
             >
               <FileUp className="h-3 w-3 text-emerald-600" />
@@ -865,7 +865,7 @@ const combinedExpressionOptions = [
             <button
               type="button"
               onClick={handleExportEmotionOcularJson}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] font-medium text-slate-700 hover:bg-slate-100 min-h-[44px] sm:min-h-[36px] cursor-pointer"
               title="Export current emotion eyeball & eyelid closure JSON"
             >
               <FileDown className="h-3 w-3 text-blue-600" />
@@ -877,19 +877,19 @@ const combinedExpressionOptions = [
         {showEmotionJsonAiPanel && (
           <div className="mt-3 space-y-3 rounded-lg border border-slate-200 bg-white p-3">
             {/* AI Rule + Context Definition Assistant */}
-            <div className="space-y-2 rounded-lg border border-indigo-100 bg-indigo-50/50 p-2.5">
+            <div className="space-y-2 rounded-lg border border-blue-100 bg-blue-50/50 p-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-indigo-950">
-                  <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-blue-950">
+                  <Sparkles className="h-3.5 w-3.5 text-blue-600" />
                   AI Rule &amp; Context Generator (输入规则与语境由 AI 生成参数)
                 </span>
-                <div className="inline-flex rounded-md border border-indigo-200 bg-white p-0.5 text-[10px]">
+                <div className="inline-flex rounded-md border border-blue-200 bg-white p-0.5 text-[10px]">
                   <button
                     type="button"
                     onClick={() => setEmotionAiScope('core')}
-                    className={`rounded px-2 py-0.5 font-medium cursor-pointer ${
+                    className={`rounded px-2 py-0.5 font-medium min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                       emotionAiScope === 'core'
-                        ? 'bg-indigo-600 text-white'
+                        ? 'bg-blue-600 text-white'
                         : 'text-slate-600 hover:bg-slate-50'
                     }`}
                   >
@@ -898,9 +898,9 @@ const combinedExpressionOptions = [
                   <button
                     type="button"
                     onClick={() => setEmotionAiScope('all')}
-                    className={`rounded px-2 py-0.5 font-medium cursor-pointer ${
+                    className={`rounded px-2 py-0.5 font-medium min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                       emotionAiScope === 'all'
-                        ? 'bg-indigo-600 text-white'
+                        ? 'bg-blue-600 text-white'
                         : 'text-slate-600 hover:bg-slate-50'
                     }`}
                   >
@@ -935,7 +935,7 @@ const combinedExpressionOptions = [
                       setEmotionAiContext(ex.ctx);
                       setEmotionAiRule(ex.rule);
                     }}
-                    className="rounded border border-indigo-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-indigo-700 hover:bg-indigo-50 cursor-pointer"
+                    className="rounded border border-blue-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-blue-700 hover:bg-blue-50 min-h-[44px] sm:min-h-[36px] cursor-pointer"
                   >
                     {ex.label}
                   </button>
@@ -948,14 +948,14 @@ const combinedExpressionOptions = [
                   value={emotionAiContext}
                   onChange={(e) => setEmotionAiContext(e.target.value)}
                   placeholder="Context / Persona (e.g., Tired late-night streamer, tsundere character, calm news host...)"
-                  className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] text-slate-800 placeholder:text-slate-400 focus:border-indigo-400 focus:outline-none"
+                  className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] text-slate-800 placeholder:text-slate-400 focus:border-blue-400 focus:outline-none"
                 />
                 <textarea
                   rows={2}
                   value={emotionAiRule}
                   onChange={(e) => setEmotionAiRule(e.target.value)}
                   placeholder="Mapping Rules (e.g., happy pupilY +0.18 & closure 0.25; sad looks down-left; fatigued closure >= 0.55; keep neutral centered)"
-                  className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] text-slate-800 placeholder:text-slate-400 focus:border-indigo-400 focus:outline-none"
+                  className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] text-slate-800 placeholder:text-slate-400 focus:border-blue-400 focus:outline-none"
                 />
               </div>
 
@@ -964,10 +964,10 @@ const combinedExpressionOptions = [
                   <button
                     type="button"
                     onClick={() => void handleCopyPromptRules()}
-                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold border transition-colors cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold border transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                       copiedRules
                         ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
-                        : 'border-indigo-300 bg-white text-indigo-700 hover:bg-indigo-100/70'
+                        : 'border-blue-300 bg-white text-blue-700 hover:bg-blue-100/70'
                     }`}
                     title="Copy complete parameter rules and schema specification to clipboard to supply to ChatGPT, Claude, DeepSeek, or other LLMs"
                   >
@@ -978,7 +978,7 @@ const combinedExpressionOptions = [
                       </>
                     ) : (
                       <>
-                        <Copy className="h-3.5 w-3.5 text-indigo-600" />
+                        <Copy className="h-3.5 w-3.5 text-blue-600" />
                         <span>Copy Rules for External LLM (复制提示词)</span>
                       </>
                     )}
@@ -986,7 +986,7 @@ const combinedExpressionOptions = [
                   <button
                     type="button"
                     onClick={() => setShowPromptPreview((p) => !p)}
-                    className="text-[10px] text-indigo-600 hover:text-indigo-800 underline cursor-pointer"
+                    className="text-[10px] text-blue-600 hover:text-blue-800 underline cursor-pointer"
                   >
                     {showPromptPreview ? 'Hide Prompt Spec' : 'Preview Prompt Spec'}
                   </button>
@@ -995,7 +995,7 @@ const combinedExpressionOptions = [
                   type="button"
                   disabled={isGeneratingEmotionJson}
                   onClick={() => void handleGenerateEmotionOcularWithAi()}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-indigo-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-blue-700 disabled:opacity-50 min-h-[44px] sm:min-h-[36px] cursor-pointer"
                 >
                   <Sparkles className="h-3 w-3" />
                   {isGeneratingEmotionJson
@@ -1005,7 +1005,7 @@ const combinedExpressionOptions = [
               </div>
 
               {showPromptPreview && (
-                <div className="space-y-1.5 rounded-md border border-indigo-200 bg-white p-2.5">
+                <div className="space-y-1.5 rounded-md border border-blue-200 bg-white p-2.5">
                   <div className="flex items-center justify-between text-[10px] text-slate-500">
                     <span className="font-semibold text-slate-700">
                       Full LLM Prompt &amp; Parameter Rules Specification:
@@ -1013,7 +1013,7 @@ const combinedExpressionOptions = [
                     <button
                       type="button"
                       onClick={() => void handleCopyPromptRules()}
-                      className="font-medium text-indigo-600 hover:underline cursor-pointer"
+                      className="font-medium text-blue-600 hover:underline cursor-pointer"
                     >
                       {copiedRules ? 'Copied!' : 'Copy to Clipboard'}
                     </button>
@@ -1041,7 +1041,7 @@ const combinedExpressionOptions = [
               )}
 
               {emotionAiSummary && (
-                <p className="rounded bg-white/90 px-2 py-1 text-[10px] text-indigo-900 border border-indigo-100">
+                <p className="rounded bg-white/90 px-2 py-1 text-[10px] text-blue-900 border border-blue-100">
                   {emotionAiSummary}
                 </p>
               )}
@@ -1057,7 +1057,7 @@ const combinedExpressionOptions = [
                   <button
                     type="button"
                     onClick={() => void handleCopyPromptRules()}
-                    className="rounded border border-indigo-200 bg-indigo-50/80 px-2 py-0.5 text-[10px] font-medium text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+                    className="rounded border border-blue-200 bg-blue-50/80 px-2 py-0.5 text-[10px] font-medium text-blue-700 hover:bg-blue-100 min-h-[44px] sm:min-h-[36px] cursor-pointer"
                     title="Copy formatted prompt rules and coordinate guide to supply to any external LLM"
                   >
                     {copiedRules ? 'Copied Prompt Rules' : 'Copy Prompt Rules'}
@@ -1075,7 +1075,7 @@ const combinedExpressionOptions = [
                         )
                       );
                     }}
-                    className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+                    className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-600 hover:bg-slate-100 min-h-[44px] sm:min-h-[36px] cursor-pointer"
                   >
                     Load Current JSON
                   </button>
@@ -1087,7 +1087,7 @@ const combinedExpressionOptions = [
                 spellCheck={false}
                 value={emotionJsonText}
                 onChange={(e) => setEmotionJsonText(e.target.value)}
-                className="w-full rounded-md border border-slate-200 bg-slate-950 p-2.5 font-mono text-[10.5px] leading-relaxed text-emerald-300 focus:border-cyan-500 focus:outline-none"
+                className="w-full rounded-md border border-slate-200 bg-slate-950 p-2.5 font-mono text-[10.5px] leading-relaxed text-emerald-300 focus:border-blue-500 focus:outline-none"
               />
 
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1097,7 +1097,7 @@ const combinedExpressionOptions = [
                     onClick={() =>
                       applyEmotionOcularJsonText(emotionJsonText, 'merge')
                     }
-                    className="rounded-md bg-cyan-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-cyan-700 cursor-pointer"
+                    className="rounded-md bg-blue-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-blue-700 min-h-[44px] sm:min-h-[36px] cursor-pointer"
                   >
                     Apply JSON (Merge)
                   </button>
@@ -1106,7 +1106,7 @@ const combinedExpressionOptions = [
                     onClick={() =>
                       applyEmotionOcularJsonText(emotionJsonText, 'replace')
                     }
-                    className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+                    className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 min-h-[44px] sm:min-h-[36px] cursor-pointer"
                   >
                     Replace All
                   </button>

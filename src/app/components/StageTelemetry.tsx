@@ -53,7 +53,7 @@ export function StageTelemetry(props: StageTelemetryProps) {
                   void startMicrophone();
                 }
               }}
-              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors whitespace-nowrap min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                 audioMode === 'livecall'
                   ? liveCallStatus !== 'idle' && !liveCallMuted
                     ? 'border-emerald-300 bg-emerald-50 text-emerald-700'

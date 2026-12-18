@@ -44,7 +44,7 @@ export function CleanModeControls(props: CleanModeControlsProps) {
         <button
           type="button"
           onClick={handleToggleLiveVideo}
-          className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+          className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
             isLive
               ? 'bg-red-600 text-white hover:bg-red-700'
               : 'bg-blue-600 text-white hover:bg-blue-700'
@@ -75,7 +75,7 @@ export function CleanModeControls(props: CleanModeControlsProps) {
               void startMicrophone();
             }
           }}
-          className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+          className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
             audioMode === 'livecall' && liveCallStatus !== 'idle'
               ? !liveCallMuted
                 ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-200'
@@ -120,7 +120,7 @@ export function CleanModeControls(props: CleanModeControlsProps) {
               void startLiveAudioCall();
             }
           }}
-          className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+          className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
             audioMode === 'livecall' && liveCallStatus !== 'idle'
               ? 'border-rose-400/40 bg-rose-500/25 text-rose-200 hover:bg-rose-500/35'
               : 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/15'
@@ -142,9 +142,9 @@ export function CleanModeControls(props: CleanModeControlsProps) {
         <button
           type="button"
           onClick={handleTogglePip}
-          className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+          className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
             isPipActive
-              ? 'border-sky-400/40 bg-sky-500/25 text-sky-200'
+              ? 'border-blue-400/40 bg-blue-500/25 text-blue-200'
               : 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/15'
           }`}
         >

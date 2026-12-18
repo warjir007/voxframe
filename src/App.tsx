@@ -9360,8 +9360,6 @@ export default function App() {
       {stageMode === 'setup' && (
       <StudioHeader
         analysis={analysis}
-        defaultLanguage={defaultLanguage}
-        handleDefaultLanguageChange={handleDefaultLanguageChange}
         handleReturnToCleanFullscreen={handleReturnToCleanFullscreen}
         handleToggleLiveVideo={handleToggleLiveVideo}
         isLive={isLive}

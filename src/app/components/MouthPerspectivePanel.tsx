@@ -3,6 +3,7 @@
 // former App locals arrive as props.
 import { getMouthPerspectiveConfig } from '../../lib/anchorStorage';
 import { type FaceLandmarks } from '../../types';
+import { SliderRow } from '../ui/primitives';
 
 export interface MouthPerspectivePanelProps {
   handleAutoEstimateMouthPerspective: () => any;
@@ -23,7 +24,7 @@ const persp = getMouthPerspectiveConfig(landmarks);
             侧面对口型（可选 · 支持 3/4 斜角与 ±90° 正侧面）
           </span>
           {isSideEnabled && (
-            <span className="font-mono text-[11px] font-medium text-cyan-700">
+            <span className="font-mono text-[11px] font-medium text-blue-700">
               Yaw {persp.yawDeg > 0 ? `+${persp.yawDeg}` : persp.yawDeg}° · Pitch{' '}
               {persp.pitchDeg > 0 ? `+${persp.pitchDeg}` : persp.pitchDeg}°
             </span>
@@ -34,7 +35,7 @@ const persp = getMouthPerspectiveConfig(landmarks);
             type="button"
             onClick={handleAutoEstimateMouthPerspective}
             title="根据当前脸部与嘴巴锚点自动识别侧脸方向与角度"
-            className="rounded-md border border-cyan-200 bg-cyan-50 px-2 py-1 text-[11px] font-medium text-cyan-800 hover:bg-cyan-100 transition-colors cursor-pointer whitespace-nowrap"
+            className="rounded-md border border-blue-200 bg-blue-50 min-h-[44px] sm:min-h-[36px] px-2.5 py-1 text-[11px] font-medium text-blue-800 hover:bg-blue-100 transition-colors cursor-pointer whitespace-nowrap"
           >
             自动识别角度
           </button>
@@ -42,9 +43,9 @@ const persp = getMouthPerspectiveConfig(landmarks);
             type="button"
             onClick={handleToggleMouthPerspective}
             aria-pressed={isSideEnabled}
-            className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+            className={`rounded-md border min-h-[44px] sm:min-h-[36px] px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
               isSideEnabled
-                ? 'border-cyan-600 bg-cyan-600 text-white hover:bg-cyan-700'
+                ? 'border-blue-600 bg-blue-600 text-white hover:bg-blue-700'
                 : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
             }`}
           >
@@ -57,7 +58,7 @@ const persp = getMouthPerspectiveConfig(landmarks);
         <button
           type="button"
           onClick={() => handleUpdateMouthPerspective({ enabled: false })}
-          className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+          className={`rounded-md border min-h-[44px] sm:min-h-[36px] px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
             !isSideEnabled
               ? 'border-slate-700 bg-slate-800 text-white'
               : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
@@ -81,10 +82,10 @@ const persp = getMouthPerspectiveConfig(landmarks);
               onClick={() =>
                 handleUpdateMouthPerspective({ enabled: true, yawDeg: preset.yaw })
               }
-              className={`rounded-md border px-2 py-1 font-mono text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              className={`rounded-md border px-2 py-1 font-mono text-[11px] font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap ${
                 active
-                  ? 'border-cyan-600 bg-cyan-600 text-white'
-                  : 'border-slate-200 bg-white text-slate-700 hover:border-cyan-300 hover:bg-cyan-50'
+                  ? 'border-blue-600 bg-blue-600 text-white'
+                  : 'border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50'
               }`}
             >
               {preset.label}
@@ -94,75 +95,36 @@ const persp = getMouthPerspectiveConfig(landmarks);
       </div>
 
       {isSideEnabled && (
-        <div className="grid grid-cols-1 gap-x-4 gap-y-2 pt-1 border-t border-slate-200/80 sm:grid-cols-3">
-          <label className="flex flex-col gap-1">
-            <span className="flex justify-between text-[11px] text-slate-600">
-              <span>朝向角度 Yaw</span>
-              <span className="font-mono font-semibold text-cyan-700">
-                {persp.yawDeg > 0 ? `+${persp.yawDeg}` : persp.yawDeg}°
-              </span>
-            </span>
-            <input
-              type="range"
-              min={-90}
-              max={90}
-              step={1}
-              value={persp.yawDeg}
-              onChange={(e) =>
-                handleUpdateMouthPerspective({
-                  enabled: true,
-                  yawDeg: Number(e.target.value),
-                })
-              }
-              className="h-1.5 w-full accent-cyan-600 cursor-pointer"
-            />
-          </label>
-
-          <label className="flex flex-col gap-1">
-            <span className="flex justify-between text-[11px] text-slate-600">
-              <span>俯仰视角 Pitch</span>
-              <span className="font-mono font-semibold text-cyan-700">
-                {persp.pitchDeg > 0 ? `+${persp.pitchDeg}` : persp.pitchDeg}°
-              </span>
-            </span>
-            <input
-              type="range"
-              min={-35}
-              max={35}
-              step={1}
-              value={persp.pitchDeg}
-              onChange={(e) =>
-                handleUpdateMouthPerspective({
-                  enabled: true,
-                  pitchDeg: Number(e.target.value),
-                })
-              }
-              className="h-1.5 w-full accent-cyan-600 cursor-pointer"
-            />
-          </label>
-
-          <label className="flex flex-col gap-1">
-            <span className="flex justify-between text-[11px] text-slate-600">
-              <span>齿舌 3D 转角同步</span>
-              <span className="font-mono font-semibold text-cyan-700">
-                {Math.round(persp.teethTongueSync * 100)}%
-              </span>
-            </span>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={persp.teethTongueSync}
-              onChange={(e) =>
-                handleUpdateMouthPerspective({
-                  enabled: true,
-                  teethTongueSync: Number(e.target.value),
-                })
-              }
-              className="h-1.5 w-full accent-cyan-600 cursor-pointer"
-            />
-          </label>
+        <div className="grid grid-cols-1 gap-x-4 gap-y-3 pt-2 border-t border-slate-200/80 sm:grid-cols-2 lg:grid-cols-3">
+          <SliderRow
+            label="朝向角度 Yaw"
+            value={persp.yawDeg}
+            min={-90}
+            max={90}
+            step={1}
+            onChange={(v) => handleUpdateMouthPerspective({ enabled: true, yawDeg: v })}
+            format={(v) => `${v > 0 ? '+' : ''}${v}°`}
+          />
+          <SliderRow
+            label="俯仰视角 Pitch"
+            value={persp.pitchDeg}
+            min={-35}
+            max={35}
+            step={1}
+            onChange={(v) => handleUpdateMouthPerspective({ enabled: true, pitchDeg: v })}
+            format={(v) => `${v > 0 ? '+' : ''}${v}°`}
+          />
+          <SliderRow
+            label="齿舌 3D 转角同步"
+            value={persp.teethTongueSync}
+            min={0}
+            max={1}
+            step={0.05}
+            onChange={(v) =>
+              handleUpdateMouthPerspective({ enabled: true, teethTongueSync: v })
+            }
+            format={(v) => `${Math.round(v * 100)}%`}
+          />
         </div>
       )}
     </div>

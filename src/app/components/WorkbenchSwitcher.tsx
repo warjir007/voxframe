@@ -44,7 +44,7 @@ export function WorkbenchSwitcher(props: WorkbenchSwitcherProps) {
                   setOralDebugActive(true);
                 }
               }}
-              className={`inline-flex min-h-[40px] items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 active
                   ? 'border-blue-600 text-slate-950 font-semibold'
                   : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -64,7 +64,7 @@ export function WorkbenchSwitcher(props: WorkbenchSwitcherProps) {
       <button
         type="button"
         onClick={() => document.getElementById('studio')?.scrollIntoView({ behavior: 'smooth' })}
-        className="lg:hidden inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-blue-600 hover:bg-blue-50 whitespace-nowrap"
+        className="lg:hidden inline-flex shrink-0 min-h-[44px] sm:min-h-[36px] items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-blue-600 hover:bg-blue-50 whitespace-nowrap"
       >
         <ArrowUp className="h-3 w-3" />
         Stage
@@ -86,7 +86,7 @@ export function WorkbenchSwitcher(props: WorkbenchSwitcherProps) {
         {avatarScale < 0.99 && (
           <>
             <span aria-hidden="true">·</span>
-            <span className="font-mono font-medium text-indigo-700 tabular-nums">
+            <span className="font-mono font-medium text-blue-700 tabular-nums">
               Dwarf {Math.round(avatarScale * 100)}%
             </span>
           </>

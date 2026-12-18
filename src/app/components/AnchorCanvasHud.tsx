@@ -49,7 +49,7 @@ export function AnchorCanvasHud(props: AnchorCanvasHudProps) {
           type="button"
           onClick={() => setAnchorCanvasTool('edit')}
           aria-pressed={anchorCanvasTool === 'edit' && !spacePanHeld}
-          className={`rounded px-1.5 py-1 font-medium cursor-pointer ${
+          className={`rounded px-1.5 py-1 font-medium min-h-[44px] sm:min-h-[36px] cursor-pointer ${
             anchorCanvasTool === 'edit' && !spacePanHeld
               ? 'bg-emerald-500 text-slate-950 font-bold'
               : 'text-slate-300 hover:bg-white/10'
@@ -63,7 +63,7 @@ export function AnchorCanvasHud(props: AnchorCanvasHudProps) {
             setAnchorCanvasTool((p) => (p === 'pan' ? 'edit' : 'pan'))
           }
           aria-pressed={anchorCanvasTool === 'pan' || spacePanHeld}
-          className={`inline-flex items-center gap-0.5 rounded px-1.5 py-1 font-medium cursor-pointer ${
+          className={`inline-flex items-center gap-0.5 rounded px-1.5 py-1 font-medium min-h-[44px] sm:min-h-[36px] cursor-pointer ${
             anchorCanvasTool === 'pan' || spacePanHeld
               ? 'bg-amber-500 text-slate-950 font-bold'
               : 'text-slate-300 hover:bg-white/10'
@@ -78,10 +78,10 @@ export function AnchorCanvasHud(props: AnchorCanvasHudProps) {
             setAnchorCanvasTool((p) => (p === 'box-zoom' ? 'edit' : 'box-zoom'))
           }
           aria-pressed={anchorCanvasTool === 'box-zoom'}
-          className={`inline-flex items-center gap-0.5 rounded px-1.5 py-1 font-medium cursor-pointer ${
+          className={`inline-flex items-center gap-0.5 rounded px-1.5 py-1 font-medium min-h-[44px] sm:min-h-[36px] cursor-pointer ${
             anchorCanvasTool === 'box-zoom'
-              ? 'bg-cyan-400 text-slate-950 font-bold'
-              : 'text-cyan-200 hover:bg-white/10'
+              ? 'bg-blue-400 text-slate-950 font-bold'
+              : 'text-blue-200 hover:bg-white/10'
           }`}
         >
           <Search className="h-3 w-3" />
@@ -92,7 +92,7 @@ export function AnchorCanvasHud(props: AnchorCanvasHudProps) {
           onClick={handleToggleFreezeAnchorSway}
           aria-pressed={freezeAnchorSway}
           title="一键禁止图片摆动（锁定静止画面，不影响口型预览）"
-          className={`inline-flex items-center gap-0.5 rounded px-1.5 py-1 font-medium cursor-pointer ${
+          className={`inline-flex items-center gap-0.5 rounded px-1.5 py-1 font-medium min-h-[44px] sm:min-h-[36px] cursor-pointer ${
             freezeAnchorSway
               ? 'bg-amber-400 text-slate-950 font-bold'
               : 'text-slate-200 hover:bg-white/10'
@@ -110,9 +110,9 @@ export function AnchorCanvasHud(props: AnchorCanvasHudProps) {
           onClick={handleToggleShowAnchorMeshOverlay}
           aria-pressed={showAnchorMeshOverlay}
           title="实时显示面部/眼睑/口型/手臂网格形变"
-          className={`inline-flex items-center gap-0.5 rounded px-1.5 py-1 font-medium cursor-pointer ${
+          className={`inline-flex items-center gap-0.5 rounded px-1.5 py-1 font-medium min-h-[44px] sm:min-h-[36px] cursor-pointer ${
             showAnchorMeshOverlay
-              ? 'bg-cyan-400 text-slate-950 font-bold'
+              ? 'bg-blue-400 text-slate-950 font-bold'
               : 'text-slate-200 hover:bg-white/10'
           }`}
         >
@@ -150,7 +150,7 @@ export function AnchorCanvasHud(props: AnchorCanvasHudProps) {
           type="button"
           onClick={handleResetViewportToOrigin}
           title="重置视角回到原点 (100% 居中，快捷键 0)"
-          className="inline-flex items-center gap-0.5 rounded px-1.5 py-1 font-semibold text-slate-200 hover:bg-white/10 cursor-pointer"
+          className="inline-flex items-center gap-0.5 rounded px-1.5 py-1 font-semibold text-slate-200 hover:bg-white/10 min-h-[44px] sm:min-h-[36px] cursor-pointer"
         >
           <RotateCcw className="h-3 w-3" />
           原点
@@ -160,7 +160,7 @@ export function AnchorCanvasHud(props: AnchorCanvasHudProps) {
           onClick={handleUndoAnchor}
           disabled={!canUndoAnchor}
           title="撤销当前操作 (Ctrl+Z)"
-          className="inline-flex items-center gap-0.5 rounded px-1.5 py-1 text-slate-200 hover:bg-white/10 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+          className="inline-flex items-center gap-0.5 rounded px-1.5 py-1 text-slate-200 hover:bg-white/10 disabled:opacity-35 disabled:cursor-not-allowed min-h-[44px] sm:min-h-[36px] cursor-pointer"
         >
           <Undo2 className="h-3 w-3" />
           撤销
@@ -169,7 +169,7 @@ export function AnchorCanvasHud(props: AnchorCanvasHudProps) {
           type="button"
           onClick={() => handleFocusActiveTarget()}
           title="聚焦当前锚点 (G)"
-          className="inline-flex items-center gap-0.5 rounded bg-sky-500/30 px-1.5 py-1 font-semibold text-sky-200 hover:bg-sky-500/45 cursor-pointer"
+          className="inline-flex items-center gap-0.5 rounded bg-blue-500/30 px-1.5 py-1 font-semibold text-blue-200 hover:bg-blue-500/45 min-h-[44px] sm:min-h-[36px] cursor-pointer"
         >
           <Crosshair className="h-3 w-3" />
           聚焦

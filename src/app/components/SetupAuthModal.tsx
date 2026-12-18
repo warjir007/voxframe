@@ -55,7 +55,7 @@ export function SetupAuthModal(props: SetupAuthModalProps) {
             type="button"
             onClick={() => setShowSetupAuthModal(false)}
             aria-label="Close verification dialog"
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+            className="flex h-11 w-11 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -105,13 +105,13 @@ export function SetupAuthModal(props: SetupAuthModalProps) {
           <button
             type="button"
             onClick={() => setShowSetupAuthModal(false)}
-            className="min-h-[36px] rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+            className="min-h-[44px] sm:min-h-[36px] rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
           >
             Cancel
           </button>
           <button
             type="submit"
-            className="min-h-[36px] rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer"
+            className="min-h-[44px] sm:min-h-[36px] rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer"
           >
             Unlock Setup
           </button>

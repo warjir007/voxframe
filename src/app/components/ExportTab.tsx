@@ -4,6 +4,7 @@
 import { type Dispatch, type SetStateAction } from 'react';
 import { type AudioInputMode, type SyncExportResult } from '../../types';
 import { AlertTriangle, CheckCircle2, Download, Film, RefreshCw, Share2 } from 'lucide-react';
+import { SliderRow } from '../ui/primitives';
 
 export interface ExportTabProps {
   audioMode: AudioInputMode;
@@ -38,7 +39,7 @@ export function ExportTab(props: ExportTabProps) {
   } = props;
   return (
     <div className="p-5 space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="sticky top-0 z-10 -mx-5 -mt-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-white/95 px-5 py-3 backdrop-blur">
         <div>
           <h3 className="flex items-center gap-2 text-xs font-semibold text-slate-900">
             <Film className="h-4 w-4 text-blue-600" />
@@ -56,86 +57,41 @@ export function ExportTab(props: ExportTabProps) {
             isSyncExporting ||
             (!hasExportableAudio && !(audioMode === 'tts' && ttsText.trim()))
           }
-          className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+          className="inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-2 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap cursor-pointer"
         >
           <Film className="h-3.5 w-3.5" />
           {isSyncExporting ? 'Exporting 25fps MP4...' : 'Export 25fps MP4'}
         </button>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 border-t border-slate-100 pt-3.5 sm:grid-cols-3">
-        <div>
-          <div className="flex items-center justify-between text-xs">
-            <label
-              htmlFor="audio-offset-sec"
-              className="font-medium text-slate-700"
-            >
-              Audio Offset
-            </label>
-            <span className="font-mono tabular-nums text-slate-900">
-              {audioOffsetSec >= 0 ? '+' : ''}
-              {audioOffsetSec.toFixed(2)}s
-            </span>
-          </div>
-          <input
-            id="audio-offset-sec"
-            type="range"
-            min={-0.5}
-            max={0.5}
-            step={0.01}
-            value={audioOffsetSec}
-            onChange={(e) => setAudioOffsetSec(Number(e.target.value))}
-            className="mt-2 h-1.5 w-full cursor-pointer"
-          />
-        </div>
-
-        <div>
-          <div className="flex items-center justify-between text-xs">
-            <label
-              htmlFor="segment-frames"
-              className="font-medium text-slate-700"
-            >
-              Segment Frames
-            </label>
-            <span className="font-mono tabular-nums text-slate-900">
-              {segmentFrames}f ({(segmentFrames / 25).toFixed(1)}s)
-            </span>
-          </div>
-          <input
-            id="segment-frames"
-            type="range"
-            min={25}
-            max={150}
-            step={25}
-            value={segmentFrames}
-            onChange={(e) => setSegmentFrames(Number(e.target.value))}
-            className="mt-2 h-1.5 w-full cursor-pointer"
-          />
-        </div>
-
-        <div>
-          <div className="flex items-center justify-between text-xs">
-            <label
-              htmlFor="overlap-frames"
-              className="font-medium text-slate-700"
-            >
-              Overlap Frames
-            </label>
-            <span className="font-mono tabular-nums text-slate-900">
-              {overlapFrames}f
-            </span>
-          </div>
-          <input
-            id="overlap-frames"
-            type="range"
-            min={0}
-            max={25}
-            step={5}
-            value={overlapFrames}
-            onChange={(e) => setOverlapFrames(Number(e.target.value))}
-            className="mt-2 h-1.5 w-full cursor-pointer"
-          />
-        </div>
+      <div className="grid grid-cols-1 gap-4 border-t border-slate-100 pt-3.5 sm:grid-cols-2 lg:grid-cols-3">
+        <SliderRow
+          label="Audio Offset"
+          value={audioOffsetSec}
+          min={-0.5}
+          max={0.5}
+          step={0.01}
+          onChange={setAudioOffsetSec}
+          format={(v) => `${v >= 0 ? '+' : ''}${v.toFixed(2)}s`}
+        />
+        <SliderRow
+          label="Segment Frames"
+          value={segmentFrames}
+          min={25}
+          max={150}
+          step={25}
+          onChange={setSegmentFrames}
+          format={(v) => `${v}f (${(v / 25).toFixed(1)}s)`}
+        />
+        <SliderRow
+          label="Overlap Frames"
+          value={overlapFrames}
+          min={0}
+          max={25}
+          step={5}
+          onChange={setOverlapFrames}
+          format={(v) => `${v}f`}
+        />
       </div>
 
       {syncExportProgress && (
@@ -169,7 +125,7 @@ export function ExportTab(props: ExportTabProps) {
                   'video/mp4'
                 )
               }
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 whitespace-nowrap cursor-pointer"
+              className="inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 whitespace-nowrap cursor-pointer"
             >
               <Share2 className="h-3.5 w-3.5" />
               一键分享 MP4
@@ -178,7 +134,7 @@ export function ExportTab(props: ExportTabProps) {
             <button
               type="button"
               onClick={() => handleDownloadFile(syncExportResult.videoUrl, `voxframe-25fps-${selectedPresetId}.mp4`)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+              className="inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap cursor-pointer"
             >
               <Download className="h-3.5 w-3.5" />
               Download 25fps MP4
@@ -188,7 +144,7 @@ export function ExportTab(props: ExportTabProps) {
               type="button"
               onClick={handleReMuxWithOffset}
               disabled={isSyncExporting}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+              className="inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap cursor-pointer"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               Apply Offset ({audioOffsetSec >= 0 ? '+' : ''}
@@ -199,7 +155,7 @@ export function ExportTab(props: ExportTabProps) {
               type="button"
               onClick={handleRunSyncCheck}
               disabled={isCheckingSync}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+              className="inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap cursor-pointer"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${isCheckingSync ? 'animate-spin' : ''}`}

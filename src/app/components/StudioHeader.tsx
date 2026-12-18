@@ -1,15 +1,14 @@
-// Top studio bar (setup mode): brand, workbench nav, language and live toggle.
+// Top studio bar (setup mode): brand, workbench nav and live toggle.
+// Default language lives only in VoiceTab (one canonical entry per
+// parameter; the header copy was removed to declutter the mobile bar).
 // Split from App.tsx (behaviour-preserving modularization); JSX moved verbatim,
 // former App locals arrive as props.
 import { type Dispatch, type SetStateAction } from 'react';
-import { type DefaultLanguage, type FaceAnalysisResult } from '../../types';
-import { DEFAULT_LANGUAGE_OPTIONS } from '../options';
-import { Globe, Maximize2, Video, VideoOff } from 'lucide-react';
+import { type FaceAnalysisResult } from '../../types';
+import { Maximize2, Video, VideoOff } from 'lucide-react';
 
 export interface StudioHeaderProps {
   analysis: FaceAnalysisResult;
-  defaultLanguage: DefaultLanguage;
-  handleDefaultLanguageChange: (nextLang: DefaultLanguage) => any;
   handleReturnToCleanFullscreen: () => any;
   handleToggleLiveVideo: () => any;
   isLive: boolean;
@@ -21,7 +20,7 @@ export interface StudioHeaderProps {
 
 export function StudioHeader(props: StudioHeaderProps) {
   const {
-    analysis, defaultLanguage, handleDefaultLanguageChange, handleReturnToCleanFullscreen,
+    analysis, handleReturnToCleanFullscreen,
     handleToggleLiveVideo, isLive, isLiveRef, setOralDebugActive,
     setStudioInspectorTab, studioInspectorTab,
   } = props;
@@ -80,7 +79,7 @@ export function StudioHeader(props: StudioHeaderProps) {
                   }
                   document.getElementById('studio-workbench')?.scrollIntoView({ behavior: 'smooth' });
                 }}
-                className={`relative py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`relative py-1 transition-colors whitespace-nowrap shrink-0 min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                   active ? 'text-slate-950 font-semibold' : 'hover:text-slate-900'
                 }`}
               >
@@ -93,7 +92,7 @@ export function StudioHeader(props: StudioHeaderProps) {
           })}
           <a
             href="#meet"
-            className="py-1 transition-colors hover:text-slate-900 whitespace-nowrap shrink-0"
+            className="inline-flex min-h-[44px] sm:min-h-[36px] items-center py-1 transition-colors hover:text-slate-900 whitespace-nowrap shrink-0"
           >
             Google Meet
           </a>
@@ -104,38 +103,16 @@ export function StudioHeader(props: StudioHeaderProps) {
             type="button"
             onClick={handleReturnToCleanFullscreen}
             title="Return to clean fullscreen avatar view"
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Maximize2 className="h-3.5 w-3.5 text-slate-600" />
             <span className="hidden sm:inline">Clean View</span>
           </button>
 
-          <label
-            htmlFor="header-default-lang"
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50/70 px-2 py-1.5 text-xs font-medium text-slate-700 min-h-[36px]"
-            title="Default Language for Speech & Live Call"
-          >
-            <Globe className="h-3.5 w-3.5 text-slate-500 shrink-0" />
-            <select
-              id="header-default-lang"
-              value={defaultLanguage}
-              onChange={(e) =>
-                handleDefaultLanguageChange(e.target.value as DefaultLanguage)
-              }
-              className="max-w-[90px] sm:max-w-none truncate bg-transparent text-xs font-semibold text-slate-900 focus:outline-none cursor-pointer"
-            >
-              {DEFAULT_LANGUAGE_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
           <button
             type="button"
             onClick={handleToggleLiveVideo}
-            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 sm:px-3.5 py-1.5 text-xs sm:text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-lg px-3 sm:px-3.5 py-1.5 text-xs sm:text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 whitespace-nowrap shrink-0 cursor-pointer ${
               isLive
                 ? 'bg-red-600 text-white hover:bg-red-700 focus-visible:outline-red-600'
                 : 'bg-blue-600 text-white hover:bg-blue-700 focus-visible:outline-blue-600'

@@ -32,6 +32,7 @@ import {
   type PupilSymmetryMode,
 } from '../../types';
 import { Glasses, Shield, Sparkles } from 'lucide-react';
+import { CollapsibleSection } from '../ui/primitives';
 
 export interface EyeCustomizationPanelProps {
   bufferRef: { current: PreparedPortrait | null | null };
@@ -202,7 +203,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                   effectiveTarget
                 )
               }
-              className={`rounded px-2.5 py-1 font-semibold transition-colors cursor-pointer ${
+              className={`rounded px-2.5 py-1 font-semibold transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                 activeCfg.eyeRenderMode === 'native-lid'
                   ? 'bg-emerald-600 text-white'
                   : 'text-slate-700 hover:bg-slate-100'
@@ -218,9 +219,9 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                   effectiveTarget
                 )
               }
-              className={`rounded px-2.5 py-1 font-semibold transition-colors cursor-pointer ${
+              className={`rounded px-2.5 py-1 font-semibold transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                 activeCfg.eyeRenderMode !== 'native-lid'
-                  ? 'bg-purple-600 text-white'
+                  ? 'bg-blue-600 text-white'
                   : 'text-slate-700 hover:bg-slate-100'
               }`}
             >
@@ -239,9 +240,9 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
               )
             }
             aria-pressed={syncBothEyes}
-            className={`rounded-md border px-2 py-1 text-[10px] font-semibold transition-colors cursor-pointer ${
+            className={`rounded-md border px-2 py-1 text-[10px] font-semibold transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
               syncBothEyes
-                ? 'border-cyan-600 bg-cyan-600 text-white'
+                ? 'border-blue-600 bg-blue-600 text-white'
                 : 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
             }`}
           >
@@ -256,7 +257,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                   irisScaleTarget === 'right' ? 'right' : 'left'
                 )
               }
-              className="rounded-md border border-cyan-200 bg-cyan-50 px-2 py-1 text-[10px] font-medium text-cyan-700 hover:bg-cyan-100 cursor-pointer"
+              className="rounded-md border border-blue-200 bg-blue-50 px-2 py-1 text-[10px] font-medium text-blue-700 hover:bg-blue-100 min-h-[44px] sm:min-h-[36px] cursor-pointer"
             >
               一键同步双眼
             </button>
@@ -274,9 +275,9 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                   key={opt.id}
                   type="button"
                   onClick={() => setIrisScaleTarget(opt.id)}
-                  className={`rounded px-2 py-0.5 font-medium transition-colors cursor-pointer ${
+                  className={`rounded px-2 py-0.5 font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                     irisScaleTarget === opt.id
-                      ? 'bg-cyan-600 text-white'
+                      ? 'bg-blue-600 text-white'
                       : 'text-slate-600 hover:bg-white'
                   }`}
                 >
@@ -289,7 +290,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
             type="button"
             onClick={() => setPreviewEyeInEditor((v) => !v)}
             aria-pressed={previewEyeInEditor}
-            className={`rounded-md border px-2 py-1 text-[10px] font-medium transition-colors cursor-pointer ${
+            className={`rounded-md border px-2 py-1 text-[10px] font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
               previewEyeInEditor
                 ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
                 : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
@@ -300,7 +301,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
           <button
             type="button"
             onClick={() => handleResetEyeCustomization(effectiveTarget)}
-            className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
+            className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] font-medium text-slate-600 hover:bg-slate-50 min-h-[44px] sm:min-h-[36px] cursor-pointer"
           >
             Reset
           </button>
@@ -346,7 +347,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                 effectiveTarget
               );
             }}
-            className="mt-1.5 h-1.5 w-full cursor-pointer accent-emerald-600"
+            className="mt-1.5 h-1.5 w-full cursor-pointer accent-blue-600"
           />
         </div>
 
@@ -403,19 +404,19 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                 effectiveTarget
               );
             }}
-            className="mt-1.5 h-1.5 w-full cursor-pointer accent-amber-600"
+            className="mt-1.5 h-1.5 w-full cursor-pointer accent-blue-600"
           />
         </div>
       </div>
 
       {/* Animation Character Eye Style + Eyelid Color & Iris Customization */}
-      <div className="rounded-lg border border-purple-200 bg-purple-50/40 p-3 space-y-3">
+      <div className="rounded-lg border border-blue-200 bg-blue-50/40 p-3 space-y-3">
         <div className="flex items-center justify-between text-xs">
           <span className="font-semibold text-slate-800 flex items-center gap-1.5">
-            <Sparkles className="h-3.5 w-3.5 text-purple-600" />
+            <Sparkles className="h-3.5 w-3.5 text-blue-600" />
             Animation Eye Style &amp; Color (眼睛与眼帘样式自定义)
           </span>
-          <span className="text-[11px] font-medium text-purple-700 capitalize">
+          <span className="text-[11px] font-medium text-blue-700 capitalize">
             {activeCfg.eyeStyle ?? 'standard'}
           </span>
         </div>
@@ -437,9 +438,9 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                   effectiveTarget
                 );
               }}
-              className={`rounded-md border px-2 py-1.5 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              className={`rounded-md border px-2 py-1.5 text-[11px] font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap ${
                 (activeCfg.eyeStyle ?? 'standard') === st.id
-                  ? 'border-purple-600 bg-purple-600 text-white shadow-xs'
+                  ? 'border-blue-600 bg-blue-600 text-white shadow-xs'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
               }`}
             >
@@ -449,7 +450,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
         </div>
 
         {/* Eyelid Color + Eyelid Crease Shadow */}
-        <div className="border-t border-purple-200/70 pt-2.5 space-y-2">
+        <div className="border-t border-blue-200/70 pt-2.5 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-semibold text-slate-700">
               Eyelid Color (眼帘颜色 / 眼皮底色)
@@ -463,9 +464,9 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                     effectiveTarget
                   )
                 }
-                className={`rounded border px-2 py-0.5 text-[10.5px] font-medium cursor-pointer ${
+                className={`rounded border px-2 py-0.5 text-[10.5px] font-medium min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                   currentLidColorValue === 'auto'
-                    ? 'border-purple-600 bg-purple-600 text-white'
+                    ? 'border-blue-600 bg-blue-600 text-white'
                     : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                 }`}
               >
@@ -481,7 +482,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                     effectiveTarget
                   )
                 }
-                className="h-6 w-7 cursor-pointer rounded border border-slate-300 bg-white p-0.5"
+                className="h-11 w-11 sm:h-8 sm:w-10 cursor-pointer rounded border border-slate-300 bg-white p-0.5"
               />
             </div>
           </div>
@@ -508,7 +509,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                 }
                 className={`h-5 w-5 rounded-full border cursor-pointer transition-transform hover:scale-110 ${
                   currentLidColorValue.toLowerCase() === sw.hex
-                    ? 'ring-2 ring-purple-600 ring-offset-1 border-white'
+                    ? 'ring-2 ring-blue-600 ring-offset-1 border-white'
                     : 'border-slate-300'
                 }`}
                 style={{ backgroundColor: sw.hex }}
@@ -543,13 +544,13 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                   effectiveTarget
                 )
               }
-              className="mt-1 h-1.5 w-full cursor-pointer accent-purple-600"
+              className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
             />
           </div>
         </div>
 
         {/* Sclera / Eyeball Base Color (眼球底色) */}
-        <div className="border-t border-purple-200/70 pt-2.5 space-y-2">
+        <div className="border-t border-blue-200/70 pt-2.5 space-y-2">
           {(() => {
             const currentScleraColorValue = activeCfg.scleraColor ?? 'auto';
             const scleraPickerHex =
@@ -572,9 +573,9 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                           effectiveTarget
                         )
                       }
-                      className={`rounded border px-2 py-0.5 text-[10.5px] font-medium cursor-pointer ${
+                      className={`rounded border px-2 py-0.5 text-[10.5px] font-medium min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                         currentScleraColorValue === 'auto'
-                          ? 'border-purple-600 bg-purple-600 text-white'
+                          ? 'border-blue-600 bg-blue-600 text-white'
                           : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                       }`}
                     >
@@ -590,7 +591,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                           effectiveTarget
                         )
                       }
-                      className="h-6 w-7 cursor-pointer rounded border border-slate-300 bg-white p-0.5"
+                      className="h-11 w-11 sm:h-8 sm:w-10 cursor-pointer rounded border border-slate-300 bg-white p-0.5"
                     />
                   </div>
                 </div>
@@ -615,7 +616,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                       }
                       className={`h-5 w-5 rounded-full border cursor-pointer transition-transform hover:scale-110 ${
                         currentScleraColorValue.toLowerCase() === sw.hex
-                          ? 'ring-2 ring-purple-600 ring-offset-1 border-white'
+                          ? 'ring-2 ring-blue-600 ring-offset-1 border-white'
                           : 'border-slate-300'
                       }`}
                       style={{ backgroundColor: sw.hex }}
@@ -633,7 +634,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
         </div>
 
         {/* Iris / Pupil Color */}
-        <div className="border-t border-purple-200/70 pt-2.5 space-y-2">
+        <div className="border-t border-blue-200/70 pt-2.5 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-semibold text-slate-700">
               Iris Color (虹膜/瞳孔颜色)
@@ -647,9 +648,9 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                     effectiveTarget
                   )
                 }
-                className={`rounded border px-2 py-0.5 text-[10.5px] font-medium cursor-pointer ${
+                className={`rounded border px-2 py-0.5 text-[10.5px] font-medium min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                   currentIrisColorValue === 'auto'
-                    ? 'border-purple-600 bg-purple-600 text-white'
+                    ? 'border-blue-600 bg-blue-600 text-white'
                     : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                 }`}
               >
@@ -665,7 +666,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                     effectiveTarget
                   )
                 }
-                className="h-6 w-7 cursor-pointer rounded border border-slate-300 bg-white p-0.5"
+                className="h-11 w-11 sm:h-8 sm:w-10 cursor-pointer rounded border border-slate-300 bg-white p-0.5"
               />
             </div>
           </div>
@@ -690,7 +691,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                 }
                 className={`h-5 w-5 rounded-full border cursor-pointer transition-transform hover:scale-110 ${
                   currentIrisColorValue.toLowerCase() === sw.hex
-                    ? 'ring-2 ring-purple-600 ring-offset-1 border-white'
+                    ? 'ring-2 ring-blue-600 ring-offset-1 border-white'
                     : 'border-slate-300'
                 }`}
                 style={{ backgroundColor: sw.hex }}
@@ -732,7 +733,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
               onClick={() =>
                 handleApplyEyeMaskPreset(preset.id, effectiveTarget)
               }
-              className={`rounded-md border px-2 py-1.5 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              className={`rounded-md border px-2 py-1.5 text-[11px] font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap ${
                 activePreset === preset.id
                   ? 'border-emerald-600 bg-emerald-600 text-white'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -763,9 +764,9 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                 onClick={() =>
                   handleChangePupilSymmetry(mode.id, pupilRefSide)
                 }
-                className={`rounded px-2 py-0.5 font-medium transition-colors cursor-pointer ${
+                className={`rounded px-2 py-0.5 font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                   pupilSymmetry === mode.id
-                    ? 'bg-cyan-600 text-white'
+                    ? 'bg-blue-600 text-white'
                     : 'text-slate-600 hover:bg-white'
                 }`}
               >
@@ -794,7 +795,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
             <div className="pointer-events-none absolute inset-x-0 top-1/2 h-px bg-slate-300/80" />
             <div className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-slate-300/80" />
             <div
-              className="pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-cyan-600 shadow-sm"
+              className="pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-blue-600 shadow-sm"
               style={{
                 left: `${(displayPupilX * 0.42 + 0.5) * 100}%`,
                 top: `${(-displayPupilY * 0.42 + 0.5) * 100}%`,
@@ -806,7 +807,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
             onClick={() =>
               handleUpdateSymmetricPupilPosition(pupilRefSide, 0, 0)
             }
-            className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
+            className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-600 hover:bg-slate-50 min-h-[44px] sm:min-h-[36px] cursor-pointer"
           >
             Center Pupil
           </button>
@@ -840,7 +841,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                   displayPupilY
                 );
               }}
-              className="mt-1 h-1.5 w-full cursor-pointer accent-cyan-600"
+              className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
             />
           </div>
 
@@ -871,7 +872,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                   nextY
                 );
               }}
-              className="mt-1 h-1.5 w-full cursor-pointer accent-cyan-600"
+              className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
             />
           </div>
 
@@ -912,7 +913,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
               onChange={(e) =>
                 handleSetIrisScale(Number(e.target.value), effectiveTarget)
               }
-              className="mt-1 h-1.5 w-full cursor-pointer accent-cyan-600"
+              className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
             />
           </div>
         </div>
@@ -943,7 +944,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                 effectiveTarget
               )
             }
-            className="mt-1 h-1.5 w-full cursor-pointer accent-emerald-600"
+            className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
           />
         </div>
 
@@ -969,7 +970,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                 effectiveTarget
               )
             }
-            className="mt-1 h-1.5 w-full cursor-pointer accent-emerald-600"
+            className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
           />
         </div>
 
@@ -995,7 +996,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                 effectiveTarget
               )
             }
-            className="mt-1 h-1.5 w-full cursor-pointer accent-emerald-600"
+            className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
           />
         </div>
 
@@ -1021,7 +1022,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                 effectiveTarget
               )
             }
-            className="mt-1 h-1.5 w-full cursor-pointer accent-emerald-600"
+            className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
           />
         </div>
 
@@ -1047,7 +1048,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                 effectiveTarget
               )
             }
-            className="mt-1 h-1.5 w-full cursor-pointer accent-emerald-600"
+            className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
           />
         </div>
 
@@ -1073,7 +1074,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                 effectiveTarget
               )
             }
-            className="mt-1 h-1.5 w-full cursor-pointer accent-emerald-600"
+            className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
           />
         </div>
 
@@ -1101,7 +1102,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                 effectiveTarget
               )
             }
-            className="mt-1 h-1.5 w-full cursor-pointer accent-emerald-600"
+            className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
           />
         </div>
 
@@ -1127,7 +1128,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                 effectiveTarget
               )
             }
-            className="mt-1 h-1.5 w-full cursor-pointer accent-emerald-600"
+            className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
           />
         </div>
 
@@ -1153,7 +1154,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                 effectiveTarget
               )
             }
-            className="mt-1 h-1.5 w-full cursor-pointer accent-emerald-600"
+            className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
           />
         </div>
 
@@ -1179,11 +1180,12 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                 effectiveTarget
               )
             }
-            className="mt-1 h-1.5 w-full cursor-pointer accent-emerald-600"
+            className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
           />
         </div>
       </div>
 
+      <CollapsibleSection title="高级：侧颜眼睛透视遮罩 (3/4 Perspective Occlusion)">
       {/* 4b) 3/4 & Side-View Eye Perspective Occlusion Mask */}
       {(() => {
         const occSide: 'left' | 'right' =
@@ -1207,7 +1209,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                 <button
                   type="button"
                   onClick={handleAutoAdaptEyeOcclusionFromPerspective}
-                  className="rounded-md border border-cyan-300 bg-cyan-50 px-2 py-1 text-[10.5px] font-medium text-cyan-800 hover:bg-cyan-100 cursor-pointer whitespace-nowrap"
+                  className="rounded-md border border-blue-300 bg-blue-50 px-2 py-1 text-[10.5px] font-medium text-blue-800 hover:bg-blue-100 min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap"
                 >
                   Auto-Fit from Yaw
                 </button>
@@ -1217,7 +1219,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                       key={s}
                       type="button"
                       onClick={() => setOcclusionEditSide(s)}
-                      className={`rounded px-2 py-0.5 font-medium cursor-pointer ${
+                      className={`rounded px-2 py-0.5 font-medium min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                         occSide === s
                           ? 'bg-rose-600 text-white'
                           : 'text-slate-600 hover:bg-white'
@@ -1236,7 +1238,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                     })
                   }
                   aria-pressed={occ.enabled}
-                  className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                  className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                     occ.enabled
                       ? 'border-rose-600 bg-rose-600 text-white'
                       : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
@@ -1258,7 +1260,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                         onClick={() =>
                           handleUpdateEyePerspectiveOcclusion(occSide, { side: sd })
                         }
-                        className={`rounded px-2 py-0.5 font-medium cursor-pointer ${
+                        className={`rounded px-2 py-0.5 font-medium min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                           (occ.side ?? 'inner') === sd
                             ? 'bg-rose-600 text-white'
                             : 'text-slate-600 hover:bg-slate-50'
@@ -1273,7 +1275,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                   </span>
                 </div>
 
-                <div className="grid gap-x-4 gap-y-2 sm:grid-cols-3">
+                <div className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
                   <div>
                     <div className="flex items-center justify-between text-[11px]">
                       <label htmlFor="eye-occ-inset" className="font-medium text-slate-700">
@@ -1295,7 +1297,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                           inset: Number(e.target.value),
                         })
                       }
-                      className="mt-1 h-1.5 w-full cursor-pointer accent-rose-600"
+                      className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
                     />
                   </div>
 
@@ -1320,7 +1322,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                           angleDeg: Number(e.target.value),
                         })
                       }
-                      className="mt-1 h-1.5 w-full cursor-pointer accent-rose-600"
+                      className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
                     />
                   </div>
 
@@ -1345,7 +1347,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                           curvature: Number(e.target.value),
                         })
                       }
-                      className="mt-1 h-1.5 w-full cursor-pointer accent-rose-600"
+                      className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
                     />
                   </div>
                 </div>
@@ -1355,6 +1357,8 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
         );
       })()}
 
+      </CollapsibleSection>
+      <CollapsibleSection title="高级：睫毛定制 (Eyelash Customization)">
       {/* 5) Optional Eyelash Customization (Both / Left / Right) */}
       {(() => {
         const lashCfg: EyelashConfig =
@@ -1394,9 +1398,9 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                 type="button"
                 onClick={() => updateLash({ enabled: !lashCfg.enabled })}
                 aria-pressed={lashCfg.enabled}
-                className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                   lashCfg.enabled
-                    ? 'border-fuchsia-600 bg-fuchsia-600 text-white'
+                    ? 'border-blue-600 bg-blue-600 text-white'
                     : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                 }`}
               >
@@ -1421,9 +1425,9 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                       key={st.id}
                       type="button"
                       onClick={() => applyLashPreset(st.id)}
-                      className={`rounded-md border px-1.5 py-1 text-[10.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`rounded-md border px-1.5 py-1 text-[10.5px] font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap ${
                         lashCfg.style === st.id
-                          ? 'border-fuchsia-600 bg-fuchsia-600 text-white'
+                          ? 'border-blue-600 bg-blue-600 text-white'
                           : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
                       }`}
                     >
@@ -1450,7 +1454,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                       step={0.05}
                       value={lashCfg.length}
                       onChange={(e) => updateLash({ length: Number(e.target.value) })}
-                      className="mt-1 h-1.5 w-full cursor-pointer accent-fuchsia-600"
+                      className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
                     />
                   </div>
 
@@ -1471,7 +1475,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                       step={1}
                       value={lashCfg.density}
                       onChange={(e) => updateLash({ density: Number(e.target.value) })}
-                      className="mt-1 h-1.5 w-full cursor-pointer accent-fuchsia-600"
+                      className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
                     />
                   </div>
 
@@ -1492,7 +1496,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                       step={0.05}
                       value={lashCfg.thickness}
                       onChange={(e) => updateLash({ thickness: Number(e.target.value) })}
-                      className="mt-1 h-1.5 w-full cursor-pointer accent-fuchsia-600"
+                      className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
                     />
                   </div>
 
@@ -1513,7 +1517,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                       step={0.02}
                       value={lashCfg.curl}
                       onChange={(e) => updateLash({ curl: Number(e.target.value) })}
-                      className="mt-1 h-1.5 w-full cursor-pointer accent-fuchsia-600"
+                      className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
                     />
                   </div>
 
@@ -1534,7 +1538,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                       step={0.02}
                       value={lashCfg.outerFlare}
                       onChange={(e) => updateLash({ outerFlare: Number(e.target.value) })}
-                      className="mt-1 h-1.5 w-full cursor-pointer accent-fuchsia-600"
+                      className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
                     />
                   </div>
 
@@ -1555,7 +1559,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                       step={0.02}
                       value={lashCfg.opacity}
                       onChange={(e) => updateLash({ opacity: Number(e.target.value) })}
-                      className="mt-1 h-1.5 w-full cursor-pointer accent-fuchsia-600"
+                      className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
                     />
                   </div>
                 </div>
@@ -1569,7 +1573,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                       aria-label="Eyelash color"
                       value={lashCfg.color}
                       onChange={(e) => updateLash({ color: e.target.value })}
-                      className="h-6 w-7 cursor-pointer rounded border border-slate-300 bg-white p-0.5"
+                      className="h-11 w-11 sm:h-8 sm:w-10 cursor-pointer rounded border border-slate-300 bg-white p-0.5"
                     />
                     {[
                       { hex: '#181016', label: 'Ink Black' },
@@ -1584,7 +1588,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                         onClick={() => updateLash({ color: sw.hex })}
                         className={`h-4 w-4 rounded-full border cursor-pointer ${
                           lashCfg.color.toLowerCase() === sw.hex
-                            ? 'ring-2 ring-fuchsia-500 ring-offset-1 border-white'
+                            ? 'ring-2 ring-blue-500 ring-offset-1 border-white'
                             : 'border-slate-300'
                         }`}
                         style={{ backgroundColor: sw.hex }}
@@ -1596,9 +1600,9 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                     <button
                       type="button"
                       onClick={() => updateLash({ lowerLashes: !lashCfg.lowerLashes })}
-                      className={`rounded border px-2 py-0.5 text-[10.5px] font-medium cursor-pointer ${
+                      className={`rounded border px-2 py-0.5 text-[10.5px] font-medium min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                         lashCfg.lowerLashes
-                          ? 'border-fuchsia-500 bg-fuchsia-50 text-fuchsia-700'
+                          ? 'border-blue-500 bg-blue-50 text-blue-700'
                           : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
                       }`}
                     >
@@ -1616,7 +1620,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                           onChange={(e) =>
                             updateLash({ lowerLength: Number(e.target.value) })
                           }
-                          className="w-20 h-1.5 cursor-pointer accent-fuchsia-600"
+                          className="w-20 h-1.5 cursor-pointer accent-blue-600"
                         />
                         <span className="font-mono text-[10px] tabular-nums text-slate-700 w-8">
                           {Math.round(lashCfg.lowerLength * 100)}%
@@ -1631,6 +1635,8 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
         );
       })()}
 
+      </CollapsibleSection>
+      <CollapsibleSection title="眉毛形状与样式 (Eyebrow Shape & Style)">
       {/* 5) Eyebrow Shape, Style, Sensitivity & Eyelid-Closure Linkage */}
       {(() => {
         const browCfg = getEyebrowConfig(landmarks);
@@ -1669,7 +1675,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                 <button
                   type="button"
                   onClick={handleResetEyebrowConfig}
-                  className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[10.5px] font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[10.5px] font-medium text-slate-600 hover:bg-slate-100 min-h-[44px] sm:min-h-[36px] cursor-pointer"
                 >
                   Reset Brow
                 </button>
@@ -1694,9 +1700,9 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                       key={m.id}
                       type="button"
                       onClick={() => updateBrow({ overlayMode: m.id })}
-                      className={`rounded px-2 py-0.5 font-medium transition-colors cursor-pointer ${
+                      className={`rounded px-2 py-0.5 font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                         browCfg.overlayMode === m.id
-                          ? 'bg-purple-600 text-white'
+                          ? 'bg-blue-600 text-white'
                           : 'text-slate-600 hover:bg-slate-50'
                       }`}
                     >
@@ -1706,15 +1712,15 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                 </div>
               </div>
 
-              <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 sm:grid-cols-8 gap-1.5">
                 {browPresetList.map((preset) => (
                   <button
                     key={preset.id}
                     type="button"
                     onClick={() => handleApplyEyebrowPreset(preset.id)}
-                    className={`rounded-md border px-1.5 py-1.5 text-[10.5px] font-medium leading-tight transition-colors cursor-pointer ${
+                    className={`rounded-md border px-1.5 py-1.5 text-[10.5px] font-medium leading-tight transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                       browCfg.style === preset.id
-                        ? 'border-purple-600 bg-purple-600 text-white'
+                        ? 'border-blue-600 bg-blue-600 text-white'
                         : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
                     }`}
                   >
@@ -1732,14 +1738,14 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
               <button
                 type="button"
                 onClick={() => setStudioInspectorTab('performance')}
-                className="font-semibold text-purple-700 hover:underline whitespace-nowrap cursor-pointer"
+                className="font-semibold text-blue-700 hover:underline whitespace-nowrap cursor-pointer"
               >
                 Tune in Performance →
               </button>
             </div>
 
             {/* 6 Geometry Sliders */}
-            <div className="grid gap-x-4 gap-y-2.5 sm:grid-cols-3">
+            <div className="grid gap-x-4 gap-y-2.5 sm:grid-cols-2">
               <div>
                 <div className="flex items-center justify-between text-[11px]">
                   <label htmlFor="brow-thickness" className="font-medium text-slate-700">
@@ -1757,7 +1763,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                   step={0.05}
                   value={browCfg.thickness}
                   onChange={(e) => updateBrow({ thickness: Number(e.target.value) })}
-                  className="mt-1 h-1.5 w-full cursor-pointer accent-purple-600"
+                  className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
                 />
               </div>
 
@@ -1779,7 +1785,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                   step={0.02}
                   value={browCfg.archHeight}
                   onChange={(e) => updateBrow({ archHeight: Number(e.target.value) })}
-                  className="mt-1 h-1.5 w-full cursor-pointer accent-purple-600"
+                  className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
                 />
               </div>
 
@@ -1801,7 +1807,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                   step={0.02}
                   value={browCfg.tailSlope}
                   onChange={(e) => updateBrow({ tailSlope: Number(e.target.value) })}
-                  className="mt-1 h-1.5 w-full cursor-pointer accent-purple-600"
+                  className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
                 />
               </div>
 
@@ -1823,7 +1829,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                   step={0.02}
                   value={browCfg.innerTilt}
                   onChange={(e) => updateBrow({ innerTilt: Number(e.target.value) })}
-                  className="mt-1 h-1.5 w-full cursor-pointer accent-purple-600"
+                  className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
                 />
               </div>
 
@@ -1844,7 +1850,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                   step={0.02}
                   value={browCfg.lengthScale}
                   onChange={(e) => updateBrow({ lengthScale: Number(e.target.value) })}
-                  className="mt-1 h-1.5 w-full cursor-pointer accent-purple-600"
+                  className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
                 />
               </div>
 
@@ -1866,7 +1872,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                   step={0.02}
                   value={browCfg.verticalOffset}
                   onChange={(e) => updateBrow({ verticalOffset: Number(e.target.value) })}
-                  className="mt-1 h-1.5 w-full cursor-pointer accent-purple-600"
+                  className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
                 />
               </div>
             </div>
@@ -1880,7 +1886,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                   aria-label="Eyebrow color"
                   value={browCfg.color}
                   onChange={(e) => updateBrow({ color: e.target.value })}
-                  className="h-6 w-7 cursor-pointer rounded border border-slate-300 bg-white p-0.5"
+                  className="h-11 w-11 sm:h-8 sm:w-10 cursor-pointer rounded border border-slate-300 bg-white p-0.5"
                 />
                 {[
                   { hex: '#2a1d1a', label: 'Espresso' },
@@ -1896,7 +1902,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                     onClick={() => updateBrow({ color: sw.hex })}
                     className={`h-4 w-4 rounded-full border cursor-pointer ${
                       browCfg.color.toLowerCase() === sw.hex
-                        ? 'ring-2 ring-purple-500 ring-offset-1 border-white'
+                        ? 'ring-2 ring-blue-500 ring-offset-1 border-white'
                         : 'border-slate-300'
                     }`}
                     style={{ backgroundColor: sw.hex }}
@@ -1921,7 +1927,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                   step={0.02}
                   value={browCfg.opacity}
                   onChange={(e) => updateBrow({ opacity: Number(e.target.value) })}
-                  className="w-24 h-1.5 cursor-pointer accent-purple-600"
+                  className="w-24 h-1.5 cursor-pointer accent-blue-600"
                 />
                 <span className="font-mono text-[10.5px] tabular-nums text-slate-800 w-9 text-right">
                   {Math.round(browCfg.opacity * 100)}%
@@ -1932,6 +1938,8 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
         );
       })()}
 
+      </CollapsibleSection>
+      <CollapsibleSection title="眼镜框锚定与防形变保护 (Glasses Frame)" forceOpen={getGlassesConfig(landmarks).enabled}>
       {/* 6) Glasses Frame Anchor & Protection (眼镜框锚定与防形变保护) */}
       {(() => {
         const glassesCfg = getGlassesConfig(landmarks);
@@ -1963,7 +1971,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                   <button
                     type="button"
                     onClick={() => updateGlasses({ enabled: !glassesCfg.enabled })}
-                    className={`rounded px-2 py-0.5 text-[10.5px] font-semibold transition-colors cursor-pointer ${
+                    className={`rounded px-2 py-0.5 text-[10.5px] font-semibold transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                       glassesCfg.enabled
                         ? 'bg-amber-600 text-white shadow-xs'
                         : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
@@ -1988,7 +1996,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                       updateGlasses({ enabled: true });
                     }
                   }}
-                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-all cursor-pointer ${
+                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-all min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                     isolateGlassesLayer
                       ? 'bg-amber-600 text-white shadow-sm ring-2 ring-amber-400'
                       : 'border border-amber-300 bg-amber-100/70 text-amber-900 hover:bg-amber-200/80'
@@ -2001,7 +2009,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                 <button
                   type="button"
                   onClick={handleResetGlassesConfig}
-                  className="rounded border border-slate-200 bg-white px-2 py-1 text-[10.5px] font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  className="rounded border border-slate-200 bg-white px-2 py-1 text-[10.5px] font-medium text-slate-600 hover:bg-slate-100 min-h-[44px] sm:min-h-[36px] cursor-pointer"
                 >
                   Reset
                 </button>
@@ -2022,7 +2030,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                           key={preset.id}
                           type="button"
                           onClick={() => handleApplyGlassesPreset(preset.id)}
-                          className={`rounded border px-2 py-0.5 text-[10.5px] font-medium transition-colors cursor-pointer ${
+                          className={`rounded border px-2 py-0.5 text-[10.5px] font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
                             glassesCfg.preset === preset.id
                               ? 'border-amber-600 bg-amber-600 text-white shadow-xs'
                               : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
@@ -2035,7 +2043,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                   </div>
 
                   {/* Symmetry Toggle */}
-                  <label className="flex items-center gap-1.5 cursor-pointer text-[11px] font-medium text-slate-700 bg-white px-2 py-0.5 rounded border border-slate-200 select-none">
+                  <label className="flex items-center gap-1.5 min-h-[44px] sm:min-h-[36px] cursor-pointer text-[11px] font-medium text-slate-700 bg-white px-2 py-0.5 rounded border border-slate-200 select-none">
                     <input
                       type="checkbox"
                       checked={glassesSymmetric}
@@ -2047,12 +2055,12 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                 </div>
 
                 {/* Primary Dimension Sliders (Width, Height, Protection Radius) */}
-                <div className="grid gap-x-4 gap-y-2.5 sm:grid-cols-3 bg-white/70 rounded-md p-2.5 border border-amber-200/60">
+                <div className="grid gap-x-4 gap-y-2.5 sm:grid-cols-2 bg-white/70 rounded-md p-2.5 border border-amber-200/60">
                   {/* Lens Width Radius (rx) */}
                   <div>
                     <div className="flex items-center justify-between text-[11px]">
                       <label htmlFor="glasses-width-rx" className="font-medium text-slate-700 flex items-center gap-1">
-                        <span className="inline-block h-2 w-2 rounded-xs bg-sky-500" />
+                        <span className="inline-block h-2 w-2 rounded-xs bg-blue-500" />
                         Lens Width 半宽 (rx)
                       </label>
                       <span className="font-mono tabular-nums text-slate-900 font-semibold">
@@ -2082,7 +2090,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                           });
                         }
                       }}
-                      className="mt-1 h-1.5 w-full cursor-pointer accent-sky-600"
+                      className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
                     />
                   </div>
 
@@ -2120,7 +2128,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                           });
                         }
                       }}
-                      className="mt-1 h-1.5 w-full cursor-pointer accent-emerald-600"
+                      className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
                     />
                   </div>
 
@@ -2143,7 +2151,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                       step={1}
                       value={glassesCfg.rimThickness}
                       onChange={(e) => updateGlasses({ rimThickness: Number(e.target.value) })}
-                      className="mt-1 h-1.5 w-full cursor-pointer accent-amber-600"
+                      className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
                     />
                   </div>
                 </div>
@@ -2173,7 +2181,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                           right: { ...glassesCfg.right, cornerRadius: nextCr },
                         });
                       }}
-                      className="mt-1 h-1.5 w-full cursor-pointer accent-amber-600"
+                      className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
                     />
                   </div>
 
@@ -2194,7 +2202,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                       step={1}
                       value={glassesCfg.bridgeWidth}
                       onChange={(e) => updateGlasses({ bridgeWidth: Number(e.target.value) })}
-                      className="mt-1 h-1.5 w-full cursor-pointer accent-amber-600"
+                      className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
                     />
                   </div>
 
@@ -2215,7 +2223,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                       step={2}
                       value={glassesCfg.templeLength}
                       onChange={(e) => updateGlasses({ templeLength: Number(e.target.value) })}
-                      className="mt-1 h-1.5 w-full cursor-pointer accent-amber-600"
+                      className="mt-1 h-1.5 w-full cursor-pointer accent-blue-600"
                     />
                   </div>
 
@@ -2251,7 +2259,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                             onChange={(e) =>
                               updateGlasses({ left: { ...glassesCfg.left, rx: Number(e.target.value) } })
                             }
-                            className="h-1 w-full accent-sky-600 cursor-pointer"
+                            className="h-1 w-full accent-blue-600 cursor-pointer"
                           />
                         </div>
                         <div>
@@ -2264,7 +2272,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                             onChange={(e) =>
                               updateGlasses({ left: { ...glassesCfg.left, ry: Number(e.target.value) } })
                             }
-                            className="h-1 w-full accent-emerald-600 cursor-pointer"
+                            className="h-1 w-full accent-blue-600 cursor-pointer"
                           />
                         </div>
                       </div>
@@ -2283,7 +2291,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                             onChange={(e) =>
                               updateGlasses({ right: { ...glassesCfg.right, rx: Number(e.target.value) } })
                             }
-                            className="h-1 w-full accent-sky-600 cursor-pointer"
+                            className="h-1 w-full accent-blue-600 cursor-pointer"
                           />
                         </div>
                         <div>
@@ -2296,7 +2304,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                             onChange={(e) =>
                               updateGlasses({ right: { ...glassesCfg.right, ry: Number(e.target.value) } })
                             }
-                            className="h-1 w-full accent-emerald-600 cursor-pointer"
+                            className="h-1 w-full accent-blue-600 cursor-pointer"
                           />
                         </div>
                       </div>
@@ -2318,7 +2326,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                           return next;
                         });
                       }}
-                      className="rounded border border-amber-300 bg-amber-100/80 px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-200 cursor-pointer"
+                      className="rounded border border-amber-300 bg-amber-100/80 px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-200 min-h-[44px] sm:min-h-[36px] cursor-pointer"
                     >
                       Auto-Align to Eyes (自动对齐双眼)
                     </button>
@@ -2328,7 +2336,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
                         setIsolateGlassesLayer(true);
                         setEditingAnchors(true);
                       }}
-                      className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+                      className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 min-h-[44px] sm:min-h-[36px] cursor-pointer"
                     >
                       Enter Calibration Canvas (进入校准画布)
                     </button>
@@ -2342,6 +2350,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
           </div>
         );
       })()}
+      </CollapsibleSection>
     </div>
   );
 }
