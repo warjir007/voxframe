@@ -8152,14 +8152,15 @@ export default function App() {
         window.clearTimeout(wheelCommitTimerRef.current);
         wheelCommitTimerRef.current = 0;
       }
-      const clampedZoom = Math.max(1, Math.min(6, Number(nextZoom.toFixed(2))));
+      // Main image zoom range: shrink to 0.5x, enlarge to max 3x.
+      const clampedZoom = Math.max(0.5, Math.min(3, Number(nextZoom.toFixed(2))));
       anchorZoomRef.current = clampedZoom;
       setAnchorZoom(clampedZoom);
       if (clampedZoom <= 1) {
         const zero = { x: 0, y: 0 };
         anchorPanRef.current = zero;
         setAnchorPan(zero);
-        applyStageTransformDom(0, 0, 1);
+        applyStageTransformDom(0, 0, clampedZoom);
         return;
       }
       const size = stageViewportRef.current?.clientWidth || 560;
@@ -8200,7 +8201,7 @@ export default function App() {
       const oldPan = anchorPanRef.current;
       const ox = (cx - oldPan.x) / oldZoom;
       const oy = (cy - oldPan.y) / oldZoom;
-      const clampedZoom = Math.max(1, Math.min(6, Number(nextZoom.toFixed(2))));
+      const clampedZoom = Math.max(0.5, Math.min(3, Number(nextZoom.toFixed(2))));
       const nextPan =
         clampedZoom <= 1
           ? { x: 0, y: 0 }
@@ -8297,7 +8298,7 @@ export default function App() {
           }
         }
         if (pt) {
-          updateAnchorZoom(3.2, pt);
+          updateAnchorZoom(3, pt);
           return;
         }
       }
@@ -8328,7 +8329,7 @@ export default function App() {
           (landmarks as unknown as Record<string, unknown>)[target]) as Point2D | undefined;
       }
       if (pt && typeof pt.x === 'number') {
-        updateAnchorZoom(3.2, pt);
+        updateAnchorZoom(3, pt);
         return;
       }
     }
@@ -8904,7 +8905,7 @@ export default function App() {
           ? 1.18
           : 1 / 1.18;
       const rawNext = curZoom * factor;
-      const nextZoom = rawNext < 1.04 && factor < 1 ? 1 : rawNext;
+      const nextZoom = Math.max(0.5, Math.min(3, rawNext));
       zoomAtViewportClientPoint(nextZoom, e.clientX, e.clientY, true);
     };
     el.addEventListener('wheel', onWheel, { passive: false });
@@ -9100,8 +9101,7 @@ export default function App() {
       if (
         organ &&
         refs.anchorOrganTab !== 'all' &&
-        refs.anchorOrganTab !== organ &&
-        !(refs.anchorOrganTab === 'face' && organ === 'chin')
+        refs.anchorOrganTab !== organ
       ) {
         setAnchorOrganTab(organ);
       }
@@ -9143,7 +9143,19 @@ export default function App() {
     if (curSelectedKey) {
       const baseKey = curSelectedKey.includes(':') ? curSelectedKey.split(':')[0] : curSelectedKey;
       const m = ANCHOR_META.find((item) => item.key === baseKey || item.key === curSelectedKey);
-      if (m && tab !== 'all' && m.organ !== tab && !(tab === 'face' && m.organ === 'chin')) {
+      const extraOrgan = baseKey.startsWith('hair')
+        ? 'hair'
+        : baseKey.startsWith('face')
+          ? 'face'
+          : baseKey.startsWith('leftBrow') || baseKey.startsWith('rightBrow')
+            ? 'eyebrows'
+            : baseKey.startsWith('upperLip') || baseKey.startsWith('lowerLip')
+              ? 'mouth'
+              : baseKey.startsWith('left') || baseKey.startsWith('right')
+                ? 'eyes'
+                : null;
+      const selOrgan = m?.organ ?? extraOrgan;
+      if (selOrgan && tab !== 'all' && selOrgan !== tab) {
         setSelectedAnchorKey(null);
       }
     }

@@ -57,7 +57,7 @@ export function ContourOverlay({ ctx }: ContourOverlayProps) {
   return (
     <>
       {/* Face Contour Rigid Boundary Spline & Interactive Perimeter */}
-      {(isFaceTabActive || Boolean(landmarks.faceContourActive) || full.faceExtra.length > 0) &&
+      {isFaceTabActive &&
         (() => {
           const orderedFace = getFaceContourOrderedPoints(full);
           const facePts = orderedFace.map((item) => item.pt);
@@ -68,7 +68,7 @@ export function ContourOverlay({ ctx }: ContourOverlayProps) {
           const faceMidX = (full.faceCheekLeft.x + full.faceCheekRight.x) * 0.5;
           const faceInteractive = activeOrganTab === 'face';
           return (
-            <g opacity={partOpacity(isFaceTabActive, 0.22)}>
+            <g opacity={partOpacity(isFaceTabActive)}>
               <path
                 d={faceRingPath}
                 fill={
@@ -144,8 +144,8 @@ export function ContourOverlay({ ctx }: ContourOverlayProps) {
         })()}
 
       {/* Hair Crown & Bang Contour Splines */}
-      {(isHairTabActive || Boolean(landmarks.hairContourActive) || full.hairExtra.length > 0) && (
-        <g pointerEvents="none" opacity={partOpacity(isHairTabActive, 0.14)}>
+      {isHairTabActive && (
+        <g pointerEvents="none" opacity={partOpacity(isHairTabActive)}>
           <path
             d={buildSmoothOpenPath([
               full.hairTipLeft,

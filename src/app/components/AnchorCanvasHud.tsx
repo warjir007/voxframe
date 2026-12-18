@@ -124,10 +124,11 @@ export function AnchorCanvasHud(props: AnchorCanvasHudProps) {
       <div className="pointer-events-auto flex items-center gap-0.5 rounded-lg border border-white/15 bg-slate-950/85 p-0.5 text-[10.5px] text-white backdrop-blur-md shadow-lg">
         <button
           type="button"
-          onClick={() => updateAnchorZoom(anchorZoom - 0.5)}
-          disabled={anchorZoom <= 1}
-          aria-label="Zoom Out"
-          className="rounded p-1 text-slate-200 hover:bg-white/10 disabled:opacity-35 cursor-pointer"
+          onClick={() => updateAnchorZoom(Math.max(0.5, anchorZoom - 0.25))}
+          disabled={anchorZoom <= 0.5}
+          aria-label="缩小主图（最小 0.5 倍）"
+          title="缩小主图（最小 0.5 倍）"
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded p-1 text-slate-200 hover:bg-white/10 disabled:opacity-35 cursor-pointer sm:min-h-[36px] sm:min-w-[36px]"
         >
           <ZoomOut className="h-3.5 w-3.5" />
         </button>
@@ -139,10 +140,11 @@ export function AnchorCanvasHud(props: AnchorCanvasHudProps) {
         </span>
         <button
           type="button"
-          onClick={() => updateAnchorZoom(anchorZoom + 0.5)}
-          disabled={anchorZoom >= 6}
-          aria-label="Zoom In"
-          className="rounded p-1 text-slate-200 hover:bg-white/10 disabled:opacity-35 cursor-pointer"
+          onClick={() => updateAnchorZoom(Math.min(3, anchorZoom + 0.25))}
+          disabled={anchorZoom >= 3}
+          aria-label="放大主图（最大 3 倍）"
+          title="放大主图（最大 3 倍）"
+          className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded p-1 text-slate-200 hover:bg-white/10 disabled:opacity-35 cursor-pointer sm:min-h-[36px] sm:min-w-[36px]"
         >
           <ZoomIn className="h-3.5 w-3.5" />
         </button>

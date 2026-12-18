@@ -181,7 +181,7 @@ export function EyesOverlay({ ctx }: EyesOverlayProps) {
     <>
           {/* Inter-eye bridge + whole-eyes drag & rotate handles (only when Eye Rig is activated) */}
           {eyeRigAnchors && (
-          <g opacity={partOpacity(isEyesTabActive, 0.15) * eyeFadeMult} pointerEvents={fadeEyes ? 'none' : undefined}>
+          <g opacity={partOpacity(isEyesTabActive) * eyeFadeMult} style={{display:isEyesTabActive?undefined:'none'}} pointerEvents={fadeEyes||!isEyesTabActive ? 'none' : undefined}>
             <line
               x1={full.leftEye.x}
               y1={full.leftEye.y}
@@ -423,7 +423,7 @@ export function EyesOverlay({ ctx }: EyesOverlayProps) {
         ];
 
         return (
-          <g key={side} opacity={eyeSideOpacity * eyeFadeMult} pointerEvents={fadeEyes ? 'none' : undefined}>
+          <g key={side} opacity={eyeSideOpacity * eyeFadeMult} style={{display:eyePartActive?undefined:'none'}} pointerEvents={fadeEyes||!eyePartActive ? 'none' : undefined}>
             {/* Clean Eyeball Boundary Circle (drag interior to move eyeball position) - only in overlay mode */}
             {!isThisEyeNative && (
               <circle
@@ -448,7 +448,7 @@ export function EyesOverlay({ ctx }: EyesOverlayProps) {
                 onDoubleClick={(e) => {
                   e.stopPropagation();
                   onSelectAnchorKey?.(side === 'left' ? 'leftEye' : 'rightEye');
-                  onFocusPoint?.(center, 3.2);
+                  onFocusPoint?.(center, 3);
                 }}
                 onPointerEnter={() => setHoveredEyeGroup(side)}
                 onPointerLeave={() =>
@@ -486,7 +486,7 @@ export function EyesOverlay({ ctx }: EyesOverlayProps) {
                     onDoubleClick={(e) => {
                       e.stopPropagation();
                       onSelectAnchorKey?.(edgeKey);
-                      onFocusPoint?.(center, 3.2);
+                      onFocusPoint?.(center, 3);
                     }}
                     onPointerEnter={() => setHoveredKey(edgeKey)}
                     onPointerLeave={() => setHoveredKey((curr) => (curr === edgeKey ? null : curr))}
@@ -842,7 +842,7 @@ export function EyesOverlay({ ctx }: EyesOverlayProps) {
         <>
           <g
             transform={`translate(${leftEllipse.centerX}, ${leftEllipse.centerY}) rotate(${(leftEllipse.angle * 180) / Math.PI})`}
-            opacity={partOpacity(isLeftEyeTabActive, 0.14)}
+            opacity={partOpacity(isLeftEyeTabActive)} style={{display:isLeftEyeTabActive?undefined:'none'}}
           >
             <ellipse
               cx={0}
@@ -859,7 +859,7 @@ export function EyesOverlay({ ctx }: EyesOverlayProps) {
 
           <g
             transform={`translate(${rightEllipse.centerX}, ${rightEllipse.centerY}) rotate(${(rightEllipse.angle * 180) / Math.PI})`}
-            opacity={partOpacity(isRightEyeTabActive, 0.14)}
+            opacity={partOpacity(isRightEyeTabActive)} style={{display:isRightEyeTabActive?undefined:'none'}}
           >
             <ellipse
               cx={0}
@@ -951,7 +951,7 @@ export function EyesOverlay({ ctx }: EyesOverlayProps) {
             const irisRx = Math.max(3, Math.hypot(e.irisR.x - e.irisL.x, e.irisR.y - e.irisL.y) * 0.5);
             const irisRy = Math.max(3, Math.hypot(e.irisB.x - e.irisT.x, e.irisB.y - e.irisT.y) * 0.5);
             return (
-              <g key={`fine-eye-${e.side}`} opacity={partOpacity(e.activeTab, 0.14) * eyeFadeMult}>
+              <g key={`fine-eye-${e.side}`} opacity={partOpacity(e.activeTab) * eyeFadeMult} style={{display:e.activeTab?undefined:'none'}} pointerEvents={e.activeTab?undefined:'none'}>
                 {/* Hidden Eyelid Skin Band & Guideline (active in native-lid mode or when hidden lid anchors exist) */}
                 {(e.isNative || showHiddenLidNodes) && (
                   <>
@@ -1070,8 +1070,9 @@ export function EyesOverlay({ ctx }: EyesOverlayProps) {
             return (
               <g
                 key={`fine-brow-${b.side}`}
-                opacity={partOpacity(isBrowsTabActive, 0.15) * eyeFadeMult}
-                pointerEvents={fadeEyes ? 'none' : undefined}
+                opacity={partOpacity(isBrowsTabActive) * eyeFadeMult}
+                style={{display:isBrowsTabActive?undefined:'none'}}
+                pointerEvents={fadeEyes||!isBrowsTabActive ? 'none' : undefined}
               >
                 <line
                   x1={b.eyePt.x}
@@ -1136,7 +1137,7 @@ export function EyesOverlay({ ctx }: EyesOverlayProps) {
             const active = rotatingEye === target || hoveredEyeRotate === target;
             const sideActive = target === 'left' ? isLeftEyeTabActive : isRightEyeTabActive;
             return (
-              <g key={target} opacity={partOpacity(sideActive, 0.14)}>
+              <g key={target} opacity={partOpacity(sideActive)} style={{display:sideActive?undefined:'none'}} pointerEvents={sideActive?undefined:'none'}>
                 <line
                   x1={center.x}
                   y1={center.y}

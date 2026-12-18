@@ -97,16 +97,12 @@ export function AnchorsOverlay({ ctx }: AnchorsOverlayProps) {
           const isSecondary = secondaryAnchorKey === key;
           const isCandidateB = Boolean(pickingSecondaryMode && compatibleSecondaryKeys?.has(key));
           const isOrganMatch =
-            !activeOrganTab ||
-            activeOrganTab === 'all' ||
-            (activeOrganTab === 'mouth' && (organ === 'mouth' || key === 'chinBottom')) ||
-            (activeOrganTab === 'chin' && (key === 'chinBottom' || key === 'throat' || organ === 'chin')) ||
-            (activeOrganTab === 'face' && (organ === 'face' || organ === 'chin')) ||
-            (activeOrganTab === 'eyebrows' && organ === 'eyebrows') ||
-            (activeOrganTab === 'eyes' && organ === 'eyes') ||
-            (activeOrganTab === 'hair' && organ === 'hair') ||
-            (activeOrganTab === 'glasses' && false) ||
-            (activeOrganTab === 'body' && false);
+            !activeOrganTab || activeOrganTab === 'all' || organ === activeOrganTab;
+          // Region isolation: anchors of other regions are not rendered
+          // at all (hence not hit-testable / not nearest-capture targets).
+          if (!isOrganMatch) return;
+          if (organ === 'eyes' && key.startsWith('left') && !isLeftEyeTabActive) return;
+          if (organ === 'eyes' && key.startsWith('right') && !isRightEyeTabActive) return;
           const isSideMatch =
             key.startsWith('leftEye')
               ? isLeftEyeTabActive
@@ -224,7 +220,7 @@ export function AnchorsOverlay({ ctx }: AnchorsOverlayProps) {
                 onDoubleClick={(e) => {
                   e.stopPropagation();
                   onSelectAnchorKey?.(key);
-                  onFocusPoint?.(pt, 3.2);
+                  onFocusPoint?.(pt, 3);
                 }}
                 onPointerEnter={() => setHoveredKey(key)}
                 onPointerLeave={() => setHoveredKey((curr) => (curr === key ? null : curr))}
@@ -412,7 +408,7 @@ export function AnchorsOverlay({ ctx }: AnchorsOverlayProps) {
                     onDoubleClick={(e) => {
                       e.stopPropagation();
                       onSelectAnchorKey?.(keyStr);
-                      onFocusPoint?.(pt, 3.2);
+                      onFocusPoint?.(pt, 3);
                     }}
                     onPointerEnter={() => setHoveredKey(keyStr)}
                     onPointerLeave={() => setHoveredKey((curr) => (curr === keyStr ? null : curr))}
@@ -549,12 +545,12 @@ export function AnchorsOverlay({ ctx }: AnchorsOverlayProps) {
                 { field: 'rightBrowExtra' as const, pts: full.rightBrowExtra, prefix: 'RB', color: '#a5b4fc', isEye: false, sideActive: isBrowsTabActive },
               ] as const)
             : []),
-          ...((isHairTabActive || Boolean(landmarks.hairContourActive) || full.hairExtra.length > 0)
+          ...(isHairTabActive
             ? ([
                 { field: 'hairExtra' as const, pts: full.hairExtra, prefix: 'HR', color: '#f472b6', isEye: false, sideActive: isHairTabActive },
               ] as const)
             : []),
-          ...((isFaceTabActive || Boolean(landmarks.faceContourActive) || full.faceExtra.length > 0)
+          ...(isFaceTabActive
             ? ([
                 { field: 'faceExtra' as const, pts: full.faceExtra, prefix: 'FC', color: '#38bdf8', isEye: false, sideActive: isFaceTabActive },
               ] as const)
@@ -562,7 +558,7 @@ export function AnchorsOverlay({ ctx }: AnchorsOverlayProps) {
         ];
 
         const contourExtraNodes: Array<{ key: string; isSelected: boolean; node: ReactNode }> = [];
-        contourExtraGroups.forEach((group) => {
+        contourExtraGroups.filter((group) => group.sideActive).forEach((group) => {
           group.pts.forEach((pt, index) => {
             const keyStr = `${group.field}:${index}`;
             const isActive = draggingKey === keyStr;

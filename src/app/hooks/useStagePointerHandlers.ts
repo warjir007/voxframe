@@ -127,8 +127,8 @@ export function useStagePointerHandlers(deps: UseStagePointerHandlersDeps) {
     const cx = midX - (rect.left + rect.width / 2);
     const cy = midY - (rect.top + rect.height / 2);
     const nextZoom = Math.max(
-      1,
-      Math.min(6, Number((pinch.zoom * (dist / pinch.dist)).toFixed(2)))
+      0.5,
+      Math.min(3, Number((pinch.zoom * (dist / pinch.dist)).toFixed(2)))
     );
     const nextPan =
       nextZoom <= 1
@@ -261,7 +261,7 @@ export function useStagePointerHandlers(deps: UseStagePointerHandlersDeps) {
         const imgNormX = ((cx - curPan.x) / curZoom / rect.width + 0.5) * 1000;
         const imgNormY = ((cy - curPan.y) / curZoom / rect.height + 0.5) * 1000;
         const scaleMult = Math.min(rect.width / boxW, rect.height / boxH);
-        const targetZoom = Math.max(1.3, Math.min(6, curZoom * scaleMult));
+        const targetZoom = Math.max(0.5, Math.min(3, curZoom * scaleMult));
         updateAnchorZoom(targetZoom, {
           x: Math.max(0, Math.min(1000, imgNormX)),
           y: Math.max(0, Math.min(1000, imgNormY)),
@@ -269,12 +269,8 @@ export function useStagePointerHandlers(deps: UseStagePointerHandlersDeps) {
       } else {
         const curZoom = anchorZoomRef.current;
         const nextZoom = e.altKey
-          ? curZoom <= 1.25
-            ? 1
-            : curZoom - 0.85
-          : curZoom < 1.3
-            ? 2.4
-            : curZoom + 0.9;
+          ? Math.max(0.5, curZoom - 0.5)
+          : Math.min(3, curZoom < 1.3 ? 2 : curZoom + 0.5);
         zoomAtViewportClientPoint(nextZoom, e.clientX, e.clientY);
       }
       return;

@@ -41,12 +41,15 @@ export interface HitSizing {
 export function computeHitSizing(zoom: number, svgLayoutWidth: number): HitSizing {
   // Keep handles crisp & compact when zoomed in for precise placement
   const invScale = 1 / Math.max(1, Math.pow(zoom, 0.72));
+  // When the main image is shrunk below 1x (min 0.5x), handles shrink with
+  // it, so allow larger stage-unit hit radii to keep ~44px touch targets;
+  // nearest-anchor capture resolves overlaps in dense areas.
   const touchHitR = Math.min(
-    64,
+    zoom < 1 ? 128 : 64,
     22000 / Math.max(240, svgLayoutWidth * Math.max(zoom, 0.5))
   );
   const hitRadius = (baseUnits: number) =>
-    Math.max(baseUnits * invScale, Math.min(touchHitR, baseUnits * 2.4));
+    Math.max(baseUnits * invScale, Math.min(touchHitR, baseUnits * (zoom < 1 ? 4.5 : 2.4)));
   return { invScale, touchHitR, hitRadius };
 }
 
@@ -353,11 +356,13 @@ export function deriveTabOpacity(args: DeriveTabOpacityArgs) {
   const isBrowsTabActive = isAllTab || activeOrganTab === 'eyebrows';
   const isFaceTabActive = isAllTab || activeOrganTab === 'face';
   const isHairTabActive = isAllTab || activeOrganTab === 'hair';
-  const isChinTabActive =
-    isAllTab || activeOrganTab === 'chin' || activeOrganTab === 'mouth' || activeOrganTab === 'face';
+  // Region isolation: only the active region's anchors/guides render.
+  // Other regions are hidden entirely (opacity 0 + display:none at the
+  // group level), not merely faded; 'all' （全部） shows everything.
+  const isChinTabActive = isAllTab || activeOrganTab === 'chin';
   const isGlassesTabActive = isAllTab || activeOrganTab === 'glasses' || isolateGlasses;
-  const partOpacity = (active: boolean, inactiveOpacity = 0.16) =>
-    active ? clampedPartOpacity : Math.min(inactiveOpacity, clampedPartOpacity * 0.45);
+  const partOpacity = (active: boolean, _inactiveOpacity = 0) =>
+    active ? clampedPartOpacity : 0;
   const eyeFadeMult = fadeEyes ? 0.08 : 1;
   const mouthFadeMult = fadeMouth ? 0.08 : 1;
   return {

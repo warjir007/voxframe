@@ -82,7 +82,7 @@ export function MouthOverlay({ ctx }: MouthOverlayProps) {
   return (
     <>
       {/* Lip wireframe / contour guide (draggable as a whole mouth group) */}
-      <g opacity={partOpacity(isMouthTabActive, 0.14) * mouthFadeMult} pointerEvents={fadeMouth ? 'none' : undefined}>
+      <g opacity={partOpacity(isMouthTabActive) * mouthFadeMult} style={{display:isMouthTabActive?undefined:'none'}} pointerEvents={fadeMouth||!isMouthTabActive ? 'none' : undefined}>
         {detailedLipAnchors ? (
           <>
             {/* Interior lip region fill for dragging whole mouth group */}
@@ -320,16 +320,17 @@ export function MouthOverlay({ ctx }: MouthOverlayProps) {
         stroke="rgba(167, 139, 250, 0.85)"
         strokeWidth={2.2 * invScale}
         strokeDasharray={`${6 * invScale} ${6 * invScale}`}
-        opacity={partOpacity(isChinTabActive, 0.15) * mouthFadeMult}
+        opacity={partOpacity(isChinTabActive) * mouthFadeMult}
+        style={{display:isChinTabActive?undefined:'none'}}
         pointerEvents="none"
       />
-      {(isChinTabActive || selectedAnchorKey === 'throat') &&
+      {isChinTabActive &&
         (() => {
           const throatCfg = getThroatConfig(landmarks);
           const jawDropEst = Math.max(24, full.chinBottom.y - full.lowerLip.y);
           const rx = Math.max(20, jawDropEst * 0.44 * throatCfg.radiusScale);
           const ry = Math.max(26, jawDropEst * 0.62 * throatCfg.radiusScale);
-          const showZone = isChinTabActive || selectedAnchorKey === 'throat';
+          const showZone = isChinTabActive;
           return (
             <g pointerEvents="none" opacity={partOpacity(showZone, 0.14)}>
               <line
@@ -361,8 +362,7 @@ export function MouthOverlay({ ctx }: MouthOverlayProps) {
       {landmarks.mouthPerspective?.enabled &&
         (!activeOrganTab ||
           activeOrganTab === 'all' ||
-          activeOrganTab === 'mouth' ||
-          activeOrganTab === 'chin') &&
+          activeOrganTab === 'mouth') &&
         (() => {
           const persp = landmarks.mouthPerspective!;
           const yawDeg = Math.max(-90, Math.min(90, persp.yawDeg ?? 0));
@@ -407,7 +407,7 @@ export function MouthOverlay({ ctx }: MouthOverlayProps) {
           }`;
 
           return (
-            <g pointerEvents="none" opacity={partOpacity(isMouthTabActive || activeOrganTab === 'chin', 0.15) * mouthFadeMult}>
+            <g pointerEvents="none" opacity={partOpacity(isMouthTabActive) * mouthFadeMult}>
               <line
                 x1={mouthCenterX}
                 y1={mouthCenterY}

@@ -153,10 +153,10 @@ export function GlassesOverlay({ ctx }: GlassesOverlayProps) {
         const templeY = leftLens.cy - leftLens.ry * 0.25;
         const templeThick = Math.max(3, rimThick * 0.65);
 
-        const glassesPartOpacity = partOpacity(isGlassesTabActive, 0.14);
+        const glassesPartOpacity = partOpacity(isGlassesTabActive);
 
         return (
-          <g pointerEvents="all">
+          <g pointerEvents={isGlassesTabActive ? 'all' : 'none'} style={{display:isGlassesTabActive?undefined:'none'}} aria-hidden={!isGlassesTabActive}>
             <defs>
               <pattern
                 id="glasses-protect-stripes"
