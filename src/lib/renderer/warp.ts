@@ -1046,12 +1046,11 @@ export function getHeadRigidHull(
       if (!faceContourActive) {
         if (dL > 0) effL = Math.max(effL, dL + hullPad);
         if (dR > 0) effR = Math.max(effR, dR + hullPad);
-      } else {
-        // Still allow transparent PNG cutout hair silhouette if clearly above jaw
-        if (isTransparentBg && y <= earMidY) {
-          if (dL > 0) effL = Math.max(effL, dL + 12);
-          if (dR > 0) effR = Math.max(effR, dR + 12);
-        }
+      } else if (!hairContourActive && y <= earMidY) {
+        // Protect hair crowns and animal ears above ear level on clean/smooth backdrops unless an explicit hair contour overrides
+        const silPad = isTransparentBg ? 12 : 18;
+        if (dL > 0) effL = Math.max(effL, dL + silPad);
+        if (dR > 0) effR = Math.max(effR, dR + silPad);
       }
       if (gy === silEndGy) {
         tailLeftInner = Math.max(rxCheekInner, effL);
@@ -1228,6 +1227,7 @@ export function applyHeadPoseWarp(
   let dirtyMaxGy = -1;
 
   const sinHeadRot = Math.sin(headRot);
+  const cosHeadRot = Math.cos(headRot);
   const invFaceRx = 1 / Math.max(28, eyeSpan * 0.96);
   const invFaceRy = 1 / Math.max(28, faceH * 0.88);
   const faceCenterY = eyeMidYApprox + faceH * 0.45;
@@ -1235,16 +1235,20 @@ export function applyHeadPoseWarp(
   const pitchCrownWrap = pitchVal * Math.min(8, faceH * 0.055);
   const yawOccWrap = yawVal * Math.min(10, eyeSpan * 0.065);
   const topFeatherSpan = Math.max(minSafeFeather * 1.25, faceH * 0.34 * faceFeatherScale);
+  const jawPitchShift = Math.max(-faceH * 0.12, Math.min(faceH * 0.25, headTy * 0.78));
+  const crownPitchShift = Math.min(0, headTy * 0.85);
+  const headPivotShiftX = (headCx - neckPivotX) * (cosHeadRot * headSx - 1);
 
   for (let gy = minGy; gy <= maxGy; gy++) {
     const y = Math.min(height - 1, gy * step);
     const bottomEdge = smootherstep(2, 30, height - 1 - y);
     const topEdge = smootherstep(0, 22, y);
 
-    const effLeftInner = hull.leftInner[gy];
-    const effLeftOuter = Math.max(hull.leftOuter[gy], effLeftInner + minSafeFeather);
-    const effRightInner = hull.rightInner[gy];
-    const effRightOuter = Math.max(hull.rightOuter[gy], effRightInner + minSafeFeather);
+    const hullGy = Math.max(0, Math.min(gh - 1, Math.round((y - headTy * 0.72) / step)));
+    const effLeftInner = hull.leftInner[hullGy] * headSx;
+    const effLeftOuter = Math.max(hull.leftOuter[hullGy] * headSx, effLeftInner + minSafeFeather);
+    const effRightInner = hull.rightInner[hullGy] * headSx;
+    const effRightOuter = Math.max(hull.rightOuter[hullGy] * headSx, effRightInner + minSafeFeather);
 
     const faceV = (y - faceCenterY) * invFaceRy;
 
@@ -1252,15 +1256,15 @@ export function applyHeadPoseWarp(
       const x = Math.min(width - 1, gx * step);
       const gi = gy * gw + gx;
 
-      // Per-column curved jawline transition + upper crown fade when user traced face contour
-      const jawStartY = hull.jawBottomY[gx];
+      // Per-column curved jawline transition + upper crown fade tracked smoothly with pitch/nod translation
+      const jawStartY = Math.max(eyeMidYApprox + faceH * 0.16, Math.min(height - 6, hull.jawBottomY[gx] + jawPitchShift));
       const jawBotY = Math.min(height - 3, jawStartY + neckFadeSpan);
       const vertNeckFade =
         y <= jawStartY ? 1.0 : 1.0 - smootherstep(jawStartY, jawBotY, y);
 
       let vertCrownFade = 1.0;
       if (faceContourActive || hairContourActive) {
-        const crownY = hull.crownTopY[gx];
+        const crownY = Math.max(0, hull.crownTopY[gx] + crownPitchShift);
         if (y < crownY) {
           vertCrownFade = 1.0 - smootherstep(crownY, Math.max(0, crownY - topFeatherSpan), y);
         }
@@ -1268,7 +1272,7 @@ export function applyHeadPoseWarp(
 
       const vertMask = vertNeckFade * vertCrownFade;
       const shiftedCx =
-        headCx + (headTx - (y - neckPivotY) * sinHeadRot) * vertMask;
+        headCx + (headTx + headPivotShiftX - (y - neckPivotY) * sinHeadRot) * vertMask;
 
       let horizMask = 1.0;
       let horizMarginRatio = 0; // >0 only outside inner boundary

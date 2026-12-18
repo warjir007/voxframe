@@ -57,15 +57,17 @@ export function buildHeadContourPolygons(frame: HeadContourContext): HeadContour
       pushFacePt(faceExArr[i]);
     }
   }
+  const corePolyCount = facePolyCount - (faceExArr ? Math.min(faceExArr.length, Math.max(0, facePolyCount - 3)) : 0);
   if (facePolyCount >= 3) {
     let cxPoly = 0;
     let cyPoly = 0;
-    for (let i = 0; i < facePolyCount; i++) {
+    const centerCount = corePolyCount >= 3 ? corePolyCount : facePolyCount;
+    for (let i = 0; i < centerCount; i++) {
       cxPoly += facePolyXY[i * 2];
       cyPoly += facePolyXY[i * 2 + 1];
     }
-    cxPoly /= facePolyCount;
-    cyPoly /= facePolyCount;
+    cxPoly /= centerCount;
+    cyPoly /= centerCount;
     for (let i = 0; i < facePolyCount; i++) {
       facePolyAng[i] = Math.atan2(facePolyXY[i * 2 + 1] - cyPoly, facePolyXY[i * 2] - cxPoly);
     }

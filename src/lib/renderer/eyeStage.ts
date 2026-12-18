@@ -192,16 +192,6 @@ export function renderEyeStage(frame: EyeStageContext): void {
       cache: EyeSpriteCacheEntry
     ) => {
       const isLeftSide = eye.side === 'left';
-      const innerDrv = liveGazeActive
-        ? (isLeftSide ? oc.innerBrowLeft : oc.innerBrowRight)
-        : 0;
-      const peakDrv = liveGazeActive
-        ? (isLeftSide ? oc.browPeakLeft : oc.browPeakRight)
-        : 0;
-      const tailDrv = liveGazeActive
-        ? (isLeftSide ? oc.browTailLeft : oc.browTailRight)
-        : 0;
-      const avgBrowDrv = 0.3 * innerDrv + 0.48 * peakDrv + 0.22 * tailDrv;
       const rawLowerLidDrv = liveGazeActive
         ? Math.max(0, (oc.lowerLidRaise ?? 0) * 0.85 + (oc.squint ?? 0) * 0.45)
         : 0;
@@ -238,7 +228,6 @@ export function renderEyeStage(frame: EyeStageContext): void {
 
       const qCl = Math.round(effectiveClosure * 50);
       const qLow = Math.round(eyeLowerLidDrv * 50);
-      const qBrow = Math.round(avgBrowDrv * 50);
 
       const flm = cg.fullLm;
       const pInnerRaw = isLeftSide ? flm.leftEyeInner : flm.rightEyeInner;
@@ -281,7 +270,6 @@ export function renderEyeStage(frame: EyeStageContext): void {
         cache.nativeSourceRef === sourcePixels &&
         cache.nativeQClosure === qCl &&
         cache.nativeQLowerLid === qLow &&
-        cache.nativeQAvgBrow === qBrow &&
         cache.nativeQHash === qNativeHash &&
         cache.nativeGlassesVer === glassesVerEye
       ) {
@@ -679,7 +667,6 @@ export function renderEyeStage(frame: EyeStageContext): void {
       cache.nativeSourceRef = sourcePixels;
       cache.nativeQClosure = qCl;
       cache.nativeQLowerLid = qLow;
-      cache.nativeQAvgBrow = qBrow;
       cache.nativeQHash = qNativeHash;
       cache.nativeGlassesVer = glassesVerEye;
       cache.nativeDrawMinX = roiMinX;

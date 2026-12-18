@@ -67,8 +67,13 @@ First locate tight bounding boxes (ymin, xmin, ymax, xmax) for faceBox, leftEyeB
 - lowerLipLeft / lowerLipRight: left and right lower lip outer curve points (roughly halfway between lowerLip and mouthLeft/mouthRight along the lower lip rim).
 - mouthLeft / mouthRight: exact left and right commissures (corners) where the upper and lower lips meet—never extend out to mustache tips or cheeks.
 - chinBottom: bottom edge of the chin/jaw (below any small goatee, above any collar/scarf).
+- Outer Face & Jaw Perimeter (to keep head turns rigid and tear-free):
+  * chinJawLeft / chinJawRight: left and right jawline angles (gonion corners) tapering from the ears/lower cheeks toward chinBottom (strictly above neck/collar).
+  * faceCheekLeft / faceCheekRight: outermost left and right cheek/zygomatic skin contour edges (at upper-lip/nose level, NOT protruding onto ears, background air, or loose hair).
+  * faceTempleLeft / faceTempleRight: left and right outer temple edges near brow/eye level along the true face skin border.
+  * faceTop: top forehead / front hairline midpoint of the face boundary (or upper head crown border for bald/stylized/animal faces without hair volume above).
 - Animals: for cats ("cat") and bunnies ("bunny"), upperLip is the central philtrum notch below the nose pad, upperLipLeft/upperLipRight sit on the twin curved whisker-pad lobes flanking it, lowerLip is the lower lip edge, and mouthLeft/mouthRight are the outer mouth slit corners. For dog/fox muzzles ("muzzle"), upperLip is below the nose pad on the mouth split, lowerLip is the lower lip edge, mouthLeft/mouthRight are the lip slit corners, and upperLipLeft/Right + lowerLipLeft/Right follow the upper/lower muzzle slit curves. For birds ("beak"), upperLip is the upper beak hinge/split, lowerLip is the lower mandible tip, mouthLeft/mouthRight are the beak split corners.
-- Side-Profile & 3/4 Oblique Portraits: if the head is turned 3/4 or side-facing, foreshorten the far half cleanly (do NOT force upperLip/lowerLip to stay midway between mouthLeft and mouthRight). In a full side profile, place the rear mouth corner at the back cheek commissure and place the front mouth corner right on the outermost closed-lip silhouette tip touching background air; never place an occluded far eye onto the nose bridge or background.
+- Side-Profile & 3/4 Oblique Portraits: if the head is turned 3/4 or side-facing, foreshorten the far half cleanly (do NOT force upperLip/lowerLip to stay midway between mouthLeft and mouthRight) and hug the far-side faceTemple/faceCheek/chinJaw right along the visible front-facing silhouette edge. In a full side profile, place the rear mouth corner at the back cheek commissure and place the front mouth corner right on the outermost closed-lip silhouette tip touching background air; never place an occluded far eye onto the nose bridge or background.
 
 Choose mouthStyle ("lips" for realistic humans, "cat" for cats/felines/neko, "bunny" for rabbits/hamsters, "muzzle" for dogs/foxes/wolves/furry snouts, "beak" for birds/owls, "anime" for 2D anime, "chibi" for Q-version, "cartoon" for stylized cartoons) and a fitting suggestedVoice ("Kore", "Puck", "Charon", "Fenrir", "Zephyr").`,
             },
@@ -123,7 +128,14 @@ Choose mouthStyle ("lips" for realistic humans, "cat" for cats/felines/neko, "bu
                   upperLipRight: pointSchema,
                   lowerLipLeft: pointSchema,
                   lowerLipRight: pointSchema,
+                  chinJawLeft: pointSchema,
+                  chinJawRight: pointSchema,
                   chinBottom: pointSchema,
+                  faceTop: pointSchema,
+                  faceTempleLeft: pointSchema,
+                  faceTempleRight: pointSchema,
+                  faceCheekLeft: pointSchema,
+                  faceCheekRight: pointSchema,
                 },
                 required: [
                   'leftEye',

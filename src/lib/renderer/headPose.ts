@@ -272,8 +272,8 @@ function smoothHeadPose(pitch: number, yaw: number, roll: number, timeSec: numbe
     return s;
   }
   const dt = timeSec - s.t;
-  if (dt <= 0.0005) return s; // same frame, another render target
-  if (dt > 0.5) { // seek / tab switch: snap, don't swoop across the gap
+  if (Math.abs(dt) <= 0.0005) return s; // same frame, another render target
+  if (dt < -0.0005 || dt > 0.5) { // rewind / loop / seek / tab switch: snap, don't freeze or swoop across the gap
     s.pitch = pitch; s.yaw = yaw; s.roll = roll; s.t = timeSec;
     return s;
   }

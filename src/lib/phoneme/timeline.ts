@@ -663,7 +663,7 @@ export function sampleSpeechSchedule(
     tracker,
     nowMs,
     sensitivity,
-    _visScratch && createEmptyVisemeState(),
+    _visScratch ?? createEmptyVisemeState(),
     leadSec,
     verticalSensitivity,
     horizontalSensitivity

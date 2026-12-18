@@ -28,7 +28,14 @@ export interface LandmarksPayload {
   upperLipRight?: Point2D;
   lowerLipLeft?: Point2D;
   lowerLipRight?: Point2D;
+  chinJawLeft?: Point2D;
+  chinJawRight?: Point2D;
   chinBottom: Point2D;
+  faceTop?: Point2D;
+  faceTempleLeft?: Point2D;
+  faceTempleRight?: Point2D;
+  faceCheekLeft?: Point2D;
+  faceCheekRight?: Point2D;
 }
 
 export function clampCoord(v: number): number {
@@ -155,6 +162,53 @@ export function sanitizeLandmarks(
     chinBottom.y = Math.min(980, lowerLip.y + 32);
   }
 
+  const hasValidRawPt = (pt: Partial<Point2D> | undefined): pt is Point2D =>
+    Boolean(pt && typeof pt.x === 'number' && Number.isFinite(pt.x) && typeof pt.y === 'number' && Number.isFinite(pt.y));
+
+  const chinJawLeft = hasValidRawPt(raw?.chinJawLeft)
+    ? sanitizePoint(raw.chinJawLeft, { x: mouthLeft.x - 18, y: chinBottom.y - 16 })
+    : undefined;
+  const chinJawRight = hasValidRawPt(raw?.chinJawRight)
+    ? sanitizePoint(raw.chinJawRight, { x: mouthRight.x + 18, y: chinBottom.y - 16 })
+    : undefined;
+  if (chinJawLeft && chinJawRight && chinJawLeft.x > chinJawRight.x) {
+    const tmp = chinJawLeft.x;
+    chinJawLeft.x = chinJawRight.x;
+    chinJawRight.x = tmp;
+  }
+
+  const eyeMidY = (leftEye.y + rightEye.y) * 0.5;
+  const faceTop = hasValidRawPt(raw?.faceTop)
+    ? sanitizePoint(raw.faceTop, { x: (leftEye.x + rightEye.x) * 0.5, y: Math.max(10, eyeMidY - eyeDist * 0.72) })
+    : undefined;
+  if (faceTop && faceTop.y >= eyeMidY - 4) {
+    faceTop.y = clampCoord(Math.min(leftBrow.y, rightBrow.y, eyeMidY) - Math.max(12, eyeDist * 0.25));
+  }
+
+  const faceTempleLeft = hasValidRawPt(raw?.faceTempleLeft)
+    ? sanitizePoint(raw.faceTempleLeft, { x: leftEye.x - eyeDist * 0.55, y: eyeMidY })
+    : undefined;
+  const faceTempleRight = hasValidRawPt(raw?.faceTempleRight)
+    ? sanitizePoint(raw.faceTempleRight, { x: rightEye.x + eyeDist * 0.55, y: eyeMidY })
+    : undefined;
+  if (faceTempleLeft && faceTempleRight && faceTempleLeft.x > faceTempleRight.x) {
+    const tmp = faceTempleLeft.x;
+    faceTempleLeft.x = faceTempleRight.x;
+    faceTempleRight.x = tmp;
+  }
+
+  const faceCheekLeft = hasValidRawPt(raw?.faceCheekLeft)
+    ? sanitizePoint(raw.faceCheekLeft, { x: mouthLeft.x - eyeDist * 0.45, y: (eyeMidY + chinBottom.y) * 0.5 })
+    : undefined;
+  const faceCheekRight = hasValidRawPt(raw?.faceCheekRight)
+    ? sanitizePoint(raw.faceCheekRight, { x: mouthRight.x + eyeDist * 0.45, y: (eyeMidY + chinBottom.y) * 0.5 })
+    : undefined;
+  if (faceCheekLeft && faceCheekRight && faceCheekLeft.x > faceCheekRight.x) {
+    const tmp = faceCheekLeft.x;
+    faceCheekLeft.x = faceCheekRight.x;
+    faceCheekRight.x = tmp;
+  }
+
   return {
     leftEye,
     rightEye,
@@ -172,7 +226,14 @@ export function sanitizeLandmarks(
     upperLipRight,
     lowerLipLeft,
     lowerLipRight,
+    ...(chinJawLeft ? { chinJawLeft } : {}),
+    ...(chinJawRight ? { chinJawRight } : {}),
     chinBottom,
+    ...(faceTop ? { faceTop } : {}),
+    ...(faceTempleLeft ? { faceTempleLeft } : {}),
+    ...(faceTempleRight ? { faceTempleRight } : {}),
+    ...(faceCheekLeft ? { faceCheekLeft } : {}),
+    ...(faceCheekRight ? { faceCheekRight } : {}),
   };
 }
 

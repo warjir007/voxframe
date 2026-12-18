@@ -1427,6 +1427,11 @@ export function deriveFaceContourAnchors(lm: FaceLandmarks): {
     Math.hypot(chinSub.chinJawLeft.x - eyeMidX, chinSub.chinJawLeft.y - (eyeMidY + faceH * 0.35)) * 1.04
   );
 
+  const jawLeftProjU = (chinSub.chinJawLeft.x - eyeMidX) * ux + (chinSub.chinJawLeft.y - eyeMidY) * uy;
+  const jawRightProjU = (chinSub.chinJawRight.x - eyeMidX) * ux + (chinSub.chinJawRight.y - eyeMidY) * uy;
+  const leftCheekLat = Math.max(halfCheek, -jawLeftProjU + 10);
+  const rightCheekLat = Math.max(halfCheek, jawRightProjU + 10);
+
   return {
     faceTop: isValidPoint(lm.faceTop)
       ? { ...lm.faceTop }
@@ -1449,14 +1454,14 @@ export function deriveFaceContourAnchors(lm: FaceLandmarks): {
     faceCheekLeft: isValidPoint(lm.faceCheekLeft)
       ? { ...lm.faceCheekLeft }
       : {
-          x: roundSub(Math.min(eyeMidX - ux * halfCheek + downX * faceH * 0.24, chinSub.chinJawLeft.x - 10)),
-          y: roundSub(eyeMidY - uy * halfCheek + downY * faceH * 0.24),
+          x: roundSub(eyeMidX - ux * leftCheekLat + downX * faceH * 0.24),
+          y: roundSub(eyeMidY - uy * leftCheekLat + downY * faceH * 0.24),
         },
     faceCheekRight: isValidPoint(lm.faceCheekRight)
       ? { ...lm.faceCheekRight }
       : {
-          x: roundSub(Math.max(eyeMidX + ux * halfCheek + downX * faceH * 0.24, chinSub.chinJawRight.x + 10)),
-          y: roundSub(eyeMidY + uy * halfCheek + downY * faceH * 0.24),
+          x: roundSub(eyeMidX + ux * rightCheekLat + downX * faceH * 0.24),
+          y: roundSub(eyeMidY + uy * rightCheekLat + downY * faceH * 0.24),
         },
     faceExtra: sanitizeExtraPointArray(lm.faceExtra, MAX_FACE_EXTRA),
     faceContourActive: Boolean(
@@ -1497,14 +1502,15 @@ export function getFaceContourOrderedPoints(
     { key: 'faceTempleLeft', pt: faceSub.faceTempleLeft },
     ...faceSub.faceExtra.map((pt, idx) => ({ key: `faceExtra:${idx}`, pt })),
   ];
+  const baseCount = 10;
   let cx = 0;
   let cy = 0;
-  for (let i = 0; i < pts.length; i++) {
+  for (let i = 0; i < baseCount; i++) {
     cx += pts[i].pt.x;
     cy += pts[i].pt.y;
   }
-  cx /= pts.length;
-  cy /= pts.length;
+  cx /= baseCount;
+  cy /= baseCount;
   pts.sort((a, b) => Math.atan2(a.pt.y - cy, a.pt.x - cx) - Math.atan2(b.pt.y - cy, b.pt.x - cx));
   return pts;
 }

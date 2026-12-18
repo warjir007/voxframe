@@ -386,7 +386,6 @@ export function createEyeSpriteCacheEntry(): EyeSpriteCacheEntry {
     nativeSourceRef: null,
     nativeQClosure: -1,
     nativeQLowerLid: -1,
-    nativeQAvgBrow: -1,
     nativeQHash: -1,
     nativeGlassesVer: -1,
     nativeDrawMinX: 0,

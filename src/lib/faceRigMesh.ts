@@ -50,6 +50,8 @@ export interface FaceRigDeformState {
   vy: Float32Array;
   dx: Float32Array;
   dy: Float32Array;
+  curX: Float32Array;
+  curY: Float32Array;
 }
 
 const EPS = 1e-6;
@@ -63,7 +65,8 @@ const HANDLE_KEYS: readonly string[] = [
   'mouthLeft', 'mouthRight', 'upperLip', 'lowerLip',
   'innerCornerLeft', 'innerCornerRight',
   'chinLeft', 'chinJawLeft', 'chinBottom', 'chinJawRight', 'chinRight',
-  'hairTop', 'hairLeft', 'hairRight',
+  'faceTop', 'faceTempleLeft', 'faceTempleRight', 'faceCheekLeft', 'faceCheekRight',
+  'hairTop', 'hairLeft', 'hairRight', 'hairTipLeft', 'hairTipRight',
   'throat',
 ];
 
@@ -111,17 +114,29 @@ export function buildFaceRigMesh(
   const hc = handles.length;
   const k = Math.max(1, Math.min(hc || 1, Math.floor(topK)));
 
-  // Lattice bounds from head silhouette anchors, with sane fallbacks.
-  const hairTop = readHandle(rest, 'hairTop') ?? { x: 500, y: 120 };
-  const hairLeft = readHandle(rest, 'hairLeft') ?? { x: 260, y: 380 };
-  const hairRight = readHandle(rest, 'hairRight') ?? { x: 740, y: 380 };
+  // Lattice bounds from head/face silhouette anchors, with sane fallbacks.
+  const hairTop = readHandle(rest, 'hairTop') ?? readHandle(rest, 'faceTop') ?? { x: 500, y: 120 };
+  const hairLeft = readHandle(rest, 'hairLeft') ?? readHandle(rest, 'faceTempleLeft') ?? { x: 260, y: 380 };
+  const hairRight = readHandle(rest, 'hairRight') ?? readHandle(rest, 'faceTempleRight') ?? { x: 740, y: 380 };
   const chinBottom = readHandle(rest, 'chinBottom') ?? { x: 500, y: 860 };
-  const padX = Math.max(40, (hairRight.x - hairLeft.x) * 0.16);
-  const padY = Math.max(40, (chinBottom.y - hairTop.y) * 0.10);
-  const minX = Math.max(0, Math.min(hairLeft.x, hairRight.x) - padX);
-  const maxX = Math.min(1000, Math.max(hairLeft.x, hairRight.x) + padX);
-  const minY = Math.max(0, hairTop.y - padY);
-  const maxY = Math.min(1000, chinBottom.y + padY);
+  let rawMinX = Math.min(hairLeft.x, hairRight.x);
+  let rawMaxX = Math.max(hairLeft.x, hairRight.x);
+  let rawMinY = hairTop.y;
+  let rawMaxY = chinBottom.y;
+  for (let i = 0; i < hc; i++) {
+    const hx = handles[i].x;
+    const hy = handles[i].y;
+    if (hx < rawMinX) rawMinX = hx;
+    if (hx > rawMaxX) rawMaxX = hx;
+    if (hy < rawMinY) rawMinY = hy;
+    if (hy > rawMaxY) rawMaxY = hy;
+  }
+  const padX = Math.max(40, (rawMaxX - rawMinX) * 0.14);
+  const padY = Math.max(40, (rawMaxY - rawMinY) * 0.10);
+  const minX = Math.max(0, rawMinX - padX);
+  const maxX = Math.min(1000, rawMaxX + padX);
+  const minY = Math.max(0, rawMinY - padY);
+  const maxY = Math.min(1000, rawMaxY + padY);
 
   const faceW = Math.max(80, maxX - minX);
   const faceH = Math.max(80, maxY - minY);
@@ -164,7 +179,6 @@ export function buildFaceRigMesh(
       if (hc === 0) continue;
 
       const base = vi * hc;
-      let sum = 0;
       for (let hi = 0; hi < hc; hi++) {
         const ddx = x - handleX[hi];
         const ddy = y - handleY[hi];
@@ -228,6 +242,8 @@ export function createFaceRigDeformState(mesh: FaceRigMesh): FaceRigDeformState 
     vy: new Float32Array(n),
     dx: new Float32Array(n),
     dy: new Float32Array(n),
+    curX: new Float32Array(mesh.handleCount),
+    curY: new Float32Array(mesh.handleCount),
   };
 }
 
@@ -243,8 +259,10 @@ export function deformFaceRigMesh(
 ): FaceRigDeformState {
   const hc = mesh.handleCount;
   const vcount = mesh.restVx.length;
-  const curX = new Float32Array(hc);
-  const curY = new Float32Array(hc);
+  if (state.curX.length < hc) state.curX = new Float32Array(hc);
+  if (state.curY.length < hc) state.curY = new Float32Array(hc);
+  const curX = state.curX;
+  const curY = state.curY;
   for (let hi = 0; hi < hc; hi++) {
     const p = readHandle(current, mesh.handleKeys[hi]);
     curX[hi] = p ? p.x : mesh.handleX[hi];
