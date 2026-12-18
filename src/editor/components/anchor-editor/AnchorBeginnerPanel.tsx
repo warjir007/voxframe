@@ -1,0 +1,777 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Check,
+  Crosshair,
+  HelpCircle,
+  MousePointerClick,
+  Move,
+  RotateCcw,
+  Sparkles,
+  Undo2,
+} from 'lucide-react';
+import { ANCHOR_META, type AnchorOrganTab } from '../../lib/anchorTransforms';
+import { getThroatConfig } from '../../../core/anchorStorage';
+import type { AnchorEditorRegionProps } from './types';
+import { BODY_JOINT_LABELS, FOCUS_RING, getAnchorDisplayLabel } from './shared';
+
+const REGION_INFO: Record<
+  AnchorOrganTab,
+  { name: string; intro: string; tip: string }
+> = {
+  mouth: {
+    name: '嘴巴',
+    intro: '嘴巴：让说话时的嘴型看着自然，上下唇能一起动、下巴跟着张。',
+    tip: '嘴角、上唇中点、下唇中点是嘴巴最重要的 4 个点。',
+  },
+  eyes: {
+    name: '眼睛',
+    intro: '眼睛：先把左右眼球中心放准，眨眼和眼神才会自然。',
+    tip: '先选中左眼或右眼中心，再拖动；两只眼会一起调整。',
+  },
+  eyebrows: {
+    name: '眉毛',
+    intro: '眉毛：先选一个喜欢的眉形，再微调眉头/眉峰/眉尾的位置。',
+    tip: '眉头、眉峰、眉尾决定眉毛的神态，不懂就用下面的预设。',
+  },
+  face: {
+    name: '脸部轮廓',
+    intro: '脸部轮廓：控制转头时脸的边缘，点太多容易乱，保持默认也能用。',
+    tip: '太阳穴和脸颊边缘点决定转头时脸会不会被拉坏。',
+  },
+  hair: {
+    name: '头发',
+    intro: '头发：头顶、发际线和发梢的点决定头发怎么跟着头动。',
+    tip: '先不改也行，默认设置已经能用。',
+  },
+  chin: {
+    name: '下巴 / 喉咙',
+    intro: '下巴和喉咙：让嘴巴张开时下巴跟着动，说话时喉咙轻微起伏。',
+    tip: '担心下巴太僵，可以打开下面的「喉咙微动」。',
+  },
+  glasses: {
+    name: '眼镜',
+    intro: '眼镜：让眼镜框保持稳定，不会跟着眉毛和眼皮一起扭。',
+    tip: '大多数情况只要打开「左右对称」就够了。',
+  },
+  body: {
+    name: '身体',
+    intro: '身体：摆正肩膀、手肘、手腕，或者套用预设手势。',
+    tip: '肩膀、手肘、手腕是身体最重要的 3 个点。',
+  },
+  all: {
+    name: '全部',
+    intro: '这里显示所有部位的点。新手建议先在上面选具体部位再改。',
+    tip: '先在「嘴巴 / 眼睛 / 眉毛」里改，简单很多。',
+  },
+};
+
+const BODY_QUICK_JOINTS: Array<{ id: string; label: string }> = [
+  { id: 'neck', label: '脖子' },
+  { id: 'chest', label: '胸口' },
+  { id: 'pelvis', label: '骨盆' },
+  { id: 'l-shoulder', label: '左肩' },
+  { id: 'r-shoulder', label: '右肩' },
+  { id: 'l-elbow', label: '左肘' },
+  { id: 'r-elbow', label: '右肘' },
+  { id: 'l-wrist', label: '左腕' },
+  { id: 'r-wrist', label: '右腕' },
+  { id: 'l-knee', label: '左膝' },
+  { id: 'r-knee', label: '右膝' },
+  { id: 'l-foot', label: '左脚' },
+  { id: 'r-foot', label: '右脚' },
+];
+
+const NUDGE_STEPS = [0.5, 1, 3, 5, 7] as const;
+
+interface ActionButtonProps {
+  label: string;
+  desc?: string;
+  onClick?: () => void;
+  disabled?: boolean;
+  active?: boolean;
+  tone?: 'neutral' | 'primary' | 'amber' | 'rose';
+  onPointerDown?: React.PointerEventHandler<HTMLButtonElement>;
+  onPointerUp?: React.PointerEventHandler<HTMLButtonElement>;
+  onPointerLeave?: React.PointerEventHandler<HTMLButtonElement>;
+  onPointerCancel?: React.PointerEventHandler<HTMLButtonElement>;
+  ariaLabel?: string;
+}
+
+const ActionButton: React.FC<ActionButtonProps> = ({
+  label,
+  desc,
+  onClick,
+  disabled = false,
+  active = false,
+  tone = 'neutral',
+  onPointerDown,
+  onPointerUp,
+  onPointerLeave,
+  onPointerCancel,
+  ariaLabel,
+}) => {
+  const toneCls =
+    tone === 'primary'
+      ? 'border-sky-400/40 bg-sky-500/15 text-sky-50'
+      : tone === 'amber'
+        ? 'border-amber-400/40 bg-amber-500/15 text-amber-50'
+        : tone === 'rose'
+          ? 'border-rose-400/35 bg-rose-500/10 text-rose-50'
+          : 'border-white/10 bg-white/5 text-slate-100';
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      onPointerDown={onPointerDown}
+      onPointerUp={onPointerUp}
+      onPointerLeave={onPointerLeave}
+      onPointerCancel={onPointerCancel}
+      disabled={disabled}
+      aria-label={ariaLabel}
+      aria-pressed={active || undefined}
+      className={`flex w-full min-h-[52px] items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer touch-manipulation active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING} ${
+        active ? 'border-sky-300/70 bg-sky-500 text-white' : `${toneCls} hover:bg-white/10`
+      }`}
+    >
+      <span className="min-w-0">
+        <span className="block text-[12.5px] font-semibold leading-tight">{label}</span>
+        {desc ? (
+          <span className={`mt-0.5 block text-[10.5px] leading-snug ${active ? 'text-sky-100/85' : 'text-slate-400'}`}>
+            {desc}
+          </span>
+        ) : null}
+      </span>
+      {active ? <Check className="h-4 w-4 shrink-0" /> : null}
+    </button>
+  );
+};
+
+/** Two-tap destructive action: first tap arms it, second tap confirms. */
+const ConfirmAction: React.FC<{
+  label: string;
+  desc?: string;
+  confirmLabel?: string;
+  onConfirm: () => void;
+}> = ({ label, desc, confirmLabel = '再点一次确认', onConfirm }) => {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const timer = window.setTimeout(() => setArmed(false), 5000);
+    return () => window.clearTimeout(timer);
+  }, [armed]);
+  return (
+    <ActionButton
+      label={armed ? confirmLabel : label}
+      desc={armed ? '如果点错了，等几秒会自动取消' : desc}
+      tone="rose"
+      active={armed}
+      onClick={() => {
+        if (armed) {
+          setArmed(false);
+          onConfirm();
+        } else {
+          setArmed(true);
+        }
+      }}
+    />
+  );
+};
+
+const StepCard: React.FC<{ step: number | string; title: string; children: React.ReactNode }> = ({
+  step,
+  title,
+  children,
+}) => (
+  <section className="rounded-2xl border border-white/10 bg-slate-950/55 p-3 space-y-2.5">
+    <div className="flex items-center gap-2">
+      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sky-500/20 font-mono text-[11px] font-bold text-sky-300">
+        {step}
+      </span>
+      <h3 className="text-[12.5px] font-bold text-slate-100">{title}</h3>
+    </div>
+    {children}
+  </section>
+);
+
+/**
+ * Beginner-first anchor editing panel ("傻瓜模式").
+ *
+ * Shows a 3-step flow, a short list of the important points for the active
+ * body part, a big direction pad, and one-tap common fixes. Everything else
+ * stays available in the existing professional panels (toggled by the shell),
+ * so no advanced capability is removed.
+ */
+export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) => {
+  const {
+    anchorOrganTab,
+    landmarks,
+    selectedAnchorKey,
+    selectedBodyAnchorId,
+    selectedMeta,
+    selectedPt,
+    selectedBodyPt,
+    onSelectAnchorKey,
+    onSelectBodyAnchorId,
+    onNudgeSelected,
+    nudgeStep,
+    onSetNudgeStep,
+    onFocusActiveTarget,
+    onFocusMouthZoom,
+    onFocusEyesZoom,
+    onFocusBrowsZoom,
+    onResetSelectedAnchorToOrigin,
+    onResetToOrigin,
+    onResetPresetAnchors,
+    onAlignLipSingleLine,
+    onSeparateCoincidentLips,
+    onScaleMouth,
+    onAutoEstimateMouthPerspective,
+    syncJawWithMouth,
+    onToggleSyncJawWithMouth,
+    placingEyeStep,
+    onStartPlaceEyes,
+    onToggleSyncBothEyes,
+    onScaleEyes,
+    onHoldPreviewBlink,
+    onAutoAdaptEyeOcclusionFromPerspective,
+    eyebrowRaise,
+    onChangeEyebrowRaise,
+    onApplyEyebrowPreset,
+    onScaleFace,
+    onResetFaceAnchors,
+    onAddHairAnchor,
+    onRemoveHairAnchor,
+    onResetHairAnchors,
+    onUpdateThroatConfig,
+    glassesSymmetric,
+    onToggleGlassesSymmetric,
+    isolateGlassesLayer,
+    onToggleIsolateGlassesLayer,
+    bodyDragMode,
+    onSetBodyDragMode,
+    onResetBodyIk,
+    onResetBodyRigToFace,
+    onOpenHandStudio,
+    lipPairSummary,
+  } = props;
+
+  const info = REGION_INFO[anchorOrganTab];
+  const isBody = anchorOrganTab === 'body';
+  const throatCfg = useMemo(() => getThroatConfig(landmarks), [landmarks]);
+  const syncEyes = landmarks.syncBothEyes !== false;
+
+  const quickAnchors = useMemo(() => {
+    if (anchorOrganTab === 'all' || anchorOrganTab === 'glasses' || anchorOrganTab === 'body') {
+      return [];
+    }
+    return ANCHOR_META.filter((m) => {
+      if (m.organ !== anchorOrganTab) return false;
+      if (anchorOrganTab === 'eyebrows') return m.group === 'eyeRig' || m.group === 'fineBrow';
+      return !m.sub;
+    }).map((m) => ({ key: m.key, label: m.zh }));
+  }, [anchorOrganTab]);
+
+  const hasSelection = isBody ? Boolean(selectedBodyAnchorId) : Boolean(selectedAnchorKey);
+  const selectedLabel = isBody
+    ? selectedBodyAnchorId
+      ? BODY_JOINT_LABELS[selectedBodyAnchorId] || selectedBodyAnchorId
+      : null
+    : selectedAnchorKey
+      ? selectedMeta?.zh || getAnchorDisplayLabel(selectedAnchorKey)
+      : null;
+  const selectedPoint = isBody ? selectedBodyPt : selectedPt;
+
+  const nudge = (dx: number, dy: number) => {
+    if (!hasSelection) return;
+    onNudgeSelected(dx, dy);
+  };
+
+  const selectedCard = (
+    <StepCard step={3} title="调整选中的点">
+      {hasSelection ? (
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/30 bg-sky-950/40 px-2.5 py-2">
+            <div className="min-w-0">
+              <div className="text-[10.5px] text-slate-400">正在调整</div>
+              <div className="truncate text-[12.5px] font-bold text-sky-100">{selectedLabel}</div>
+            </div>
+            {selectedPoint ? (
+              <div className="font-mono text-[10.5px] tabular-nums text-slate-300">
+                X {selectedPoint.x.toFixed(1)} · Y {selectedPoint.y.toFixed(1)}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="text-center text-[11px] text-slate-400">
+            直接在画面上拖动这个点，或用下面的大按钮一点点挪
+          </div>
+
+          <div className="mx-auto grid w-[176px] grid-cols-3 gap-1.5">
+            <span />
+            <button
+              type="button"
+              onClick={() => nudge(0, -nudgeStep)}
+              aria-label="向上移动"
+              title="向上移动"
+              className={`flex h-12 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-sky-500 active:scale-95 cursor-pointer touch-manipulation ${FOCUS_RING}`}
+            >
+              <ArrowUp className="h-5 w-5" />
+            </button>
+            <span />
+            <button
+              type="button"
+              onClick={() => nudge(-nudgeStep, 0)}
+              aria-label="向左移动"
+              title="向左移动"
+              className={`flex h-12 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-sky-500 active:scale-95 cursor-pointer touch-manipulation ${FOCUS_RING}`}
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onFocusActiveTarget()}
+              aria-label="让画面回到这个点"
+              title="让画面回到这个点"
+              className={`flex h-12 items-center justify-center rounded-xl bg-sky-500/25 text-sky-300 hover:bg-sky-500/45 active:scale-95 cursor-pointer touch-manipulation ${FOCUS_RING}`}
+            >
+              <Crosshair className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => nudge(nudgeStep, 0)}
+              aria-label="向右移动"
+              title="向右移动"
+              className={`flex h-12 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-sky-500 active:scale-95 cursor-pointer touch-manipulation ${FOCUS_RING}`}
+            >
+              <ArrowRight className="h-5 w-5" />
+            </button>
+            <span />
+            <button
+              type="button"
+              onClick={() => nudge(0, nudgeStep)}
+              aria-label="向下移动"
+              title="向下移动"
+              className={`flex h-12 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-sky-500 active:scale-95 cursor-pointer touch-manipulation ${FOCUS_RING}`}
+            >
+              <ArrowDown className="h-5 w-5" />
+            </button>
+            <span />
+          </div>
+
+          <div>
+            <div className="mb-1 text-[11px] font-medium text-slate-400">每次移动多少</div>
+            <div className="grid grid-cols-5 gap-1.5">
+              {NUDGE_STEPS.map((stepVal) => (
+                <button
+                  key={stepVal}
+                  type="button"
+                  onClick={() => onSetNudgeStep(stepVal)}
+                  aria-pressed={nudgeStep === stepVal}
+                  className={`min-h-[44px] rounded-lg px-1 font-mono text-[11.5px] font-semibold cursor-pointer touch-manipulation ${
+                    nudgeStep === stepVal
+                      ? 'bg-sky-500 text-white'
+                      : 'bg-white/10 text-slate-300 hover:bg-white/15'
+                  }`}
+                >
+                  {stepVal}
+                </button>
+              ))}
+            </div>
+            <div className="mt-1 text-[10px] text-slate-500">
+              数值越小越精细；一般用 1 或 3 就好。
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {onResetSelectedAnchorToOrigin ? (
+              <button
+                type="button"
+                onClick={() => onResetSelectedAnchorToOrigin()}
+                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-amber-500/15 px-3 text-[11.5px] font-semibold text-amber-200 hover:bg-amber-500/25 cursor-pointer touch-manipulation"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                恢复这个点
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => {
+                if (isBody) onSelectBodyAnchorId?.(null);
+                else onSelectAnchorKey(null);
+              }}
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-white/10 px-3 text-[11.5px] font-semibold text-slate-200 hover:bg-white/20 cursor-pointer touch-manipulation"
+            >
+              取消选中
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="rounded-xl border border-dashed border-white/15 bg-white/5 px-3 py-4 text-center">
+          <MousePointerClick className="mx-auto mb-1.5 h-5 w-5 text-sky-300" />
+          <div className="text-[12px] font-semibold text-slate-100">还没有选中点</div>
+          <div className="mt-1 text-[11px] leading-snug text-slate-400">
+            在画面上点一下小圆点，或点上面「常用位置」里的名字。
+          </div>
+        </div>
+      )}
+    </StepCard>
+  );
+
+  const renderRegionActions = () => {
+    switch (anchorOrganTab) {
+      case 'mouth': {
+        const coincidentCount = lipPairSummary.coincidentUpperKeys.size;
+        return (
+          <>
+            <ActionButton
+              label="自动测算侧脸角度"
+              desc="侧脸 / 3-4 分脸照片用：一键把嘴巴透视调到合适角度"
+              tone="primary"
+              onClick={() => onAutoEstimateMouthPerspective()}
+            />
+            <ActionButton
+              label={syncJawWithMouth ? '下巴跟着嘴巴动：已开启' : '下巴跟着嘴巴动：已关闭'}
+              desc="关掉后，动嘴巴时下巴不会一起动"
+              active={syncJawWithMouth}
+              onClick={() => onToggleSyncJawWithMouth()}
+            />
+            <div className="grid grid-cols-2 gap-1.5">
+              <ActionButton label="嘴巴缩小 5%" onClick={() => onScaleMouth(0.95)} />
+              <ActionButton label="嘴巴放大 5%" onClick={() => onScaleMouth(1.05)} />
+            </div>
+            <ActionButton
+              label="让上下唇贴合（闭口）"
+              desc="说话闭口时，上下唇线自然对成一条"
+              onClick={() => onAlignLipSingleLine()}
+            />
+            <ActionButton
+              label="把粘住的上下唇线分开"
+              desc={coincidentCount > 0 ? `当前有 ${coincidentCount} 对唇线重合` : '只有上下唇线重合时才需要'}
+              disabled={coincidentCount === 0}
+              onClick={() => onSeparateCoincidentLips()}
+            />
+            <ActionButton
+              label="把画面放大到嘴巴"
+              desc="看不清细节时点这里"
+              onClick={() => onFocusMouthZoom()}
+            />
+          </>
+        );
+      }
+      case 'eyes':
+        return (
+          <>
+            <ActionButton
+              label={placingEyeStep === 'idle' ? '重新点眼睛位置' : '再点一次：取消重新定位'}
+              desc={
+                placingEyeStep === 'idle'
+                  ? '按提示依次点左眼中心、右眼中心'
+                  : '继续在画面上点眼睛中心，或点这里取消'
+              }
+              tone="primary"
+              active={placingEyeStep !== 'idle'}
+              onClick={() => onStartPlaceEyes()}
+            />
+            <div className="grid grid-cols-2 gap-1.5">
+              <ActionButton label="眼睛缩小 5%" onClick={() => onScaleEyes(0.95)} />
+              <ActionButton label="眼睛放大 5%" onClick={() => onScaleEyes(1.05)} />
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <ActionButton
+                label={syncEyes ? '左右眼同步：已开启' : '左右眼同步：已关闭'}
+                active={syncEyes}
+                onClick={() => onToggleSyncBothEyes(!syncEyes, 'left')}
+              />
+              <ActionButton
+                label="按住预览眨眼"
+                desc="按住不放看眨眼效果"
+                onPointerDown={() => onHoldPreviewBlink?.(true)}
+                onPointerUp={() => onHoldPreviewBlink?.(false)}
+                onPointerLeave={() => onHoldPreviewBlink?.(false)}
+                onPointerCancel={() => onHoldPreviewBlink?.(false)}
+              />
+            </div>
+            <ActionButton
+              label="自动适配侧脸遮挡"
+              desc="侧脸照片里，让远侧眼睛自然被遮住"
+              onClick={() => onAutoAdaptEyeOcclusionFromPerspective()}
+            />
+            <ActionButton label="把画面放大到眼睛" onClick={() => onFocusEyesZoom()} />
+          </>
+        );
+      case 'eyebrows':
+        return (
+          <>
+            <div>
+              <div className="mb-1.5 text-[11px] font-medium text-slate-400">
+                先挑一个眉形（不知道就点「自然」）
+              </div>
+              <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
+                {(
+                  [
+                    { id: 'natural', label: '自然' },
+                    { id: 'arched', label: '挑眉' },
+                    { id: 'straight', label: '平眉' },
+                    { id: 'thick', label: '浓眉' },
+                    { id: 'worried', label: '八字' },
+                  ] as const
+                ).map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => onApplyEyebrowPreset(preset.id)}
+                    className="min-h-[44px] rounded-xl border border-indigo-400/30 bg-indigo-500/15 px-2 text-[11.5px] font-semibold text-indigo-100 hover:bg-indigo-500/30 cursor-pointer touch-manipulation"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-white/5 p-2">
+              <div className="mb-1 flex items-center justify-between text-[11.5px] text-slate-300">
+                <span>整体眉毛高低</span>
+                <span className="font-mono font-bold text-indigo-200">
+                  {eyebrowRaise > 0 ? `+${eyebrowRaise}` : eyebrowRaise}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                <ActionButton label="降低一点" onClick={() => onChangeEyebrowRaise(Math.max(-20, eyebrowRaise - 1))} />
+                <ActionButton label="归零" onClick={() => onChangeEyebrowRaise(0)} />
+                <ActionButton label="抬高一点" onClick={() => onChangeEyebrowRaise(Math.min(20, eyebrowRaise + 1))} />
+              </div>
+            </div>
+            <ActionButton label="把画面放大到眉毛" onClick={() => onFocusBrowsZoom()} />
+          </>
+        );
+      case 'face':
+        return (
+          <>
+            <div className="grid grid-cols-2 gap-1.5">
+              <ActionButton label="脸部缩小 5%" onClick={() => onScaleFace?.(0.95)} />
+              <ActionButton label="脸部放大 5%" onClick={() => onScaleFace?.(1.05)} />
+            </div>
+            <ActionButton
+              label="把画面对准脸部"
+              desc="拉近看清脸部边缘点"
+              onClick={() => onFocusActiveTarget()}
+            />
+            <ConfirmAction
+              label="重置脸部轮廓点"
+              desc="把太阳穴、脸颊边缘的额外点恢复默认"
+              onConfirm={() => onResetFaceAnchors?.()}
+            />
+          </>
+        );
+      case 'hair':
+        return (
+          <>
+            <div className="grid grid-cols-2 gap-1.5">
+              <ActionButton label="加一个头发点" onClick={() => onAddHairAnchor?.()} />
+              <ActionButton label="减一个头发点" onClick={() => onRemoveHairAnchor?.()} />
+            </div>
+            <ActionButton label="把画面对准头发" onClick={() => onFocusActiveTarget()} />
+            <ConfirmAction
+              label="重置头发锚点"
+              desc="头顶、发际线和发梢的点恢复默认"
+              onConfirm={() => onResetHairAnchors?.()}
+            />
+          </>
+        );
+      case 'chin':
+        return (
+          <>
+            <ActionButton
+              label={throatCfg.enabled ? '喉咙微动：已开启' : '喉咙微动：已关闭'}
+              desc="说话时喉咙轻微起伏，更自然"
+              active={throatCfg.enabled}
+              onClick={() => onUpdateThroatConfig?.({ enabled: !throatCfg.enabled })}
+            />
+            <ActionButton label="把画面对准下巴" onClick={() => onFocusActiveTarget()} />
+            <div className="rounded-xl bg-white/5 px-3 py-2 text-[11px] leading-snug text-slate-400">
+              下巴张合、喉咙幅度等细项在「专业模式」里。新手保持默认即可。
+            </div>
+          </>
+        );
+      case 'glasses':
+        return (
+          <>
+            <ActionButton
+              label={glassesSymmetric ? '左右对称调整：已开启' : '左右对称调整：已关闭'}
+              desc="改一边，另一边跟着同步改"
+              active={glassesSymmetric}
+              onClick={() => onToggleGlassesSymmetric()}
+            />
+            <ActionButton
+              label={isolateGlassesLayer ? '只看眼镜层：已开启' : '只看眼镜层：已关闭'}
+              desc="检查眼镜保护范围时很有用"
+              active={isolateGlassesLayer}
+              onClick={() => onToggleIsolateGlassesLayer()}
+            />
+            <ActionButton label="把画面对准眼镜" onClick={() => onFocusActiveTarget()} />
+          </>
+        );
+      case 'body':
+        return (
+          <>
+            <div>
+              <div className="mb-1.5 text-[11px] font-medium text-slate-400">拖动身体点的方式</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <ActionButton
+                  label="自动摆动作 (IK)"
+                  desc="手会自然连到肩膀和手肘"
+                  active={bodyDragMode === 'ik'}
+                  onClick={() => onSetBodyDragMode('ik')}
+                />
+                <ActionButton
+                  label="手动摆关节点"
+                  desc="只需调整点的位置，不管动作"
+                  active={bodyDragMode === 'setup'}
+                  onClick={() => onSetBodyDragMode('setup')}
+                />
+              </div>
+            </div>
+            <ActionButton
+              label="打开手势工作室"
+              desc="选 OK、握拳、点赞等手势"
+              tone="primary"
+              onClick={() => onOpenHandStudio()}
+            />
+            <ActionButton
+              label="恢复默认手臂动作"
+              desc="把 IK 目标重新放回自然位置"
+              onClick={() => onResetBodyIk()}
+            />
+            <ConfirmAction
+              label="重置身体绑定"
+              desc="肩膀、手臂等身体关节重新贴合脸和躯干"
+              onConfirm={() => onResetBodyRigToFace()}
+            />
+          </>
+        );
+      default:
+        return (
+          <div className="rounded-xl bg-white/5 px-3 py-3 text-[11.5px] leading-snug text-slate-300">
+            这里显示所有点。新手建议先在上面点一个具体部位（嘴巴、眼睛、眉毛…），
+            每个部位里都有独立的一键调整。
+          </div>
+        );
+    }
+  };
+
+  return (
+    <div className="space-y-2.5">
+      {/* 3-step onboarding */}
+      <section className="rounded-2xl border border-sky-400/30 bg-gradient-to-br from-sky-500/15 via-slate-950/60 to-slate-950/60 p-3 space-y-2">
+        <div className="flex items-center gap-2">
+          <Sparkles className="h-4 w-4 shrink-0 text-sky-300" />
+          <span className="text-[13px] font-bold text-white">不会调？按这 3 步做就行</span>
+        </div>
+        <ol className="space-y-1.5 text-[11.5px] leading-snug text-slate-200">
+          <li>
+            <span className="mr-1 font-mono font-bold text-sky-300">1.</span>
+            点上面的「{info.name}」，表示你想改哪里。
+          </li>
+          <li>
+            <span className="mr-1 font-mono font-bold text-sky-300">2.</span>
+            选一个点：在画面上点小圆点，或点下面「常用位置」。
+            <span className="text-slate-400"> {info.tip}</span>
+          </li>
+          <li>
+            <span className="mr-1 font-mono font-bold text-sky-300">3.</span>
+            轻轻挪动它，满意后点右上角「完成」；不满意点「撤销」就行。
+          </li>
+        </ol>
+        <div className="rounded-xl bg-black/25 px-2.5 py-2 text-[11px] leading-snug text-slate-300">
+          {info.intro}
+        </div>
+      </section>
+
+      {/* Step 2: quick point picker */}
+      <StepCard step={2} title="常用位置（点一下选中）">
+        {isBody ? (
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+            {BODY_QUICK_JOINTS.map((j) => (
+              <button
+                key={j.id}
+                type="button"
+                onClick={() => onSelectBodyAnchorId?.(j.id)}
+                aria-pressed={selectedBodyAnchorId === j.id}
+                className={`min-h-[44px] rounded-lg border px-2 text-[11.5px] font-medium cursor-pointer touch-manipulation ${
+                  selectedBodyAnchorId === j.id
+                    ? 'border-sky-300/70 bg-sky-500 text-white font-bold'
+                    : 'border-white/10 bg-white/5 text-slate-200 hover:bg-white/10'
+                }`}
+              >
+                {j.label}
+              </button>
+            ))}
+          </div>
+        ) : quickAnchors.length > 0 ? (
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+            {quickAnchors.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => onSelectAnchorKey(item.key)}
+                aria-pressed={selectedAnchorKey === item.key}
+                className={`min-h-[44px] rounded-lg border px-2 text-[11.5px] font-medium cursor-pointer touch-manipulation ${
+                  selectedAnchorKey === item.key
+                    ? 'border-sky-300/70 bg-sky-500 text-white font-bold'
+                    : 'border-white/10 bg-white/5 text-slate-200 hover:bg-white/10'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="flex items-start gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-[11.5px] leading-snug text-slate-300">
+            <MousePointerClick className="mt-0.5 h-4 w-4 shrink-0 text-sky-300" />
+            <span>
+              {anchorOrganTab === 'glasses'
+                ? '直接在画面上点眼镜框上的点。也可以用下面「只看眼镜层」来检查范围。'
+                : '先在画面上点一个点，或者在下面方向键旁边点「聚焦」找它。'}
+            </span>
+          </div>
+        )}
+      </StepCard>
+
+      {/* Step 3: selection + nudge */}
+      {selectedCard}
+
+      {/* One-tap region actions */}
+      <StepCard step={4} title={`${info.name} · 一键调整`}>
+        <div className="space-y-1.5">{renderRegionActions()}</div>
+      </StepCard>
+
+      {/* Universal safe reset + mode hint */}
+      <section className="rounded-2xl border border-white/10 bg-slate-950/55 p-3 space-y-2">
+        <div className="flex items-center gap-2">
+          <HelpCircle className="h-4 w-4 shrink-0 text-slate-400" />
+          <span className="text-[11.5px] font-semibold text-slate-200">调乱了怎么办？</span>
+        </div>
+        <ConfirmAction
+          label="全部恢复默认（可撤销）"
+          desc="角色回到最开始的锚点和视角；点「撤销」也能恢复"
+          confirmLabel="再点一次：确认恢复全部默认"
+          onConfirm={() => (onResetToOrigin ?? onResetPresetAnchors)()}
+        />
+        <div className="flex items-start gap-1.5 text-[10.5px] leading-snug text-slate-400">
+          <Move className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>
+            想要更多参数（音素、透视、精细眼型…）？点上方「专业模式」，
+            所有原有控件都还在。新手模式只是把常用的放到了最前面。
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5 rounded-lg bg-white/5 px-2.5 py-2 text-[10.5px] text-slate-400">
+          <Undo2 className="h-3.5 w-3.5 shrink-0" />
+          <span>做错了不要慌：任何时候都能点「撤销」回到上一步。</span>
+        </div>
+      </section>
+    </div>
+  );
+};

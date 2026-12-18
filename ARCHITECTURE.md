@@ -135,3 +135,23 @@ imports for state). Pure helpers (math, codecs) have no state and no DOM.
   `renderEyeStage` draws its periocular cover / eyeball afterward from its own
   skin model; letting the brow warp reach into the upper-lid zone was what
   produced brow↔blink seams.
+
+## Anchor editor beginner mode (2026-12-19)
+- `src/editor/components/AnchorEditorPanel.tsx` defaults to a persisted
+  **新手模式** (`voxframe-anchor-ui-mode` in localStorage). The **专业模式**
+  tab renders the original full workbench unchanged (chips, nudge pad, fade
+  strip, all organ controls), so no advanced capability is removed.
+- New `src/editor/components/anchor-editor/AnchorBeginnerPanel.tsx`: a 3-step
+  guided flow (choose body part → pick a dot → nudge), a plain-language
+  "常用位置" picker per organ (primary landmarks / common body joints), a big
+  48px direction pad with a simple step selector, and one-tap common actions
+  per organ built from the existing handlers (auto mouth perspective,
+  lip alignment, eye placement/blink preview, brow presets, face/hair resets,
+  throat toggle, glasses toggles, body IK/hand studio). Destructive resets use
+  a two-tap confirm and the global reset is undoable.
+- Organ tabs are a wrapped 3/5-column grid instead of a hidden horizontal
+  scroll strip; on desktop the secondary header actions (sample voice, loop,
+  import JSON, reset) move to professional mode, leaving undo/redo/save/done
+  always visible.
+- Simple mode hides the dense chips / fade strip / raw organ controls and
+  explains in plain language that more parameters live behind "专业模式".

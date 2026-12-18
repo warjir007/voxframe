@@ -76,6 +76,7 @@ import type {
 import { clampTongueShapeConfig } from '../../core/dentalConfig';
 import type { AnchorEditorPanelProps, AnchorEditorDerived } from './anchor-editor/types';
 import { AnchorChips, AnchorNudgePad, AnchorFadeStrip } from './anchor-editor';
+import { AnchorBeginnerPanel } from './anchor-editor/AnchorBeginnerPanel';
 import {
   MouthRegion,
   FaceContourRegion,
@@ -256,6 +257,23 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
   const [eyeEditSide, setEyeEditSide] = useState<'left' | 'right'>('left');
   const [browEditSide, setBrowEditSide] = useState<'left' | 'right'>('left');
 
+  // Beginner-first UI by default; the full existing workbench lives behind
+  // "专业模式". The choice is remembered across sessions.
+  const [uiMode, setUiMode] = useState<'simple' | 'pro'>(() => {
+    try {
+      return window.localStorage.getItem('voxframe-anchor-ui-mode') === 'pro' ? 'pro' : 'simple';
+    } catch {
+      return 'simple';
+    }
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('voxframe-anchor-ui-mode', uiMode);
+    } catch {
+      // Ignore private-mode / quota failures
+    }
+  }, [uiMode]);
+
   const fullLm = useMemo(() => resolveFullLandmarks(landmarks), [landmarks]);
   const lipPairSummary = useMemo(() => getCoincidentLipPairsSummary(fullLm), [fullLm]);
   const effectiveEyeSide: 'both' | 'left' | 'right' =
@@ -336,19 +354,7 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
         : (getEyeIrisScale(landmarks, 'left') + getEyeIrisScale(landmarks, 'right')) * 0.5;
 
   const desktopHeaderDrag = useDragScroll<HTMLDivElement>();
-  const organTabsDrag = useDragScroll<HTMLDivElement>();
   const subAnchorChipsDrag = useDragScroll<HTMLDivElement>();
-
-  // Keep the active organ tab visible in the horizontally scrolling tab bar.
-  useEffect(() => {
-    const bar = organTabsDrag.ref.current;
-    const el = bar?.querySelector<HTMLElement>(`[data-organ-tab="${anchorOrganTab}"]`);
-    if (!bar || !el) return;
-    const left = el.offsetLeft - bar.clientWidth / 2 + el.clientWidth / 2;
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    bar.scrollTo({ left: Math.max(0, left), behavior: reduceMotion ? 'auto' : 'smooth' });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [anchorOrganTab]);
 
   const activeTabLabel = organTabs.find((t) => t.id === anchorOrganTab)?.label ?? '';
   const selectedSummary =
@@ -424,6 +430,8 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
           )}
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
+          {uiMode === 'pro' && (
+            <>
           <button
             type="button"
             onClick={onPlayStopSampleVoice}
@@ -464,6 +472,8 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
               <span>导入Json</span>
             </button>
           )}
+            </>
+          )}
           <button
             type="button"
             onClick={onUndo}
@@ -484,15 +494,17 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
             <Redo2 className="h-3 w-3" />
             <span>重做</span>
           </button>
-          <button
-            type="button"
-            onClick={onResetToOrigin || onResetPresetAnchors}
-            title="重置锚点与视角回到初始原点"
-            className="inline-flex min-h-[44px] sm:min-h-[38px] items-center gap-1 rounded-lg bg-white/10 px-2 py-1 text-[11px] font-semibold text-slate-200 hover:bg-white/20 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-          >
-            <RotateCcw className="h-3 w-3" />
-            <span>重置原点</span>
-          </button>
+          {uiMode === 'pro' && (
+            <button
+              type="button"
+              onClick={onResetToOrigin || onResetPresetAnchors}
+              title="重置锚点与视角回到初始原点"
+              className="inline-flex min-h-[44px] sm:min-h-[38px] items-center gap-1 rounded-lg bg-white/10 px-2 py-1 text-[11px] font-semibold text-slate-200 hover:bg-white/20 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            >
+              <RotateCcw className="h-3 w-3" />
+              <span>重置原点</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={props.onSaveAnchorConfig}
@@ -536,18 +548,65 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
         </div>
       )}
 
-      {/* Sticky Organ Navigation Tabs (Thumb-friendly >=42px horizontal strip) */}
+      {/* Beginner / Professional mode switch (visible on every screen size) */}
       <div
-        ref={organTabsDrag.ref}
-        onPointerDown={organTabsDrag.onPointerDown}
-        onClickCapture={organTabsDrag.onClickCapture}
+        style={{
+          paddingLeft: 'max(0.75rem, env(safe-area-inset-left))',
+          paddingRight: 'max(0.75rem, env(safe-area-inset-right))',
+        }}
+        className="flex items-center justify-between gap-2 border-b border-white/10 bg-slate-950/80 py-2 shrink-0"
+      >
+        <div className="flex items-center gap-1.5">
+          <span className="hidden sm:inline text-[10.5px] text-slate-400">界面</span>
+          <button
+            type="button"
+            onClick={() => setUiMode('simple')}
+            aria-pressed={uiMode === 'simple'}
+            className={`min-h-[42px] sm:min-h-[36px] rounded-lg px-3 text-[11.5px] font-semibold cursor-pointer touch-manipulation ${
+              uiMode === 'simple'
+                ? 'bg-sky-500 text-white shadow-sm shadow-sky-500/30'
+                : 'bg-white/10 text-slate-300 hover:bg-white/20'
+            }`}
+          >
+            新手模式
+          </button>
+          <button
+            type="button"
+            onClick={() => setUiMode('pro')}
+            aria-pressed={uiMode === 'pro'}
+            className={`min-h-[42px] sm:min-h-[36px] rounded-lg px-3 text-[11.5px] font-semibold cursor-pointer touch-manipulation ${
+              uiMode === 'pro'
+                ? 'bg-sky-500 text-white shadow-sm shadow-sky-500/30'
+                : 'bg-white/10 text-slate-300 hover:bg-white/20'
+            }`}
+          >
+            专业模式
+          </button>
+        </div>
+        <span className="min-w-0 truncate text-right text-[10.5px] text-slate-500">
+          {uiMode === 'simple' ? '常用操作，一步一步来' : '全部高级控件'}
+        </span>
+      </div>
+
+      {uiMode === 'simple' && (
+        <div
+          style={{ paddingLeft: 'max(0.75rem, env(safe-area-inset-left))' }}
+          className="shrink-0 pt-2 text-[10.5px] font-medium text-slate-400"
+        >
+          ① 先选你想改的部位
+        </div>
+      )}
+
+      {/* Organ tabs as a wrapped grid: no hidden horizontal scrolling, every
+          body part is visible at once on a phone. */}
+      <div
         role="tablist"
         aria-label="编辑部位"
         style={{
-          paddingLeft: 'max(0.625rem, env(safe-area-inset-left))',
-          paddingRight: 'max(0.625rem, env(safe-area-inset-right))',
+          paddingLeft: 'max(0.75rem, env(safe-area-inset-left))',
+          paddingRight: 'max(0.75rem, env(safe-area-inset-right))',
         }}
-        className="flex items-center gap-1.5 overflow-x-auto no-scrollbar border-b border-white/10 bg-slate-950/70 py-2 shrink-0 cursor-grab select-none touch-pan-x overscroll-x-contain"
+        className="grid grid-cols-3 gap-1.5 border-b border-white/10 bg-slate-950/70 py-2 shrink-0 sm:grid-cols-5"
       >
         {organTabs.map((tab) => {
           const active = anchorOrganTab === tab.id;
@@ -564,10 +623,10 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
               onPointerEnter={() => preloadAnchorRegion(tab.id)}
               onTouchStart={() => preloadAnchorRegion(tab.id)}
               onFocus={() => preloadAnchorRegion(tab.id)}
-              className={`inline-flex min-h-[44px] sm:min-h-[38px] items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[12.5px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer touch-manipulation active:scale-[0.98] ${
+              className={`flex min-h-[48px] w-full flex-col items-center justify-center gap-0.5 rounded-xl border px-1.5 py-1.5 text-center text-[11.5px] font-semibold leading-tight transition-colors cursor-pointer touch-manipulation active:scale-[0.98] ${
                 active
-                  ? 'bg-sky-500 text-white shadow-sm shadow-sky-500/30 ring-1 ring-white/50'
-                  : 'bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white active:bg-white/15'
+                  ? 'border-sky-300/70 bg-sky-500 text-white shadow-sm shadow-sky-500/30'
+                  : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white active:bg-white/15'
               }`}
             >
               <Icon className={`h-3.5 w-3.5 ${active ? 'opacity-100' : 'text-slate-400'}`} />
@@ -577,6 +636,8 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
         })}
       </div>
 
+      {uiMode === 'pro' && (
+      <>
       {/* Always-visible selected-anchor summary (stays put while the
           controls below scroll; primary actions live in the app top bar
           on mobile and the header above on desktop). */}
@@ -621,6 +682,8 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
           </>
         )}
       </div>
+      </>
+      )}
 
       {/* Independently Scrollable Workbench Content */}
       <div
@@ -633,6 +696,10 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
         }}
         className="anchor-editor-scroll flex-1 min-h-0 overflow-y-auto overscroll-contain py-2.5 space-y-2.5"
       >
+        {uiMode === 'simple' ? (
+          <AnchorBeginnerPanel {...props} {...derived} />
+        ) : (
+        <>
         {/* 1) Sub-Anchor Selector Chips */}
         <AnchorChips {...props} {...derived} />
         {/* 2) Precision D-Pad & Selected Anchor Status */}
@@ -663,6 +730,8 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
           {anchorOrganTab === 'glasses' && <GlassesRegion {...props} {...derived} />}
           {anchorOrganTab === 'body' && <BodyRegion {...props} {...derived} />}
         </Suspense>
+        </>
+        )}
       </div>
     </div>
   );
