@@ -67,7 +67,7 @@ export function renderHeadPose(frame: HeadPoseContext): HeadPoseResult {
   const animHeadYaw = evaluatedAnimation?.active ? evaluatedAnimation.headYaw : 0;
   const animHeadRoll = evaluatedAnimation?.active ? evaluatedAnimation.headRollRad : 0;
   const htd = headTurnDebug;
-  const htdPitch = htd ? htd.pitch * 0.75 : 0;
+  const htdPitch = htd ? htd.pitch * 1.05 : 0; // wider nod travel (was 0.75)
   const htdYaw = htd ? htd.yaw * 0.85 : 0;
   const htdRoll = htd ? htd.rollRad : 0;
   const rawHeadPitch = (activeOcular ? (activeOcular.headPitch ?? 0) : 0) + animHeadPitch + htdPitch;
@@ -121,19 +121,28 @@ export function renderHeadPose(frame: HeadPoseContext): HeadPoseResult {
     neckPivotX = neckPivotX * (0.65 + 0.15 * absHeadSin) + throat.x * (0.35 - 0.15 * absHeadSin);
     neckPivotY = Math.max(chin.y + 4, Math.min(chin.y + maxNeckPivotDrop, throat.y * 0.55 + chin.y * 0.45));
   }
-  const headPitchC = Math.max(-1.0, Math.min(1.0, rawHeadPitch));
-  const headYawC = Math.max(-1.0, Math.min(1.0, rawHeadYaw));
-  const headRollC = Math.max(-0.22, Math.min(0.22, rawHeadRoll));
+  // Temporal smoothing (critically-damped style, tau~55ms): pose sources can
+  // step between frames (gesture switches, debug sliders, landmark jitter);
+  // unsmoothed steps read as the head tearing/popping. Same-timestamp calls
+  // (preview + main) reuse the state instead of double-stepping.
+  const sm = smoothHeadPose(rawHeadPitch, rawHeadYaw, rawHeadRoll, timeSec);
+  // Soft saturation instead of hard clamps: derivative stays continuous at
+  // extremes, so pushing further into a nod/turn eases out rather than
+  // creasing. Pitch limit raised 1.0 -> 1.30 for a larger nod range; the
+  // warp's feather/Lipschitz bounds keep extremes tear-free.
+  const headPitchC = softSaturate(sm.pitch, 0.95, 1.30);
+  const headYawC = softSaturate(sm.yaw, 0.92, 1.12);
+  const headRollC = softSaturate(sm.roll, 0.18, 0.24);
   const yawSlideScale = absHeadCos * absHeadCos;
   const headTx =
     headYawC * Math.min(cg.eyeSpan * 0.145, size * 0.028) * (0.16 + 0.84 * yawSlideScale);
   const headTy =
-    -headPitchC * Math.min(cg.chinSpan * 0.140, size * 0.026) * (0.18 + 0.82 * absHeadCos);
+    -headPitchC * Math.min(cg.chinSpan * 0.185, size * 0.037) * (0.18 + 0.82 * absHeadCos);
   const yawForeshorten = 1 - Math.abs(headYawC) * 0.028;
   const headSx = hasProfileYaw
     ? Math.max(0.86, Math.min(1.12, 1 - headYawC * perspHeadSin * (0.045 + 0.075 * absHeadSin) - Math.abs(headYawC) * 0.022))
     : Math.max(0.94, yawForeshorten);
-  const headSy = Math.max(0.955, 1 - Math.abs(headPitchC) * 0.026);
+  const headSy = Math.max(0.938, 1 - Math.abs(headPitchC) * 0.040);
   const headRot = Math.max(
     -0.26,
     Math.min(
@@ -244,4 +253,34 @@ export function renderHeadPose(frame: HeadPoseContext): HeadPoseResult {
     applyHeadAffineToCtx(ctx);
   }
   return { hasHeadPose, applyHeadAffineToCtx };
+}
+
+
+/** Piecewise soft clamp: linear below knee, tanh ease-out to limit. */
+function softSaturate(x: number, knee: number, limit: number): number {
+  const ax = Math.abs(x);
+  if (ax <= knee) return x;
+  const span = Math.max(0.01, limit - knee);
+  return Math.sign(x) * (knee + span * Math.tanh((ax - knee) / span));
+}
+
+const _poseSmooth = { pitch: 0, yaw: 0, roll: 0, t: -1, init: false };
+function smoothHeadPose(pitch: number, yaw: number, roll: number, timeSec: number) {
+  const s = _poseSmooth;
+  if (!s.init || !Number.isFinite(timeSec)) {
+    s.pitch = pitch; s.yaw = yaw; s.roll = roll; s.t = timeSec; s.init = true;
+    return s;
+  }
+  const dt = timeSec - s.t;
+  if (dt <= 0.0005) return s; // same frame, another render target
+  if (dt > 0.5) { // seek / tab switch: snap, don't swoop across the gap
+    s.pitch = pitch; s.yaw = yaw; s.roll = roll; s.t = timeSec;
+    return s;
+  }
+  const a = 1 - Math.exp(-dt / 0.055);
+  s.pitch += (pitch - s.pitch) * a;
+  s.yaw += (yaw - s.yaw) * a;
+  s.roll += (roll - s.roll) * a;
+  s.t = timeSec;
+  return s;
 }

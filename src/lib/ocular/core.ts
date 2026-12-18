@@ -428,7 +428,7 @@ export function computeOcularTargetsInto(
         microNod = (microHash > 0.74 ? 0.16 : -0.18) * bell * bell;
       }
 
-      const breathNod = Math.sin(timeSec * 1.38 - 0.45) * 0.052;
+      const breathNod = Math.sin(timeSec * 1.38 - 0.45) * 0.070;
       idlePitch = clamp(
         headProf.basePitch * 0.42 + randPitch * 0.56 * idleAmp + microNod + breathNod,
         -0.85,
@@ -475,7 +475,7 @@ export function computeOcularTargetsInto(
       const intonationPitch =
         (Math.sin(timeSec * 1.42 * cad) * 0.52 + Math.sin(timeSec * 2.64 * cad + 0.9) * 0.48) *
         Math.max(0.28, headProf.nodAmp) *
-        0.58;
+        0.78;
       const emphLift = isEmphatic
         ? (headProf.upwardOnEmphasis >= -0.15 ? 0.22 : headProf.upwardOnEmphasis * 0.28)
         : 0;
@@ -484,7 +484,7 @@ export function computeOcularTargetsInto(
       const beatNod =
         -Math.max(0.18, vocalDrive) *
         Math.max(0.28, headProf.nodAmp) *
-        (0.26 + 0.78 * beatCycle) *
+        (0.34 + 1.02 * beatCycle) *
         (headProf.upwardOnEmphasis < -0.4 ? 1.12 : 0.76);
       speakPitch =
         headProf.basePitch +
@@ -526,7 +526,7 @@ export function computeOcularTargetsInto(
         }
       }
 
-      speakPitch = clamp(speakPitch, -0.95, 0.95);
+      speakPitch = clamp(speakPitch, -1.12, 1.12);
       speakYaw = clamp(speakYaw, -0.95, 0.95);
       speakRoll = clamp(speakRoll, -0.18, 0.18);
     }
@@ -536,7 +536,7 @@ export function computeOcularTargetsInto(
       isNeutral && isLive && (peakHz ?? 0) > 1750 && openness > 0.14
         ? 0.036
         : 0;
-    headPitch = clamp((idlePitch * idleMix + speakPitch * speakMix) * headIntensityScale, -0.95, 0.95);
+    headPitch = clamp((idlePitch * idleMix + speakPitch * speakMix) * headIntensityScale, -1.15, 1.15);
     headYaw = clamp((idleYaw * idleMix + speakYaw * speakMix) * headIntensityScale, -0.95, 0.95);
     headTiltRad = clamp(
       (idleRoll * idleMix + speakRoll * speakMix) * headIntensityScale + curiosityMicroTilt,

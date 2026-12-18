@@ -301,8 +301,8 @@ export const HeadTurnRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                 { label: '正视', yaw: 0, pitch: 0, roll: 0 },
                 { label: '左转', yaw: -0.75, pitch: 0, roll: -3 },
                 { label: '右转', yaw: 0.75, pitch: 0, roll: 3 },
-                { label: '仰头', yaw: 0, pitch: 0.7, roll: 0 },
-                { label: '低头', yaw: 0, pitch: -0.7, roll: 0 },
+                { label: '仰头', yaw: 0, pitch: 0.9, roll: 0 },
+                { label: '低头', yaw: 0, pitch: -0.9, roll: 0 },
               ].map((p) => (
                 <button
                   key={p.label}
@@ -332,8 +332,8 @@ export const HeadTurnRegion: React.FC<AnchorEditorRegionProps> = (props) => {
               <SliderRow
                 label="抬头低头"
                 value={headTurnDebug.pitch}
-                min={-0.95}
-                max={0.95}
+                min={-1.15}
+                max={1.15}
                 step={0.05}
                 onChange={(v) => onUpdateHeadTurnDebug?.({ enabled: true, pitch: v })}
                 editable

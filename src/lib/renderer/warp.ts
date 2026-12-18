@@ -266,6 +266,46 @@ export function applyBodyMotionWarp(
 
   if (dirtyMaxGx < dirtyMinGx || dirtyMaxGy < dirtyMinGy) return;
 
+  // Lipschitz-limit the displacement field: no neighbour pair may differ by
+  // more than 0.55*step, which bounds the inverse-map Jacobian away from
+  // fold-over (the direct cause of tearing/breaking at extreme poses).
+  // Interior rigid zone gradient is naturally far below this, so feature
+  // alignment with the affine face stages is preserved. Gauss-Seidel passes
+  // alternating direction; grid is small (~61x61), no allocation.
+  {
+    const maxDelta = step * 0.55;
+    for (let pass = 0; pass < 4; pass++) {
+      const fwd = pass % 2 === 0;
+      for (let gy = dirtyMinGy; gy <= dirtyMaxGy; gy++) {
+        for (let k = 0; k <= dirtyMaxGx - dirtyMinGx; k++) {
+          const gx = fwd ? dirtyMinGx + k : dirtyMaxGx - k;
+          const gi = gy * gw + gx;
+          if (gridMask[gi] <= 0.002) continue;
+          // right + down neighbours (covered both ways across passes)
+          for (let n = 0; n < 2; n++) {
+            const nx = n === 0 ? gx + 1 : gx;
+            const ny = n === 0 ? gy : gy + 1;
+            if (nx > dirtyMaxGx || ny > dirtyMaxGy) continue;
+            const ni = ny * gw + nx;
+            let ddx = gridDx[ni] - gridDx[gi];
+            let ddy = gridDy[ni] - gridDy[gi];
+            const dMag = Math.hypot(ddx, ddy);
+            if (dMag > maxDelta) {
+              const excess = (dMag - maxDelta) * 0.5 / dMag;
+              // Move the less-rigid node more, keep rigid interior anchored.
+              const wHere = gridMask[gi], wThere = gridMask[ni];
+              const shareHere = (1 - wHere) / Math.max(0.05, 2 - wHere - wThere);
+              gridDx[gi] += ddx * excess * 2 * shareHere;
+              gridDy[gi] += ddy * excess * 2 * shareHere;
+              gridDx[ni] -= ddx * excess * 2 * (1 - shareHere);
+              gridDy[ni] -= ddy * excess * 2 * (1 - shareHere);
+            }
+          }
+        }
+      }
+    }
+  }
+
   const cellsX = gw - 1;
   const cellsY = gh - 1;
   const cxMin = Math.max(0, dirtyMinGx - 1);
@@ -461,6 +501,13 @@ function evalCatmullRom(p0: number, p1: number, p2: number, p3: number, t: numbe
       (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
       (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
   );
+}
+
+/** Quintic smootherstep: zero 1st/2nd derivative at both ends, so mask
+ *  boundaries blend without a visible crease/tear line. */
+function smootherstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0 || 1)));
+  return t * t * t * (t * (t * 6 - 15) + 10);
 }
 
 export function getHeadRigidHull(
@@ -902,13 +949,18 @@ export function getHeadRigidHull(
     }
     crownTopY[gx] = Math.max(0, Math.min(eyeMidYApprox, rawCrownY));
   }
-  // 3-tap dilation-smoothing on jawBottomY and crownTopY so transitions are crease-free
-  if (gw >= 3) {
+  // Multi-pass dilation-smoothing on jawBottomY/crownTopY: per-column jaw
+  // steps were a tearing source (vertical streaks at the neck transition),
+  // so spread each column over a wider neighbourhood while never shrinking
+  // the rigid coverage (max for jaw, min for crown).
+  for (let pass = 0; pass < 3 && gw >= 3; pass++) {
     const tmpJ = new Float32Array(jawBottomY);
     const tmpC = new Float32Array(crownTopY);
-    for (let gx = 1; gx < gw - 1; gx++) {
-      jawBottomY[gx] = Math.max(tmpJ[gx], (tmpJ[gx - 1] + tmpJ[gx] * 2 + tmpJ[gx + 1]) * 0.25);
-      crownTopY[gx] = Math.min(tmpC[gx], (tmpC[gx - 1] + tmpC[gx] * 2 + tmpC[gx + 1]) * 0.25);
+    for (let gx = 0; gx < gw; gx++) {
+      const a = Math.max(0, gx - 2), b = Math.max(0, gx - 1);
+      const c = Math.min(gw - 1, gx + 1), d = Math.min(gw - 1, gx + 2);
+      jawBottomY[gx] = Math.max(tmpJ[gx], (tmpJ[a] + tmpJ[b] * 2 + tmpJ[gx] * 3 + tmpJ[c] * 2 + tmpJ[d]) / 9);
+      crownTopY[gx] = Math.min(tmpC[gx], (tmpC[a] + tmpC[b] * 2 + tmpC[gx] * 3 + tmpC[c] * 2 + tmpC[d]) / 9);
     }
   }
 
@@ -1020,6 +1072,20 @@ export function getHeadRigidHull(
     if (rightOuter[gy] > maxRightOuter) maxRightOuter = rightOuter[gy];
   }
 
+  // Row-to-row hull boundary jumps (silhouette dilation) caused horizontal
+  // tearing bands; smooth inner/outer radii across rows, dilation-preserving.
+  for (let pass = 0; pass < 2 && gh >= 3; pass++) {
+    const tLI = new Float32Array(leftInner), tRI = new Float32Array(rightInner);
+    const tLO = new Float32Array(leftOuter), tRO = new Float32Array(rightOuter);
+    for (let gy = 0; gy < gh; gy++) {
+      const a = Math.max(0, gy - 1), b = Math.min(gh - 1, gy + 1);
+      leftInner[gy] = Math.max(tLI[gy], (tLI[a] + tLI[gy] * 2 + tLI[b]) * 0.25);
+      rightInner[gy] = Math.max(tRI[gy], (tRI[a] + tRI[gy] * 2 + tRI[b]) * 0.25);
+      leftOuter[gy] = Math.max(leftInner[gy] + 14, (tLO[a] + tLO[gy] * 2 + tLO[b]) * 0.25);
+      rightOuter[gy] = Math.max(rightInner[gy] + 14, (tRO[a] + tRO[gy] * 2 + tRO[b]) * 0.25);
+    }
+  }
+
   const hull: CachedHeadRigidHull = {
     width,
     height,
@@ -1108,7 +1174,7 @@ export function applyHeadPoseWarp(
     28,
     Math.min(
       Math.max(30, height - 4 - neckStartFadeDefault),
-      Math.max(faceH * (0.34 + 0.10 * absPerspSin), Math.max(eyeSpan, faceH * 0.65) * 0.38)
+      Math.max(faceH * (0.46 + 0.12 * absPerspSin), Math.max(eyeSpan, faceH * 0.65) * 0.50)
     ) * faceFeatherScale
   );
   const neckFadeSpan = Math.max(18, neckLen);
@@ -1139,8 +1205,16 @@ export function applyHeadPoseWarp(
   );
 
   // Enforce Jacobian foldback safety bound: feather >= ~2.1x max displacement so gradient |∂d/∂x| < 0.5
-  const dispMag = Math.abs(headTx) + Math.abs(headTy) + Math.abs(headRot) * faceH * 0.65;
-  const minSafeFeather = Math.max(20, dispMag * 2.1 + 14) * faceFeatherScale;
+  // Rotation displacement grows with distance from the neck pivot (crown/side
+  // hair can be ~1.7*faceH away); the old bound used 0.65*faceH, so at large
+  // roll/pitch the feather was too narrow and the inverse map folded over
+  // (tearing) at the head boundary. Include the full lever arm + scale terms.
+  const dispMag =
+    Math.abs(headTx) + Math.abs(headTy) +
+    Math.abs(headRot) * faceH * 1.7 +
+    Math.abs(headSx - 1) * Math.max(eyeSpan, faceH) +
+    Math.abs(headSy - 1) * faceH * 1.4;
+  const minSafeFeather = Math.min(faceH * 1.15, Math.max(24, dispMag * 2.6 + 16)) * faceFeatherScale; // Lipschitz pass below bounds any residual gradient
   const rotArcPad = Math.ceil(Math.abs(height * Math.sin(headRot))) + 14;
   const boundPad = Math.max(24, Math.ceil(Math.hypot(headTx, headTy) + rotArcPad + minSafeFeather));
   const minGx = Math.max(0, Math.floor((headCx - hull.maxLeftOuter - boundPad) / step));
@@ -1164,8 +1238,8 @@ export function applyHeadPoseWarp(
 
   for (let gy = minGy; gy <= maxGy; gy++) {
     const y = Math.min(height - 1, gy * step);
-    const bottomEdge = smoothstep(2, 18, height - 1 - y);
-    const topEdge = smoothstep(0, 10, y);
+    const bottomEdge = smootherstep(2, 30, height - 1 - y);
+    const topEdge = smootherstep(0, 22, y);
 
     const effLeftInner = hull.leftInner[gy];
     const effLeftOuter = Math.max(hull.leftOuter[gy], effLeftInner + minSafeFeather);
@@ -1182,13 +1256,13 @@ export function applyHeadPoseWarp(
       const jawStartY = hull.jawBottomY[gx];
       const jawBotY = Math.min(height - 3, jawStartY + neckFadeSpan);
       const vertNeckFade =
-        y <= jawStartY ? 1.0 : 1.0 - smoothstep(jawStartY, jawBotY, y);
+        y <= jawStartY ? 1.0 : 1.0 - smootherstep(jawStartY, jawBotY, y);
 
       let vertCrownFade = 1.0;
       if (faceContourActive || hairContourActive) {
         const crownY = hull.crownTopY[gx];
         if (y < crownY) {
-          vertCrownFade = 1.0 - smoothstep(crownY, Math.max(0, crownY - topFeatherSpan), y);
+          vertCrownFade = 1.0 - smootherstep(crownY, Math.max(0, crownY - topFeatherSpan), y);
         }
       }
 
@@ -1203,14 +1277,14 @@ export function applyHeadPoseWarp(
         if (dxLeft > effLeftInner) {
           const span = Math.max(12, effLeftOuter - effLeftInner);
           horizMarginRatio = (dxLeft - effLeftInner) / span;
-          horizMask = 1.0 - smoothstep(effLeftInner, effLeftOuter, dxLeft);
+          horizMask = 1.0 - smootherstep(effLeftInner, effLeftOuter, dxLeft);
         }
       } else {
         const dxRight = x - shiftedCx;
         if (dxRight > effRightInner) {
           const span = Math.max(12, effRightOuter - effRightInner);
           horizMarginRatio = (dxRight - effRightInner) / span;
-          horizMask = 1.0 - smoothstep(effRightInner, effRightOuter, dxRight);
+          horizMask = 1.0 - smootherstep(effRightInner, effRightOuter, dxRight);
         }
       }
 
