@@ -2,6 +2,7 @@
 // Split from lipSyncRenderer.ts (behaviour-preserving modularization).
 import { ArmGestureRig, CachedHeadRigidHull, SideArmPart } from './types';
 import { smoothstep } from './math';
+import { createHeadProxyGeometry, headProxyDepth01 } from './headProxy';
 import { rgbDist } from './mouth';
 import { R } from './state';
 import { BodyMotionConfig } from '../../../core/types';
@@ -1170,6 +1171,9 @@ export function applyHeadPoseWarp(
 
   const absPerspSin = Math.min(1, Math.abs(perspSin));
   const eyeMidYApprox = chinY - faceH;
+  // 3D ellipsoid proxy shared with headPose.ts: supplies per-point depth so
+  // the silhouette slide is weighted by depth instead of one flat fraction.
+  const headProxy = createHeadProxyGeometry({ headCx, headCy, eyeSpan, faceH });
   const neckStartFadeDefault = chinY + Math.max(3, faceH * 0.03);
   const neckLen = Math.max(
     28,
@@ -1237,8 +1241,8 @@ export function applyHeadPoseWarp(
   const jawPitchShift = Math.max(-faceH * 0.12, Math.min(faceH * 0.25, headTy * 0.78));
   const crownPitchShift = Math.min(0, headTy * silFracY * 0.85);
   const headPivotShiftX = (headCx - neckPivotX) * (cosHeadRot * headSx - 1);
-  const ellRy = faceH * 0.95;
-  const invEllRx = 1 / Math.max(40, eyeSpan * 1.55);
+  const ellRy = headProxy.ry;
+  const invEllRx = 1 / headProxy.rx;
   const neckHalfW = Math.max(eyeSpan * 0.60, mouthWidth * 0.55);
   const neckTaperFeather = Math.min(eyeSpan * 0.6, Math.max(eyeSpan * 0.30, dispMag * 2.2 + 12));
 
@@ -1350,8 +1354,14 @@ export function applyHeadPoseWarp(
         const faceU = (x - headCx) * invFaceRx;
         wIn = 1 - smoothstep(0.80, 1.30, Math.hypot(faceU, faceV));
       }
-      const kx = silFracX + (1 - silFracX) * wIn;
-      const ky = silFracY + (1 - silFracY) * wIn;
+      // Silhouette depth from the 3D proxy: at the rim (depth 0) the outline
+      // carries only 40% of its old slide (features move past it like on a
+      // turning head); towards the centre it keeps 100%. Face interior points
+      // (wIn = 1) still take the exact affine, so overlays stay skin-locked.
+      const proxyDepth = headProxyDepth01(headProxy, x, y);
+      const silDepthGain = 0.4 + 0.6 * proxyDepth;
+      const kx = wIn + (1 - wIn) * silFracX * silDepthGain;
+      const ky = wIn + (1 - wIn) * silFracY * silDepthGain;
       const txEff = headTx * kx * headWeight;
       const tyEff = headTy * ky * headWeight;
       const rotEff = headRot * headWeight;

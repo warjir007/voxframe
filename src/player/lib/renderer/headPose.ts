@@ -10,6 +10,12 @@ import { smoothstep } from './math';
 import { drawHeadPoseLatticeOverlay } from './vfx';
 import { applyHeadPoseWarp, applyThroatMicroWarp } from './warp';
 import { computeHeadPoseTransform } from './headPoseTransform';
+import {
+  computeHeadProxyForeshorten,
+  computeHeadSafeLimits,
+  createHeadProxyGeometry,
+  softSaturateRange,
+} from './headProxy';
 import type { CachedMouthGeometry, RenderFrameParams } from './types';
 import type { BodyRigState, EvaluatedRigAnimation, ExternalMotionDriveFrame, FaceLandmarks, HeartbeatState } from '../../../core/types';
 import type { OcularFrameState } from '../ocularExpression';
@@ -127,13 +133,27 @@ export function renderHeadPose(frame: HeadPoseContext): HeadPoseResult {
   // unsmoothed steps read as the head tearing/popping. Same-timestamp calls
   // (preview + main) reuse the state instead of double-stepping.
   const sm = smoothHeadPose(rawHeadPitch, rawHeadYaw, rawHeadRoll, timeSec);
-  // Soft saturation instead of hard clamps: derivative stays continuous at
-  // extremes, so pushing further into a nod/turn eases out rather than
-  // creasing. Pitch limit raised 1.0 -> 1.30 for a larger nod range; the
-  // warp's feather/Lipschitz bounds keep extremes tear-free.
-  const headPitchC = softSaturate(sm.pitch, 0.95, 1.30);
-  const headYawC = softSaturate(sm.yaw, 0.92, 1.12);
-  const headRollC = softSaturate(sm.roll, 0.18, 0.24);
+  // Portrait-aware safe range from the 3D head proxy. The source photo only
+  // has valid geometry inside a small rotation envelope; beyond it the warp
+  // would have to invent the far side. Frontal portraits get ~±28° yaw, a 3/4
+  // portrait a little more room in its existing direction (total yaw capped at
+  // ~44° from frontal) and can always turn back towards frontal. 0 stays in
+  // range, so the photo remains the neutral pose. Soft (tanh) saturation keeps
+  // the derivative continuous at the edge instead of creasing.
+  const portraitYawDeg =
+    Math.abs(cg.autoEstYawDeg) >= 8 ? cg.autoEstYawDeg : 0;
+  const safe = computeHeadSafeLimits(portraitYawDeg);
+  const headPitchC = softSaturateRange(sm.pitch, safe.pitchMin, safe.pitchMax);
+  const headYawC = softSaturateRange(sm.yaw, safe.yawMin, safe.yawMax);
+  const headRollC = softSaturateRange(sm.roll, safe.rollMin, safe.rollMax);
+  // Ellipsoid proxy: supplies silhouette foreshortening for the 2D affine.
+  const headProxy = createHeadProxyGeometry({
+    headCx,
+    headCy,
+    eyeSpan: cg.eyeSpan,
+    faceH: faceHHead,
+  });
+  const proxyScale = computeHeadProxyForeshorten(headProxy, headYawC, headPitchC);
   const { headTx, headTy, headSx, headSy, headRot, silFracX, silFracY } = computeHeadPoseTransform({
     yaw: headYawC,
     pitch: headPitchC,
@@ -145,6 +165,8 @@ export function renderHeadPose(frame: HeadPoseContext): HeadPoseResult {
     perspHeadSin,
     absHeadSin,
     absHeadCos,
+    proxyScaleX: proxyScale.scaleX,
+    proxyScaleY: proxyScale.scaleY,
   });
 
   if (hasHeadPose && sourcePixels) {
@@ -251,14 +273,6 @@ export function renderHeadPose(frame: HeadPoseContext): HeadPoseResult {
   return { hasHeadPose, applyHeadAffineToCtx };
 }
 
-
-/** Piecewise soft clamp: linear below knee, tanh ease-out to limit. */
-function softSaturate(x: number, knee: number, limit: number): number {
-  const ax = Math.abs(x);
-  if (ax <= knee) return x;
-  const span = Math.max(0.01, limit - knee);
-  return Math.sign(x) * (knee + span * Math.tanh((ax - knee) / span));
-}
 
 const _poseSmooth = { pitch: 0, yaw: 0, roll: 0, t: -1, init: false };
 function smoothHeadPose(pitch: number, yaw: number, roll: number, timeSec: number) {

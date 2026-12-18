@@ -25,6 +25,13 @@ export interface HeadPoseTransformInput {
   perspHeadSin: number;
   absHeadSin: number;
   absHeadCos: number;
+  /**
+   * Optional 3D-proxy silhouette scale for this pose. Replaces the linear
+   * yaw/pitch foreshortening heuristics when provided (the ellipsoid proxy
+   * includes the depth that keeps a turning head from shrinking like a card).
+   */
+  proxyScaleX?: number;
+  proxyScaleY?: number;
 }
 
 export interface HeadPoseTransform {
@@ -47,10 +54,15 @@ export function computeHeadPoseTransform(i: HeadPoseTransformInput): HeadPoseTra
   const headTy =
     -pitch * Math.min(chinSpan * 0.185, size * 0.037) * (0.18 + 0.82 * absHeadCos) * PITCH_INTERIOR_GAIN;
   const yawForeshorten = 1 - Math.abs(yaw) * 0.028;
+  const profileSx =
+    1 - yaw * perspHeadSin * (0.045 + 0.075 * absHeadSin) - Math.abs(yaw) * 0.022;
   const headSx = hasProfileYaw
-    ? Math.max(0.86, Math.min(1.12, 1 - yaw * perspHeadSin * (0.045 + 0.075 * absHeadSin) - Math.abs(yaw) * 0.022))
-    : Math.max(0.94, yawForeshorten);
-  const headSy = Math.max(0.938, 1 - Math.abs(pitch) * 0.040);
+    ? Math.max(0.86, Math.min(1.12, profileSx * (i.proxyScaleX ?? 1)))
+    : Math.max(0.94, Math.min(1.12, i.proxyScaleX ?? yawForeshorten));
+  const headSy = Math.max(
+    0.938,
+    Math.min(1, i.proxyScaleY ?? Math.max(0.938, 1 - Math.abs(pitch) * 0.040))
+  );
   const headRot = Math.max(
     -0.26,
     Math.min(

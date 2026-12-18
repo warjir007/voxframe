@@ -77,3 +77,23 @@ imports for state). Pure helpers (math, codecs) have no state and no DOM.
   verified by inspecting the chunks player.html loads.
 - Dependency rules (checked by import scan): core <- player,
   core <- editor, editor -> player/api only, player -/-> editor.
+
+## Head 3D proxy (2026-12-19)
+- `src/player/lib/renderer/headProxy.ts` — pure ellipsoid proxy shared by the
+  renderer: per-pixel depth (`headProxyDepth01`), projected silhouette scale
+  under yaw/pitch (`computeHeadProxyForeshorten`), portrait-aware safe pose
+  limits (`computeHeadSafeLimits`), and continuous soft saturation.
+- `headPose.ts` builds the proxy from the head ellipse and clamps pose to the
+  safe range before any warp: frontal portraits ~±28° yaw, 3/4 portraits get
+  extra room only in the already-visible direction (total yaw capped ~44°),
+  and can always turn back towards frontal. Pitch ±16°, roll ±9°. The source
+  photo stays the neutral pose (0 is always in range).
+- `headPoseTransform.ts` accepts the proxy silhouette scale so yaw/pitch
+  foreshortening comes from a head with depth instead of flat-card linear
+  shrink (still applied consistently to the overlay affine, so eyes/brows/
+  mouth remain skin-locked).
+- `warp.ts` uses proxy depth for the silhouette parallax weight: the outline
+  at the rim carries ~40% of its previous slide while face interior keeps the
+  exact affine.
+- Still pending from `docs/NATURALNESS_PLAN.md`: layered masks/occlusion
+  (stage 1) and full anatomical mouth/tongue constraints (stage 3).
