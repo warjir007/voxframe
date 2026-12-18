@@ -460,6 +460,9 @@ export default function App() {
   const [anchorFadeOpacity, setAnchorFadeOpacity] = useState<number>(0.25);
   const [fadeEyes, setFadeEyes] = useState<boolean>(false);
   const [fadeMouth, setFadeMouth] = useState<boolean>(false);
+  const [anchorAutoFade, setAnchorAutoFade] = useState<boolean>(true);
+  const [anchorAutoFadeDelayMs, setAnchorAutoFadeDelayMs] = useState<number>(1800);
+  const [anchorPreviewHold, setAnchorPreviewHold] = useState<boolean>(false);
   const [showVisemeTuneInEditor, setShowVisemeTuneInEditor] = useState<boolean>(false);
   const [selectedVisemeInEditor, setSelectedVisemeInEditor] = useState<VisemeTuningId>('oh');
   const [showOcclusionInEditor, setShowOcclusionInEditor] = useState<boolean>(false);
@@ -9593,6 +9596,9 @@ export default function App() {
                         activePartOpacity={fadeMode === 'anchors' ? anchorFadeOpacity : 1}
                         fadeEyes={fadeEyes}
                         fadeMouth={fadeMouth}
+                        autoFadeEnabled={anchorAutoFade}
+                        autoFadeDelayMs={anchorAutoFadeDelayMs}
+                        previewHold={anchorPreviewHold}
                         selectedAnchorKey={selectedAnchorKey}
                         selectionLocked={anchorSelectionLocked}
                         secondaryAnchorKey={secondaryAnchorKey}
@@ -9789,6 +9795,12 @@ export default function App() {
                       onToggleFadeEyes={handleToggleFadeEyes}
                       fadeMouth={fadeMouth}
                       onToggleFadeMouth={handleToggleFadeMouth}
+                      anchorAutoFade={anchorAutoFade}
+                      onToggleAnchorAutoFade={() => setAnchorAutoFade((v) => !v)}
+                      anchorAutoFadeDelayMs={anchorAutoFadeDelayMs}
+                      onSetAnchorAutoFadeDelayMs={setAnchorAutoFadeDelayMs}
+                      anchorPreviewHold={anchorPreviewHold}
+                      onSetAnchorPreviewHold={setAnchorPreviewHold}
                       syncJawWithMouth={syncJawWithMouth}
                       onToggleSyncJawWithMouth={handleToggleSyncJawWithMouth}
                       onScaleMouth={handleScaleMouth}

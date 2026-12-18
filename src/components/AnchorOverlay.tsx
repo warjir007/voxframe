@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { resolveFullLandmarks } from '../lib/anchorStorage';
 import {
   ANCHOR_META,
@@ -104,6 +104,9 @@ export interface AnchorOverlayProps {
   onInsertFacePoint?: (pt: Point2D) => void;
   fadeEyes?: boolean;
   fadeMouth?: boolean;
+  autoFadeEnabled?: boolean;
+  autoFadeDelayMs?: number;
+  previewHold?: boolean;
 }
 
 /** Anchor editing overlay shell. Interaction state/drag logic lives in
@@ -161,8 +164,34 @@ export const AnchorOverlay = memo(function AnchorOverlay({
   onInsertFacePoint,
   fadeEyes = false,
   fadeMouth = false,
+  autoFadeEnabled = true,
+  autoFadeDelayMs = 1800,
+  previewHold = false,
 }: AnchorOverlayProps) {
   const full = useMemo(() => resolveFullLandmarks(landmarks), [landmarks]);
+
+  // Auto-fade for clean preview: anchors ease down after idle, snap back on
+  // any activity (touch/hover/drag/keyboard/tab/selection change). The
+  // selected anchor keeps full opacity via AnchorsOverlay nodeOpacity.
+  const [idleFaded, setIdleFaded] = useState(false);
+  const fadeTimerRef = useRef<number | null>(null);
+  const reducedMotion = useMemo(
+    () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+    []
+  );
+  const wakeAnchors = useCallback(() => {
+    setIdleFaded(false);
+    if (fadeTimerRef.current) window.clearTimeout(fadeTimerRef.current);
+    if (autoFadeEnabled) {
+      fadeTimerRef.current = window.setTimeout(() => setIdleFaded(true), autoFadeDelayMs);
+    }
+  }, [autoFadeEnabled, autoFadeDelayMs]);
+  useEffect(() => { wakeAnchors(); return () => { if (fadeTimerRef.current) window.clearTimeout(fadeTimerRef.current); }; }, [wakeAnchors, activeOrganTab, selectedAnchorKey, selectedBodyAnchorId]);
+  useEffect(() => {
+    const onKey = () => wakeAnchors();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [wakeAnchors]);
 
   const drag = useOverlayDrag({
     landmarks, detailedLipAnchors, fineEyeContour, fineBrowContour,
@@ -198,6 +227,33 @@ export const AnchorOverlay = memo(function AnchorOverlay({
     startEyeRotateDrag, handleBodyPointerDown, handleNearestAnchorPointerDownCapture,
   } = drag;
 
+  const isAnyDragging = Boolean(draggingKey || draggingMouthGroup || draggingFaceGroup || draggingEyeGroup || resizingEye || resizingIris || rotatingMouth || rotatingEye || draggingBodyHandle || draggingPupil || draggingMaskHandle || draggingGlassesHandle);
+  const targetPartOpacity = previewHold
+    ? 0.05
+    : isAnyDragging
+      ? Math.min(activePartOpacity, 0.2)
+      : idleFaded && autoFadeEnabled
+        ? Math.min(activePartOpacity, 0.12)
+        : activePartOpacity;
+  // Ease opacity changes (idle fade / wake / drag) over ~260ms instead of
+  // snapping; instant when the user prefers reduced motion.
+  const [effectivePartOpacity, setEffectivePartOpacity] = useState(targetPartOpacity);
+  const opacityAnimRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (reducedMotion) { setEffectivePartOpacity(targetPartOpacity); return; }
+    const from = effectivePartOpacity;
+    if (Math.abs(from - targetPartOpacity) < 0.005) return;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / 260);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setEffectivePartOpacity(from + (targetPartOpacity - from) * eased);
+      if (t < 1) opacityAnimRef.current = requestAnimationFrame(tick);
+    };
+    opacityAnimRef.current = requestAnimationFrame(tick);
+    return () => { if (opacityAnimRef.current) cancelAnimationFrame(opacityAnimRef.current); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetPartOpacity, reducedMotion]);
   const {
     leftEyeCfg, rightEyeCfg, isLeftNative, isRightNative,
     anyNativeEye, showFineEyeNodes, showFineIrisNodes, showFineBrowNodes,
@@ -215,7 +271,7 @@ export const AnchorOverlay = memo(function AnchorOverlay({
     landmarks, full, detailedLipAnchors, eyeRigAnchors,
     fineEyeContour, fineBrowContour, invScale, draggingMouthGroup,
     hoveredMouthGroup, draggingEyeGroup, hoveredEyeGroup, rotatingEye,
-    hoveredEyeRotate, activePartOpacity,
+    hoveredEyeRotate, activePartOpacity: effectivePartOpacity,
   });
 
   const {
@@ -285,7 +341,19 @@ export const AnchorOverlay = memo(function AnchorOverlay({
   };
 
   if (editTarget === 'body' && bodyRig) {
-    return <BodyOverlay ctx={ctx} />;
+    return (
+      <div
+        className="absolute inset-0"
+        style={{
+          opacity: previewHold ? 0 : 1,
+          pointerEvents: previewHold ? 'none' : undefined,
+          transition: reducedMotion ? 'none' : 'opacity 220ms ease-out',
+        }}
+        onPointerDownCapture={wakeAnchors}
+      >
+        <BodyOverlay ctx={ctx} />
+      </div>
+    );
   }
 
   return (
@@ -294,10 +362,15 @@ export const AnchorOverlay = memo(function AnchorOverlay({
       viewBox="0 0 1000 1000"
       preserveAspectRatio="none"
       onPointerDown={handleSvgBackdropPointerDown}
-      onPointerDownCapture={handleNearestAnchorPointerDownCapture}
+      onPointerDownCapture={(e) => { wakeAnchors(); handleNearestAnchorPointerDownCapture(e); }}
+      onPointerMove={() => { if (idleFaded) wakeAnchors(); }}
+      onPointerEnter={wakeAnchors}
       role="application"
       aria-label="面部锚点编辑画布：拖拽锚点移动，方向键微调选中锚点（Shift 粗调），Esc 取消选中"
       style={{
+        opacity: previewHold ? 0 : 1,
+        pointerEvents: previewHold ? 'none' : undefined,
+        transition: reducedMotion ? 'none' : 'opacity 220ms ease-out',
         userSelect: 'none',
         WebkitUserSelect: 'none',
         WebkitTouchCallout: 'none',

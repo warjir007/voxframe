@@ -107,6 +107,12 @@ export interface AnchorEditorPanelProps {
   onToggleFadeEyes: () => void;
   fadeMouth: boolean;
   onToggleFadeMouth: () => void;
+  anchorAutoFade: boolean;
+  onToggleAnchorAutoFade: () => void;
+  anchorAutoFadeDelayMs: number;
+  onSetAnchorAutoFadeDelayMs: (ms: number) => void;
+  anchorPreviewHold: boolean;
+  onSetAnchorPreviewHold: (active: boolean) => void;
   // Mouth
   syncJawWithMouth: boolean;
   onToggleSyncJawWithMouth: () => void;

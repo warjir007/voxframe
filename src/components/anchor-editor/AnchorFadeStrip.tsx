@@ -122,6 +122,12 @@ export const AnchorFadeStrip: React.FC<AnchorEditorRegionProps> = (props) => {
     onToggleFadeEyes,
     fadeMouth,
     onToggleFadeMouth,
+    anchorAutoFade,
+    onToggleAnchorAutoFade,
+    anchorAutoFadeDelayMs,
+    onSetAnchorAutoFadeDelayMs,
+    anchorPreviewHold,
+    onSetAnchorPreviewHold,
     syncJawWithMouth,
     onToggleSyncJawWithMouth,
     onScaleMouth,
@@ -326,6 +332,43 @@ export const AnchorFadeStrip: React.FC<AnchorEditorRegionProps> = (props) => {
             sliderCls="accent-sky-400"
           />
         )}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <ToggleChip
+            active={anchorAutoFade}
+            activeCls="bg-sky-500 text-white font-bold"
+            onClick={onToggleAnchorAutoFade}
+            title="停手后锚点自动淡化预览效果，触摸/拖拽/按键立即恢复；选中锚点保持清晰"
+          >
+            自动淡化 {anchorAutoFade ? '开' : '关'}
+          </ToggleChip>
+          {anchorAutoFade &&
+            [1000, 1800, 3000].map((ms) => (
+              <ToggleChip
+                key={ms}
+                active={anchorAutoFadeDelayMs === ms}
+                activeCls="bg-sky-500 text-white font-bold"
+                onClick={() => onSetAnchorAutoFadeDelayMs(ms)}
+                title={`停手 ${(ms / 1000).toFixed(1)} 秒后淡化`}
+              >
+                {(ms / 1000).toFixed(1)}s
+              </ToggleChip>
+            ))}
+          <button
+            type="button"
+            aria-pressed={anchorPreviewHold}
+            className={`min-h-[44px] rounded-full px-3 text-xs font-semibold touch-none select-none ${
+              anchorPreviewHold ? 'bg-emerald-400 text-slate-950' : 'bg-white/10 text-slate-200'
+            }`}
+            title="按住隐藏全部锚点看干净预览，松开恢复"
+            onPointerDown={(e) => { e.preventDefault(); onSetAnchorPreviewHold(true); }}
+            onPointerUp={() => onSetAnchorPreviewHold(false)}
+            onPointerLeave={() => onSetAnchorPreviewHold(false)}
+            onPointerCancel={() => onSetAnchorPreviewHold(false)}
+            onContextMenu={(e) => e.preventDefault()}
+          >
+            按住预览
+          </button>
+        </div>
         <CollapsibleSection
           title="更多视图选项"
           forceOpen={moreViewActive}
