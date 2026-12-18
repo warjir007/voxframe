@@ -252,6 +252,7 @@ export interface BrowSpriteCacheEntry {
   qPkY: number;
   qTlX: number;
   qTlY: number;
+  qSplitX: number;
   qExtraHash: number;
   qDInnerY: number;
   qDPeakY: number;

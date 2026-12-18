@@ -115,3 +115,23 @@ imports for state). Pure helpers (math, codecs) have no state and no DOM.
   `src/editor/components/oral-studio/panels/SpeechSkinCard.tsx`.
   Older profiles without `speechSkin` are clamped to defaults on load, and
   the avatar/lip-sync shape prompts + export include the block.
+
+## Brow / glabella / blink conflict fix (2026-12-19)
+- `browStage.ts`: the glabella + procerus warp now renders **before** the two
+  brow warps. Both passes warp from the original source; previously the
+  glabella pass ran last and overwrote already-warped inner-brow skin with a
+  second, incompatible mapping — the classic frown tear.
+- Left/right brow warps are partitioned at the midline between the inner brow
+  anchors (`browSplitX`) and each fades smoothly to zero there, so the two
+  brow passes (and the glabella pass) no longer stack overlapping pixel warps
+  in the centre. The split is part of `BrowSpriteCacheEntry.qSplitX`.
+- Glabella warp width is capped to the actual inner-brow gap (previously it
+  could exceed the gap and cover the inner brows), and the duplicate
+  fixed-coordinate glabella "11" overlay is skipped while the anatomical
+  warp's own shading is active (the overlay used original coordinates, so it
+  drifted across the compressed skin).
+- The brow warp's lower reach is hard-capped above the eyelid overlay for
+  every render mode (`overlayGuardY` ≈ 0.52 eye-radius above the eye top).
+  `renderEyeStage` draws its periocular cover / eyeball afterward from its own
+  skin model; letting the brow warp reach into the upper-lid zone was what
+  produced brow↔blink seams.

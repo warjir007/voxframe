@@ -413,6 +413,7 @@ export function createBrowSpriteCacheEntry(): BrowSpriteCacheEntry {
     qPkY: 0,
     qTlX: 0,
     qTlY: 0,
+    qSplitX: 0,
     qExtraHash: 0,
     qDInnerY: 0,
     qDPeakY: 0,

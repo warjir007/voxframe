@@ -118,752 +118,12 @@ export function renderBrowStage(frame: BrowStageContext): void {
       : null;
     const glassesVerBrow = glassesProtectBrow ? glassesProtectBrow.version : 0;
 
-    if (maxBrowDrive > 0.004 || hasCustomBrow) {
-      const browCouplingScale = Math.max(
-        0.25,
-        Math.min(2.2, (ocBrow.browLidCoupling ?? browLidCoupling ?? 1.0) * (0.85 + 0.15 * browCfg.deformationSensitivity))
-      );
-      const archBias = browCfg.archHeight - DEFAULT_EYEBROW_CONFIG.archHeight;
-      const warpAndDrawOneBrow = (
-        browCache: BrowSpriteCacheEntry,
-        isLeft: boolean,
-        inNorm: { x: number; y: number },
-        pkNorm: { x: number; y: number },
-        tlNorm: { x: number; y: number },
-        eyeTopPx: { x: number; y: number },
-        eyeCenterPx: { x: number; y: number },
-        eyeRadiusNorm: number,
-        innerDrive: number,
-        peakDrive: number,
-        tailDrive: number,
-        furrowAmt: number,
-        closureDrop: number,
-        isNativeLid: boolean,
-        hiddenLidTopNorm: Point2D,
-        extraNormPts?: Point2D[]
-      ) => {
-        const rawInX = (inNorm.x / 1000) * size;
-        const bInY = (inNorm.y / 1000) * size;
-        const bPkX = (pkNorm.x / 1000) * size;
-        const bPkY = (pkNorm.y / 1000) * size;
-        const rawTlX = (tlNorm.x / 1000) * size;
-        const bTlY = (tlNorm.y / 1000) * size;
-
-        const spanMidX = (rawInX + rawTlX) * 0.5;
-        const bInX = spanMidX + (rawInX - spanMidX) * browCfg.lengthScale;
-        const bTlX = spanMidX + (rawTlX - spanMidX) * browCfg.lengthScale;
-
-        let browMinX = Math.min(bInX, bPkX, bTlX, rawInX, rawTlX);
-        let browMaxX = Math.max(bInX, bPkX, bTlX, rawInX, rawTlX);
-        let browMinY = Math.min(bInY, bPkY, bTlY);
-        let browMaxY = Math.max(bInY, bPkY, bTlY);
-        const extraLen = extraNormPts ? Math.min(6, extraNormPts.length) : 0;
-        let qExtraHash = extraLen;
-        if (extraNormPts && extraLen > 0) {
-          for (let ei = 0; ei < extraLen; ei++) {
-            const exX = spanMidX + ((extraNormPts[ei].x / 1000) * size - spanMidX) * browCfg.lengthScale;
-            const exY = (extraNormPts[ei].y / 1000) * size;
-            if (exX < browMinX) browMinX = exX;
-            if (exX > browMaxX) browMaxX = exX;
-            if (exY < browMinY) browMinY = exY;
-            if (exY > browMaxY) browMaxY = exY;
-            qExtraHash = ((qExtraHash * 131 + Math.round(exX * 8)) ^ Math.round(exY * 8)) | 0;
-          }
-        }
-        const browSpan = Math.max(18, browMaxX - browMinX);
-        const eyeRadiusPx = Math.max(8, eyeRadiusNorm * size);
-
-        const hiddenLidTopY = (hiddenLidTopNorm.y / 1000) * size;
-        const nativeGuardAnchorY = isNativeLid
-          ? Math.min(
-              eyeTopPx.y - Math.max(4.5, eyeRadiusPx * 0.28),
-              hiddenLidTopY - Math.max(3.5, eyeRadiusPx * 0.14)
-            )
-          : eyeTopPx.y - Math.max(3.5, eyeRadiusPx * 0.20);
-        const browClearance = Math.max(2, nativeGuardAnchorY - browMaxY);
-        const effClosureDrop = isNativeLid
-          ? closureDrop * Math.min(1, Math.max(0.18, browClearance / Math.max(10, eyeRadiusPx * 0.45)))
-          : closureDrop;
-
-        // Combine emotion/manual deformation + user resting shape + eyelid closure follow-down linkage
-        const effInnerDrive =
-          innerDrive +
-          browCfg.verticalOffset -
-          browCfg.innerTilt * 0.65 -
-          archBias * 0.08 -
-          effClosureDrop * 0.85;
-        const effPeakDrive =
-          peakDrive + browCfg.verticalOffset + archBias * 0.72 - effClosureDrop * 1.08;
-        const effTailDrive =
-          tailDrive +
-          browCfg.verticalOffset +
-          browCfg.tailSlope * 0.65 -
-          archBias * 0.1 -
-          effClosureDrop * 0.96;
-        const effFurrowAmt = Math.max(0, Math.min(1.25, furrowAmt + Math.max(0, browCfg.innerTilt) * 0.35));
-
-        const maxShiftPx =
-          Math.max(11, Math.min(46, eyeSpan * 0.27)) *
-          (0.72 + 0.28 * Math.min(1.6, browCouplingScale));
-        const dInnerY = -(effInnerDrive - effFurrowAmt * 0.24) * maxShiftPx;
-        const dPeakY = -effPeakDrive * maxShiftPx;
-        const dTailY = -effTailDrive * maxShiftPx;
-        const inwardSign = isLeft ? 1 : -1;
-        const pinchPx = Math.max(0, effFurrowAmt) * Math.min(9.5, browSpan * 0.13);
-
-        // Optionally extend ROI into the supraorbital hood & glabella so eyebrow muscles pull upper-lid skin seamlessly;
-        // when subBrowMuscleDeform is off (or in native-lid mode), protect the upper eyelid & double-eyelid crease from brow smear.
-        const padX = Math.max(14, browSpan * 0.48);
-        const upReach = Math.max(26, browSpan * 0.95);
-        const baseTightHalfH = Math.max(
-          3.5,
-          Math.min(eyeRadiusPx * 0.28, browCfg.thickness * eyeRadiusPx * 0.20)
-        );
-        const tightBrowHalfH = isNativeLid
-          ? Math.min(baseTightHalfH, Math.max(3, browClearance * 0.65))
-          : baseTightHalfH;
-        const lidGuardY = nativeGuardAnchorY;
-        const rawDownY = Math.max(browMaxY + 14, eyeTopPx.y + eyeRadiusPx * 0.16);
-        const rawSafeFloorY = Math.min(eyeCenterPx.y - eyeRadiusPx * 0.14, rawDownY);
-        const safeFloorY = isNativeLid
-          ? Math.max(browMaxY + 3, Math.min(rawSafeFloorY, eyeTopPx.y - 2.5, hiddenLidTopY - 1.5))
-          : rawSafeFloorY;
-
-        const clampBrowShiftY = (origY: number, rawDy: number): number => {
-          const maxUp = -upReach * 0.52;
-          const colGuard = Math.max(origY + 2.5, lidGuardY);
-          const availDown = subBrowMuscleDeform
-            ? Math.max(isNativeLid ? 1.5 : 4, safeFloorY - origY - 2.5)
-            : Math.max(0, (colGuard - origY) * 0.64);
-          return Math.max(maxUp, Math.min(availDown, rawDy));
-        };
-        const effDInnerY = clampBrowShiftY(bInY, dInnerY);
-        const effDPeakY = clampBrowShiftY(bPkY, dPeakY);
-        const effDTailY = clampBrowShiftY(bTlY, dTailY);
-        let targetMinY = Math.min(bInY + effDInnerY, bPkY + effDPeakY, bTlY + effDTailY);
-        let targetMaxY = Math.max(bInY + effDInnerY, bPkY + effDPeakY, bTlY + effDTailY);
-        if (extraLen > 0) {
-          const maxD = Math.max(effDInnerY, effDPeakY, effDTailY);
-          const minD = Math.min(effDInnerY, effDPeakY, effDTailY);
-          targetMinY = Math.min(targetMinY, browMinY + minD);
-          targetMaxY = Math.max(targetMaxY, browMaxY + maxD);
-        }
-
-        const hasStylizedOverlay =
-          browCfg.overlayMode === 'blend' || browCfg.overlayMode === 'draw';
-        const needSkinWarp =
-          browCfg.overlayMode === 'draw' ||
-          Math.abs(effDInnerY) > 0.08 ||
-          Math.abs(effDPeakY) > 0.08 ||
-          Math.abs(effDTailY) > 0.08 ||
-          pinchPx > 0.08 ||
-          Math.abs(browCfg.lengthScale - 1.0) > 0.01;
-        if (showMeshDeformOverlay) {
-          const mb = isLeft ? _meshBrowLeft : _meshBrowRight;
-          mb.active = true;
-          mb.bInX = bInX;
-          mb.bInY = bInY;
-          mb.bPkX = bPkX;
-          mb.bPkY = bPkY;
-          mb.bTlX = bTlX;
-          mb.bTlY = bTlY;
-          mb.effDInnerY = effDInnerY;
-          mb.effDPeakY = effDPeakY;
-          mb.effDTailY = effDTailY;
-          mb.inwardSign = inwardSign;
-          mb.pinchPx = pinchPx;
-          mb.lidGuardY = lidGuardY;
-          mb.safeFloorY = safeFloorY;
-          mb.eyeRadiusPx = eyeRadiusPx;
-          mb.sortedCount = 0;
-          if (extraNormPts && extraLen > 0) {
-            const cDxM = bTlX - bInX;
-            const cDyM = bTlY - bInY;
-            const cSpanM = Math.max(4, Math.hypot(cDxM, cDyM));
-            const uxM = cDxM / cSpanM;
-            const uyM = cDyM / cSpanM;
-            const pushM = (kx: number, ky: number, rawDy: number) => {
-              if (mb.sortedCount >= 12) return;
-              const proj = (kx - bInX) * uxM + (ky - bInY) * uyM;
-              let ins = mb.sortedCount;
-              while (ins > 0 && mb.sortProj[ins - 1] > proj) {
-                mb.sortX[ins] = mb.sortX[ins - 1];
-                mb.sortY[ins] = mb.sortY[ins - 1];
-                mb.sortDy[ins] = mb.sortDy[ins - 1];
-                mb.sortProj[ins] = mb.sortProj[ins - 1];
-                ins--;
-              }
-              mb.sortX[ins] = kx;
-              mb.sortY[ins] = ky;
-              mb.sortDy[ins] = clampBrowShiftY(ky, rawDy);
-              mb.sortProj[ins] = proj;
-              mb.sortedCount++;
-            };
-            pushM(bInX, bInY, dInnerY);
-            pushM(bPkX, bPkY, dPeakY);
-            pushM(bTlX, bTlY, dTailY);
-            for (let ei = 0; ei < extraLen; ei++) {
-              const exX = spanMidX + ((extraNormPts[ei].x / 1000) * size - spanMidX) * browCfg.lengthScale;
-              const exY = (extraNormPts[ei].y / 1000) * size;
-              const exT = Math.max(0, Math.min(1, ((exX - bInX) * uxM + (exY - bInY) * uyM) / cSpanM));
-              const exRawDy =
-                exT <= 0.5
-                  ? dInnerY + (dPeakY - dInnerY) * (exT * 2)
-                  : dPeakY + (dTailY - dPeakY) * ((exT - 0.5) * 2);
-              pushM(exX, exY, exRawDy);
-            }
-          }
-        }
-        if (!needSkinWarp && !hasStylizedOverlay) return;
-
-        const warpMaxFloorY = subBrowMuscleDeform
-          ? Math.max(browMaxY + (isNativeLid ? 4 : 10), targetMaxY + (isNativeLid ? 3 : 6), safeFloorY)
-          : Math.min(
-              Math.max(browMaxY + 2, lidGuardY),
-              Math.max(browMaxY, targetMaxY) + tightBrowHalfH
-            );
-        const stylizedFloorY = hasStylizedOverlay
-          ? targetMaxY + Math.max(4, eyeRadiusPx * 0.36 * Math.max(0.8, browCfg.thickness))
-          : browMaxY;
-        const roiX = Math.max(0, Math.floor(browMinX - padX));
-        const roiRight = Math.min(width, Math.ceil(browMaxX + padX));
-        const roiY = Math.max(0, Math.floor(Math.min(browMinY, targetMinY) - upReach));
-        const roiBottom = Math.min(
-          height,
-          Math.ceil(Math.max(warpMaxFloorY + 2, stylizedFloorY + 2))
-        );
-        const roiW = roiRight - roiX;
-        const roiH = roiBottom - roiY;
-        if (roiW < 6 || roiH < 6) return;
-
-        const qInX = Math.round(bInX * 8);
-        const qInY = Math.round(bInY * 8);
-        const qPkX = Math.round(bPkX * 8);
-        const qPkY = Math.round(bPkY * 8);
-        const qTlX = Math.round(bTlX * 8);
-        const qTlY = Math.round(bTlY * 8);
-        const qDInnerY = Math.round(effDInnerY * 12);
-        const qDPeakY = Math.round(effDPeakY * 12);
-        const qDTailY = Math.round(effDTailY * 12);
-        const qPinchPx = Math.round(pinchPx * 12);
-        const qFurrow = Math.round(effFurrowAmt * 40);
-        const qEyeR = Math.round(eyeRadiusPx * 4);
-        const qEyeTopY = Math.round(eyeTopPx.y * 4);
-        const qHidTopY = isNativeLid ? Math.round(hiddenLidTopY * 4) : -1;
-        const qBrowThick = Math.round(browCfg.thickness * 100);
-        const qBrowOpac = hasStylizedOverlay ? Math.round(browCfg.opacity * 100) : 0;
-        const browColKey = hasStylizedOverlay ? browCfg.color : '';
-
-        const browCacheHit =
-          browCache.valid &&
-          browCache.ctx !== null &&
-          browCache.sourcePixelsRef === sourcePixels &&
-          browCache.roiX === roiX &&
-          browCache.roiY === roiY &&
-          browCache.roiW === roiW &&
-          browCache.roiH === roiH &&
-          browCache.qInX === qInX &&
-          browCache.qInY === qInY &&
-          browCache.qPkX === qPkX &&
-          browCache.qPkY === qPkY &&
-          browCache.qTlX === qTlX &&
-          browCache.qTlY === qTlY &&
-          browCache.qExtraHash === qExtraHash &&
-          browCache.qDInnerY === qDInnerY &&
-          browCache.qDPeakY === qDPeakY &&
-          browCache.qDTailY === qDTailY &&
-          browCache.qPinchPx === qPinchPx &&
-          browCache.qFurrow === qFurrow &&
-          browCache.qEyeR === qEyeR &&
-          browCache.qEyeTopY === qEyeTopY &&
-          browCache.glassesVer === glassesVerBrow &&
-          browCache.overlayMode === browCfg.overlayMode &&
-          browCache.browStyle === browCfg.style &&
-          browCache.browColor === browColKey &&
-          browCache.qBrowThick === qBrowThick &&
-          browCache.qBrowOpac === qBrowOpac &&
-          browCache.subBrowMuscleDeform === subBrowMuscleDeform &&
-          browCache.isNativeLid === isNativeLid &&
-          browCache.qHidTopY === qHidTopY;
-
-        if (!browCacheHit) {
-          if (!ensureBrowRoiBuffers(browCache, roiW, roiH) || !browCache.ctx || !browCache.imageData || !browCache.u32) {
-            return;
-          }
-          const browCtx = browCache.ctx;
-          const browImageData = browCache.imageData;
-          const browImageU32 = browCache.u32;
-
-          let pxMin = roiW;
-          let pxMax = -1;
-          let pyMin = roiH;
-          let pyMax = -1;
-
-          browCtx.clearRect(0, 0, roiW, roiH);
-
-          // Pre-bake smooth Catmull-Rom eyebrow ridge & displacement LUT when extra anchors exist (zero per-pixel cost)
-          const hasExtras = extraLen > 0;
-          let sortedCount = 0;
-          if (hasExtras) {
-            const cDx = bTlX - bInX;
-            const cDy = bTlY - bInY;
-            const cSpan = Math.max(4, Math.hypot(cDx, cDy));
-            const ux = cDx / cSpan;
-            const uy = cDy / cSpan;
-            const pushBrowKnot = (kx: number, ky: number, rawDy: number) => {
-              if (sortedCount >= BROW_SPLINE_MAX_CTRL) return;
-              const proj = (kx - bInX) * ux + (ky - bInY) * uy;
-              let ins = sortedCount;
-              while (ins > 0 && _browSortProj[ins - 1] > proj) {
-                _browSortX[ins] = _browSortX[ins - 1];
-                _browSortY[ins] = _browSortY[ins - 1];
-                _browSortDy[ins] = _browSortDy[ins - 1];
-                _browSortProj[ins] = _browSortProj[ins - 1];
-                ins--;
-              }
-              _browSortX[ins] = kx;
-              _browSortY[ins] = ky;
-              _browSortDy[ins] = clampBrowShiftY(ky, rawDy);
-              _browSortProj[ins] = proj;
-              sortedCount++;
-            };
-            pushBrowKnot(bInX, bInY, dInnerY);
-            pushBrowKnot(bPkX, bPkY, dPeakY);
-            pushBrowKnot(bTlX, bTlY, dTailY);
-            for (let ei = 0; ei < extraLen; ei++) {
-              const exX =
-                spanMidX + ((extraNormPts![ei].x / 1000) * size - spanMidX) * browCfg.lengthScale;
-              const exY = (extraNormPts![ei].y / 1000) * size;
-              const exT = Math.max(0, Math.min(1, ((exX - bInX) * ux + (exY - bInY) * uy) / cSpan));
-              const exRawDy =
-                exT <= 0.5
-                  ? dInnerY + (dPeakY - dInnerY) * (exT * 2)
-                  : dPeakY + (dTailY - dPeakY) * ((exT - 0.5) * 2);
-              pushBrowKnot(exX, exY, exRawDy);
-            }
-            evalCatmullRomChainZeroAlloc(
-              _browSortX,
-              _browSortY,
-              sortedCount,
-              _browSplineDummyX,
-              _browSplineOrigY,
-              BROW_LUT_SEGMENTS + 1
-            );
-            evalCatmullRomChainZeroAlloc(
-              _browSortX,
-              _browSortDy,
-              sortedCount,
-              _browSplineDummyX,
-              _browSplineDispY,
-              BROW_LUT_SEGMENTS + 1
-            );
-          }
-
-          if (needSkinWarp) {
-            let eraseSkinR = 0;
-            let eraseSkinG = 0;
-            let eraseSkinB = 0;
-            const isDrawMode = browCfg.overlayMode === 'draw';
-            if (isDrawMode) {
-              const sYAbove = Math.max(1, Math.min(height - 2, Math.round(browMinY - eyeRadiusPx * 0.42)));
-              const maxBelowProbe = subBrowMuscleDeform
-                ? safeFloorY - 2
-                : Math.min(lidGuardY - 1, browMaxY + tightBrowHalfH * 1.15);
-              const sYBelow = Math.max(1, Math.min(height - 2, Math.round(maxBelowProbe)));
-              const useBelowProbe = sYBelow > browMaxY + 1;
-              let accR = 0;
-              let accG = 0;
-              let accB = 0;
-              let accCnt = 0;
-              for (let k = 0; k < 3; k++) {
-                const sx = Math.max(
-                  1,
-                  Math.min(width - 2, Math.round(browMinX + browSpan * (0.2 + k * 0.3)))
-                );
-                const offA = (sYAbove * width + sx) * 4;
-                const offB = (sYBelow * width + sx) * 4;
-                const aAlphaOk = sourcePixels[offA + 3] >= 140;
-                const bAlphaOk = useBelowProbe && sourcePixels[offB + 3] >= 140;
-                if (aAlphaOk && bAlphaOk) {
-                  accR += sourcePixels[offA] * 0.68 + sourcePixels[offB] * 0.32;
-                  accG += sourcePixels[offA + 1] * 0.68 + sourcePixels[offB + 1] * 0.32;
-                  accB += sourcePixels[offA + 2] * 0.68 + sourcePixels[offB + 2] * 0.32;
-                  accCnt++;
-                } else if (aAlphaOk) {
-                  accR += sourcePixels[offA];
-                  accG += sourcePixels[offA + 1];
-                  accB += sourcePixels[offA + 2];
-                  accCnt++;
-                } else if (bAlphaOk) {
-                  accR += sourcePixels[offB];
-                  accG += sourcePixels[offB + 1];
-                  accB += sourcePixels[offB + 2];
-                  accCnt++;
-                }
-              }
-              if (accCnt > 0) {
-                eraseSkinR = accR / accCnt;
-                eraseSkinG = accG / accCnt;
-                eraseSkinB = accB / accCnt;
-              }
-            }
-
-            const out = browImageData.data;
-            browImageU32.fill(0);
-            const srcMaxX = width - 1.001;
-            const srcMaxY = height - 1.001;
-            const srcStride = width * 4;
-            const eraseHalfBand = subBrowMuscleDeform
-              ? Math.max(4.5, eyeRadiusPx * 0.36)
-              : Math.min(tightBrowHalfH * 0.95, Math.max(3.5, eyeRadiusPx * 0.22));
-            const spanInToTl = Math.abs(bTlX - bInX);
-            const invSpanInToTl = spanInToTl > 2 ? 1 / spanInToTl : 0;
-            const invPadX = 1 / padX;
-            const invUpReach = 1 / upReach;
-            const gLutB = glassesProtectBrow ? glassesProtectBrow.lut : null;
-            const gMinXB = glassesProtectBrow ? glassesProtectBrow.minX : 0;
-            const gMaxXB = glassesProtectBrow ? glassesProtectBrow.maxX : -1;
-            const gMinYB = glassesProtectBrow ? glassesProtectBrow.minY : 0;
-            const gMaxYB = glassesProtectBrow ? glassesProtectBrow.maxY : -1;
-
-            for (let ly = 0; ly < roiH; ly++) {
-              const gy = roiY + ly;
-              const baseRowIdx = ly * roiW;
-              const rowGlassesOff = gLutB !== null && gy >= gMinYB && gy <= gMaxYB ? gy * width : -1;
-              for (let lx = 0; lx < roiW; lx++) {
-                const gx = roiX + lx;
-                if (rowGlassesOff >= 0 && gx >= gMinXB && gx <= gMaxXB && gLutB![rowGlassesOff + gx] !== 0) {
-                  continue;
-                }
-                const rawT = invSpanInToTl > 0 ? Math.abs(gx - bInX) * invSpanInToTl : 0.5;
-                const t01 = rawT < 0 ? 0 : rawT > 1 ? 1 : rawT;
-
-                let ridgeY: number;
-                let dispY: number;
-                if (hasExtras) {
-                  const lf = t01 * BROW_LUT_SEGMENTS;
-                  const li0 = lf >= BROW_LUT_SEGMENTS ? BROW_LUT_SEGMENTS - 1 : Math.floor(lf);
-                  const lfrac = lf - li0;
-                  ridgeY = _browSplineOrigY[li0] + (_browSplineOrigY[li0 + 1] - _browSplineOrigY[li0]) * lfrac;
-                  dispY = _browSplineDispY[li0] + (_browSplineDispY[li0 + 1] - _browSplineDispY[li0]) * lfrac;
-                } else if (t01 <= 0.5) {
-                  const u = t01 * 2;
-                  const s = u * u * (3 - 2 * u);
-                  ridgeY = bInY + (bPkY - bInY) * s;
-                  dispY = effDInnerY + (effDPeakY - effDInnerY) * s;
-                } else {
-                  const u = (t01 - 0.5) * 2;
-                  const s = u * u * (3 - 2 * u);
-                  ridgeY = bPkY + (bTlY - bPkY) * s;
-                  dispY = effDPeakY + (effDTailY - effDPeakY) * s;
-                }
-
-                let wX = 1;
-                if (gx < browMinX) {
-                  wX = sampleBellLut(LUT_COS_BELL, (browMinX - gx) * invPadX);
-                } else if (gx > browMaxX) {
-                  wX = sampleBellLut(LUT_COS_BELL, (gx - browMaxX) * invPadX);
-                }
-                if (wX <= 0.005) continue;
-
-                const colGuardY = Math.max(ridgeY + 2.5, lidGuardY);
-                const targetRidgeY = Math.min(colGuardY - 2.0, ridgeY + dispY);
-                const effDispY = targetRidgeY - ridgeY;
-                const upLiftSpread = effDispY < 0 ? Math.max(tightBrowHalfH * 1.45, Math.min(eyeRadiusPx * 0.32, Math.abs(effDispY) * 1.15)) : tightBrowHalfH;
-                const lowerFloorY = subBrowMuscleDeform
-                  ? Math.max(targetRidgeY + 4, safeFloorY)
-                  : Math.max(
-                      targetRidgeY + 2.5,
-                      Math.min(colGuardY, Math.max(ridgeY, targetRidgeY) + upLiftSpread)
-                    );
-
-                let wY: number;
-                let syRaw: number;
-                let isSupraorbital = 0;
-                if (gy <= targetRidgeY) {
-                  const upDist = targetRidgeY - gy;
-                  wY = sampleBellLut(LUT_COS_BELL, upDist * invUpReach);
-                  syRaw = gy - effDispY * wY;
-                } else {
-                  const downSpan = Math.max(2.5, lowerFloorY - targetRidgeY);
-                  const dNorm = (gy - targetRidgeY) / downSpan;
-                  if (dNorm >= 1) continue;
-                  wY = sampleBellLut(LUT_COS_BELL, dNorm);
-                  const srcDownSpan = Math.max(0.5, lowerFloorY - ridgeY);
-                  if (effDispY < 0 && downSpan >= 1.72 * -effDispY) {
-                    // C1 continuous cosine-bell transition when lifting the brow cleanly
-                    syRaw = gy - effDispY * wY;
-                  } else {
-                    // Monotonic C1 Hermite transition matching upper slope near targetRidgeY to prevent horizontal tear seams
-                    const ratio = srcDownSpan / downSpan;
-                    const m0 = Math.max(0.45, Math.min(1.65, 1.0 / Math.max(0.52, ratio)));
-                    const m1 = Math.max(0.45, Math.min(1.35, 1.0 / Math.max(0.74, ratio)));
-                    const t2 = dNorm * dNorm;
-                    const t3 = t2 * dNorm;
-                    const hNorm = (t3 - 2 * t2 + dNorm) * m0 + (-2 * t3 + 3 * t2) + (t3 - t2) * m1;
-                    syRaw = ridgeY + srcDownSpan * hNorm;
-                  }
-                  isSupraorbital = subBrowMuscleDeform ? 1 - dNorm * 0.35 : 0;
-                }
-                if (wY <= 0.005) continue;
-
-                const w = wX * wY;
-                const innerWeight = (1 - Math.min(1, t01 * 1.4)) * w;
-                const finalDx = inwardSign * pinchPx * innerWeight;
-                const sy = gy + (syRaw - gy) * wX;
-                if (!isDrawMode && Math.abs(sy - gy) < 0.06 && Math.abs(finalDx) < 0.06) continue;
-
-                const sx = gx - finalDx;
-                const cx = sx < 0 ? 0 : sx > srcMaxX ? srcMaxX : sx;
-                const cy = sy < 0 ? 0 : sy > srcMaxY ? srcMaxY : sy;
-                const x0 = cx | 0;
-                const y0 = cy | 0;
-                const fx = cx - x0;
-                const fy = cy - y0;
-                const omx = 1 - fx;
-                const omy = 1 - fy;
-                const w00 = omx * omy;
-                const w10 = fx * omy;
-                const w01 = omx * fy;
-                const w11 = fx * fy;
-                const i00 = y0 * srcStride + x0 * 4;
-                const i10 = i00 + 4;
-                const i01 = i00 + srcStride;
-                const i11 = i01 + 4;
-
-                let shade = 1;
-                if (subBrowMuscleDeform && effFurrowAmt > 0.12 && effDispY > 0.4) {
-                  const hoodShadow =
-                    effFurrowAmt *
-                    (innerWeight * 0.14 + isSupraorbital * w * 0.1);
-                  shade = Math.max(0.8, 1 - hoodShadow);
-                } else if (subBrowMuscleDeform && effDispY < -1.5 && isSupraorbital > 0.1) {
-                  shade = Math.min(1.06, 1 + Math.min(1, -effDispY / maxShiftPx) * isSupraorbital * w * 0.05);
-                }
-
-                const ba00 = sourcePixels[i00 + 3];
-                const ba10 = sourcePixels[i10 + 3];
-                const ba01 = sourcePixels[i01 + 3];
-                const ba11 = sourcePixels[i11 + 3];
-                let rVal = 0;
-                let gVal = 0;
-                let bVal = 0;
-                let srcAlphaNorm = 1;
-                if ((ba00 & ba10 & ba01 & ba11) === 255) {
-                  rVal =
-                    (sourcePixels[i00] * w00 +
-                      sourcePixels[i10] * w10 +
-                      sourcePixels[i01] * w01 +
-                      sourcePixels[i11] * w11) *
-                    shade;
-                  gVal =
-                    (sourcePixels[i00 + 1] * w00 +
-                      sourcePixels[i10 + 1] * w10 +
-                      sourcePixels[i01 + 1] * w01 +
-                      sourcePixels[i11 + 1] * w11) *
-                    shade;
-                  bVal =
-                    (sourcePixels[i00 + 2] * w00 +
-                      sourcePixels[i10 + 2] * w10 +
-                      sourcePixels[i01 + 2] * w01 +
-                      sourcePixels[i11 + 2] * w11) *
-                    shade;
-                } else {
-                  const wba00 = ba00 * w00;
-                  const wba10 = ba10 * w10;
-                  const wba01 = ba01 * w01;
-                  const wba11 = ba11 * w11;
-                  const srcA = wba00 + wba10 + wba01 + wba11;
-                  srcAlphaNorm = srcA / 255;
-                  if (srcA > 0.5) {
-                    const scaleShade = shade / srcA;
-                    rVal =
-                      (sourcePixels[i00] * wba00 +
-                        sourcePixels[i10] * wba10 +
-                        sourcePixels[i01] * wba01 +
-                        sourcePixels[i11] * wba11) *
-                      scaleShade;
-                    gVal =
-                      (sourcePixels[i00 + 1] * wba00 +
-                        sourcePixels[i10 + 1] * wba10 +
-                        sourcePixels[i01 + 1] * wba01 +
-                        sourcePixels[i11 + 1] * wba11) *
-                      scaleShade;
-                    bVal =
-                      (sourcePixels[i00 + 2] * wba00 +
-                        sourcePixels[i10 + 2] * wba10 +
-                        sourcePixels[i01 + 2] * wba01 +
-                        sourcePixels[i11 + 2] * wba11) *
-                      scaleShade;
-                  }
-                }
-
-                if (isDrawMode) {
-                  const ridgeDist = Math.min(Math.abs(sy - ridgeY), Math.abs(gy - ridgeY)) / eraseHalfBand;
-                  if (ridgeDist < 1) {
-                    const eBell = sampleBellLut(LUT_COS_BELL, ridgeDist) * wX * 0.92;
-                    const invBell = 1 - eBell;
-                    rVal = rVal * invBell + eraseSkinR * shade * eBell;
-                    gVal = gVal * invBell + eraseSkinG * shade * eBell;
-                    bVal = bVal * invBell + eraseSkinB * shade * eBell;
-                  }
-                }
-
-                const idx = (baseRowIdx + lx) * 4;
-                out[idx] = rVal > 255 ? 255 : rVal;
-                out[idx + 1] = gVal > 255 ? 255 : gVal;
-                out[idx + 2] = bVal > 255 ? 255 : bVal;
-                const alphaRamp = w >= 0.48 ? 1 : smoothstep(0, 0.48, w);
-                out[idx + 3] = Math.round(255 * srcAlphaNorm * alphaRamp);
-
-                if (lx < pxMin) pxMin = lx;
-                if (lx > pxMax) pxMax = lx;
-                if (ly < pyMin) pyMin = ly;
-                if (ly > pyMax) pyMax = ly;
-              }
-            }
-
-            if (pxMax >= pxMin && pyMax >= pyMin) {
-              const dw = pxMax - pxMin + 1;
-              const dh = pyMax - pyMin + 1;
-              browCtx.putImageData(browImageData, 0, 0, pxMin, pyMin, dw, dh);
-            }
-          }
-
-          if (hasStylizedOverlay) {
-            if (hasExtras && sortedCount >= 3) {
-              const pEnd = _browSortProj[sortedCount - 1] || 1;
-              for (let si = 0; si < sortedCount; si++) {
-                const frac = Math.max(0, Math.min(1, _browSortProj[si] / pEnd));
-                _browTargetX[si] = _browSortX[si] + inwardSign * pinchPx * (1 - frac) - roiX;
-                _browTargetY[si] = _browSortY[si] + _browSortDy[si] - roiY;
-              }
-              evalCatmullRomChainZeroAlloc(
-                _browTargetX,
-                _browTargetY,
-                sortedCount,
-                _browDrawX,
-                _browDrawY,
-                BROW_SEGMENTS + 1
-              );
-            }
-            drawStylizedEyebrow(
-              browCtx,
-              isLeft,
-              bInX + inwardSign * pinchPx - roiX,
-              bInY + effDInnerY - roiY,
-              bPkX + inwardSign * pinchPx * 0.35 - roiX,
-              bPkY + effDPeakY - roiY,
-              bTlX - roiX,
-              bTlY + effDTailY - roiY,
-              eyeRadiusPx,
-              browCfg,
-              effFurrowAmt,
-              hasExtras && sortedCount >= 3
-            );
-            pxMin = 0;
-            pyMin = 0;
-            pxMax = roiW - 1;
-            pyMax = roiH - 1;
-          }
-
-          browCache.valid = true;
-          browCache.sourcePixelsRef = sourcePixels;
-          browCache.roiX = roiX;
-          browCache.roiY = roiY;
-          browCache.roiW = roiW;
-          browCache.roiH = roiH;
-          browCache.qInX = qInX;
-          browCache.qInY = qInY;
-          browCache.qPkX = qPkX;
-          browCache.qPkY = qPkY;
-          browCache.qTlX = qTlX;
-          browCache.qTlY = qTlY;
-          browCache.qExtraHash = qExtraHash;
-          browCache.qDInnerY = qDInnerY;
-          browCache.qDPeakY = qDPeakY;
-          browCache.qDTailY = qDTailY;
-          browCache.qPinchPx = qPinchPx;
-          browCache.qFurrow = qFurrow;
-          browCache.qEyeR = qEyeR;
-          browCache.qEyeTopY = qEyeTopY;
-          browCache.glassesVer = glassesVerBrow;
-          browCache.overlayMode = browCfg.overlayMode;
-          browCache.browStyle = browCfg.style;
-          browCache.browColor = browColKey;
-          browCache.qBrowThick = qBrowThick;
-          browCache.qBrowOpac = qBrowOpac;
-          browCache.subBrowMuscleDeform = subBrowMuscleDeform;
-          browCache.isNativeLid = isNativeLid;
-          browCache.qHidTopY = qHidTopY;
-          if (pxMax >= pxMin && pyMax >= pyMin) {
-            browCache.hasPixels = true;
-            browCache.drawPxMin = pxMin;
-            browCache.drawPyMin = pyMin;
-            browCache.drawW = pxMax - pxMin + 1;
-            browCache.drawH = pyMax - pyMin + 1;
-          } else {
-            browCache.hasPixels = false;
-            browCache.drawW = 0;
-            browCache.drawH = 0;
-          }
-        }
-
-        if (browCache.hasPixels && browCache.drawW > 0 && browCache.drawH > 0) {
-          ctx.drawImage(
-            browCache.canvas,
-            browCache.drawPxMin,
-            browCache.drawPyMin,
-            browCache.drawW,
-            browCache.drawH,
-            roiX + browCache.drawPxMin,
-            roiY + browCache.drawPyMin,
-            browCache.drawW,
-            browCache.drawH
-          );
-        }
-      };
-
-      const flm = cg.fullLm;
-      warpAndDrawOneBrow(
-        leftBrowSpriteCache,
-        true,
-        flm.leftBrowInner,
-        flm.leftBrowPeak,
-        flm.leftBrowTail,
-        leTop,
-        le,
-        getEyeNormalizedRadius(landmarks, 'left'),
-        ocBrow.innerBrowLeft,
-        ocBrow.browPeakLeft,
-        ocBrow.browTailLeft,
-        ocBrow.browFurrow,
-        closureDropL,
-        leftCfgBrow.eyeRenderMode === 'native-lid',
-        flm.leftHiddenLid,
-        flm.leftBrowExtra
-      );
-      warpAndDrawOneBrow(
-        rightBrowSpriteCache,
-        false,
-        flm.rightBrowInner,
-        flm.rightBrowPeak,
-        flm.rightBrowTail,
-        reTop,
-        re,
-        getEyeNormalizedRadius(landmarks, 'right'),
-        ocBrow.innerBrowRight,
-        ocBrow.browPeakRight,
-        ocBrow.browTailRight,
-        ocBrow.browFurrow,
-        closureDropR,
-        rightCfgBrow.eyeRenderMode === 'native-lid',
-        flm.rightHiddenLid,
-        flm.rightBrowExtra
-      );
-    }
-
-    // 2c-bis. Anatomical Glabella & Nasal-Root Skin Tightening (Procerus & Corrugator Supercilii, Cached Zero-Alloc)
+    // 2c-bis. Anatomical Glabella & Nasal-Root Skin Tightening — drawn
+    // BEFORE the brow warps. Both passes warp from the original source
+    // pixels; drawing glabella first means the brow warps (which fade to
+    // zero at the midline split) composite cleanly on top instead of the
+    // glabella pass overwriting already-warped inner-brow skin (tears
+    // when frowning). Cached zero-alloc.
     const glabellaTightness = Math.max(
       0,
       Math.min(2.0, browCfg.glabellaTightness ?? DEFAULT_EYEBROW_CONFIG.glabellaTightness ?? 1.0)
@@ -894,7 +154,17 @@ export function renderBrowStage(frame: BrowStageContext): void {
       const inMidXG = (lInXG + rInXG) * 0.5;
       const inMidYG = (lInYG + rInYG) * 0.5;
       const nasalRootY = (inMidYG + (leInYG + reInYG) * 0.5) * 0.52 + eyeRadAvgG * 0.16;
-      const browBridgeHalfG = Math.max(eyeRadAvgG * 0.34, Math.abs(rInXG - lInXG) * 0.52);
+      // Keep the glabella warp inside the inner-brow gap at brow level. The
+      // old width could exceed the gap and overwrite the inner-brow skin with
+      // a second, incompatible warp (horizontal tearing when frowning).
+      const innerBrowHalfGap = Math.max(4, Math.abs(rInXG - lInXG) * 0.5);
+      const browBridgeHalfG = Math.max(
+        3,
+        Math.min(
+          innerBrowHalfGap * 0.86,
+          Math.max(eyeRadAvgG * 0.30, innerBrowHalfGap * 0.72)
+        )
+      );
       const eyeBridgeHalfG = Math.max(eyeRadAvgG * 0.36, Math.abs(reInXG - leInXG) * 0.44);
       const roiHalfWG = Math.max(
         10,
@@ -1188,13 +458,792 @@ export function renderBrowStage(frame: BrowStageContext): void {
       }
     }
 
+
+    if (maxBrowDrive > 0.004 || hasCustomBrow) {
+      const browCouplingScale = Math.max(
+        0.25,
+        Math.min(2.2, (ocBrow.browLidCoupling ?? browLidCoupling ?? 1.0) * (0.85 + 0.15 * browCfg.deformationSensitivity))
+      );
+      const archBias = browCfg.archHeight - DEFAULT_EYEBROW_CONFIG.archHeight;
+      const warpAndDrawOneBrow = (
+        browCache: BrowSpriteCacheEntry,
+        isLeft: boolean,
+        inNorm: { x: number; y: number },
+        pkNorm: { x: number; y: number },
+        tlNorm: { x: number; y: number },
+        eyeTopPx: { x: number; y: number },
+        eyeCenterPx: { x: number; y: number },
+        eyeRadiusNorm: number,
+        innerDrive: number,
+        peakDrive: number,
+        tailDrive: number,
+        furrowAmt: number,
+        closureDrop: number,
+        isNativeLid: boolean,
+        hiddenLidTopNorm: Point2D,
+        splitX: number,
+        extraNormPts?: Point2D[]
+      ) => {
+        const rawInX = (inNorm.x / 1000) * size;
+        const bInY = (inNorm.y / 1000) * size;
+        const bPkX = (pkNorm.x / 1000) * size;
+        const bPkY = (pkNorm.y / 1000) * size;
+        const rawTlX = (tlNorm.x / 1000) * size;
+        const bTlY = (tlNorm.y / 1000) * size;
+
+        const spanMidX = (rawInX + rawTlX) * 0.5;
+        const bInX = spanMidX + (rawInX - spanMidX) * browCfg.lengthScale;
+        const bTlX = spanMidX + (rawTlX - spanMidX) * browCfg.lengthScale;
+
+        let browMinX = Math.min(bInX, bPkX, bTlX, rawInX, rawTlX);
+        let browMaxX = Math.max(bInX, bPkX, bTlX, rawInX, rawTlX);
+        let browMinY = Math.min(bInY, bPkY, bTlY);
+        let browMaxY = Math.max(bInY, bPkY, bTlY);
+        const extraLen = extraNormPts ? Math.min(6, extraNormPts.length) : 0;
+        let qExtraHash = extraLen;
+        if (extraNormPts && extraLen > 0) {
+          for (let ei = 0; ei < extraLen; ei++) {
+            const exX = spanMidX + ((extraNormPts[ei].x / 1000) * size - spanMidX) * browCfg.lengthScale;
+            const exY = (extraNormPts[ei].y / 1000) * size;
+            if (exX < browMinX) browMinX = exX;
+            if (exX > browMaxX) browMaxX = exX;
+            if (exY < browMinY) browMinY = exY;
+            if (exY > browMaxY) browMaxY = exY;
+            qExtraHash = ((qExtraHash * 131 + Math.round(exX * 8)) ^ Math.round(exY * 8)) | 0;
+          }
+        }
+        const browSpan = Math.max(18, browMaxX - browMinX);
+        const eyeRadiusPx = Math.max(8, eyeRadiusNorm * size);
+
+        const hiddenLidTopY = (hiddenLidTopNorm.y / 1000) * size;
+        const nativeGuardAnchorY = isNativeLid
+          ? Math.min(
+              eyeTopPx.y - Math.max(4.5, eyeRadiusPx * 0.28),
+              hiddenLidTopY - Math.max(3.5, eyeRadiusPx * 0.14)
+            )
+          : eyeTopPx.y - Math.max(6, eyeRadiusPx * 0.52);
+        const browClearance = Math.max(2, nativeGuardAnchorY - browMaxY);
+        const effClosureDrop = isNativeLid
+          ? closureDrop * Math.min(1, Math.max(0.18, browClearance / Math.max(10, eyeRadiusPx * 0.45)))
+          : closureDrop;
+
+        // Combine emotion/manual deformation + user resting shape + eyelid closure follow-down linkage
+        const effInnerDrive =
+          innerDrive +
+          browCfg.verticalOffset -
+          browCfg.innerTilt * 0.65 -
+          archBias * 0.08 -
+          effClosureDrop * 0.85;
+        const effPeakDrive =
+          peakDrive + browCfg.verticalOffset + archBias * 0.72 - effClosureDrop * 1.08;
+        const effTailDrive =
+          tailDrive +
+          browCfg.verticalOffset +
+          browCfg.tailSlope * 0.65 -
+          archBias * 0.1 -
+          effClosureDrop * 0.96;
+        const effFurrowAmt = Math.max(0, Math.min(1.25, furrowAmt + Math.max(0, browCfg.innerTilt) * 0.35));
+
+        const maxShiftPx =
+          Math.max(11, Math.min(46, eyeSpan * 0.27)) *
+          (0.72 + 0.28 * Math.min(1.6, browCouplingScale));
+        const dInnerY = -(effInnerDrive - effFurrowAmt * 0.24) * maxShiftPx;
+        const dPeakY = -effPeakDrive * maxShiftPx;
+        const dTailY = -effTailDrive * maxShiftPx;
+        const inwardSign = isLeft ? 1 : -1;
+        const pinchPx = Math.max(0, effFurrowAmt) * Math.min(9.5, browSpan * 0.13);
+
+        // Optionally extend ROI into the supraorbital hood & glabella so eyebrow muscles pull upper-lid skin seamlessly;
+        // when subBrowMuscleDeform is off (or in native-lid mode), protect the upper eyelid & double-eyelid crease from brow smear.
+        const padX = Math.max(14, browSpan * 0.48);
+        const upReach = Math.max(26, browSpan * 0.95);
+        const baseTightHalfH = Math.max(
+          3.5,
+          Math.min(eyeRadiusPx * 0.28, browCfg.thickness * eyeRadiusPx * 0.20)
+        );
+        const tightBrowHalfH = isNativeLid
+          ? Math.min(baseTightHalfH, Math.max(3, browClearance * 0.65))
+          : baseTightHalfH;
+        const lidGuardY = nativeGuardAnchorY;
+        const rawDownY = Math.max(browMaxY + 14, eyeTopPx.y + eyeRadiusPx * 0.16);
+        const rawSafeFloorY = Math.min(eyeCenterPx.y - eyeRadiusPx * 0.14, rawDownY);
+        // Hard lid-overlay guard for EVERY mode: renderEyeStage draws the
+        // synthetic periocular cover/eye after this stage from its own skin
+        // model, so letting the brow warp reach into the upper-lid zone made
+        // blink + furrow seams. Keep brow-warped skin above the lid overlay;
+        // brow-to-eyelid linkage still moves the eye mask itself in eyeStage.
+        const overlayGuardY = eyeTopPx.y - Math.max(6, eyeRadiusPx * 0.52);
+        const safeFloorY = isNativeLid
+          ? Math.max(browMaxY + 3, Math.min(rawSafeFloorY, eyeTopPx.y - 2.5, hiddenLidTopY - 1.5))
+          : Math.max(browMaxY + 4, Math.min(rawSafeFloorY, overlayGuardY));
+
+        const clampBrowShiftY = (origY: number, rawDy: number): number => {
+          const maxUp = -upReach * 0.52;
+          const colGuard = Math.max(origY + 2.5, lidGuardY);
+          const availDown = subBrowMuscleDeform
+            ? Math.max(isNativeLid ? 1.5 : 4, safeFloorY - origY - 2.5)
+            : Math.max(0, (colGuard - origY) * 0.64);
+          return Math.max(maxUp, Math.min(availDown, rawDy));
+        };
+        const effDInnerY = clampBrowShiftY(bInY, dInnerY);
+        const effDPeakY = clampBrowShiftY(bPkY, dPeakY);
+        const effDTailY = clampBrowShiftY(bTlY, dTailY);
+        let targetMinY = Math.min(bInY + effDInnerY, bPkY + effDPeakY, bTlY + effDTailY);
+        let targetMaxY = Math.max(bInY + effDInnerY, bPkY + effDPeakY, bTlY + effDTailY);
+        if (extraLen > 0) {
+          const maxD = Math.max(effDInnerY, effDPeakY, effDTailY);
+          const minD = Math.min(effDInnerY, effDPeakY, effDTailY);
+          targetMinY = Math.min(targetMinY, browMinY + minD);
+          targetMaxY = Math.max(targetMaxY, browMaxY + maxD);
+        }
+
+        const hasStylizedOverlay =
+          browCfg.overlayMode === 'blend' || browCfg.overlayMode === 'draw';
+        const needSkinWarp =
+          browCfg.overlayMode === 'draw' ||
+          Math.abs(effDInnerY) > 0.08 ||
+          Math.abs(effDPeakY) > 0.08 ||
+          Math.abs(effDTailY) > 0.08 ||
+          pinchPx > 0.08 ||
+          Math.abs(browCfg.lengthScale - 1.0) > 0.01;
+        if (showMeshDeformOverlay) {
+          const mb = isLeft ? _meshBrowLeft : _meshBrowRight;
+          mb.active = true;
+          mb.bInX = bInX;
+          mb.bInY = bInY;
+          mb.bPkX = bPkX;
+          mb.bPkY = bPkY;
+          mb.bTlX = bTlX;
+          mb.bTlY = bTlY;
+          mb.effDInnerY = effDInnerY;
+          mb.effDPeakY = effDPeakY;
+          mb.effDTailY = effDTailY;
+          mb.inwardSign = inwardSign;
+          mb.pinchPx = pinchPx;
+          mb.lidGuardY = lidGuardY;
+          mb.safeFloorY = safeFloorY;
+          mb.eyeRadiusPx = eyeRadiusPx;
+          mb.sortedCount = 0;
+          if (extraNormPts && extraLen > 0) {
+            const cDxM = bTlX - bInX;
+            const cDyM = bTlY - bInY;
+            const cSpanM = Math.max(4, Math.hypot(cDxM, cDyM));
+            const uxM = cDxM / cSpanM;
+            const uyM = cDyM / cSpanM;
+            const pushM = (kx: number, ky: number, rawDy: number) => {
+              if (mb.sortedCount >= 12) return;
+              const proj = (kx - bInX) * uxM + (ky - bInY) * uyM;
+              let ins = mb.sortedCount;
+              while (ins > 0 && mb.sortProj[ins - 1] > proj) {
+                mb.sortX[ins] = mb.sortX[ins - 1];
+                mb.sortY[ins] = mb.sortY[ins - 1];
+                mb.sortDy[ins] = mb.sortDy[ins - 1];
+                mb.sortProj[ins] = mb.sortProj[ins - 1];
+                ins--;
+              }
+              mb.sortX[ins] = kx;
+              mb.sortY[ins] = ky;
+              mb.sortDy[ins] = clampBrowShiftY(ky, rawDy);
+              mb.sortProj[ins] = proj;
+              mb.sortedCount++;
+            };
+            pushM(bInX, bInY, dInnerY);
+            pushM(bPkX, bPkY, dPeakY);
+            pushM(bTlX, bTlY, dTailY);
+            for (let ei = 0; ei < extraLen; ei++) {
+              const exX = spanMidX + ((extraNormPts[ei].x / 1000) * size - spanMidX) * browCfg.lengthScale;
+              const exY = (extraNormPts[ei].y / 1000) * size;
+              const exT = Math.max(0, Math.min(1, ((exX - bInX) * uxM + (exY - bInY) * uyM) / cSpanM));
+              const exRawDy =
+                exT <= 0.5
+                  ? dInnerY + (dPeakY - dInnerY) * (exT * 2)
+                  : dPeakY + (dTailY - dPeakY) * ((exT - 0.5) * 2);
+              pushM(exX, exY, exRawDy);
+            }
+          }
+        }
+        if (!needSkinWarp && !hasStylizedOverlay) return;
+
+        const warpMaxFloorY = subBrowMuscleDeform
+          ? Math.max(browMaxY + (isNativeLid ? 4 : 10), targetMaxY + (isNativeLid ? 3 : 6), safeFloorY)
+          : Math.min(
+              Math.max(browMaxY + 2, lidGuardY),
+              Math.max(browMaxY, targetMaxY) + tightBrowHalfH
+            );
+        const stylizedFloorY = hasStylizedOverlay
+          ? targetMaxY + Math.max(4, eyeRadiusPx * 0.36 * Math.max(0.8, browCfg.thickness))
+          : browMaxY;
+        const roiX = Math.max(0, Math.floor(browMinX - padX));
+        const roiRight = Math.min(width, Math.ceil(browMaxX + padX));
+        const roiY = Math.max(0, Math.floor(Math.min(browMinY, targetMinY) - upReach));
+        const roiBottom = Math.min(
+          height,
+          Math.ceil(Math.max(warpMaxFloorY + 2, stylizedFloorY + 2))
+        );
+        const roiW = roiRight - roiX;
+        const roiH = roiBottom - roiY;
+        if (roiW < 6 || roiH < 6) return;
+
+        const qInX = Math.round(bInX * 8);
+        const qInY = Math.round(bInY * 8);
+        const qPkX = Math.round(bPkX * 8);
+        const qPkY = Math.round(bPkY * 8);
+        const qTlX = Math.round(bTlX * 8);
+        const qTlY = Math.round(bTlY * 8);
+        const qSplitX = Math.round(splitX * 8);
+        const qDInnerY = Math.round(effDInnerY * 12);
+        const qDPeakY = Math.round(effDPeakY * 12);
+        const qDTailY = Math.round(effDTailY * 12);
+        const qPinchPx = Math.round(pinchPx * 12);
+        const qFurrow = Math.round(effFurrowAmt * 40);
+        const qEyeR = Math.round(eyeRadiusPx * 4);
+        const qEyeTopY = Math.round(eyeTopPx.y * 4);
+        const qHidTopY = isNativeLid ? Math.round(hiddenLidTopY * 4) : -1;
+        const qBrowThick = Math.round(browCfg.thickness * 100);
+        const qBrowOpac = hasStylizedOverlay ? Math.round(browCfg.opacity * 100) : 0;
+        const browColKey = hasStylizedOverlay ? browCfg.color : '';
+
+        const browCacheHit =
+          browCache.valid &&
+          browCache.ctx !== null &&
+          browCache.sourcePixelsRef === sourcePixels &&
+          browCache.roiX === roiX &&
+          browCache.roiY === roiY &&
+          browCache.roiW === roiW &&
+          browCache.roiH === roiH &&
+          browCache.qInX === qInX &&
+          browCache.qInY === qInY &&
+          browCache.qPkX === qPkX &&
+          browCache.qPkY === qPkY &&
+          browCache.qTlX === qTlX &&
+          browCache.qTlY === qTlY &&
+          browCache.qSplitX === qSplitX &&
+          browCache.qExtraHash === qExtraHash &&
+          browCache.qDInnerY === qDInnerY &&
+          browCache.qDPeakY === qDPeakY &&
+          browCache.qDTailY === qDTailY &&
+          browCache.qPinchPx === qPinchPx &&
+          browCache.qFurrow === qFurrow &&
+          browCache.qEyeR === qEyeR &&
+          browCache.qEyeTopY === qEyeTopY &&
+          browCache.glassesVer === glassesVerBrow &&
+          browCache.overlayMode === browCfg.overlayMode &&
+          browCache.browStyle === browCfg.style &&
+          browCache.browColor === browColKey &&
+          browCache.qBrowThick === qBrowThick &&
+          browCache.qBrowOpac === qBrowOpac &&
+          browCache.subBrowMuscleDeform === subBrowMuscleDeform &&
+          browCache.isNativeLid === isNativeLid &&
+          browCache.qHidTopY === qHidTopY;
+
+        if (!browCacheHit) {
+          if (!ensureBrowRoiBuffers(browCache, roiW, roiH) || !browCache.ctx || !browCache.imageData || !browCache.u32) {
+            return;
+          }
+          const browCtx = browCache.ctx;
+          const browImageData = browCache.imageData;
+          const browImageU32 = browCache.u32;
+
+          let pxMin = roiW;
+          let pxMax = -1;
+          let pyMin = roiH;
+          let pyMax = -1;
+
+          browCtx.clearRect(0, 0, roiW, roiH);
+
+          // Pre-bake smooth Catmull-Rom eyebrow ridge & displacement LUT when extra anchors exist (zero per-pixel cost)
+          const hasExtras = extraLen > 0;
+          let sortedCount = 0;
+          if (hasExtras) {
+            const cDx = bTlX - bInX;
+            const cDy = bTlY - bInY;
+            const cSpan = Math.max(4, Math.hypot(cDx, cDy));
+            const ux = cDx / cSpan;
+            const uy = cDy / cSpan;
+            const pushBrowKnot = (kx: number, ky: number, rawDy: number) => {
+              if (sortedCount >= BROW_SPLINE_MAX_CTRL) return;
+              const proj = (kx - bInX) * ux + (ky - bInY) * uy;
+              let ins = sortedCount;
+              while (ins > 0 && _browSortProj[ins - 1] > proj) {
+                _browSortX[ins] = _browSortX[ins - 1];
+                _browSortY[ins] = _browSortY[ins - 1];
+                _browSortDy[ins] = _browSortDy[ins - 1];
+                _browSortProj[ins] = _browSortProj[ins - 1];
+                ins--;
+              }
+              _browSortX[ins] = kx;
+              _browSortY[ins] = ky;
+              _browSortDy[ins] = clampBrowShiftY(ky, rawDy);
+              _browSortProj[ins] = proj;
+              sortedCount++;
+            };
+            pushBrowKnot(bInX, bInY, dInnerY);
+            pushBrowKnot(bPkX, bPkY, dPeakY);
+            pushBrowKnot(bTlX, bTlY, dTailY);
+            for (let ei = 0; ei < extraLen; ei++) {
+              const exX =
+                spanMidX + ((extraNormPts![ei].x / 1000) * size - spanMidX) * browCfg.lengthScale;
+              const exY = (extraNormPts![ei].y / 1000) * size;
+              const exT = Math.max(0, Math.min(1, ((exX - bInX) * ux + (exY - bInY) * uy) / cSpan));
+              const exRawDy =
+                exT <= 0.5
+                  ? dInnerY + (dPeakY - dInnerY) * (exT * 2)
+                  : dPeakY + (dTailY - dPeakY) * ((exT - 0.5) * 2);
+              pushBrowKnot(exX, exY, exRawDy);
+            }
+            evalCatmullRomChainZeroAlloc(
+              _browSortX,
+              _browSortY,
+              sortedCount,
+              _browSplineDummyX,
+              _browSplineOrigY,
+              BROW_LUT_SEGMENTS + 1
+            );
+            evalCatmullRomChainZeroAlloc(
+              _browSortX,
+              _browSortDy,
+              sortedCount,
+              _browSplineDummyX,
+              _browSplineDispY,
+              BROW_LUT_SEGMENTS + 1
+            );
+          }
+
+          if (needSkinWarp) {
+            let eraseSkinR = 0;
+            let eraseSkinG = 0;
+            let eraseSkinB = 0;
+            const isDrawMode = browCfg.overlayMode === 'draw';
+            if (isDrawMode) {
+              const sYAbove = Math.max(1, Math.min(height - 2, Math.round(browMinY - eyeRadiusPx * 0.42)));
+              const maxBelowProbe = subBrowMuscleDeform
+                ? safeFloorY - 2
+                : Math.min(lidGuardY - 1, browMaxY + tightBrowHalfH * 1.15);
+              const sYBelow = Math.max(1, Math.min(height - 2, Math.round(maxBelowProbe)));
+              const useBelowProbe = sYBelow > browMaxY + 1;
+              let accR = 0;
+              let accG = 0;
+              let accB = 0;
+              let accCnt = 0;
+              for (let k = 0; k < 3; k++) {
+                const sx = Math.max(
+                  1,
+                  Math.min(width - 2, Math.round(browMinX + browSpan * (0.2 + k * 0.3)))
+                );
+                const offA = (sYAbove * width + sx) * 4;
+                const offB = (sYBelow * width + sx) * 4;
+                const aAlphaOk = sourcePixels[offA + 3] >= 140;
+                const bAlphaOk = useBelowProbe && sourcePixels[offB + 3] >= 140;
+                if (aAlphaOk && bAlphaOk) {
+                  accR += sourcePixels[offA] * 0.68 + sourcePixels[offB] * 0.32;
+                  accG += sourcePixels[offA + 1] * 0.68 + sourcePixels[offB + 1] * 0.32;
+                  accB += sourcePixels[offA + 2] * 0.68 + sourcePixels[offB + 2] * 0.32;
+                  accCnt++;
+                } else if (aAlphaOk) {
+                  accR += sourcePixels[offA];
+                  accG += sourcePixels[offA + 1];
+                  accB += sourcePixels[offA + 2];
+                  accCnt++;
+                } else if (bAlphaOk) {
+                  accR += sourcePixels[offB];
+                  accG += sourcePixels[offB + 1];
+                  accB += sourcePixels[offB + 2];
+                  accCnt++;
+                }
+              }
+              if (accCnt > 0) {
+                eraseSkinR = accR / accCnt;
+                eraseSkinG = accG / accCnt;
+                eraseSkinB = accB / accCnt;
+              }
+            }
+
+            const out = browImageData.data;
+            browImageU32.fill(0);
+            const srcMaxX = width - 1.001;
+            const srcMaxY = height - 1.001;
+            const srcStride = width * 4;
+            const eraseHalfBand = subBrowMuscleDeform
+              ? Math.max(4.5, eyeRadiusPx * 0.36)
+              : Math.min(tightBrowHalfH * 0.95, Math.max(3.5, eyeRadiusPx * 0.22));
+            const spanInToTl = Math.abs(bTlX - bInX);
+            const invSpanInToTl = spanInToTl > 2 ? 1 / spanInToTl : 0;
+            const invPadX = 1 / padX;
+            const invUpReach = 1 / upReach;
+            const gLutB = glassesProtectBrow ? glassesProtectBrow.lut : null;
+            const gMinXB = glassesProtectBrow ? glassesProtectBrow.minX : 0;
+            const gMaxXB = glassesProtectBrow ? glassesProtectBrow.maxX : -1;
+            const gMinYB = glassesProtectBrow ? glassesProtectBrow.minY : 0;
+            const gMaxYB = glassesProtectBrow ? glassesProtectBrow.maxY : -1;
+
+            for (let ly = 0; ly < roiH; ly++) {
+              const gy = roiY + ly;
+              const baseRowIdx = ly * roiW;
+              const rowGlassesOff = gLutB !== null && gy >= gMinYB && gy <= gMaxYB ? gy * width : -1;
+              for (let lx = 0; lx < roiW; lx++) {
+                const gx = roiX + lx;
+                if (rowGlassesOff >= 0 && gx >= gMinXB && gx <= gMaxXB && gLutB![rowGlassesOff + gx] !== 0) {
+                  continue;
+                }
+                const rawT = invSpanInToTl > 0 ? Math.abs(gx - bInX) * invSpanInToTl : 0.5;
+                const t01 = rawT < 0 ? 0 : rawT > 1 ? 1 : rawT;
+
+                let ridgeY: number;
+                let dispY: number;
+                if (hasExtras) {
+                  const lf = t01 * BROW_LUT_SEGMENTS;
+                  const li0 = lf >= BROW_LUT_SEGMENTS ? BROW_LUT_SEGMENTS - 1 : Math.floor(lf);
+                  const lfrac = lf - li0;
+                  ridgeY = _browSplineOrigY[li0] + (_browSplineOrigY[li0 + 1] - _browSplineOrigY[li0]) * lfrac;
+                  dispY = _browSplineDispY[li0] + (_browSplineDispY[li0 + 1] - _browSplineDispY[li0]) * lfrac;
+                } else if (t01 <= 0.5) {
+                  const u = t01 * 2;
+                  const s = u * u * (3 - 2 * u);
+                  ridgeY = bInY + (bPkY - bInY) * s;
+                  dispY = effDInnerY + (effDPeakY - effDInnerY) * s;
+                } else {
+                  const u = (t01 - 0.5) * 2;
+                  const s = u * u * (3 - 2 * u);
+                  ridgeY = bPkY + (bTlY - bPkY) * s;
+                  dispY = effDPeakY + (effDTailY - effDPeakY) * s;
+                }
+
+                let wX = 1;
+                if (gx < browMinX) {
+                  wX = sampleBellLut(LUT_COS_BELL, (browMinX - gx) * invPadX);
+                } else if (gx > browMaxX) {
+                  wX = sampleBellLut(LUT_COS_BELL, (gx - browMaxX) * invPadX);
+                }
+                // Partition the two brow passes at the midline between the
+                // inner brow anchors. Each fades to zero there, so left/right
+                // warps never overwrite each other (or the glabella pass) in
+                // the centre — the old overlapping pads produced ghosted /
+                // torn inner-brow skin when frowning.
+                if (isLeft) {
+                  if (splitX > browMaxX) {
+                    if (gx >= splitX) continue;
+                    wX *= 1 - smoothstep(browMaxX, splitX, gx);
+                  }
+                } else if (splitX < browMinX) {
+                  if (gx <= splitX) continue;
+                  wX *= smoothstep(splitX, browMinX, gx);
+                }
+                if (wX <= 0.005) continue;
+
+                const colGuardY = Math.max(ridgeY + 2.5, lidGuardY);
+                const targetRidgeY = Math.min(colGuardY - 2.0, ridgeY + dispY);
+                const effDispY = targetRidgeY - ridgeY;
+                const upLiftSpread = effDispY < 0 ? Math.max(tightBrowHalfH * 1.45, Math.min(eyeRadiusPx * 0.32, Math.abs(effDispY) * 1.15)) : tightBrowHalfH;
+                const lowerFloorY = subBrowMuscleDeform
+                  ? Math.max(targetRidgeY + 4, safeFloorY)
+                  : Math.max(
+                      targetRidgeY + 2.5,
+                      Math.min(colGuardY, Math.max(ridgeY, targetRidgeY) + upLiftSpread)
+                    );
+
+                let wY: number;
+                let syRaw: number;
+                let isSupraorbital = 0;
+                if (gy <= targetRidgeY) {
+                  const upDist = targetRidgeY - gy;
+                  wY = sampleBellLut(LUT_COS_BELL, upDist * invUpReach);
+                  syRaw = gy - effDispY * wY;
+                } else {
+                  const downSpan = Math.max(2.5, lowerFloorY - targetRidgeY);
+                  const dNorm = (gy - targetRidgeY) / downSpan;
+                  if (dNorm >= 1) continue;
+                  wY = sampleBellLut(LUT_COS_BELL, dNorm);
+                  const srcDownSpan = Math.max(0.5, lowerFloorY - ridgeY);
+                  if (effDispY < 0 && downSpan >= 1.72 * -effDispY) {
+                    // C1 continuous cosine-bell transition when lifting the brow cleanly
+                    syRaw = gy - effDispY * wY;
+                  } else {
+                    // Monotonic C1 Hermite transition matching upper slope near targetRidgeY to prevent horizontal tear seams
+                    const ratio = srcDownSpan / downSpan;
+                    const m0 = Math.max(0.45, Math.min(1.65, 1.0 / Math.max(0.52, ratio)));
+                    const m1 = Math.max(0.45, Math.min(1.35, 1.0 / Math.max(0.74, ratio)));
+                    const t2 = dNorm * dNorm;
+                    const t3 = t2 * dNorm;
+                    const hNorm = (t3 - 2 * t2 + dNorm) * m0 + (-2 * t3 + 3 * t2) + (t3 - t2) * m1;
+                    syRaw = ridgeY + srcDownSpan * hNorm;
+                  }
+                  isSupraorbital = subBrowMuscleDeform ? 1 - dNorm * 0.35 : 0;
+                }
+                if (wY <= 0.005) continue;
+
+                const w = wX * wY;
+                const innerWeight = (1 - Math.min(1, t01 * 1.4)) * w;
+                const finalDx = inwardSign * pinchPx * innerWeight;
+                const sy = gy + (syRaw - gy) * wX;
+                if (!isDrawMode && Math.abs(sy - gy) < 0.06 && Math.abs(finalDx) < 0.06) continue;
+
+                const sx = gx - finalDx;
+                const cx = sx < 0 ? 0 : sx > srcMaxX ? srcMaxX : sx;
+                const cy = sy < 0 ? 0 : sy > srcMaxY ? srcMaxY : sy;
+                const x0 = cx | 0;
+                const y0 = cy | 0;
+                const fx = cx - x0;
+                const fy = cy - y0;
+                const omx = 1 - fx;
+                const omy = 1 - fy;
+                const w00 = omx * omy;
+                const w10 = fx * omy;
+                const w01 = omx * fy;
+                const w11 = fx * fy;
+                const i00 = y0 * srcStride + x0 * 4;
+                const i10 = i00 + 4;
+                const i01 = i00 + srcStride;
+                const i11 = i01 + 4;
+
+                let shade = 1;
+                if (subBrowMuscleDeform && effFurrowAmt > 0.12 && effDispY > 0.4) {
+                  const hoodShadow =
+                    effFurrowAmt *
+                    (innerWeight * 0.14 + isSupraorbital * w * 0.1);
+                  shade = Math.max(0.8, 1 - hoodShadow);
+                } else if (subBrowMuscleDeform && effDispY < -1.5 && isSupraorbital > 0.1) {
+                  shade = Math.min(1.06, 1 + Math.min(1, -effDispY / maxShiftPx) * isSupraorbital * w * 0.05);
+                }
+
+                const ba00 = sourcePixels[i00 + 3];
+                const ba10 = sourcePixels[i10 + 3];
+                const ba01 = sourcePixels[i01 + 3];
+                const ba11 = sourcePixels[i11 + 3];
+                let rVal = 0;
+                let gVal = 0;
+                let bVal = 0;
+                let srcAlphaNorm = 1;
+                if ((ba00 & ba10 & ba01 & ba11) === 255) {
+                  rVal =
+                    (sourcePixels[i00] * w00 +
+                      sourcePixels[i10] * w10 +
+                      sourcePixels[i01] * w01 +
+                      sourcePixels[i11] * w11) *
+                    shade;
+                  gVal =
+                    (sourcePixels[i00 + 1] * w00 +
+                      sourcePixels[i10 + 1] * w10 +
+                      sourcePixels[i01 + 1] * w01 +
+                      sourcePixels[i11 + 1] * w11) *
+                    shade;
+                  bVal =
+                    (sourcePixels[i00 + 2] * w00 +
+                      sourcePixels[i10 + 2] * w10 +
+                      sourcePixels[i01 + 2] * w01 +
+                      sourcePixels[i11 + 2] * w11) *
+                    shade;
+                } else {
+                  const wba00 = ba00 * w00;
+                  const wba10 = ba10 * w10;
+                  const wba01 = ba01 * w01;
+                  const wba11 = ba11 * w11;
+                  const srcA = wba00 + wba10 + wba01 + wba11;
+                  srcAlphaNorm = srcA / 255;
+                  if (srcA > 0.5) {
+                    const scaleShade = shade / srcA;
+                    rVal =
+                      (sourcePixels[i00] * wba00 +
+                        sourcePixels[i10] * wba10 +
+                        sourcePixels[i01] * wba01 +
+                        sourcePixels[i11] * wba11) *
+                      scaleShade;
+                    gVal =
+                      (sourcePixels[i00 + 1] * wba00 +
+                        sourcePixels[i10 + 1] * wba10 +
+                        sourcePixels[i01 + 1] * wba01 +
+                        sourcePixels[i11 + 1] * wba11) *
+                      scaleShade;
+                    bVal =
+                      (sourcePixels[i00 + 2] * wba00 +
+                        sourcePixels[i10 + 2] * wba10 +
+                        sourcePixels[i01 + 2] * wba01 +
+                        sourcePixels[i11 + 2] * wba11) *
+                      scaleShade;
+                  }
+                }
+
+                if (isDrawMode) {
+                  const ridgeDist = Math.min(Math.abs(sy - ridgeY), Math.abs(gy - ridgeY)) / eraseHalfBand;
+                  if (ridgeDist < 1) {
+                    const eBell = sampleBellLut(LUT_COS_BELL, ridgeDist) * wX * 0.92;
+                    const invBell = 1 - eBell;
+                    rVal = rVal * invBell + eraseSkinR * shade * eBell;
+                    gVal = gVal * invBell + eraseSkinG * shade * eBell;
+                    bVal = bVal * invBell + eraseSkinB * shade * eBell;
+                  }
+                }
+
+                const idx = (baseRowIdx + lx) * 4;
+                out[idx] = rVal > 255 ? 255 : rVal;
+                out[idx + 1] = gVal > 255 ? 255 : gVal;
+                out[idx + 2] = bVal > 255 ? 255 : bVal;
+                const alphaRamp = w >= 0.48 ? 1 : smoothstep(0, 0.48, w);
+                out[idx + 3] = Math.round(255 * srcAlphaNorm * alphaRamp);
+
+                if (lx < pxMin) pxMin = lx;
+                if (lx > pxMax) pxMax = lx;
+                if (ly < pyMin) pyMin = ly;
+                if (ly > pyMax) pyMax = ly;
+              }
+            }
+
+            if (pxMax >= pxMin && pyMax >= pyMin) {
+              const dw = pxMax - pxMin + 1;
+              const dh = pyMax - pyMin + 1;
+              browCtx.putImageData(browImageData, 0, 0, pxMin, pyMin, dw, dh);
+            }
+          }
+
+          if (hasStylizedOverlay) {
+            if (hasExtras && sortedCount >= 3) {
+              const pEnd = _browSortProj[sortedCount - 1] || 1;
+              for (let si = 0; si < sortedCount; si++) {
+                const frac = Math.max(0, Math.min(1, _browSortProj[si] / pEnd));
+                _browTargetX[si] = _browSortX[si] + inwardSign * pinchPx * (1 - frac) - roiX;
+                _browTargetY[si] = _browSortY[si] + _browSortDy[si] - roiY;
+              }
+              evalCatmullRomChainZeroAlloc(
+                _browTargetX,
+                _browTargetY,
+                sortedCount,
+                _browDrawX,
+                _browDrawY,
+                BROW_SEGMENTS + 1
+              );
+            }
+            drawStylizedEyebrow(
+              browCtx,
+              isLeft,
+              bInX + inwardSign * pinchPx - roiX,
+              bInY + effDInnerY - roiY,
+              bPkX + inwardSign * pinchPx * 0.35 - roiX,
+              bPkY + effDPeakY - roiY,
+              bTlX - roiX,
+              bTlY + effDTailY - roiY,
+              eyeRadiusPx,
+              browCfg,
+              effFurrowAmt,
+              hasExtras && sortedCount >= 3
+            );
+            pxMin = 0;
+            pyMin = 0;
+            pxMax = roiW - 1;
+            pyMax = roiH - 1;
+          }
+
+          browCache.valid = true;
+          browCache.sourcePixelsRef = sourcePixels;
+          browCache.roiX = roiX;
+          browCache.roiY = roiY;
+          browCache.roiW = roiW;
+          browCache.roiH = roiH;
+          browCache.qInX = qInX;
+          browCache.qInY = qInY;
+          browCache.qPkX = qPkX;
+          browCache.qPkY = qPkY;
+          browCache.qTlX = qTlX;
+          browCache.qTlY = qTlY;
+          browCache.qSplitX = qSplitX;
+          browCache.qExtraHash = qExtraHash;
+          browCache.qDInnerY = qDInnerY;
+          browCache.qDPeakY = qDPeakY;
+          browCache.qDTailY = qDTailY;
+          browCache.qPinchPx = qPinchPx;
+          browCache.qFurrow = qFurrow;
+          browCache.qEyeR = qEyeR;
+          browCache.qEyeTopY = qEyeTopY;
+          browCache.glassesVer = glassesVerBrow;
+          browCache.overlayMode = browCfg.overlayMode;
+          browCache.browStyle = browCfg.style;
+          browCache.browColor = browColKey;
+          browCache.qBrowThick = qBrowThick;
+          browCache.qBrowOpac = qBrowOpac;
+          browCache.subBrowMuscleDeform = subBrowMuscleDeform;
+          browCache.isNativeLid = isNativeLid;
+          browCache.qHidTopY = qHidTopY;
+          if (pxMax >= pxMin && pyMax >= pyMin) {
+            browCache.hasPixels = true;
+            browCache.drawPxMin = pxMin;
+            browCache.drawPyMin = pyMin;
+            browCache.drawW = pxMax - pxMin + 1;
+            browCache.drawH = pyMax - pyMin + 1;
+          } else {
+            browCache.hasPixels = false;
+            browCache.drawW = 0;
+            browCache.drawH = 0;
+          }
+        }
+
+        if (browCache.hasPixels && browCache.drawW > 0 && browCache.drawH > 0) {
+          ctx.drawImage(
+            browCache.canvas,
+            browCache.drawPxMin,
+            browCache.drawPyMin,
+            browCache.drawW,
+            browCache.drawH,
+            roiX + browCache.drawPxMin,
+            roiY + browCache.drawPyMin,
+            browCache.drawW,
+            browCache.drawH
+          );
+        }
+      };
+
+      const flm = cg.fullLm;
+      const browSplitX =
+        ((flm.leftBrowInner.x + flm.rightBrowInner.x) * 0.5 * size) / 1000;
+      warpAndDrawOneBrow(
+        leftBrowSpriteCache,
+        true,
+        flm.leftBrowInner,
+        flm.leftBrowPeak,
+        flm.leftBrowTail,
+        leTop,
+        le,
+        getEyeNormalizedRadius(landmarks, 'left'),
+        ocBrow.innerBrowLeft,
+        ocBrow.browPeakLeft,
+        ocBrow.browTailLeft,
+        ocBrow.browFurrow,
+        closureDropL,
+        leftCfgBrow.eyeRenderMode === 'native-lid',
+        flm.leftHiddenLid,
+        browSplitX,
+        flm.leftBrowExtra
+      );
+      warpAndDrawOneBrow(
+        rightBrowSpriteCache,
+        false,
+        flm.rightBrowInner,
+        flm.rightBrowPeak,
+        flm.rightBrowTail,
+        reTop,
+        re,
+        getEyeNormalizedRadius(landmarks, 'right'),
+        ocBrow.innerBrowRight,
+        ocBrow.browPeakRight,
+        ocBrow.browTailRight,
+        ocBrow.browFurrow,
+        closureDropR,
+        rightCfgBrow.eyeRenderMode === 'native-lid',
+        flm.rightHiddenLid,
+        browSplitX,
+        flm.rightBrowExtra
+      );
+    }
+
     // 2d. Optional Emotion-Driven Forehead & Glabella Wrinkles / Creases (Cached Sprite, Alpha & Glasses Protected)
     if (foreheadWrinklesEnabled) {
       const wrinkleStrength = Math.max(0.2, Math.min(2.0, browCfg.foreheadWrinkleIntensity ?? 1.0));
       const rawForehead = Math.max(0, ocBrow.foreheadCrease ?? 0) * wrinkleStrength;
       const rawGlabella = Math.max(0, ocBrow.glabellaCrease ?? 0) * wrinkleStrength;
+      // When the anatomical glabella warp is active it already shades the
+      // corrugator "11" troughs / procerus fold on the WARPed skin. Drawing the
+      // old fixed-coordinate glabella overlay on top of that warped skin makes
+      // the creases sit off the compressed surface (reads as torn/re-doubled
+      // lines), so only the forehead transverse folds remain as an overlay.
       const hideLowerGlabella = glabellaActive ? 1 : 0;
-      if (rawForehead >= 0.08 || rawGlabella >= 0.10) {
+      if (rawForehead >= 0.08 || (rawGlabella >= 0.10 && !hideLowerGlabella)) {
         const flmW = cg.fullLm;
         const lInX = (flmW.leftBrowInner.x / 1000) * size;
         const lInY = (flmW.leftBrowInner.y / 1000) * size;
@@ -1393,7 +1442,7 @@ export function renderBrowStage(frame: BrowStageContext): void {
               }
 
               // 2) Glabella Corrugator "11" Lines & Nasal Root Furrow (眉间川字纹) on angry/suspicious/sad/anxious
-              if (rawGlabella >= 0.10) {
+              if (rawGlabella >= 0.10 && !hideLowerGlabella) {
                 const gAmt = Math.min(1.3, rawGlabella) * (hideLowerGlabella ? 0.55 : 1.0);
                 const glYTop = inMidY - eyeRadAvg * 0.78 - roiY;
                 const glYBot = inMidY + eyeRadAvg * (hideLowerGlabella ? -0.02 : 0.24) - roiY;
