@@ -1,6 +1,6 @@
 // Split from phonemeVisemes.ts (behaviour-preserving modularization): english responsibility.
 import { PhonemeViseme } from './types';
-import { CJK_PINYIN_CACHE, FALLBACK_CJK_FINALS, FALLBACK_CJK_ONSETS, NEUTRAL_SCHWA_CHARS, ensureCjkPinyinCache, isCjkChar } from './mandarin';
+import { CJK_PINYIN_CACHE, NEUTRAL_SCHWA_CHARS, ensureCjkPinyinCache, isCjkChar } from './mandarin';
 import { consolidateKeyVisemes } from './timeline';
 
 export const DIGRAPH_RULES: Array<[string, PhonemeViseme]> = [
@@ -102,9 +102,21 @@ export function wordToVisemes(rawWord: string): PhonemeViseme[] {
           }
         }
       } else {
-        const code = ch.charCodeAt(0);
-        seq.push({ ...FALLBACK_CJK_ONSETS[code % FALLBACK_CJK_ONSETS.length] });
-        seq.push({ ...FALLBACK_CJK_FINALS[(code >> 3) % FALLBACK_CJK_FINALS.length] });
+        // Unknown character: use a relaxed central schwa instead of a
+        // hash-selected random consonant/vowel, which produced visibly wrong
+        // mouth shapes for rare names and newly coined words.
+        seq.push({
+          openness: 0.34,
+          spread: 0.12,
+          roundness: 0.0,
+          tongueLift: 0.06,
+          tongueCurl: 0,
+          tongueBlade: 0.18,
+          tongueProtrusion: 0,
+          lipPress: 0,
+          labiodental: 0,
+          weight: 0.62,
+        });
       }
     }
     return seq;

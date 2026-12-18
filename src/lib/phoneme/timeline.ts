@@ -1,6 +1,6 @@
 // Split from phonemeVisemes.ts (behaviour-preserving modularization): timeline responsibility.
 import { PhonemeViseme, SpeechPlaybackTracker, SpeechVisemeSchedule, WordVisemeEntry } from './types';
-import { ALVEOLAR_TAIL_N, MANDARIN_INITIAL_RULES, MEDIAL_I, MEDIAL_U, MEDIAL_V, NEUTRAL_CJK_PARTICLES, VELAR_TAIL_NG, isCjkChar } from './mandarin';
+import { ALVEOLAR_TAIL_N, MANDARIN_INITIAL_RULES, MEDIAL_I, MEDIAL_U, MEDIAL_V, NEUTRAL_CJK_PARTICLES, VELAR_TAIL_NG, buildCjkPinyinOverrides, isCjkChar } from './mandarin';
 import { wordToVisemes } from './english';
 import { _emptyPhVis, _visScratch, _visScratchA, _visScratchB, _visScratchCorner, _visScratchJaw, _visScratchLip, computePhonemeSoundSensitivity, computeWordSoundGain, interpArticulationInto, quintic01 } from './core';
 import { PrecomputedAudioTimeline, VISUAL_AUDIO_LEAD_SEC, VisemeState, applyDynamicSensitivityCurve, createEmptyVisemeState } from '../audioFeatures';
@@ -275,6 +275,9 @@ export function consolidateKeyVisemes(seq: PhonemeViseme[]): PhonemeViseme[] {
  */
 export function buildSpeechVisemeSchedule(text: string): SpeechVisemeSchedule {
   const words: WordVisemeEntry[] = [];
+  // Phrase-level pinyin overrides fix polyphonic characters (银行 vs 行业, ...)
+  // before the one-character-per-word tokenizer discards the surrounding context.
+  const cjkOverrides = buildCjkPinyinOverrides(text);
   // Match CJK single characters OR Latin alphanumeric word tokens + trailing punctuation (including ellipses, dashes, pauses)
   const tokenRegex = /([\u4e00-\u9fff\u3400-\u4dbf]|[A-Za-z0-9'’-]+)([,.;!?，。！？、:：…—–-]*)/g;
   let match: RegExpExecArray | null;
@@ -285,7 +288,8 @@ export function buildSpeechVisemeSchedule(text: string): SpeechVisemeSchedule {
     const punct = match[2] || '';
     const charStart = match.index;
     const charEnd = match.index + wordText.length;
-    const visemes = wordToVisemes(wordText);
+    const override = cjkOverrides.get(charStart);
+    const visemes = override ? override.map((v) => ({ ...v })) : wordToVisemes(wordText);
     const wordGain = computeWordSoundGain(wordText, visemes);
 
     const totalWeight = visemes.reduce((acc, v) => acc + v.weight, 0);
@@ -601,7 +605,10 @@ export function sampleSpeechScheduleInto(
   const labioVal = (_visScratchLip.labiodental ?? 0) * shapeScale;
   const bilabialGate = lipPressVal > 0.55 ? Math.max(0, 1 - lipPressVal * 1.18) : 1;
   const rawOpen = _visScratchJaw.openness * bilabialGate;
-  const scaledOpen = applyDynamicSensitivityCurve(rawOpen, safeSens, 1.0);
+  const phonemeSensitivity = Number.isFinite(_visScratchJaw.soundSensitivity)
+    ? _visScratchJaw.soundSensitivity!
+    : 1.0;
+  const scaledOpen = applyDynamicSensitivityCurve(rawOpen, safeSens, phonemeSensitivity);
 
   // Align corners quickly during M/B/P bilabial press so corners don't hang out while lips seal
   const cornerSpread = lipPressVal > 0.60 ? _visScratchLip.spread : _visScratchCorner.spread;
@@ -621,7 +628,7 @@ export function sampleSpeechScheduleInto(
   out.labiodental = labioVal;
   out.speechRate = speed;
   out.stress = Math.max(0, Math.min(1, rawOpen)) * shapeScale;
-  out.soundSensitivity = 1.0;
+  out.soundSensitivity = phonemeSensitivity;
   out.volumeDb = out.openness > 0.04 ? Math.round(-26 + out.openness * 22) : -54;
   out.peakHz =
     out.openness > 0.04
@@ -808,8 +815,11 @@ export function applyPhonemesToAudioTimeline(
     const o = frames[i].openness;
     const prevO = i >= 2 ? frames[i - 2].openness : 0;
     const onsetFlux = o > prevO ? Math.min(0.45, (o - prevO) * 1.4) : 0;
+    // Acoustic energy (RMS-derived dB) participates in syllable timing so a
+    // loud, held vowel cannot silently swallow the following quiet syllable.
+    const energy = Math.max(0, Math.min(1, (frames[i].volumeDb + 52) / 30));
     if (o >= 0.035) {
-      running += 0.56 + Math.pow(o, 0.35) * 0.24 + onsetFlux * 0.32;
+      running += 0.48 + Math.pow(o, 0.35) * 0.22 + energy * 0.12 + onsetFlux * 0.32;
     }
     cumTempo[i] = running;
   }
@@ -837,6 +847,84 @@ export function applyPhonemesToAudioTimeline(
     for (let i = 0; i < alignedBursts[0].start; i++) {
       frameClauseIndex[i] = 0;
       frameClauseProgress[i] = 0;
+    }
+
+    // Nucleus-aware within-clause remapping: snap acoustic vowel peaks onto
+    // the weight centres of vowel visemes. This replaces pure weight-proportional
+    // drift inside a clause, where a held vowel could push the next consonant
+    // early and make the mouth "speech-sync by average" rather than by syllable.
+    const minNucleusSpacing = Math.max(4, Math.round(timeline.fps * 0.085));
+    for (let g = 0; g < alignedBursts.length; g++) {
+      const seg = alignedBursts[g];
+      const visemes = clauseGroups[g].visemes;
+      if (visemes.length < 2) continue;
+
+      let totalW = 0;
+      for (const v of visemes) totalW += v.weight;
+      if (totalW <= 0) continue;
+      const vowelCentres: number[] = [];
+      let accW = 0;
+      for (const v of visemes) {
+        const isVowelNucleus =
+          v.openness >= 0.42 && v.lipPress < 0.4 && (v.labiodental ?? 0) < 0.3;
+        if (isVowelNucleus) vowelCentres.push((accW + v.weight * 0.5) / totalW);
+        accW += v.weight;
+      }
+      if (vowelCentres.length < 2) continue;
+
+      const nuclei: number[] = [];
+      let lastNucleus = seg.start - minNucleusSpacing;
+      for (let i = seg.start + 1; i < seg.end; i++) {
+        const o = frames[i].openness;
+        const nextO = frames[i + 1]?.openness ?? 0;
+        const prevO = frames[i - 1].openness;
+        const energy = Math.max(0, Math.min(1, (frames[i].volumeDb + 52) / 30));
+        if (
+          o >= 0.17 &&
+          o >= prevO &&
+          o > nextO &&
+          o + energy * 0.18 >= 0.24 &&
+          i - lastNucleus >= minNucleusSpacing
+        ) {
+          nuclei.push(i);
+          lastNucleus = i;
+        }
+      }
+
+      const tolerance = Math.max(1, Math.round(vowelCentres.length * 0.4));
+      if (nuclei.length < 2 || Math.abs(nuclei.length - vowelCentres.length) > tolerance) {
+        continue;
+      }
+
+      const clauseEnd =
+        g + 1 < alignedBursts.length ? alignedBursts[g + 1].start : frameCount;
+      const lastNucleusIdx = nuclei.length - 1;
+      for (let i = seg.start; i < clauseEnd; i++) {
+        let p: number;
+        if (i <= nuclei[0]) {
+          const span = Math.max(1, nuclei[0] - seg.start);
+          p = vowelCentres[0] * Math.max(0, (i - seg.start) / span);
+        } else if (i >= nuclei[lastNucleusIdx]) {
+          const span = Math.max(1, clauseEnd - nuclei[lastNucleusIdx]);
+          const u = quintic01(Math.min(1, (i - nuclei[lastNucleusIdx]) / span));
+          const lastCentre = vowelCentres[Math.min(lastNucleusIdx, vowelCentres.length - 1)];
+          p = lastCentre + (1 - lastCentre) * u;
+        } else {
+          let k = 0;
+          while (k < lastNucleusIdx && i > nuclei[k + 1]) k++;
+          const span = Math.max(1, nuclei[k + 1] - nuclei[k]);
+          const u = quintic01(Math.max(0, Math.min(1, (i - nuclei[k]) / span)));
+          const from = vowelCentres[Math.min(k, vowelCentres.length - 1)];
+          const to = vowelCentres[Math.min(k + 1, vowelCentres.length - 1)];
+          p = from + (to - from) * u;
+        }
+        // Keep a little of the original tempo signal so fast speech and
+        // stressed vowels still shape the transitions between nuclei.
+        frameClauseProgress[i] = Math.max(
+          0,
+          Math.min(0.9999, p * 0.78 + frameClauseProgress[i] * 0.22)
+        );
+      }
     }
   }
 

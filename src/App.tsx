@@ -96,7 +96,7 @@ import {
   type FaceRigDeformState,
   type FaceRigMesh,
 } from './lib/faceRigMesh';
-import { computeHeartbeatState } from './lib/physiologyMotion';
+import { computeHeartbeatState, type BreathPhaseState } from './lib/physiologyMotion';
 import {
   buildBodySegRigCache,
   buildCharacterDefaultAnimations,
@@ -1434,6 +1434,7 @@ export default function App() {
   const micOpenEnvRef = useRef(0);
   const micRateRef = useRef(1.0);
   const lastVocalActivityMsRef = useRef(0);
+  const breathStateRef = useRef<BreathPhaseState>({ phase: 0, lastTimeSec: 0 });
   const lastAcousticExprChangeMsRef = useRef(0);
   const cachedCanvasCtxRef = useRef<{
     canvas: HTMLCanvasElement;
@@ -2552,6 +2553,7 @@ export default function App() {
           let targetSpeechRate = 1.0;
           let volumeDb = -60;
           let peakHz = 0;
+          let f0Hz = 0;
           let micRawRms = -1;
           let isPrecomputedSource = false;
 
@@ -2605,6 +2607,7 @@ export default function App() {
               targetSpeechRate = viseme.speechRate;
               volumeDb = viseme.volumeDb;
               peakHz = viseme.peakHz;
+              f0Hz = viseme.f0Hz ?? 0;
             }
           } else if (isLiveRef.current && liveCallChunksRef.current.length > 0 && audioCtx) {
             isPrecomputedSource = true;
@@ -2644,6 +2647,7 @@ export default function App() {
               targetSpeechRate = viseme.speechRate;
               volumeDb = viseme.volumeDb;
               peakHz = viseme.peakHz;
+              f0Hz = viseme.f0Hz ?? 0;
             }
           } else if (isLiveRef.current && speechSynthRef.current.active) {
             isPrecomputedSource = true;
@@ -2669,6 +2673,7 @@ export default function App() {
             targetSpeechRate = vis.speechRate;
             volumeDb = vis.volumeDb;
             peakHz = vis.peakHz;
+            f0Hz = vis.f0Hz ?? 0;
           } else if (
             isLiveRef.current &&
             audioModeRef.current === 'microphone' &&
@@ -3331,9 +3336,16 @@ export default function App() {
           const timeSec = nowMs / 1000;
 
           // Physiological heartbeat simulation (S1 lub + S2 dub + speech arousal)
+          const liveBreathPauseMs = Math.max(0, nowMs - lastVocalActivityMsRef.current);
           const heartbeat =
             isLiveRef.current && heartbeatEnabledRef.current
-              ? computeHeartbeatState(timeSec, heartbeatBpmRef.current, openness)
+              ? computeHeartbeatState(
+                  timeSec,
+                  heartbeatBpmRef.current,
+                  openness,
+                  liveBreathPauseMs,
+                  breathStateRef.current
+                )
               : null;
 
           if (openness >= 0.06 || volumeDb >= -44) {
@@ -3762,6 +3774,7 @@ export default function App() {
                 roundness,
                 volumeDb,
                 peakHz,
+                f0Hz,
                 speechRate: targetSpeechRate,
                 spokenText: frameSubtitleText,
                 pauseMs: livePauseMs,
@@ -7488,6 +7501,7 @@ export default function App() {
                 roundness: v.roundness,
                 volumeDb: v.volumeDb,
                 peakHz: v.peakHz,
+                f0Hz: v.f0Hz ?? 0,
                 speechRate: v.speechRate,
                 spokenText: subLine,
                 pauseMs: exportPauseMs,

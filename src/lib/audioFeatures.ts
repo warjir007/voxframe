@@ -12,7 +12,8 @@ export interface VisemeState {
   stress: number;           // 0..1 syllable stress / pitch-energy prominence
   soundSensitivity?: number;// ~0.12..1.45 dynamic sound-adapted sensitivity multiplier
   volumeDb: number;
-  peakHz: number;
+  peakHz: number;          // spectral brightness (ZCR-based), kept for legacy cues
+  f0Hz?: number;           // smoothed fundamental frequency, 0 when unvoiced
 }
 
 export interface PrecomputedAudioTimeline {
@@ -35,17 +36,23 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 }
 
 /**
- * Applies base Lip Sensitivity directly (dynamic per-sound modulation disabled)
- * so jaw opening scales linearly with user-configured Lip Sensitivity.
+ * Scales jaw opening by the user-configured Lip Sensitivity, with a gentle
+ * per-sound correction so wide vowels open a little more and sibilants/close
+ * vowels stay compact. The correction is deliberately partial (40%) so the
+ * user's calibration stays dominant and no sound can exceed the ±20% range.
  */
 export function applyDynamicSensitivityCurve(
   baseOpen: number,
   baseSensitivity: number,
-  _soundMultiplier = 1.0
+  soundMultiplier = 1.0
 ): number {
   const safeBase = Math.max(0, baseSensitivity);
   if (safeBase <= 0.001 || baseOpen <= 0.0005) return 0;
-  return clamp(baseOpen * safeBase, 0, 1);
+  const safeMul = Number.isFinite(soundMultiplier)
+    ? clamp(soundMultiplier, 0.12, 1.45)
+    : 1.0;
+  const soundGain = clamp(1 + (safeMul - 1) * 0.4, 0.6, 1.2);
+  return clamp(baseOpen * safeBase * soundGain, 0, 1);
 }
 
 /**
@@ -145,6 +152,7 @@ export function createEmptyVisemeState(): VisemeState {
     soundSensitivity: 1.0,
     volumeDb: -60,
     peakHz: 0,
+    f0Hz: 0,
   };
 }
 
@@ -241,6 +249,7 @@ export function buildAudioTimelineFromSamples(
   const rawLowRatio = new Float32Array(frameCount);
   const rawMidRatio = new Float32Array(frameCount);
   const rawHighRatio = new Float32Array(frameCount);
+  const rawF0Hz = new Float32Array(frameCount);
   const rawF1OpenRatio = new Float32Array(frameCount);
   const rawF2FrontRatio = new Float32Array(frameCount);
   const rawF2BackRatio = new Float32Array(frameCount);
@@ -413,6 +422,7 @@ export function buildAudioTimelineFromSamples(
 
     // Vocal-only purity & pitch-periodicity check (rejects sub-bass drums, cymbals, broadband noise)
     let voicedScore = 0;
+    let bestLag = 0;
     if (vocalRms > 0.005 && rms > 0.005) {
       const subRatio = subRms / rms;
       const uhpRatio = uhpRms / rms;
@@ -444,7 +454,10 @@ export function buildAudioTimelineFromSamples(
             const denom = Math.sqrt(e0 * e1);
             if (denom > 1e-7) {
               const corr = dot / denom;
-              if (corr > maxCorr) maxCorr = corr;
+              if (corr > maxCorr) {
+                maxCorr = corr;
+                bestLag = lag;
+              }
             }
           }
         }
@@ -458,6 +471,9 @@ export function buildAudioTimelineFromSamples(
       }
     }
     rawVoiced[f] = voicedScore;
+    // Retain the lag that produced the periodicity peak: this is the real F0,
+    // unlike peakHz (ZCR brightness) which cannot express intonation direction.
+    rawF0Hz[f] = voicedScore > 0.24 && bestLag > 0 ? sampleRate / bestLag : 0;
   }
 
   // Propagate tighter syllable voicing hangover (+/-75ms) so unvoiced speech consonants (s/t/k/p/f)
@@ -475,6 +491,23 @@ export function buildAudioTimelineFromSamples(
       if (weighted > peakVoiced) peakVoiced = weighted;
     }
     voicedGate[f] = peakVoiced;
+  }
+
+  // Zero-phase F0 contour smoothing over voiced neighbours. Unvoiced frames
+  // keep 0 so the renderer can distinguish "no pitch" from "low pitch".
+  const smoothF0Hz = new Float32Array(frameCount);
+  for (let f = 0; f < frameCount; f++) {
+    let sum = 0;
+    let weightSum = 0;
+    for (let k = Math.max(0, f - 3); k <= Math.min(frameCount - 1, f + 3); k++) {
+      const hz = rawF0Hz[k];
+      const gate = voicedGate[k];
+      if (hz <= 0 || gate <= 0.12) continue;
+      const weight = gate * (1 - Math.abs(k - f) * 0.13);
+      sum += hz * weight;
+      weightSum += weight;
+    }
+    smoothF0Hz[f] = weightSum > 0 ? sum / weightSum : 0;
   }
 
   // Adaptive local peak normalization (~1.0s symmetric window) + background bed floor subtraction (~1.8s)
@@ -809,6 +842,7 @@ export function buildAudioTimelineFromSamples(
       soundSensitivity,
       volumeDb: db,
       peakHz: Math.round(Math.min(5000, rawZcr[f] * 0.5)),
+      f0Hz: Math.round(smoothF0Hz[f]),
     };
   }
 
@@ -900,6 +934,7 @@ export function sampleTimelineAtInto(
     out.soundSensitivity = 1.0;
     out.volumeDb = -60;
     out.peakHz = 0;
+    out.f0Hz = 0;
     return out;
   }
   const n = timeline.frames.length;
@@ -917,8 +952,14 @@ export function sampleTimelineAtInto(
 
   const rawOpen = catmullRomClamped(p0.openness, a.openness, b.openness, p3.openness, t);
   const stress = a.stress + (b.stress - a.stress) * t;
-  const soundSensitivity = 1.0;
-  const scaledOpen = clamp(applyDynamicSensitivityCurve(rawOpen, safeSens, 1.0) * safeVert, 0, 1);
+  const sensA = Number.isFinite(a.soundSensitivity) ? a.soundSensitivity! : 1.0;
+  const sensB = Number.isFinite(b.soundSensitivity) ? b.soundSensitivity! : 1.0;
+  const soundSensitivity = sensA + (sensB - sensA) * t;
+  const scaledOpen = clamp(
+    applyDynamicSensitivityCurve(rawOpen, safeSens, soundSensitivity) * safeVert,
+    0,
+    1
+  );
   const shapeScale = safeSens < 1 ? Math.pow(safeSens, 0.7) : 1;
 
   const interpTongue = catmullRomClamped(p0.tongueLift, a.tongueLift, b.tongueLift, p3.tongueLift, t);
@@ -945,6 +986,12 @@ export function sampleTimelineAtInto(
   out.soundSensitivity = soundSensitivity;
   out.volumeDb = Math.round(a.volumeDb + (b.volumeDb - a.volumeDb) * t);
   out.peakHz = Math.round(a.peakHz + (b.peakHz - a.peakHz) * t);
+  const f0A = a.f0Hz ?? 0;
+  const f0B = b.f0Hz ?? 0;
+  out.f0Hz =
+    f0A > 0 && f0B > 0
+      ? Math.round(f0A + (f0B - f0A) * t)
+      : Math.round(t < 0.5 ? f0A : f0B);
   return out;
 }
 

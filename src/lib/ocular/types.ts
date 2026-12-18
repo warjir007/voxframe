@@ -162,6 +162,7 @@ export interface ComputeOcularInput {
   roundness?: number;
   volumeDb?: number;
   peakHz?: number;
+  f0Hz?: number;
   speechRate?: number;
   spokenText?: string;
   pauseMs?: number;

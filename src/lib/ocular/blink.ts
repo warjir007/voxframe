@@ -37,7 +37,10 @@ export function computeNaturalBlinkInto(
   timeSec: number,
   expression: AvatarExpression,
   cadenceMultiplier = 1.0,
-  out: { left: number; right: number } = _blinkScratch
+  out: { left: number; right: number } = _blinkScratch,
+  pauseMs = 0,
+  emphasis = false,
+  speaking = false
 ): void {
   const profile = EMOTION_EYE_PROFILES[expression] ?? EMOTION_EYE_PROFILES.neutral;
   const effCadence = clamp(cadenceMultiplier, 0.2, 3.5);
@@ -47,6 +50,10 @@ export function computeNaturalBlinkInto(
   let right = 0;
   const isSlow = expression === 'sad' || expression === 'bored' || expression === 'fatigued';
   const holdFrac = isSlow ? 0.20 : 0.11;
+  // Real speakers suppress blinks on stressed syllables and release them at
+  // clause boundaries. Emphasis attenuates the periodic blink; the phrase-pause
+  // path below adds a deliberate blink shortly after the voice drops out.
+  const emphasisGate = emphasis ? 0.22 : 1.0;
   for (let c = baseIdx - 1; c <= baseIdx; c++) {
     if (c < 0) continue;
     const hash = hash01(c + 1.3);
@@ -54,7 +61,7 @@ export function computeNaturalBlinkInto(
     const triggerTime = c * slot + slot * 0.45 + (hash - 0.5) * (slot * 0.24);
     const durJitter = 0.90 + hash2 * 0.20;
     const blinkDur = (isSlow ? profile.blinkDurSec + hash * 0.18 : profile.blinkDurSec) * durJitter;
-    const peakAmp = isSlow ? 1.0 : 0.96 + 0.04 * hash2;
+    const peakAmp = (isSlow ? 1.0 : 0.96 + 0.04 * hash2) * emphasisGate;
     const lrDelay = 0.004 + hash2 * 0.005;
 
     const l = evalBlinkEnvelope(timeSec - triggerTime, blinkDur, holdFrac) * peakAmp;
@@ -66,12 +73,29 @@ export function computeNaturalBlinkInto(
     if (!isSlow && hash2 > 0.88 && slot > blinkDur * 2.2) {
       const secondStart = triggerTime + blinkDur * 0.90 + 0.045;
       const secondDur = blinkDur * 0.86;
-      const l2 = evalBlinkEnvelope(timeSec - secondStart, secondDur, 0.08) * 0.95;
-      const r2 = evalBlinkEnvelope(timeSec - secondStart - lrDelay, secondDur, 0.08) * 0.95;
+      const l2 = evalBlinkEnvelope(timeSec - secondStart, secondDur, 0.08) * 0.95 * emphasisGate;
+      const r2 = evalBlinkEnvelope(timeSec - secondStart - lrDelay, secondDur, 0.08) * 0.95 * emphasisGate;
       if (l2 > left) left = l2;
       if (r2 > right) right = r2;
     }
   }
+
+  // Phrase-boundary blink: trigger once per pause (~120ms after voice drops),
+  // keyed by pause onset so the envelope stays stable as the pause grows.
+  if (!speaking && !emphasis && pauseMs >= 220 && pauseMs <= 1500) {
+    const pauseStartSec = timeSec - pauseMs / 1000;
+    const bucket = Math.floor(pauseStartSec * 2.6);
+    const h = hash01(bucket * 19.7 + 3.1);
+    const h2 = hash01(bucket * 5.3 + 11.9);
+    const triggerTime = pauseStartSec + Math.min(pauseMs / 1000 * 0.5, 0.10 + h * 0.10);
+    const blinkDur = (isSlow ? profile.blinkDurSec + 0.1 : profile.blinkDurSec) * (0.92 + h2 * 0.16);
+    const lrDelay = 0.004 + h2 * 0.005;
+    const l = evalBlinkEnvelope(timeSec - triggerTime, blinkDur, holdFrac);
+    const r = evalBlinkEnvelope(timeSec - triggerTime - lrDelay, blinkDur, holdFrac);
+    if (l > left) left = l;
+    if (r > right) right = r;
+  }
+
   out.left = left;
   out.right = right;
 }
@@ -111,13 +135,90 @@ export function sampleWanderEpisode(
   return prevTarget + (currTarget - prevTarget) * s;
 }
 
+export const _microSaccadeScratch: MicroSaccadeResult = {
+  x: 0,
+  y: 0,
+  isJump: false,
+  tremorAmp: 0,
+  staticGazeDuration: 0,
+};
+
+/**
+ * Deterministic fixation / micro-saccade generator.
+ *
+ * Real gaze is not a smooth sine: the eyes hold a fixation for a few hundred
+ * milliseconds, jump 10-40 arcminutes in ~25ms, then hold again with a tiny
+ * physiological tremor. Each slot has a hashed target and a hashed trigger
+ * time, so the motion is organic but perfectly reproducible for export.
+ */
+export function computeMicroSaccadeInto(
+  timeSec: number,
+  isStaticGaze = false,
+  staticHoldSec = 0.5,
+  intensity = 1.0,
+  out: MicroSaccadeResult = _microSaccadeScratch
+): MicroSaccadeResult {
+  const t = Math.max(0, timeSec);
+  const amp = clamp(intensity, 0, 3);
+  const holdSec = isStaticGaze
+    ? clamp(staticHoldSec, 0.3, 2.4)
+    : 0.62 + hash01(7.7) * 0.55;
+  const slotSec = Math.max(0.12, holdSec + 0.05);
+  const idx = Math.floor(t / slotSec);
+
+  // Evaluate the current slot and its immediate neighbours so a jump that
+  // starts near a slot boundary still renders on both sides of the seam.
+  let x = 0;
+  let y = 0;
+  let isJump = false;
+  let sinceLast = slotSec;
+
+  for (let c = idx - 1; c <= idx; c++) {
+    if (c < 0) continue;
+    const hx = hash01(c * 13.17 + 2.3);
+    const hy = hash01(c * 31.71 + 9.4);
+    const ht = hash01(c * 7.13 + 17.8);
+    const trigger = c * slotSec + holdSec * (0.55 + ht * 0.35);
+    const jumpDur = 0.022 + hash01(c * 3.91 + 5.2) * 0.014;
+    const elapsed = t - trigger;
+
+    if (elapsed >= 0 && elapsed <= jumpDur) {
+      const u = clamp(elapsed / jumpDur, 0, 1);
+      const e = u * u * u * (u * (u * 6 - 15) + 10); // C2 quintic saccade profile
+      const range = (isStaticGaze ? 0.010 : 0.030) * amp;
+      x = ((hx - 0.5) * 2 * range) * e;
+      y = ((hy - 0.5) * 2 * range * 0.7) * e;
+      isJump = true;
+      sinceLast = 0;
+    } else if (elapsed > jumpDur) {
+      sinceLast = Math.min(sinceLast, elapsed);
+    }
+  }
+
+  // Fixation micro-tremor: tiny high-frequency noise, suppressed during a jump.
+  const tremorAmp = (isStaticGaze ? 0.0012 : 0.0024) * amp;
+  const tremorX = Math.sin(t * 47.3 + 1.7) * tremorAmp;
+  const tremorY = Math.cos(t * 41.9 + 0.4) * tremorAmp * 0.8;
+
+  out.x = x + (isJump ? 0 : tremorX);
+  out.y = y + (isJump ? 0 : tremorY);
+  out.isJump = isJump;
+  out.tremorAmp = isJump ? 0 : tremorAmp;
+  out.staticGazeDuration = sinceLast;
+  return out;
+}
+
 export function computeMicroSaccade(
   timeSec: number,
-  _isStaticGaze = false,
-  _staticHoldSec = 0.5,
-  _intensity = 1.0
+  isStaticGaze = false,
+  staticHoldSec = 0.5,
+  intensity = 1.0
 ): MicroSaccadeResult {
-  const driftX = Math.sin(timeSec / 0.9) * 0.012 + Math.sin(timeSec * 2.3 + 0.7) * 0.003;
-  const driftY = Math.cos(timeSec / 1.1) * 0.008 + Math.cos(timeSec * 1.9 + 1.4) * 0.002;
-  return { x: driftX, y: driftY, isJump: false, tremorAmp: 0, staticGazeDuration: 0 };
+  return computeMicroSaccadeInto(timeSec, isStaticGaze, staticHoldSec, intensity, {
+    x: 0,
+    y: 0,
+    isJump: false,
+    tremorAmp: 0,
+    staticGazeDuration: 0,
+  });
 }

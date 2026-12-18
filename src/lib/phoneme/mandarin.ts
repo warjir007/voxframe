@@ -847,6 +847,76 @@ export const PINYIN_SYLLABLE_GROUPS: Array<[string, string]> = [
   ['niu', '拗'],
 ];
 
+/**
+ * Common polyphonic phrases. The character-level cache is first-pinyin-wins,
+ * so without phrase context words like 银行/行业, 重要/重新, 音乐/快乐 and
+ * 长大/长度 always produce the same (wrong half of the time) mouth shapes.
+ * Listed longest-first so a longer phrase wins over its substrings.
+ */
+export const CJK_POLYPHONE_PHRASES: Array<[string, string[]]> = [
+  ['差不多', ['chà', 'bu', 'duō']],
+  ['回来了', ['huí', 'lái', 'le']],
+  ['看着我', ['kàn', 'zhe', 'wǒ']],
+  ['在哪里', ['zài', 'nǎ', 'lǐ']],
+  ['银行', ['yín', 'háng']],
+  ['行业', ['háng', 'yè']],
+  ['行动', ['xíng', 'dòng']],
+  ['行走', ['xíng', 'zǒu']],
+  ['不行', ['bù', 'xíng']],
+  ['重要', ['zhòng', 'yào']],
+  ['重新', ['chóng', 'xīn']],
+  ['重复', ['chóng', 'fù']],
+  ['音乐', ['yīn', 'yuè']],
+  ['乐器', ['yuè', 'qì']],
+  ['快乐', ['kuài', 'lè']],
+  ['长大', ['zhǎng', 'dà']],
+  ['长辈', ['zhǎng', 'bèi']],
+  ['长度', ['cháng', 'dù']],
+  ['了解', ['liǎo', 'jiě']],
+  ['明白了', ['míng', 'bai', 'le']],
+  ['着急', ['zháo', 'jí']],
+  ['看着', ['kàn', 'zhe']],
+  ['和平', ['hé', 'píng']],
+  ['附和', ['fù', 'hè']],
+  ['因为', ['yīn', 'wèi']],
+  ['作为', ['zuò', 'wéi']],
+  ['会议', ['huì', 'yì']],
+  ['会计', ['kuài', 'jì']],
+  ['参加', ['cān', 'jiā']],
+  ['人参', ['rén', 'shēn']],
+  ['差别', ['chā', 'bié']],
+  ['数字', ['shù', 'zì']],
+  ['数数', ['shǔ', 'shù']],
+  ['少年', ['shào', 'nián']],
+  ['多少', ['duō', 'shǎo']],
+  ['土地', ['tǔ', 'dì']],
+  ['慢慢地', ['màn', 'màn', 'de']],
+  ['朝天', ['zhāo', 'tiān']],
+  ['朝代', ['cháo', 'dài']],
+  ['可恶', ['kě', 'wù']],
+  ['恶心', ['ě', 'xīn']],
+];
+
+/** Resolve phrase-level pinyin overrides keyed by character index in `text`. */
+export function buildCjkPinyinOverrides(text: string): Map<number, PhonemeViseme[]> {
+  const overrides = new Map<number, PhonemeViseme[]>();
+  ensureCjkPinyinCache();
+  for (const [phrase, pinyins] of CJK_POLYPHONE_PHRASES) {
+    let from = 0;
+    while (from <= text.length - phrase.length) {
+      const idx = text.indexOf(phrase, from);
+      if (idx < 0) break;
+      for (let i = 0; i < phrase.length && i < pinyins.length; i++) {
+        if (!isCjkChar(phrase[i])) continue;
+        const visemes = pinyinToVisemes(pinyins[i]);
+        if (visemes.length > 0) overrides.set(idx + i, visemes);
+      }
+      from = idx + phrase.length;
+    }
+  }
+  return overrides;
+}
+
 export const CJK_PINYIN_CACHE = new Map<string, PhonemeViseme[]>();
 let cjkPinyinCacheReady = false;
 

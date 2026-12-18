@@ -1,7 +1,7 @@
 // Split from ocularExpression.ts (behaviour-preserving modularization): core responsibility.
 import { ComputeOcularInput, OcularFrameState } from './types';
 import { EMOTION_EYE_PROFILES, EMOTION_HEAD_PROFILES, activeEmotionOcularMap } from './emotion';
-import { _blinkScratch, computeNaturalBlinkInto, evalBlinkEnvelope, sampleWanderEpisode } from './blink';
+import { _blinkScratch, _microSaccadeScratch, computeMicroSaccadeInto, computeNaturalBlinkInto, evalBlinkEnvelope, sampleWanderEpisode } from './blink';
 import { AvatarExpression } from '../../types';
 import { DEFAULT_EYE_MOTION_CONFIG } from '../anchorStorage';
 
@@ -121,6 +121,7 @@ export function computeOcularTargetsInto(
     roundness = 0,
     volumeDb = -60,
     peakHz = 0,
+    f0Hz = 0,
     speechRate = 1.0,
     pauseMs = 0,
     speaking,
@@ -149,8 +150,12 @@ export function computeOcularTargetsInto(
   const vocalDrive = clamp(openness * 0.72 + loudness01 * 0.44, 0, 1.25);
   const posSpread = spread > 0 ? clamp(spread, 0, 1) : 0;
   const speechActiveMix = isLive ? clamp((vocalDrive - 0.08) * 1.4, 0, 1) : 0;
-  const pitchNorm =
-    isLive && peakHz > 180
+  // Prefer the real F0 contour (intonation) over spectral brightness; fall back
+  // to the legacy ZCR heuristic for mic / browser-SpeechSynthesis sources.
+  const voicedF0 = Number.isFinite(f0Hz) ? f0Hz : 0;
+  const pitchNorm = isLive && voicedF0 > 80
+    ? clamp((voicedF0 - 165) / 150, -0.55, 0.95)
+    : isLive && peakHz > 180
       ? clamp((peakHz - 980) / 1350, -0.35, 0.72)
       : 0;
 
@@ -182,10 +187,28 @@ export function computeOcularTargetsInto(
     }
   }
 
+  // Fixations with micro-saccades: organic jump-and-hold instead of a smooth sine.
+  // Static-gaze stretches (long pauses) lengthen the hold and shrink the jump.
+  let saccadeX = 0;
+  let saccadeY = 0;
+  if (isEyeMotionEnabled && driftScale > 0.05) {
+    const staticGaze = !effSpeaking && pauseMs > 420;
+    const micro = computeMicroSaccadeInto(
+      timeSec,
+      staticGaze,
+      staticGaze ? Math.min(1.6, pauseMs / 1000) : 0.5,
+      clamp(driftScale, 0.25, 1.8),
+      _microSaccadeScratch
+    );
+    const saccadeWeight = effSpeaking ? 0.55 : 0.85;
+    saccadeX = micro.x * saccadeWeight;
+    saccadeY = micro.y * saccadeWeight;
+  }
+
   // Eye contact lock: pull gaze toward center (0,0) during speech & emphasis if eyeContactLock > 0
   const contactLockWeight = isEyeMotionEnabled ? clamp(eyeMotionCfg.eyeContactLock, 0, 1.5) : 1.0;
-  const rawEyeX = emoMap.pupilX * emoScale + driftX + speechGazeX;
-  const rawEyeY = emoMap.pupilY * emoScale + driftY + speechGazeY;
+  const rawEyeX = emoMap.pupilX * emoScale + driftX + speechGazeX + saccadeX;
+  const rawEyeY = emoMap.pupilY * emoScale + driftY + speechGazeY + saccadeY;
   const lockFactor = effSpeaking || emphasis ? 0.35 * contactLockWeight : 0.12 * (contactLockWeight - 1);
   const eyeBallX = clamp(rawEyeX * (1 - Math.max(0, lockFactor)), -1, 1);
   const eyeBallY = clamp(rawEyeY * (1 - Math.max(0, lockFactor)), -1, 1);
@@ -199,7 +222,15 @@ export function computeOcularTargetsInto(
   const baseEmoClosure = clamp(emoMap.eyelidClosure * emoScale, -0.35, 1);
 
   const blinkCadenceMul = isEyeMotionEnabled ? clamp(eyeMotionCfg.blinkRate, 0.2, 2.5) : 1.0;
-  computeNaturalBlinkInto(timeSec, expression, (emoMap.blinkCadence ?? 1.0) * blinkCadenceMul, _blinkScratch);
+  computeNaturalBlinkInto(
+    timeSec,
+    expression,
+    (emoMap.blinkCadence ?? 1.0) * blinkCadenceMul,
+    _blinkScratch,
+    pauseMs,
+    Boolean(emphasis),
+    effSpeaking
+  );
 
   // Duchenne orbicularis oculi coupling: genuine smiles & wide expressive vowels gently lift lower lid and add eye crinkle
   // without spiking eyelids/upper-cheeks on neutral narrow I/E speech phonemes
