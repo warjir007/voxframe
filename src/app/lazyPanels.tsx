@@ -42,3 +42,17 @@ export const MotionChoreographyStudioModal = lazy(() =>
 export const OralDebugStudio = lazy(() =>
   import('../components/OralDebugStudio').then((m) => ({ default: m.OralDebugStudio }))
 );
+
+let anchorWorkbenchPreload: Promise<unknown> | null = null;
+/** Warm the anchor workbench chunks (panel + overlay) ahead of first open,
+ *  e.g. on idle after first paint or on Edit-Anchors button intent, so
+ *  opening feels instant without paying the cost in the initial bundle. */
+export function preloadAnchorWorkbench(): void {
+  if (anchorWorkbenchPreload) return;
+  anchorWorkbenchPreload = Promise.all([
+    import('../components/AnchorEditorPanel'),
+    import('../components/AnchorOverlay'),
+  ]).catch(() => {
+    anchorWorkbenchPreload = null;
+  });
+}

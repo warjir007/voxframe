@@ -329,7 +329,7 @@ import { ALL_EXPRESSION_OPTIONS, CANVAS_SIZE, CORE_EMOTION_OPTIONS, DEFAULT_LANG
 import { arrayBufferToBase64, base64ToArrayBuffer, downsampleFloat32To16kHz, float32ToPcm16Base64, pcm16Base64ToFloat32 } from './app/audioCodec';
 import { fitClosedEyeAlignment, warpClosedEyeCanvas } from './app/closedEyeAlign';
 import { DEFAULT_MANUAL_LANDMARKS, cloneBodyRig, formatDuration, resolveInitialAnchorSetup, sanitizeEmotionOcularMap } from './app/defaults';
-import { AnchorEditorPanel, AnchorOverlay, AvatarProfileStudioModal, AvatarStageQuickSwitcherModal, HandAnchorStudioModal, MeetPanel, MotionChoreographyStudioModal, OralDebugStudio } from './app/lazyPanels';
+import { AnchorEditorPanel, AnchorOverlay, AvatarProfileStudioModal, AvatarStageQuickSwitcherModal, HandAnchorStudioModal, MeetPanel, MotionChoreographyStudioModal, OralDebugStudio, preloadAnchorWorkbench } from './app/lazyPanels';
 import StickyPreview from './components/StickyPreview';
 
 
@@ -410,6 +410,19 @@ export default function App() {
     autoDetectMouthRef.current = autoDetectMouth;
   }, [autoDetectMouth]);
   const [editingAnchors, setEditingAnchors] = useState(false);
+  // Warm anchor-workbench chunks during idle time so first open is instant;
+  // they stay out of the initial bundle (on-demand loading).
+  useEffect(() => {
+    const ric = (window as any).requestIdleCallback as
+      | ((cb: () => void, opts?: { timeout: number }) => number)
+      | undefined;
+    if (ric) {
+      const id = ric(() => preloadAnchorWorkbench(), { timeout: 4000 });
+      return () => (window as any).cancelIdleCallback?.(id);
+    }
+    const t = window.setTimeout(preloadAnchorWorkbench, 2500);
+    return () => window.clearTimeout(t);
+  }, []);
   // ---- Unified full-face binding mesh (Rig/Wire view) ----
   // `rest` is snapshotted from the landmarks at the moment anchor editing begins;
   // user anchor edits produce displacements relative to it, driving the wire overlay.
@@ -11520,6 +11533,9 @@ export default function App() {
                       <button
                         type="button"
                         onClick={handleToggleEditingAnchors}
+                    onPointerEnter={preloadAnchorWorkbench}
+                    onTouchStart={preloadAnchorWorkbench}
+                    onFocus={preloadAnchorWorkbench}
                         className="inline-flex h-8 items-center gap-1 rounded-md bg-emerald-600 px-2 font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         <Check className="h-3.5 w-3.5" />
@@ -12055,8 +12071,11 @@ export default function App() {
                 >
                   <Suspense
                     fallback={
-                      <div className="flex h-full items-center justify-center bg-slate-900 text-xs text-slate-400">
-                        正在加载锚点工作台...
+                      <div aria-busy="true" className="flex h-full flex-col gap-2.5 bg-slate-900 p-3">
+                        <div className="h-11 animate-pulse rounded-xl bg-white/5 motion-reduce:animate-none" />
+                        <div className="h-11 animate-pulse rounded-xl bg-white/5 motion-reduce:animate-none" />
+                        <div className="h-11 animate-pulse rounded-xl bg-white/5 motion-reduce:animate-none" />
+                        <div className="text-center text-xs text-slate-400">正在加载锚点工作台...</div>
                       </div>
                     }
                   >

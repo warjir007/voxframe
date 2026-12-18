@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -75,10 +75,8 @@ import type {
 } from '../types';
 import { clampTongueShapeConfig } from '../lib/dentalConfig';
 import type { AnchorEditorPanelProps, AnchorEditorDerived } from './anchor-editor/types';
+import { AnchorChips, AnchorNudgePad, AnchorFadeStrip } from './anchor-editor';
 import {
-  AnchorChips,
-  AnchorNudgePad,
-  AnchorFadeStrip,
   MouthRegion,
   FaceContourRegion,
   HairRegion,
@@ -88,7 +86,9 @@ import {
   ChinRegion,
   GlassesRegion,
   BodyRegion,
-} from './anchor-editor';
+  RegionSkeleton,
+  preloadAnchorRegion,
+} from './anchor-editor/lazyRegions';
 import {
   BODY_JOINT_LABELS,
   getAnchorDisplayLabel,
@@ -561,6 +561,9 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
               data-organ-tab={tab.id}
               title={`编辑${tab.label}锚点`}
               onClick={() => onSelectOrganTab(tab.id)}
+              onPointerEnter={() => preloadAnchorRegion(tab.id)}
+              onTouchStart={() => preloadAnchorRegion(tab.id)}
+              onFocus={() => preloadAnchorRegion(tab.id)}
               className={`inline-flex min-h-[44px] sm:min-h-[38px] items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[12.5px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer touch-manipulation active:scale-[0.98] ${
                 active
                   ? 'bg-sky-500 text-white shadow-sm shadow-sky-500/30 ring-1 ring-white/50'
@@ -637,15 +640,29 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
         {/* 3) Visual Clarity / Fade Strip */}
         <AnchorFadeStrip {...props} {...derived} />
         {/* 4) Organ-Specific Controls — one module per body part （不同部位） */}
-        <MouthRegion {...props} {...derived} />
-        <FaceContourRegion {...props} {...derived} />
-        <HairRegion {...props} {...derived} />
-        <HeadTurnRegion {...props} {...derived} />
-        <EyesRegion {...props} {...derived} />
-        <BrowsRegion {...props} {...derived} />
-        <ChinRegion {...props} {...derived} />
-        <GlassesRegion {...props} {...derived} />
-        <BodyRegion {...props} {...derived} />
+        {/* Only the active region mounts (and its chunk loads on demand);
+            'all' mounts the five regions that render under it. */}
+        <Suspense fallback={<RegionSkeleton />}>
+          {(anchorOrganTab === 'mouth' || anchorOrganTab === 'all') && (
+            <MouthRegion {...props} {...derived} />
+          )}
+          {(anchorOrganTab === 'face' || anchorOrganTab === 'all') && (
+            <FaceContourRegion {...props} {...derived} />
+          )}
+          {(anchorOrganTab === 'hair' || anchorOrganTab === 'all') && (
+            <HairRegion {...props} {...derived} />
+          )}
+          <HeadTurnRegion {...props} {...derived} />
+          {(anchorOrganTab === 'eyes' || anchorOrganTab === 'all') && (
+            <EyesRegion {...props} {...derived} />
+          )}
+          {(anchorOrganTab === 'eyebrows' || anchorOrganTab === 'all') && (
+            <BrowsRegion {...props} {...derived} />
+          )}
+          {anchorOrganTab === 'chin' && <ChinRegion {...props} {...derived} />}
+          {anchorOrganTab === 'glasses' && <GlassesRegion {...props} {...derived} />}
+          {anchorOrganTab === 'body' && <BodyRegion {...props} {...derived} />}
+        </Suspense>
       </div>
     </div>
   );
