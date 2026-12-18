@@ -1,6 +1,7 @@
 // Split from anchorStorage.ts (behaviour-preserving modularization): mouthConfig responsibility.
 import { clampNum, isValidPoint, roundSub } from './core';
 import {
+  SpeechSkinConfig,
   BigLaughConfig,
   FaceLandmarks,
   MouthExpressiveConfig,
@@ -250,15 +251,27 @@ export const DEFAULT_O_PUCKER_CONFIG: OPuckerConfig = {
   emotionCoupling: 0.40,
 };
 
+export const DEFAULT_SPEECH_SKIN_CONFIG: SpeechSkinConfig = {
+  enabled: true,
+  cornerCoupling: 1.0,
+  cheekCoupling: 1.0,
+  microWrinkles: false,
+  wrinkleIntensity: 1.0,
+};
+
 export const DEFAULT_MOUTH_EXPRESSIVE_CONFIG: MouthExpressiveConfig = {
   bigLaugh: { ...DEFAULT_BIG_LAUGH_CONFIG },
   oPucker: { ...DEFAULT_O_PUCKER_CONFIG },
+  speechSkin: { ...DEFAULT_SPEECH_SKIN_CONFIG },
 };
 
 export function clampMouthExpressiveConfig(raw: unknown): MouthExpressiveConfig {
   const src = (raw && typeof raw === 'object' ? raw : {}) as Partial<MouthExpressiveConfig>;
   const rawLaugh = (src.bigLaugh && typeof src.bigLaugh === 'object' ? src.bigLaugh : {}) as Partial<BigLaughConfig>;
   const rawPucker = (src.oPucker && typeof src.oPucker === 'object' ? src.oPucker : {}) as Partial<OPuckerConfig>;
+  const rawSpeechSkin = (
+    src.speechSkin && typeof src.speechSkin === 'object' ? src.speechSkin : {}
+  ) as Partial<SpeechSkinConfig>;
   const visemeTuning = clampVisemeTuningMap(src.visemeTuning);
   return {
     bigLaugh: {
@@ -276,6 +289,37 @@ export function clampMouthExpressiveConfig(raw: unknown): MouthExpressiveConfig 
       teethRecession: clampNum(rawPucker.teethRecession, 0, 1.0, DEFAULT_O_PUCKER_CONFIG.teethRecession, 100),
       idleAmount: clampNum(rawPucker.idleAmount, 0, 1.0, DEFAULT_O_PUCKER_CONFIG.idleAmount, 100),
       emotionCoupling: clampNum(rawPucker.emotionCoupling, 0, 1.5, DEFAULT_O_PUCKER_CONFIG.emotionCoupling, 100),
+    },
+    speechSkin: {
+      enabled:
+        typeof rawSpeechSkin.enabled === 'boolean'
+          ? rawSpeechSkin.enabled
+          : DEFAULT_SPEECH_SKIN_CONFIG.enabled,
+      cornerCoupling: clampNum(
+        rawSpeechSkin.cornerCoupling,
+        0,
+        2,
+        DEFAULT_SPEECH_SKIN_CONFIG.cornerCoupling,
+        100
+      ),
+      cheekCoupling: clampNum(
+        rawSpeechSkin.cheekCoupling,
+        0,
+        2,
+        DEFAULT_SPEECH_SKIN_CONFIG.cheekCoupling,
+        100
+      ),
+      microWrinkles:
+        typeof rawSpeechSkin.microWrinkles === 'boolean'
+          ? rawSpeechSkin.microWrinkles
+          : DEFAULT_SPEECH_SKIN_CONFIG.microWrinkles,
+      wrinkleIntensity: clampNum(
+        rawSpeechSkin.wrinkleIntensity,
+        0,
+        2,
+        DEFAULT_SPEECH_SKIN_CONFIG.wrinkleIntensity,
+        100
+      ),
     },
     ...(visemeTuning ? { visemeTuning } : {}),
   };

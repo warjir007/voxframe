@@ -223,6 +223,7 @@ export function buildLipSyncShapeJson(
     mouthExpressiveConfig: {
       bigLaugh: expressive.bigLaugh,
       oPucker: expressive.oPucker,
+      speechSkin: expressive.speechSkin,
       visemeTuning: buildFullVisemeTuningForExport(expressive),
     },
   };
@@ -561,6 +562,7 @@ ${noteBlock}
 2. **\`mouthExpressiveConfig\`**:
    - \`bigLaugh\`: \`{ widthBoost (0.7..2.2), cornerLift (0..2.5), upperTeethReveal (0..2.2), cheekLift (0..2.2), idleAmount (0..1), emotionCoupling (0..1.5) }\`
    - \`oPucker\`: \`{ pinchStrength (0.4..2.2), ringRoundness (0.4..2.2), lipProtrusion (0..2.2), teethRecession (0..1), idleAmount (0..1), emotionCoupling (0..1.5) }\`
+   - \`speechSkin\`: \`{ enabled (bool), cornerCoupling (0..2), cheekCoupling (0..2), microWrinkles (bool, opt-in), wrinkleIntensity (0..2) }\` — speech-driven lip-corner ↔ cheek muscle linkage and optional perioral/nasolabial micro-creases (only on lip-style faces).
    - **\`visemeTuning\`**: All 11 phoneme buckets (\`"aa" | "eh" | "ee" | "oh" | "oo" | "fv" | "th" | "dtnl" | "zh" | "lr" | "bpm"\`). Each entry supports:
      - \`opennessScale\` (\`0.5..1.75\`, default \`1.0\`) — multiplies vertical mouth opening
      - \`widthScale\` (\`0.55..1.65\`, default \`1.0\`) — multiplies horizontal lip span

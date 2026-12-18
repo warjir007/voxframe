@@ -21,7 +21,8 @@ export function drawTongueLocal(
   timeSec: number = 0,
   yawDeg: number = 0,
   pitchDeg: number = 0,
-  dentalConfig?: DentalArchConfig | null
+  dentalConfig?: DentalArchConfig | null,
+  spread: number = 0
 ) {
   const tc = getTongueShapeConfigFast(dentalConfig);
   if (!tc.visible) return;
@@ -141,7 +142,17 @@ export function drawTongueLocal(
   // lower mouth (broad dorsum) instead of staying a narrow column. Tip-raised
   // consonants (l/t/d/n/r) keep the narrower, more muscular shape.
   const openWide = smooth01(0.55, 1.0, openness);
-  const openSpread = 1 + 0.36 * openWide * (1 - Math.min(1, upReach * 0.6 + curlDrive * 0.4 + effProt * 0.5));
+  // Lip-corner / tongue linkage: wide spread vowels (e.g. ee/eh) broaden the
+  // flat tongue slightly, while rounded/puckered corners gather it in. Gated
+  // by openness so it never changes the resting/closing mouth.
+  const speechCorners = smooth01(0.12, 0.6, openness);
+  const cornerSpreadWide = speechCorners * Math.max(0, Math.min(1, spread));
+  const cornerSpreadNarrow = speechCorners * Math.max(0, Math.min(1, -spread));
+  const openSpread =
+    1 +
+    0.36 * openWide * (1 - Math.min(1, upReach * 0.6 + curlDrive * 0.4 + effProt * 0.5)) +
+    0.10 * cornerSpreadWide * (1 - Math.min(1, upReach * 0.6 + curlDrive * 0.4 + effProt * 0.5)) -
+    0.07 * cornerSpreadNarrow * (1 - Math.min(1, effProt * 0.6));
   const baseWidth =
     (mouthStyle === 'beak'
       ? mouthSpan * 0.38

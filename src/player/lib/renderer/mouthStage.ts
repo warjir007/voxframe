@@ -7,6 +7,7 @@ import { resolveOralPaletteFast } from '../../../core/dentalConfig';
 import { getGlassesProtectMask } from './eye';
 import { evalPchipN, evalPchipZeroAlloc, sampleBellLut, sampleCrispBicubicInto, smoothstep } from './math';
 import { JAW_DROP_HEADROOM, jawDropGain } from './mouthMotion';
+import { samplePerioralCreaseShade } from './mouthSkin';
 import { CHEEK_GRID_NX, CHEEK_GRID_NY, CHEEK_GRID_STRIDE, CHEEK_VERTS, LIP_LUT_N, LUT_COS_BELL, LUT_JAW_ARCH, LUT_SIN_BELL, MAX_EDGE_RIM_PTS, MOUTH_EDGE_CURVE_SAMPLES, _edgePtsBotU, _edgePtsBotV, _edgePtsTopU, _edgePtsTopV, _liveMouthEdgeContour, _meshMouthLive, _rgbScratch, _rimPtsDv, _rimPtsNom, _rimPtsU, cheekVertDispU, cheekVertDispV, cheekVertShade, drawLowerTeethLocal, drawTongueLocal, drawUpperTeethLocal, lutChinDropW, lutEdgeBotDv, lutEdgeBotU01, lutEdgeTopDv, lutEdgeTopU01, lutLowerArch, lutRestChinV, lutRestInnerBot, lutRestInnerTop, lutRestThickBot, lutRestThickTop, lutUpperArch, sampleLipLut, stepCheekSoftTissueInto } from './mouth';
 import type { WeightedEdgeViseme } from './expressivePose';
 import { R } from './state';
@@ -252,6 +253,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
     mouthStyle === 'anime' || mouthStyle === 'chibi' || mouthStyle === 'cartoon'
       ? 1.12
       : 1.0;
+  const speechSkinCfg = expressiveCfg.speechSkin;
 
   const bilabialHint = Math.max(0, Math.min(1, lipPress * (1 - labiodental * 0.85)));
   const openPerimeterNarrowCheek =
@@ -346,6 +348,22 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
 
       const pressFactor = bilabialSeal * (1 - Math.min(1, effectiveOpenness * 2.5));
       const pressOffset = pressFactor * Math.max(1.8, mouthWidth * 0.048);
+      // Speech-skin activity gate: 0 at rest, ramps up with jaw opening, lip
+      // spread/pucker, labiodental tuck, and lip press. Drives the extra
+      // corner/cheek coupling (and, when opted in, the micro-creases).
+      const speechSkinGateRaw = speechSkinCfg.enabled
+        ? smoothstep(
+            0.05,
+            0.26,
+            Math.min(
+              1.2,
+              effectiveOpenness * 0.72 +
+                posSpreadVal * 0.55 +
+                roundness * 0.35 +
+                Math.max(pressFactor, labioTuck) * 0.5
+            )
+          )
+        : 0;
       const laughUpperRetract =
         laughStrength * mouthWidth * 0.024 * Math.min(1.5, expressiveCfg.bigLaugh.upperTeethReveal) * (1 - pressFactor);
       const oUpperLiftAdd =
@@ -438,7 +456,17 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
                 (0.35 + 0.65 * smileOpenGate)
             )
           : Math.max(-mouthWidth * oCornerCap, spread * mouthWidth * 0.055);
-      const cornerLift = baseCornerLift + jawCornerDrop;
+      // Speech corner linkage: while speaking, wide/open vowels give both
+      // corners a small coordinated lift so they move with the cheek lift
+      // instead of sitting still while the cheeks rise. Off at rest (gate 0).
+      const speechCornerLift = speechSkinCfg.enabled
+        ? speechSkinGateRaw *
+          Math.max(0, Math.min(2, speechSkinCfg.cornerCoupling)) *
+          mouthWidth *
+          (0.014 * Math.min(1, effectiveOpenness) +
+            0.026 * posSpreadVal * (0.35 + 0.65 * smileOpenGate))
+        : 0;
+      const cornerLift = baseCornerLift + jawCornerDrop + speechCornerLift;
 
       const lumScale = Math.max(0.76, Math.min(1.04, 0.72 + skinLuminance * 0.45));
       const cavityMidV = 0.5 * (ulLocalV + llLocalV);
@@ -749,7 +777,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             timeSec,
             perspTeethYaw,
             perspTeethPitch,
-            dentalConfig
+            dentalConfig,
+            spread
           );
           tongueCtx.restore();
 
@@ -1165,6 +1194,45 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             )
           : 0;
 
+      // Speech-skin coupling: extra cheek linkage while speaking, proportional
+      // to the opt-in config. Uses the soft-tissue-damped channels (c*) so
+      // cheeks never chase rapid phonemes. Dimensionless factors; the shared
+      // mouthWidth * cheekStyleGain scaling below keeps units consistent.
+      const speechSkinGateSoft = speechSkinCfg.enabled
+        ? smoothstep(
+            0.05,
+            0.26,
+            Math.min(
+              1.2,
+              cOpen * 0.72 +
+                cPosSpread * 0.55 +
+                cRound * 0.35 +
+                Math.max(cPressFactor, cLabioTuck) * 0.5
+            )
+          )
+        : 0;
+      const speechCheekK =
+        speechSkinCfg.enabled
+          ? Math.max(0, Math.min(2, speechSkinCfg.cheekCoupling)) * speechSkinGateSoft
+          : 0;
+      const speechNasoDu =
+        speechCheekK *
+        (0.018 * cPosSpread * expressiveCfg.bigLaugh.widthBoost - 0.010 * cRound);
+      const speechNasoDv =
+        speechCheekK *
+        (0.022 * cOpen * (1 - 0.35 * cRound) +
+          0.030 * cPosSpread * (0.35 + 0.65 * cSmileGate) +
+          0.016 * cLabioTuck);
+      const speechMalarDv =
+        speechCheekK *
+        (0.028 * cOpen * (1 - 0.30 * cRound) +
+          0.040 * cPosSpread * (0.35 + 0.65 * cSmileGate));
+      const speechBuccalDu =
+        speechCheekK *
+        (0.016 * cPosSpread * (0.35 + 0.65 * cSmileGate) -
+          0.012 * cNegSpread -
+          0.010 * cRound);
+
       // Nasolabial & alar (nostril wing): subtle alar flare on wide vowels & F/V, gentle smile lift, mild O/U draw-in
       const nasoDu =
         (smileCheekSpread * 0.115 * expressiveCfg.bigLaugh.widthBoost -
@@ -1172,14 +1240,16 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           openDrive * 0.044 +
           cLabioTuck * 0.042 +
           cPressFactor * 0.020 -
-          cRound * 0.10 * puckerPinchGain) *
+          cRound * 0.10 * puckerPinchGain +
+          speechNasoDu) *
         mouthWidth *
         cheekStyleGain;
       const nasoDv =
         (-(smileCheekSpread * 0.10 * laughCheekGain + openDrive * 0.042 + cLabioTuck * 0.038) * mouthWidth -
           cCornerLift * 0.18 * laughCheekGain +
           cJawDropEst * 0.08 +
-          (cNegSpread * 0.018 + cRound * 0.016) * mouthWidth) *
+          (cNegSpread * 0.018 + cRound * 0.016) * mouthWidth -
+          speechNasoDv) *
         cheekStyleGain;
 
       // Zygomatic malar apple cheek: primarily driven by genuine smiles/eye-smiles + mild speech lift
@@ -1195,7 +1265,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         (-(openDrive * 0.038 + smileCheekSpread * 0.165 * laughCheekGain + ocularCheekSmile * 0.075) *
           mouthWidth -
           Math.max(0, cCornerLift) * 0.22 * laughCheekGain +
-          cJawDropEst * 0.045) *
+          cJawDropEst * 0.045 -
+          speechMalarDv) *
         cheekStyleGain;
 
       // Buccinator mid-cheek: smooth jaw elongation & O/U draw-in without high-frequency side shaking
@@ -1203,7 +1274,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         (cSpread * 0.115 * (cSpread > 0 ? expressiveCfg.bigLaugh.widthBoost : puckerPinchGain) -
           cRound * 0.155 * puckerPinchGain -
           (openDrive * 0.088 + cCondyleSlide * 0.030) -
-          cPressFactor * 0.030) *
+          cPressFactor * 0.030 +
+          speechBuccalDu) *
         mouthWidth *
         cheekStyleGain;
       const buccalDv =
@@ -1229,12 +1301,24 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         cheekStyleGain;
 
       // Smooth volumetric muscle shading (soft-tissue damped so cheek lighting never flickers)
+      const speechFoldDrive =
+        speechCheekK *
+        (cOpen * 0.30 + cPosSpread * 0.55 * (0.35 + 0.65 * cSmileGate));
       const malarShadeGain =
         0.042 *
-        Math.min(1.4, Math.max(0, zygomaticDrive * 0.85 + openDrive * 0.20 + ocularCheekSmile * 0.42));
+        Math.min(
+          1.4,
+          Math.max(
+            0,
+            zygomaticDrive * 0.85 +
+              openDrive * 0.20 +
+              ocularCheekSmile * 0.42 +
+              speechFoldDrive * 0.55
+          )
+        );
       const nasoFoldDrive = Math.max(
         0,
-        zygomaticDrive * 0.85 + cLabioTuck * 0.24 + cRound * 0.10
+        zygomaticDrive * 0.85 + cLabioTuck * 0.24 + cRound * 0.10 + speechFoldDrive * 0.35
       );
       const nasoShadeGain =
         nasoFoldDrive > 0.06
@@ -1254,6 +1338,49 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         (openDrive > 0.14
           ? 0.018 * smoothstep(0.14, 0.36, openDrive) * (openDrive - 0.14)
           : 0);
+
+      // Optional dynamic perioral micro-creases (opt-in, lips style only).
+      // Drives follow the same soft-tissue-damped channels as the cheek lift,
+      // so the fine folds settle in sync with the cheeks instead of flickering.
+      const microWrinklesOn =
+        mouthStyle === 'lips' && speechSkinCfg.enabled && speechSkinCfg.microWrinkles;
+      const wrinkleGain = microWrinklesOn
+        ? Math.max(0, Math.min(2, speechSkinCfg.wrinkleIntensity))
+        : 0;
+      const creaseNasoDrive =
+        wrinkleGain *
+        speechSkinGateSoft *
+        Math.max(
+          0,
+          cOpen * 0.55 +
+            cPosSpread * 0.90 * (0.3 + 0.7 * cSmileGate) +
+            cLabioTuck * 0.35 +
+            cRound * 0.20
+        );
+      const creaseCornerDrive =
+        wrinkleGain *
+        speechSkinGateSoft *
+        Math.max(
+          0,
+          cOpen * 0.35 +
+            cPosSpread * 0.85 +
+            cNegSpread * 0.55 +
+            cRound * 0.35 +
+            Math.min(1, Math.abs(cCornerLift) / Math.max(1, mouthWidth * 0.12)) * 0.4
+        );
+      const creaseMalarDrive =
+        wrinkleGain *
+        speechSkinGateSoft *
+        Math.max(
+          0,
+          cOpen * 0.30 +
+            cPosSpread * 0.75 * (0.3 + 0.7 * cSmileGate) +
+            ocularCheekSmile * 0.50
+        );
+      const hasSpeechCreases =
+        creaseNasoDrive > 0.001 ||
+        creaseCornerDrive > 0.001 ||
+        creaseMalarDrive > 0.001;
 
       const cWNaso = cg.cheekWNaso;
       const cWMalar = cg.cheekWMalar;
@@ -2194,6 +2321,24 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           const finalSrcU = srcU - cheekDispU * cheekColorGuard;
           const finalSrcV = srcV - cheekDispV * cheekColorGuard;
           shade += cheekShade * cheekColorGuard;
+
+          // Speech-driven micro-creases: skin only (never on the vermilion lip
+          // band or inside the oral aperture), guarded against clothing edges.
+          if (hasSpeechCreases && cheekColorGuard > 0.001) {
+            const insideLipBand =
+              hx < 1.05 && v > outerTopEdge - 1 && v < outerBotEdge + 1;
+            if (!insideLipBand) {
+              const invMouthW = 1 / Math.max(1, mouthWidth);
+              shade += samplePerioralCreaseShade(
+                absU * invMouthW,
+                v * invMouthW,
+                creaseNasoDrive,
+                creaseCornerDrive,
+                creaseMalarDrive,
+                cheekColorGuard
+              );
+            }
+          }
 
           // Skip unwarped perimeter/static pixels (identical sourceCanvas lies cleanly beneath)
           const dU = finalSrcU - u;

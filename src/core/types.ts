@@ -590,6 +590,14 @@ export interface OPuckerConfig {
   emotionCoupling: number;  // 0.00..1.50 surprise/shy emotion -> O-mouth coupling
 }
 
+export interface SpeechSkinConfig {
+  enabled: boolean;          // Speech-driven lip-corner <-> cheek muscle coupling (default true)
+  cornerCoupling: number;    // 0.00..2.00 extra speech corner lift/tightening linked with spread & openness
+  cheekCoupling: number;     // 0.00..2.00 extra malar/nasolabial/buccal linkage while speaking
+  microWrinkles: boolean;    // Opt-in dynamic perioral / nasolabial micro-creases (default false)
+  wrinkleIntensity: number;  // 0.00..2.00 optional micro-crease strength
+}
+
 export interface MouthPerspectiveConfig {
   enabled: boolean;        // Opt-in off-axis / side-profile camera perspective sync (default false)
   yawDeg: number;          // -90..+90 horizontal angle (-90 = full left profile, 0 = frontal, +90 = full right profile)
@@ -665,6 +673,7 @@ export type VisemeTuningMap = Partial<Record<VisemeTuningId, VisemeTuningEntry>>
 export interface MouthExpressiveConfig {
   bigLaugh: BigLaughConfig;
   oPucker: OPuckerConfig;
+  speechSkin: SpeechSkinConfig;
   visemeTuning?: VisemeTuningMap;
 }
 

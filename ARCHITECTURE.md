@@ -97,3 +97,21 @@ imports for state). Pure helpers (math, codecs) have no state and no DOM.
   exact affine.
 - Still pending from `docs/NATURALNESS_PLAN.md`: layered masks/occlusion
   (stage 1) and full anatomical mouth/tongue constraints (stage 3).
+
+## Speech skin dynamics (2026-12-19)
+- `src/player/lib/renderer/mouthSkin.ts` — pure perioral micro-crease sampler
+  (nasolabial fold, commissure fan, malar cheek lines). Skin-only, opt-in,
+  additive shade deltas; returns 0 when disabled.
+- `src/player/lib/renderer/mouthStage.ts` — speech activity gate drives extra
+  lip-corner lift and malar/nasolabial/buccal coupling (soft-tissue damped,
+  config-gated), plus the optional micro-crease shading. Crease drives follow
+  the same damped cheek channels so folds settle with the cheeks.
+- `src/player/lib/renderer/mouthTongue.ts` — tongue width now follows signed
+  lip spread while speaking (wide spread vowels broaden, pucker narrows),
+  gated by openness.
+- Config: `MouthExpressiveConfig.speechSkin` (`enabled`, `cornerCoupling`,
+  `cheekCoupling`, `microWrinkles`, `wrinkleIntensity`); coupling defaults on,
+  micro-wrinkles default off. UI card:
+  `src/editor/components/oral-studio/panels/SpeechSkinCard.tsx`.
+  Older profiles without `speechSkin` are clamped to defaults on load, and
+  the avatar/lip-sync shape prompts + export include the block.

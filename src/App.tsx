@@ -79,6 +79,7 @@ import {
   DEFAULT_BIG_LAUGH_CONFIG,
   DEFAULT_EYE_RADIUS_NORM,
   DEFAULT_O_PUCKER_CONFIG,
+  DEFAULT_SPEECH_SKIN_CONFIG,
   deriveThroatAnchor,
   estimateMouthPerspectiveFromLandmarks,
   clampGlassesConfig,
@@ -754,6 +755,7 @@ export default function App() {
       : {
           bigLaugh: { ...DEFAULT_BIG_LAUGH_CONFIG },
           oPucker: { ...DEFAULT_O_PUCKER_CONFIG },
+          speechSkin: { ...DEFAULT_SPEECH_SKIN_CONFIG },
         }
   );
   const [oralDebugActive, setOralDebugActive] = useState(false);
@@ -5920,6 +5922,7 @@ export default function App() {
       setMouthExpressiveConfig({
         bigLaugh: { ...DEFAULT_BIG_LAUGH_CONFIG },
         oPucker: { ...DEFAULT_O_PUCKER_CONFIG },
+        speechSkin: { ...DEFAULT_SPEECH_SKIN_CONFIG },
       });
     }
     if (typeof config.visualLeadFrames === 'number') {

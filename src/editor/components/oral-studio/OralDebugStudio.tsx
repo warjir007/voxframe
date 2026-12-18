@@ -34,6 +34,7 @@ import { MouthPoseControls } from './panels/MouthPoseControls';
 import { SensitivityControls } from './panels/SensitivityControls';
 import { BigLaughCard } from './panels/BigLaughCard';
 import { OPuckerCard } from './panels/OPuckerCard';
+import { SpeechSkinCard } from './panels/SpeechSkinCard';
 import { VisemeTuningPanel } from './panels/VisemeTuningPanel';
 import { EnamelBalanceSection } from './panels/EnamelBalanceSection';
 import { LipSyncShapeModal } from './panels/LipSyncShapeModal';
@@ -387,6 +388,12 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
             onChangeOralParams={onChangeOralParams}
           />
         </div>
+
+        {/* Speech-driven lip-corner / cheek linkage + opt-in micro-creases */}
+        <SpeechSkinCard
+          mouthExpressiveConfig={mouthExpressiveConfig}
+          onChangeMouthExpressiveConfig={onChangeMouthExpressiveConfig}
+        />
 
         {/* 3b. Per-Viseme Fine-Tuning (各音素口型微调) */}
         <VisemeTuningPanel
