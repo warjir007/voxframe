@@ -19,20 +19,20 @@ import {
   Sparkles,
   Square,
 } from 'lucide-react';
-import { placeEyeAnchor, ANCHOR_META, type AnchorOrganTab } from './lib/anchorTransforms';
-import { DEFAULT_ORAL_DEBUG_POSE, sampleNaturalOralAutoCycleInto, sampleNaturalSpeechPreviewPoseInto, type OralDebugPoseParams } from './lib/oralPresets';
+import { placeEyeAnchor, ANCHOR_META, type AnchorOrganTab } from './editor/lib/anchorTransforms';
+import { DEFAULT_ORAL_DEBUG_POSE, sampleNaturalOralAutoCycleInto, sampleNaturalSpeechPreviewPoseInto, type OralDebugPoseParams } from './core/oralPresets';
 
 import {
   buildAvatarProfileJson,
   parseAvatarProfileJson,
   type ParseAvatarProfileResult,
   type PortraitCropGeometry,
-} from './lib/avatarProfile';
+} from './editor/lib/avatarProfile';
 import {
   adaptDentalConfigForMouthStyle,
   clampDentalArchConfig,
   createDefaultDentalConfig,
-} from './lib/dentalConfig';
+} from './core/dentalConfig';
 import {
   applyDynamicSensitivityCurve,
   buildAudioTimeline,
@@ -40,13 +40,13 @@ import {
   sampleTimelineAtInto,
   VISUAL_AUDIO_LEAD_FRAMES_25FPS,
   type PrecomputedAudioTimeline,
-} from './lib/audioFeatures';
+} from './player/api/audioFeatures';
 import {
   applyPhonemesToAudioTimeline,
   buildSpeechVisemeSchedule,
   sampleSpeechScheduleInto,
   type SpeechPlaybackTracker,
-} from './lib/phonemeVisemes';
+} from './player/api/phonemeVisemes';
 import {
   computeSquareCoverCrop,
   preparePortraitBuffer,
@@ -54,13 +54,13 @@ import {
   sampleCleanEyelidColors,
   sampleLuminanceAt,
   type PreparedPortrait,
-} from './lib/lipSyncRenderer';
+} from './player/api/lipSyncRenderer';
 import {
   computeSegmentedVisemeTrack,
   encodeAudioBufferToWav,
   EXPORT_FPS,
   parsePcm16Wav,
-} from './lib/segmentedExport';
+} from './editor/lib/segmentedExport';
 import {
   clampEyebrowConfig,
   clampMouthExpressiveConfig,
@@ -88,15 +88,15 @@ import {
   resetHairAnchors,
   resolveFullLandmarks,
   upsertAnchorConfig,
-} from './lib/anchorStorage';
+} from './core/anchorStorage';
 import {
   buildFaceRigMesh,
   createFaceRigDeformState,
   deformFaceRigMesh,
   type FaceRigDeformState,
   type FaceRigMesh,
-} from './lib/faceRigMesh';
-import { computeHeartbeatState, type BreathPhaseState } from './lib/physiologyMotion';
+} from './player/api/faceRigMesh';
+import { computeHeartbeatState, type BreathPhaseState } from './player/api/physiologyMotion';
 import {
   buildBodySegRigCache,
   buildCharacterDefaultAnimations,
@@ -109,8 +109,8 @@ import {
   normalizeDetectedBodyRig,
   sampleRigAnimationClip,
   type BodySegRigCache,
-} from './lib/bodyRigEngine';
-import { buildGestureSchedule, sampleGesturePoseFromSchedule, sampleLiveGesturePose, type GestureSchedule } from './lib/gestureEngine';
+} from './player/api/bodyRigEngine';
+import { buildGestureSchedule, sampleGesturePoseFromSchedule, sampleLiveGesturePose, type GestureSchedule } from './player/api/gestureEngine';
 import {
   buildExpressionSchedule,
   classifyTextExpression,
@@ -118,7 +118,7 @@ import {
   sampleExpressionFromSchedule,
   stripEmotionTags,
   type ExpressionSchedule,
-} from './lib/expressionDetector';
+} from './player/api/expressionDetector';
 import {
   buildEmotionOcularPromptRules,
   computeOcularTargetsInto,
@@ -127,13 +127,13 @@ import {
   parseEmotionOcularImportJson,
   serializeEmotionOcularConfigJson,
   setCustomEmotionOcularMap,
-} from './lib/ocularExpression';
+} from './player/api/ocularExpression';
 import {
   compressPortraitForStorage,
   loadSavedPortraits,
   removeSavedPortrait,
   upsertSavedPortrait,
-} from './lib/portraitStorage';
+} from './core/portraitStorage';
 import {
   applyTimbreToAudioBuffer,
   createVoiceTimbreChain,
@@ -142,7 +142,7 @@ import {
   VOICE_TIMBRE_PRESETS,
   type VoiceTimbreChain,
   type VoiceTimbreSettings,
-} from './lib/voiceTimbre';
+} from './core/voiceTimbre';
 import {
   buildSrtFromSchedule,
   buildSubtitleScheduleFromCues,
@@ -153,8 +153,8 @@ import {
   type SubtitleCue,
   type SubtitleSchedule,
   type SubtitleStyle,
-} from './lib/subtitleEngine';
-import { AVATAR_PRESETS } from './lib/presets';
+} from './player/api/subtitleEngine';
+import { AVATAR_PRESETS } from './core/presets';
 import {
   type AudioInputMode,
   type AvatarChatMessage,
@@ -187,17 +187,17 @@ import {
   type SyncExportResult,
   type VisemeTuningId,
   type VoiceOption,
-} from './types';
+} from './core/types';
 import {
   CANVAS_SIZE,
   DEFAULT_LANGUAGE_OPTIONS,
   DEFAULT_SAMPLE_SCRIPTS,
   EMOTION_OCULAR_STORAGE_KEY,
   EMOTION_TRANSITION_STORAGE_KEY,
-} from './app/options';
-import { arrayBufferToBase64, base64ToArrayBuffer, downsampleFloat32To16kHz, float32ToPcm16Base64, pcm16Base64ToFloat32 } from './app/audioCodec';
-import { fitClosedEyeAlignment, warpClosedEyeCanvas } from './app/closedEyeAlign';
-import { DEFAULT_MANUAL_LANDMARKS, cloneBodyRig, formatDuration, resolveInitialAnchorSetup, sanitizeEmotionOcularMap } from './app/defaults';
+} from './core/options';
+import { arrayBufferToBase64, base64ToArrayBuffer, downsampleFloat32To16kHz, float32ToPcm16Base64, pcm16Base64ToFloat32 } from './core/audioCodec';
+import { fitClosedEyeAlignment, warpClosedEyeCanvas } from './editor/closedEyeAlign';
+import { DEFAULT_MANUAL_LANDMARKS, cloneBodyRig, formatDuration, resolveInitialAnchorSetup, sanitizeEmotionOcularMap } from './editor/lib/defaults';
 import {
   AnchorEditorPanel,
   AnchorOverlay,
@@ -207,28 +207,28 @@ import {
   MotionChoreographyStudioModal,
   OralDebugStudio,
   preloadAnchorWorkbench,
-} from './app/lazyPanels';
-import StickyPreview from './components/StickyPreview';
-import { pickVoiceForLanguage } from './app/helpers/voiceSelection';
-import { loadHighResPortraitImage } from './app/helpers/portraitImage';
-import { refineVisibleHandsOnSquareCanvas } from './app/helpers/handRefinement';
-import { handleDownloadFile } from './app/helpers/downloadFile';
-import { useAnchorConfigHandlers } from './app/hooks/useAnchorConfigHandlers';
-import { useStagePointerHandlers } from './app/hooks/useStagePointerHandlers';
-import { StudioHeader } from './app/components/StudioHeader';
-import { MobileEditorHeader } from './app/components/MobileEditorHeader';
-import { AnchorCanvasHud } from './app/components/AnchorCanvasHud';
-import { CleanModeControls } from './app/components/CleanModeControls';
-import { StageTelemetry } from './app/components/StageTelemetry';
-import { StageTransport } from './app/components/StageTransport';
-import { WorkbenchSwitcher } from './app/components/WorkbenchSwitcher';
-import { CastTab } from './app/components/CastTab';
-import { VoiceTab } from './app/components/VoiceTab';
-import { PerformanceTab } from './app/components/PerformanceTab';
-import { ExportTab } from './app/components/ExportTab';
-import { MeetSection } from './app/components/MeetSection';
-import { MobileBottomNav } from './app/components/MobileBottomNav';
-import { SetupAuthModal } from './app/components/SetupAuthModal';
+} from './editor/lazyPanels';
+import StickyPreview from './editor/components/StickyPreview';
+import { pickVoiceForLanguage } from './core/helpers/voiceSelection';
+import { loadHighResPortraitImage } from './core/helpers/portraitImage';
+import { refineVisibleHandsOnSquareCanvas } from './editor/helpers/handRefinement';
+import { handleDownloadFile } from './core/helpers/downloadFile';
+import { useAnchorConfigHandlers } from './editor/hooks/useAnchorConfigHandlers';
+import { useStagePointerHandlers } from './editor/hooks/useStagePointerHandlers';
+import { StudioHeader } from './editor/panels/StudioHeader';
+import { MobileEditorHeader } from './editor/panels/MobileEditorHeader';
+import { AnchorCanvasHud } from './editor/panels/AnchorCanvasHud';
+import { CleanModeControls } from './player/components/CleanModeControls';
+import { StageTelemetry } from './player/components/StageTelemetry';
+import { StageTransport } from './player/components/StageTransport';
+import { WorkbenchSwitcher } from './editor/panels/WorkbenchSwitcher';
+import { CastTab } from './editor/panels/CastTab';
+import { VoiceTab } from './editor/panels/VoiceTab';
+import { PerformanceTab } from './editor/panels/PerformanceTab';
+import { ExportTab } from './editor/panels/ExportTab';
+import { MeetSection } from './editor/panels/MeetSection';
+import { MobileBottomNav } from './editor/panels/MobileBottomNav';
+import { SetupAuthModal } from './editor/panels/SetupAuthModal';
 
 
 export default function App() {

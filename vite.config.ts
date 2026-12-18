@@ -13,6 +13,10 @@ export default defineConfig(() => {
     },
     build: {
       rolldownOptions: {
+        input: {
+          main: path.resolve(import.meta.dirname, 'index.html'),
+          player: path.resolve(import.meta.dirname, 'player.html'),
+        },
         output: {
           manualChunks(id) {
             if (!id.includes('node_modules')) return undefined;

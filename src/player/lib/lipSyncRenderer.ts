@@ -1,0 +1,174 @@
+// Lip-sync frame renderer (composition root).
+//
+// Modularization (SOLID / high cohesion, low coupling): implementation is
+// split by single responsibility under ./renderer/ —
+//   types          : type contracts between renderer modules
+//   state          : shared mutable caches/scratch (explicit R object)
+//   math           : pure curve/sampling helpers
+//   eye            : eye/brow/iris sprites + eyelid colours
+//   mouth          : mouth geometry, teeth, tongue, temporal predictor
+//   warp           : head/body/throat warps, side-arm rig
+//   portrait       : portrait preparation (public API)
+//   vfx            : avatar VFX + debug overlays
+// Frame stages (each takes an explicit typed context object, moved verbatim
+// from the former monolithic renderLipSyncFrame; behaviour unchanged):
+//   expressivePose : idle/emotion oral blend + temporal predictor
+//   frameSetup     : cutout, brow/ocular activation, heartbeat scalars
+//   bodyPose       : sway/breathing + grounded transform scalars
+//   mouthGeometry  : cached landmark geometry bundle (cg)
+//   backdrop       : miniature stage backdrop prepare/composite
+//   bodyComposite  : global transform, base portrait, body/arms
+//   contour        : face/hair contour polygons for the head warp
+//   headPose       : head/throat warp + head affine for face stages
+//   mouthStage     : mouth mesh warp + oral cavity + cheek flush
+//   browStage      : brow shaping + supraorbital ROI warp
+//   eyeStage       : eyeball/eyelid overlay
+//   finishOverlays : debug overlays, deferred arms, VFX, skeleton
+//   photoBlink     : closed-eye photo crossfade
+// This file only orchestrates one frame (renderLipSyncFrame) and re-exports
+// the original public API, so existing imports keep working unchanged.
+// Canvas state-stack pairing is preserved across stages: bodyComposite
+// pushes the global body transform (restored below after photoBlink) and
+// headPose pushes the head affine (restored in finishOverlays).
+import { RenderFrameParams } from './renderer/types';
+import { getMouthExpressiveConfigFast } from '../../core/anchorStorage';
+import { getTongueShapeConfigFast } from '../../core/dentalConfig';
+import { resolveExpressiveOralPose } from './renderer/expressivePose';
+import { prepareFrame } from './renderer/frameSetup';
+import { resolveBodySway, resolveBodyTransformScalars } from './renderer/bodyPose';
+import { resolveMouthGeometry } from './renderer/mouthGeometry';
+import { compositeBackdropBehind, prepareBackdrop } from './renderer/backdrop';
+import { renderBodyComposite } from './renderer/bodyComposite';
+import { renderHeadPose } from './renderer/headPose';
+import { renderMouthStage } from './renderer/mouthStage';
+import { renderBrowStage } from './renderer/browStage';
+import { renderEyeStage } from './renderer/eyeStage';
+import { renderFinishOverlays } from './renderer/finishOverlays';
+import { renderPhotoBlink } from './renderer/photoBlink';
+
+export { computeSquareCoverCrop, getSubjectCutoutCanvas, getSubjectCutoutData, preparePortraitBuffer, sampleCleanEyelidColors, sampleColorAt, sampleLuminanceAt } from './renderer/portrait';
+export type { ArmGestureRig, PreparedPortrait, RenderFrameParams, SideArmPart } from './renderer/types';
+
+/**
+ * Renders a single 60fps lip-synced frame onto the main video canvas using
+ * crisp bicubic 2D mouth-aligned mesh warping + seamless anti-aliased oral cavity compositing.
+ */
+export function renderLipSyncFrame({
+  ctx: outCtx,
+  sourceCanvas,
+  sourcePixels,
+  width,
+  height,
+  landmarks,
+  mouthStyle,
+  openness: rawOpenness,
+  spread: rawSpread,
+  roundness: rawRoundness = 0,
+  tongueLift: rawTongueLift = 0.15,
+  tongueCurl: rawTongueCurl = 0,
+  tongueBlade: rawTongueBlade = 0,
+  tongueProtrusion: rawTongueProtrusion = 0,
+  lipPress: rawLipPress = 0,
+  labiodental: rawLabiodental = 0,
+  speechRate = 1.0,
+  peakHz = 0,
+  timeSec,
+  isLive,
+  eyelidColorLeft,
+  eyelidColorRight,
+  skinLuminance = 0.65,
+  heartbeat,
+  heartbeatIntensity = 1,
+  gesture,
+  armRig,
+  expression = 'neutral',
+  bodyMotion,
+  ocular,
+  eyebrowRaise = 0,
+  browLidCoupling = 1.0,
+  teethBalance = 1.0,
+  teethGap = 1.0,
+  dentalConfig = null,
+  mouthExpressiveConfig = null,
+  mouthResponse = 1.0,
+  mouthDamping = 0.35,
+  vfxMode = 'none',
+  bodyRig,
+  bodySegCache,
+  externalMotionDrive,
+  evaluatedAnimation = null,
+  showBodySkeletonOverlay = false,
+  isPrecomputedTimeline = false,
+  temporalFilterApplied = false,
+  avatarScale = 1.0,
+  avatarOffsetY = 0,
+  backdropMode = 'ambient-blur',
+  mouseTargetPx = null,
+  editingAnchors = false,
+  previewSpeakingDeform = false,
+  previewEyeCustomization = false,
+  previewMaxEyelidClosure = false,
+  emotionIntensity = 0.6,
+  customBgImage = null,
+  isolateSubjectCutout = true,
+  headTurnDebug = null,
+  showMeshDeformOverlay = false,
+  faceRigWire = null,
+  closedEyeCanvas = null,
+  photoBlinkLeft,
+  photoBlinkRight,
+}: RenderFrameParams): void {
+  const effIsLive = isLive;
+  const effEmotionIntensity = typeof emotionIntensity === 'number' ? emotionIntensity : 0.6;
+  const expressiveCfg = getMouthExpressiveConfigFast(mouthExpressiveConfig);
+  const tongueCfg = getTongueShapeConfigFast(dentalConfig);
+
+
+  // Expressive oral pose + temporal prediction
+  const { hasManualOralPose, suppressMotion, openness, spread, roundness, lipPress, labiodental, tongueLift, tongueCurl, tongueBlade, tongueProtrusion, hfCrispness } = resolveExpressiveOralPose({ outCtx, rawOpenness, rawSpread, rawRoundness, rawTongueLift, rawTongueCurl, rawTongueBlade, rawTongueProtrusion, rawLipPress, rawLabiodental, speechRate, timeSec, isLive, expression, mouthResponse, mouthDamping, isPrecomputedTimeline, temporalFilterApplied, editingAnchors, previewSpeakingDeform, effEmotionIntensity, effIsLive, expressiveCfg, tongueCfg });
+
+  // Frame setup (may replace source with the subject cutout)
+  const frameSetup = prepareFrame({ outCtx, sourceCanvas, sourcePixels, width, height, landmarks, speechRate, timeSec, isLive, heartbeat, heartbeatIntensity, gesture, expression, ocular, eyebrowRaise, browLidCoupling, dentalConfig, backdropMode, editingAnchors, previewEyeCustomization, customBgImage, isolateSubjectCutout, effEmotionIntensity, effIsLive, openness, suppressMotion });
+  sourceCanvas = frameSetup.sourceCanvas;
+  sourcePixels = frameSetup.sourcePixels;
+  const { size, rawSourceCanvas, hasCustomBg, allowEyeOverlay, browCfg, hasCustomBrow, dentalHash, effExpression, effEyebrowRaise, effOcularInput, activeOcular, ctx, hbActive, hbPulse, hbLub } = frameSetup;
+
+  // Body sway / breathing / perspective scalars
+  const { breatheY, speechBob, ambientSwayX, microTilt, poseLeanX, poseLeanY, poseTilt, poseScale, bodyFloatX, bodyFloatY, bodyFloatTilt, bodyScaleX, bodyScaleY, perspCfg, perspEnabled, perspYawDeg, perspPitchDeg, perspJawFollow, perspFarDampen } = resolveBodySway({ landmarks, timeSec, heartbeat, gesture, bodyMotion, effIsLive, openness });
+
+  // Cached mouth/face geometry
+  const { cg, ml, mr, ul, ll, chin, throat, le, re, leInner, leOuter, leTop, leBot, lb, reInner, reOuter, reTop, reBot, rb, mouthCenterX, mouthCenterY, mouthWidth, halfW, chinSpan, theta, cosT, sinT } = resolveMouthGeometry({ width, landmarks, mouthStyle, perspEnabled, perspFarDampen, perspJawFollow, perspPitchDeg, perspYawDeg, size });
+
+  // Grounded global-transform scalars
+  const { scale, offY, isMiniature, isMacroCloseUp, isBounceMode, footPivotY, animSpineY, totalSwayX, totalTilt, groundedShearX, effScale } = resolveBodyTransformScalars({ height, landmarks, isLive, bodyMotion, evaluatedAnimation, avatarScale, avatarOffsetY, editingAnchors, ambientSwayX, bodyFloatTilt, bodyFloatX, microTilt, perspEnabled, perspYawDeg, poseLeanX, poseScale, poseTilt });
+
+  // Cached miniature backdrop (composited at end of frame)
+  prepareBackdrop({ width, height, backdropMode, hasCustomBg, isMiniature, rawSourceCanvas });
+
+  // 1. Base portrait + body/arms (pushes global body transform)
+  const { solvedBody, hasManualIkOrExternal, renderLbsSideRef, pendingFallbackLeftPart, pendingFallbackLeftAngle, pendingFallbackLeftLift, pendingFallbackLeftWave, pendingFallbackRightPart, pendingFallbackRightAngle, pendingFallbackRightLift, pendingFallbackRightWave } = renderBodyComposite({ outCtx, sourceCanvas, sourcePixels, width, height, timeSec, isLive, gesture, armRig, bodyMotion, bodyRig, bodySegCache, externalMotionDrive, evaluatedAnimation, editingAnchors, animSpineY, bodyFloatY, bodyScaleX, bodyScaleY, breatheY, chin, chinSpan, ctx, effScale, footPivotY, groundedShearX, hbActive, hbPulse, isBounceMode, isMacroCloseUp, isMiniature, le, mouthCenterX, mouthWidth, offY, openness, poseLeanY, re, speechBob, totalSwayX, totalTilt });
+
+  // 1d/1e. Head-pose + throat warp (pushes head affine when active)
+  const { hasHeadPose, applyHeadAffineToCtx } = renderHeadPose({ sourcePixels, width, height, landmarks, peakHz, timeSec, isLive, heartbeat, bodyRig, externalMotionDrive, evaluatedAnimation, editingAnchors, headTurnDebug, showMeshDeformOverlay, activeOcular, allowEyeOverlay, cg, chin, ctx, effIsLive, effScale, hasManualOralPose, isMiniature, labiodental, le, lipPress, mouthCenterX, mouthWidth, openness, perspEnabled, perspYawDeg, re, size, throat });
+
+  // 2. Mouth mesh warp + oral cavity + cheek flush
+  const { eyeSpan } = renderMouthStage({ sourcePixels, width, height, landmarks, mouthStyle, timeSec, isLive, skinLuminance, teethBalance, teethGap, dentalConfig, editingAnchors, showMeshDeformOverlay, activeOcular, cg, chin, chinSpan, cosT, ctx, dentalHash, effIsLive, expressiveCfg, halfW, hasHeadPose, hbLub, hfCrispness, labiodental, le, lipPress, ll, ml, mouthCenterX, mouthCenterY, mouthWidth, mr, openness, perspCfg, perspEnabled, perspFarDampen, perspPitchDeg, perspYawDeg, re, roundness, sinT, size, spread, theta, tongueBlade, tongueCurl, tongueLift, tongueProtrusion, ul });
+
+  // 2c. Brow shaping + supraorbital warp
+  renderBrowStage({ sourcePixels, width, height, landmarks, mouthStyle, isLive, expression, ocular, eyebrowRaise, browLidCoupling, editingAnchors, previewMaxEyelidClosure, showMeshDeformOverlay, activeOcular, allowEyeOverlay, browCfg, cg, ctx, effIsLive, eyeSpan, hasCustomBrow, le, leTop, re, reTop, size });
+
+  // 3. Eyeball & eyelid overlay
+  renderEyeStage({ sourcePixels, width, height, landmarks, mouthStyle, eyelidColorLeft, eyelidColorRight, browLidCoupling, editingAnchors, previewMaxEyelidClosure, activeOcular, allowEyeOverlay, browCfg, cg, ctx, effExpression, effEyebrowRaise, effIsLive, effOcularInput, perspEnabled, perspYawDeg, size });
+
+  // Debug overlays, deferred arms, VFX (restores head affine)
+  renderFinishOverlays({ outCtx, width, height, landmarks, timeSec, isLive, skinLuminance, expression, browLidCoupling, vfxMode, bodyRig, bodySegCache, showBodySkeletonOverlay, editingAnchors, previewMaxEyelidClosure, showMeshDeformOverlay, faceRigWire, activeOcular, applyHeadAffineToCtx, browCfg, cg, chin, ctx, effExpression, effEyebrowRaise, effIsLive, effOcularInput, hasHeadPose, hasManualIkOrExternal, le, leBot, leInner, leOuter, leTop, mouthCenterX, mouthCenterY, openness, pendingFallbackLeftAngle, pendingFallbackLeftLift, pendingFallbackLeftPart, pendingFallbackLeftWave, pendingFallbackRightAngle, pendingFallbackRightLift, pendingFallbackRightPart, pendingFallbackRightWave, re, reBot, reInner, reOuter, reTop, renderLbsSideRef, size, solvedBody });
+
+  // Photo blink (inside global body transform)
+  renderPhotoBlink({ outCtx, width, height, landmarks, ocular, editingAnchors, closedEyeCanvas, photoBlinkLeft, photoBlinkRight, applyHeadAffineToCtx, hasHeadPose });
+
+  outCtx.restore();
+
+  // Backdrop/shadow/custom wallpaper strictly behind the character
+
+  compositeBackdropBehind({ outCtx, width, height, backdropMode, customBgImage, hasCustomBg, isMiniature, offY, scale });
+}

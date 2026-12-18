@@ -1,7 +1,3 @@
-/**
- * Thin barrel: the motion choreography studio now lives in
- * ./motion-studio (composition root, panels, hooks, constants, helpers).
- * Exported names are preserved exactly from the pre-split module.
- */
-export { MotionChoreographyStudioModal } from './motion-studio/MotionChoreographyStudioModal';
-export type { MotionChoreographyStudioModalProps } from './motion-studio/types';
+// Deprecated compatibility barrel: moved in player/editor/core split.
+// Import from '../editor/components/MotionChoreographyStudioModal' (or player/api/* for player modules) instead.
+export * from '../editor/components/MotionChoreographyStudioModal';

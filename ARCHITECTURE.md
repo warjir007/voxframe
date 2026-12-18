@@ -52,3 +52,28 @@ imports for state). Pure helpers (math, codecs) have no state and no DOM.
 - `src/lib/lipSyncRenderer.ts` (174): thin orchestration; frame stages in `src/lib/renderer/{frameSetup,expressivePose,bodyPose,headPose,contour,eyeStage,browStage,mouthGeometry,mouthStage,photoBlink,bodyComposite,backdrop,finishOverlays}.ts` behind explicit typed contexts.
 - `src/components/AnchorOverlay.tsx` (372): shell; drag/hit-test/geometry in `anchor-editor/overlay/{types,geometry,applyEdits,useOverlayDrag,dragHandlers,useDragPointerMove,useAnchorKeyboard}.ts(x)`, per-region SVG in `overlay/{Body,Eyes,Mouth,Contour,Anchors,Hud,Glasses}Overlay.tsx` (presentational, `Pick<OverlayContext,…>` slices).
 - `server/landmarks.ts`: pure landmark payload sanitization extracted from `server.ts`.
+
+## Player / Editor / Core split (2026-12-18)
+- `src/core/` — shared contracts both sides depend on: `types.ts`,
+  `anchors/` + `anchorStorage.ts` (anchor config format), `presets.ts`,
+  `oralPresets.ts`, `dentalConfig.ts`, `portraitStorage.ts`,
+  `landmarkRefiner.ts`, `options.ts`, `audioCodec.ts`, helpers.
+  Core imports neither player nor editor.
+- `src/player/` — 数字人播放器/渲染器 only: `lib/{renderer,phoneme,ocular,
+  bodyrig}` + lip-sync/audio/subtitle/gesture engines, stage components,
+  `components/PlayerStage.tsx`. Public API: `src/player/index.ts` and
+  per-module subpaths `src/player/api/*` (preserve code-splitting).
+  Player imports core only, never editor.
+- `src/editor/` — 数字人编辑器 (all configuration): `components/`
+  (anchor-editor, hand/oral/motion studios, StickyPreview, modals),
+  `panels/` (Cast/Voice/Performance/Export, eye customization, …),
+  `hooks/`, `ui/`, `lib/` (anchorTransforms, defaults, avatarProfile +
+  profile import/export, segmentedExport). Editor imports core, and the
+  player only through `player/api/*` for preview.
+- `src/App.tsx` remains the composition root wiring player + editor +
+  shared config state; editor panels/studios stay lazy-loaded.
+- Player-only entry: `player.html` + `src/player-entry.tsx`
+  (`/player.html?preset=human-studio`) builds a bundle with no editor code;
+  verified by inspecting the chunks player.html loads.
+- Dependency rules (checked by import scan): core <- player,
+  core <- editor, editor -> player/api only, player -/-> editor.

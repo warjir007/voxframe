@@ -1,8 +1,3 @@
-// Shared mutable state (explicit R object, replaces module-level lets).
-import type { DecodedMaskCache } from './types';
-
-export const R = {
-  _cachedMaskRaster: null as DecodedMaskCache | null,
-  _pendingMaskDataUrl: null as string | null,
-  _paintedMaskVersion: 0,
-};
+// Deprecated compatibility barrel: moved in player/editor/core split.
+// Import from '../../core/anchors/state' (or player/api/* for player modules) instead.
+export * from '../../core/anchors/state';

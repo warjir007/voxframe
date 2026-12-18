@@ -1,0 +1,45 @@
+// Split from phonemeVisemes.ts (behaviour-preserving modularization): types responsibility.
+export interface PhonemeViseme {
+  openness: number;          // 0..1
+  spread: number;            // -1..1 (-1 pursed .. +1 retracted)
+  roundness: number;         // 0..1
+  tongueLift: number;        // 0..1 (0 = flat on floor, 1 = tip touching alveolar ridge/upper teeth)
+  tongueCurl?: number;       // 0..1 retroflex backward curl (zh/ch/sh/r/er)
+  tongueBlade?: number;      // 0..1 palatal dorsal/blade arch (j/q/x/i/y)
+  tongueProtrusion?: number; // 0..1 gentle interdental tip forward (th only; 0 otherwise)
+  lipPress: number;          // 0..1 bilabial B/P/M complete seal compression
+  labiodental?: number;      // 0..1 lower lip gently tucked against upper teeth (F/V/PH)
+  soundSensitivity?: number; // ~0.12..1.45 dynamic per-sound sensitivity multiplier
+  weight: number;            // relative duration weight inside a word
+}
+
+export interface WordVisemeEntry {
+  charStart: number;
+  charEnd: number;
+  text: string;
+  visemes: PhonemeViseme[];
+  wordGain?: number;         // dynamic word/syllable prominence multiplier
+  estDurationSec: number;
+  pauseAfterSec: number;
+  startSec: number; // cumulative fallback timestamp
+}
+
+export interface SpeechVisemeSchedule {
+  words: WordVisemeEntry[];
+  totalDurationSec: number;
+}
+
+export interface SpeechPlaybackTracker {
+  active: boolean;
+  startMs: number;
+  lastBoundaryMs: number;
+  hasReceivedBoundary: boolean;
+  currentWordIdx: number;
+  wordStartMs: number;
+  observedSpeedScale: number; // 0.25..1.85 (>1 = faster, 0.25 = slow-mo inspection)
+  schedule: SpeechVisemeSchedule | null;
+}
+
+// ============================================================================
+// 1. MANDARIN PINYIN INITIAL + FINAL PHONEME ENGINE
+// ============================================================================

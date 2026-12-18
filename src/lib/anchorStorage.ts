@@ -1,6 +1,3 @@
-// Barrel: public API preserved; implementation split by responsibility under ./anchors/.
-export * from './anchors/storage';
-export * from './anchors/eyeConfig';
-export * from './anchors/core';
-export * from './anchors/mouthConfig';
-export * from './anchors/types';
+// Deprecated compatibility barrel: moved in player/editor/core split.
+// Import from '../core/anchorStorage' (or player/api/* for player modules) instead.
+export * from '../core/anchorStorage';

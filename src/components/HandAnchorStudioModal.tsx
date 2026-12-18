@@ -1,7 +1,3 @@
-/**
- * Thin barrel: the hand anchor studio now lives in ./hand-studio
- * (composition root, panels, hooks, constants, helpers).
- * Exported names are preserved exactly from the pre-split module.
- */
-export { HandAnchorStudioModal } from './hand-studio/HandAnchorStudioModal';
-export type { HandAnchorStudioModalProps } from './hand-studio/types';
+// Deprecated compatibility barrel: moved in player/editor/core split.
+// Import from '../editor/components/HandAnchorStudioModal' (or player/api/* for player modules) instead.
+export * from '../editor/components/HandAnchorStudioModal';

@@ -1,7 +1,3 @@
-// Barrel: public API of the former mesh.ts, split by single responsibility.
-// Import order preserves original top-level evaluation order.
-export * from './meshArmGrid';
-export * from './meshHand';
-export * from './meshBodySeg';
-export * from './meshSkinRender';
-export * from './meshWireframe';
+// Deprecated compatibility barrel: moved in player/editor/core split.
+// Import from '../../player/lib/bodyrig/mesh' (or player/api/* for player modules) instead.
+export * from '../../player/lib/bodyrig/mesh';

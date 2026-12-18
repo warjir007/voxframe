@@ -1,6 +1,3 @@
-// Barrel: public API preserved; implementation split by responsibility under ./bodyrig/.
-export * from './bodyrig/core';
-export * from './bodyrig/fingers';
-export * from './bodyrig/types';
-export * from './bodyrig/ik';
-export * from './bodyrig/mesh';
+// Deprecated compatibility barrel: moved in player/editor/core split.
+// Import from '../player/lib/bodyRigEngine' (or player/api/* for player modules) instead.
+export * from '../player/lib/bodyRigEngine';

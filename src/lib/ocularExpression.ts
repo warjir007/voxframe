@@ -1,6 +1,3 @@
-// Barrel: public API preserved; implementation split by responsibility under ./ocular/.
-export * from './ocular/types';
-export * from './ocular/emotion';
-export * from './ocular/geometry';
-export * from './ocular/core';
-export * from './ocular/blink';
+// Deprecated compatibility barrel: moved in player/editor/core split.
+// Import from '../player/lib/ocularExpression' (or player/api/* for player modules) instead.
+export * from '../player/lib/ocularExpression';
