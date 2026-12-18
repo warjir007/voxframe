@@ -1143,7 +1143,9 @@ export function applyHeadPoseWarp(
   faceFeatherScale = 1.0,
   hairPolyXY?: Float32Array | null,
   hairPolyCount = 0,
-  hairContourActive = false
+  hairContourActive = false,
+  silFracX = 1,
+  silFracY = 1
 ): void {
   const step = 12;
   const gw = Math.ceil(width / step) + 1;
@@ -1231,12 +1233,9 @@ export function applyHeadPoseWarp(
   const invFaceRx = 1 / Math.max(28, eyeSpan * 0.96);
   const invFaceRy = 1 / Math.max(28, faceH * 0.88);
   const faceCenterY = eyeMidYApprox + faceH * 0.45;
-  const poseMag25D = Math.min(1, Math.hypot(yawVal, pitchVal) * 0.85);
-  const pitchCrownWrap = pitchVal * Math.min(8, faceH * 0.055);
-  const yawOccWrap = yawVal * Math.min(10, eyeSpan * 0.065);
   const topFeatherSpan = Math.max(minSafeFeather * 1.25, faceH * 0.34 * faceFeatherScale);
   const jawPitchShift = Math.max(-faceH * 0.12, Math.min(faceH * 0.25, headTy * 0.78));
-  const crownPitchShift = Math.min(0, headTy * 0.85);
+  const crownPitchShift = Math.min(0, headTy * silFracY * 0.85);
   const headPivotShiftX = (headCx - neckPivotX) * (cosHeadRot * headSx - 1);
   const ellRy = faceH * 0.95;
   const invEllRx = 1 / Math.max(40, eyeSpan * 1.55);
@@ -1335,21 +1334,26 @@ export function applyHeadPoseWarp(
       if (gy < dirtyMinGy) dirtyMinGy = gy;
       if (gy > dirtyMaxGy) dirtyMaxGy = gy;
 
-      // Preserve 100% exact affine plane strictly inside user face contour & jawline so eyes/brows/mouth/cheeks/jaw stay tear-free;
-      // taper gently only outside the rigid boundary for soft outer parallax
-      let rawOccT = 0;
+      // Depth parallax. Inside the face (interior weight wIn = 1) the exact
+      // affine is preserved, so eyes/brows/mouth overlays stay locked to the
+      // skin. Towards the head silhouette (cheek edge, ears, crown, hair) the
+      // translation eases down to silFrac * full, so features travel across
+      // the head like on a turning sphere while the outline stays put and the
+      // head keeps its shape. Gradient is bounded: (1-silFrac)*|t| over the
+      // wide transition band.
+      let wIn: number;
       if (faceContourActive) {
-        rawOccT = horizMarginRatio > 0.02 ? smoothstep(0.02, 0.85, horizMarginRatio) * 0.55 : 0;
-      } else if (horizMarginRatio > 0) {
+        wIn = 1 - (horizMarginRatio > 0.02 ? smoothstep(0.02, 0.85, horizMarginRatio) : 0);
+        const vOut = smoothstep(0.9, 1.5, Math.abs(faceV));
+        wIn = Math.min(wIn, 1 - vOut);
+      } else {
         const faceU = (x - headCx) * invFaceRx;
-        const radialFace = Math.hypot(faceU, faceV);
-        rawOccT = radialFace > 1.05 ? smoothstep(1.05, 1.85, radialFace) : 0;
+        wIn = 1 - smoothstep(0.80, 1.30, Math.hypot(faceU, faceV));
       }
-      const occT = y > jawStartY ? rawOccT * vertNeckFade : rawOccT;
-      const depthLead = 1 - occT * 0.22 * poseMag25D;
-
-      const txEff = (headTx * depthLead - occT * yawOccWrap * 0.30) * headWeight;
-      const tyEff = (headTy * depthLead + occT * pitchCrownWrap * 0.26) * headWeight;
+      const kx = silFracX + (1 - silFracX) * wIn;
+      const ky = silFracY + (1 - silFracY) * wIn;
+      const txEff = headTx * kx * headWeight;
+      const tyEff = headTy * ky * headWeight;
       const rotEff = headRot * headWeight;
       const sxEff = 1 + (headSx - 1) * headWeight;
       const syEff = 1 + (headSy - 1) * headWeight;

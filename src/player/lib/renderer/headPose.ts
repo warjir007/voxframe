@@ -9,6 +9,7 @@ import { getThroatConfigFast } from '../../../core/anchorStorage';
 import { smoothstep } from './math';
 import { drawHeadPoseLatticeOverlay } from './vfx';
 import { applyHeadPoseWarp, applyThroatMicroWarp } from './warp';
+import { computeHeadPoseTransform } from './headPoseTransform';
 import type { CachedMouthGeometry, RenderFrameParams } from './types';
 import type { BodyRigState, EvaluatedRigAnimation, ExternalMotionDriveFrame, FaceLandmarks, HeartbeatState } from '../../../core/types';
 import type { OcularFrameState } from '../ocularExpression';
@@ -133,25 +134,18 @@ export function renderHeadPose(frame: HeadPoseContext): HeadPoseResult {
   const headPitchC = softSaturate(sm.pitch, 0.95, 1.30);
   const headYawC = softSaturate(sm.yaw, 0.92, 1.12);
   const headRollC = softSaturate(sm.roll, 0.18, 0.24);
-  const yawSlideScale = absHeadCos * absHeadCos;
-  const headTx =
-    headYawC * Math.min(cg.eyeSpan * 0.145, size * 0.028) * (0.16 + 0.84 * yawSlideScale);
-  const headTy =
-    -headPitchC * Math.min(cg.chinSpan * 0.185, size * 0.037) * (0.18 + 0.82 * absHeadCos);
-  const yawForeshorten = 1 - Math.abs(headYawC) * 0.028;
-  const headSx = hasProfileYaw
-    ? Math.max(0.86, Math.min(1.12, 1 - headYawC * perspHeadSin * (0.045 + 0.075 * absHeadSin) - Math.abs(headYawC) * 0.022))
-    : Math.max(0.94, yawForeshorten);
-  const headSy = Math.max(0.938, 1 - Math.abs(headPitchC) * 0.040);
-  const headRot = Math.max(
-    -0.26,
-    Math.min(
-      0.26,
-      headRollC * (0.50 + 0.44 * absHeadCos) +
-        headYawC * (0.026 * absHeadCos - perspHeadSin * 0.024 * absHeadSin) -
-        headPitchC * perspHeadSin * (0.095 + 0.11 * absHeadSin)
-    )
-  );
+  const { headTx, headTy, headSx, headSy, headRot, silFracX, silFracY } = computeHeadPoseTransform({
+    yaw: headYawC,
+    pitch: headPitchC,
+    roll: headRollC,
+    eyeSpan: cg.eyeSpan,
+    chinSpan: cg.chinSpan,
+    size,
+    hasProfileYaw,
+    perspHeadSin,
+    absHeadSin,
+    absHeadCos,
+  });
 
   if (hasHeadPose && sourcePixels) {
     const {
@@ -200,7 +194,9 @@ export function renderHeadPose(frame: HeadPoseContext): HeadPoseResult {
       faceFeatherScale,
       hairPolyXY,
       hairPolyCount,
-      hairContourActiveFlag
+      hairContourActiveFlag,
+      silFracX,
+      silFracY
     );
     if (showMeshDeformOverlay) {
       drawHeadPoseLatticeOverlay(ctx, width, height, 12);
