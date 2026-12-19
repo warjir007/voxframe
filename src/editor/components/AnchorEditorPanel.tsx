@@ -77,6 +77,8 @@ import { clampTongueShapeConfig } from '../../core/dentalConfig';
 import type { AnchorEditorPanelProps, AnchorEditorDerived } from './anchor-editor/types';
 import { AnchorChips, AnchorNudgePad, AnchorFadeStrip } from './anchor-editor';
 import { AnchorBeginnerPanel } from './anchor-editor/AnchorBeginnerPanel';
+import { MobileSheet } from './anchor-editor/MobileSheet';
+import { ChevronDown } from 'lucide-react';
 import {
   MouthRegion,
   FaceContourRegion,
@@ -254,6 +256,7 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
     onDoneEditing,
   } = props;
 
+  const [regionSheetOpen, setRegionSheetOpen] = useState(false);
   const [eyeEditSide, setEyeEditSide] = useState<'left' | 'right'>('left');
   const [browEditSide, setBrowEditSide] = useState<'left' | 'right'>('left');
 
@@ -554,7 +557,7 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
           paddingLeft: 'max(0.5rem, env(safe-area-inset-left))',
           paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
         }}
-        className="flex items-center justify-between gap-2 border-b border-white/10 bg-slate-950/80 py-1 sm:py-2 shrink-0"
+        className="flex items-center justify-between gap-1.5 border-b border-white/10 bg-slate-950/80 py-1 sm:py-2 shrink-0"
       >
         <div className="flex items-center gap-1 sm:gap-1.5">
           <span className="hidden sm:inline text-[10.5px] text-slate-400">界面</span>
@@ -562,7 +565,7 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
             type="button"
             onClick={() => setUiMode('simple')}
             aria-pressed={uiMode === 'simple'}
-            className={`min-h-[30px] sm:min-h-[36px] rounded-md sm:rounded-lg px-2 sm:px-3 text-[10.5px] sm:text-[11.5px] font-semibold cursor-pointer touch-manipulation ${
+            className={`min-h-[28px] sm:min-h-[36px] rounded-md sm:rounded-lg px-2 sm:px-3 text-[10.5px] sm:text-[11.5px] font-semibold cursor-pointer touch-manipulation ${
               uiMode === 'simple'
                 ? 'bg-sky-500 text-white shadow-sm shadow-sky-500/30'
                 : 'bg-white/10 text-slate-300 hover:bg-white/20'
@@ -574,7 +577,7 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
             type="button"
             onClick={() => setUiMode('pro')}
             aria-pressed={uiMode === 'pro'}
-            className={`min-h-[30px] sm:min-h-[36px] rounded-md sm:rounded-lg px-2 sm:px-3 text-[10.5px] sm:text-[11.5px] font-semibold cursor-pointer touch-manipulation ${
+            className={`min-h-[28px] sm:min-h-[36px] rounded-md sm:rounded-lg px-2 sm:px-3 text-[10.5px] sm:text-[11.5px] font-semibold cursor-pointer touch-manipulation ${
               uiMode === 'pro'
                 ? 'bg-sky-500 text-white shadow-sm shadow-sky-500/30'
                 : 'bg-white/10 text-slate-300 hover:bg-white/20'
@@ -583,15 +586,47 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
             专业模式
           </button>
         </div>
-        <span className="min-w-0 truncate text-right text-[9.5px] sm:text-[10.5px] text-slate-500">
+        <span className="hidden sm:block min-w-0 truncate text-right text-[10.5px] text-slate-500">
           {uiMode === 'simple' ? '常用操作，一步步来' : '按部位编辑锚点'}
         </span>
+        <button
+          type="button"
+          onClick={() => setRegionSheetOpen(true)}
+          aria-haspopup="dialog"
+          className="ml-auto inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-md bg-sky-500/20 px-2 text-[11px] font-bold text-sky-200 cursor-pointer touch-manipulation sm:hidden"
+        >
+          {activeTabLabel}
+          <ChevronDown className="h-3 w-3" />
+        </button>
       </div>
+      <MobileSheet open={regionSheetOpen} title="选择编辑部位" onClose={() => setRegionSheetOpen(false)}>
+        <div className="grid grid-cols-3 gap-1.5 py-1" role="tablist" aria-label="编辑部位">
+          {organTabs.map((tab) => {
+            const active = anchorOrganTab === tab.id;
+            const Icon = tab.icon;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-organ-tab={tab.id}
+                onClick={() => { onSelectOrganTab(tab.id); setRegionSheetOpen(false); }}
+                onTouchStart={() => preloadAnchorRegion(tab.id)}
+                className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg border px-1 py-1.5 text-[11px] font-semibold cursor-pointer touch-manipulation ${active ? 'border-sky-300/70 bg-sky-500 text-white' : 'border-white/10 bg-white/5 text-slate-200'}`}
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      </MobileSheet>
 
       {uiMode === 'simple' && (
         <div
           style={{ paddingLeft: 'max(0.5rem, env(safe-area-inset-left))' }}
-          className="shrink-0 pt-1 sm:pt-2 text-[9.5px] sm:text-[10.5px] font-medium text-slate-400"
+          className="hidden sm:block shrink-0 pt-2 text-[10.5px] font-medium text-slate-400"
         >
           ① 先选你想改的部位
         </div>
@@ -606,7 +641,7 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
           paddingLeft: 'max(0.5rem, env(safe-area-inset-left))',
           paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
         }}
-        className="grid grid-cols-5 gap-1 border-b border-white/10 bg-slate-950/70 py-1 sm:gap-1.5 sm:py-2 shrink-0"
+        className="hidden sm:grid grid-cols-5 gap-1.5 border-b border-white/10 bg-slate-950/70 py-2 shrink-0"
       >
         {organTabs.map((tab) => {
           const active = anchorOrganTab === tab.id;

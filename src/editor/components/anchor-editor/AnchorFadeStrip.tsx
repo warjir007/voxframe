@@ -276,7 +276,7 @@ export const AnchorFadeStrip: React.FC<AnchorEditorRegionProps> = (props) => {
   return (
     <>
       {/* 3) Visual Clarity / Fade Strip */}
-      <div className="rounded-xl border border-white/10 bg-slate-950/45 p-2 sm:p-2.5 space-y-1.5 sm:space-y-2">
+      <div className="rounded-lg sm:rounded-xl border border-white/10 bg-slate-950/45 p-1.5 sm:p-2.5 space-y-1 sm:space-y-1.5 sm:space-y-2">
         <SectionHeader
           title="视图清晰度"
           hint="淡化无关部分，专心看正在调的锚点"

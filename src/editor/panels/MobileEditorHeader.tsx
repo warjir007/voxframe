@@ -1,7 +1,8 @@
 // Mobile slim top header shown while editing anchors.
 // Split from App.tsx (behaviour-preserving modularization); JSX moved verbatim,
 // former App locals arrive as props.
-import { type Dispatch, type SetStateAction } from 'react';
+import { useState, type Dispatch, type SetStateAction } from 'react';
+import { MobileSheet } from '../components/anchor-editor/MobileSheet';
 import { type SubtitleStyle } from '../../player/api/subtitleEngine';
 import { type VoiceTimbreSettings } from '../../core/voiceTimbre';
 import {
@@ -34,6 +35,7 @@ import {
   Repeat,
   RotateCcw,
   Save,
+  MoreHorizontal,
   Square,
   Undo2,
 } from 'lucide-react';
@@ -121,12 +123,16 @@ export function MobileEditorHeader(props: MobileEditorHeaderProps) {
     mobileEditorExpandedStage, mobileTopHeaderDragRef, setLoopAudio, setMobileEditorExpandedStage,
     showAnchorMeshOverlay,
   } = props;
+  const [moreOpen, setMoreOpen] = useState(false);
+  const sheetBtn = 'flex min-h-[40px] flex-col items-center justify-center gap-1 rounded-lg bg-white/8 px-1 py-1.5 text-[10.5px] font-semibold text-slate-200 cursor-pointer';
   return (
+    <>
+
     <div
       ref={mobileTopHeaderDragRef}
       onPointerDown={handleMobileTopHeaderPointerDown}
       onClickCapture={handleMobileTopHeaderClickCapture}
-      className="flex lg:hidden w-full h-9 shrink-0 items-center justify-between gap-1.5 border-b border-white/10 bg-slate-950 px-1.5 text-[10px] overflow-x-auto no-scrollbar cursor-grab select-none"
+      className="flex lg:hidden w-full h-9 shrink-0 items-center justify-between gap-1 border-b border-white/10 bg-slate-950 px-1.5 text-[10px] select-none"
     >
       <div className="flex items-center gap-1 shrink-0 py-0.5">
         <button
@@ -182,103 +188,42 @@ export function MobileEditorHeader(props: MobileEditorHeaderProps) {
         >
           <Redo2 className="h-3 w-3" />
         </button>
-        <button
-          type="button"
-          onClick={handleResetToOrigin}
-          title="重置锚点与视角回到初始原点"
-          aria-label="重置原点"
-          className="inline-flex h-7 items-center gap-0.5 rounded-md bg-white/10 px-1.5 font-medium text-slate-200 hover:bg-white/20 whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <RotateCcw className="h-3 w-3" />
-          <span className="hidden min-[420px]:inline">原点</span>
-        </button>
       </div>
 
-      <div className="flex items-center gap-1 shrink-0 py-0.5">
-        <button
-          type="button"
-          onClick={handlePlaySampleVoiceInEditor}
-          className={`inline-flex h-7 items-center gap-0.5 rounded-md px-1.5 font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
-            isPlayingGeneratedAudio
-              ? 'bg-rose-500 text-white'
-              : 'bg-emerald-500 text-slate-950'
-          }`}
-        >
-          {isPlayingGeneratedAudio ? (
-            <Square className="h-2.5 w-2.5 fill-current" />
-          ) : (
-            <Play className="h-2.5 w-2.5 fill-current" />
-          )}
-          {isPlayingGeneratedAudio ? '停' : '示例'}
+      <button
+        type="button"
+        onClick={() => setMoreOpen(true)}
+        aria-label="更多工具"
+        className="inline-flex h-7 w-8 shrink-0 items-center justify-center rounded-md bg-white/10 text-slate-200 cursor-pointer"
+      >
+        <MoreHorizontal className="h-4 w-4" />
+      </button>
+    </div>
+    <MobileSheet open={moreOpen} title="编辑工具" onClose={() => setMoreOpen(false)}>
+      <div className="grid grid-cols-4 gap-1.5 py-1">
+        <button type="button" className={sheetBtn} onClick={() => { handleResetToOrigin(); setMoreOpen(false); }}>
+          <RotateCcw className="h-4 w-4" />原点
         </button>
-        <button
-          type="button"
-          onClick={() => setLoopAudio((v) => !v)}
-          aria-pressed={loopAudio}
-          title="循环播放"
-          aria-label="循环"
-          className={`inline-flex h-7 items-center gap-0.5 rounded-md px-1.5 font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
-            loopAudio
-              ? 'bg-amber-400 text-slate-950'
-              : 'bg-white/10 text-slate-300'
-          }`}
-        >
-          <Repeat className="h-2.5 w-2.5" />
-          <span className="hidden min-[420px]:inline">循环</span>
+        <button type="button" className={sheetBtn} onClick={handlePlaySampleVoiceInEditor}>
+          {isPlayingGeneratedAudio ? <Square className="h-4 w-4 fill-current" /> : <Play className="h-4 w-4 fill-current" />}
+          {isPlayingGeneratedAudio ? '停止示例' : '示例语音'}
         </button>
-        <button
-          type="button"
-          onClick={handleToggleFreezeAnchorSway}
-          aria-pressed={freezeAnchorSway}
-          title="一键禁止图片摆动"
-          aria-label="禁摆"
-          className={`inline-flex h-7 items-center gap-0.5 rounded-md px-1.5 font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
-            freezeAnchorSway
-              ? 'bg-amber-400 text-slate-950'
-              : 'bg-white/10 text-slate-200'
-          }`}
-        >
-          {freezeAnchorSway ? (
-            <Lock className="h-2.5 w-2.5" />
-          ) : (
-            <Pause className="h-2.5 w-2.5" />
-          )}
-          {freezeAnchorSway ? '静止' : '禁摆'}
+        <button type="button" aria-pressed={loopAudio} className={sheetBtn + (loopAudio ? ' !bg-amber-400 !text-slate-950' : '')} onClick={() => setLoopAudio((v) => !v)}>
+          <Repeat className="h-4 w-4" />循环
         </button>
-        <button
-          type="button"
-          onClick={handleToggleShowAnchorMeshOverlay}
-          aria-pressed={showAnchorMeshOverlay}
-          title="编辑锚点时实时查看面部/口型/眼睑/身体网格形变"
-          aria-label="网格"
-          className={`inline-flex h-7 items-center gap-0.5 rounded-md px-1.5 font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
-            showAnchorMeshOverlay
-              ? 'bg-blue-400 text-slate-950'
-              : 'bg-white/10 text-slate-200'
-          }`}
-        >
-          <Grid3x3 className="h-2.5 w-2.5" />
-          网格
+        <button type="button" aria-pressed={freezeAnchorSway} className={sheetBtn + (freezeAnchorSway ? ' !bg-amber-400 !text-slate-950' : '')} onClick={handleToggleFreezeAnchorSway}>
+          {freezeAnchorSway ? <Lock className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+          {freezeAnchorSway ? '已禁摆' : '禁摆'}
         </button>
-        <button
-          type="button"
-          onClick={() => setMobileEditorExpandedStage((v) => !v)}
-          aria-pressed={mobileEditorExpandedStage}
-          title={mobileEditorExpandedStage ? '切换紧凑人物窗口' : '放大人物窗口'}
-          className={`inline-flex h-7 items-center gap-0.5 rounded-md px-1.5 font-medium cursor-pointer whitespace-nowrap shrink-0 ${
-            mobileEditorExpandedStage
-              ? 'bg-blue-500 text-white'
-              : 'bg-white/10 text-slate-200'
-          }`}
-        >
-          {mobileEditorExpandedStage ? (
-            <Minimize2 className="h-2.5 w-2.5" />
-          ) : (
-            <Maximize2 className="h-2.5 w-2.5" />
-          )}
-          {mobileEditorExpandedStage ? '收起' : '大窗'}
+        <button type="button" aria-pressed={showAnchorMeshOverlay} className={sheetBtn + (showAnchorMeshOverlay ? ' !bg-blue-400 !text-slate-950' : '')} onClick={handleToggleShowAnchorMeshOverlay}>
+          <Grid3x3 className="h-4 w-4" />网格
+        </button>
+        <button type="button" aria-pressed={mobileEditorExpandedStage} className={sheetBtn + (mobileEditorExpandedStage ? ' !bg-blue-500 !text-white' : '')} onClick={() => setMobileEditorExpandedStage((v) => !v)}>
+          {mobileEditorExpandedStage ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+          {mobileEditorExpandedStage ? '小窗' : '大窗'}
         </button>
       </div>
-    </div>
+    </MobileSheet>
+    </>
   );
 }

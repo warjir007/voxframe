@@ -42,14 +42,14 @@ export function AnchorCanvasHud(props: AnchorCanvasHudProps) {
   return (
     <div
       onPointerDown={(e) => e.stopPropagation()}
-      className="absolute inset-x-1 bottom-1 z-20 flex items-center justify-between gap-1 overflow-x-auto no-scrollbar pointer-events-none lg:inset-x-1.5 lg:bottom-1.5 lg:gap-1.5 lg:overflow-visible"
+      className="absolute inset-x-1 bottom-1 z-20 flex items-center justify-between gap-1 pointer-events-none lg:inset-x-1.5 lg:bottom-1.5 lg:gap-1.5"
     >
       <div className="pointer-events-auto flex shrink-0 items-center gap-0.5 rounded-md lg:rounded-lg border border-white/15 bg-slate-950/85 p-0.5 text-[9.5px] lg:text-[10.5px] text-white backdrop-blur-md shadow-lg">
         <button
           type="button"
           onClick={() => setAnchorCanvasTool('edit')}
           aria-pressed={anchorCanvasTool === 'edit' && !spacePanHeld}
-          className={`rounded px-1.5 py-0.5 font-medium min-h-[26px] lg:min-h-[36px] lg:py-1 whitespace-nowrap cursor-pointer ${
+          className={`rounded px-1 py-0.5 font-medium min-h-[24px] lg:min-h-[36px] lg:py-1 whitespace-nowrap cursor-pointer ${
             anchorCanvasTool === 'edit' && !spacePanHeld
               ? 'bg-emerald-500 text-slate-950 font-bold'
               : 'text-slate-300 hover:bg-white/10'
@@ -63,7 +63,7 @@ export function AnchorCanvasHud(props: AnchorCanvasHudProps) {
             setAnchorCanvasTool((p) => (p === 'pan' ? 'edit' : 'pan'))
           }
           aria-pressed={anchorCanvasTool === 'pan' || spacePanHeld}
-          className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-medium min-h-[26px] lg:min-h-[36px] lg:py-1 whitespace-nowrap cursor-pointer ${
+          className={`inline-flex items-center gap-0.5 rounded px-1 py-0.5 font-medium min-h-[24px] lg:min-h-[36px] lg:py-1 whitespace-nowrap cursor-pointer ${
             anchorCanvasTool === 'pan' || spacePanHeld
               ? 'bg-amber-500 text-slate-950 font-bold'
               : 'text-slate-300 hover:bg-white/10'
@@ -78,7 +78,7 @@ export function AnchorCanvasHud(props: AnchorCanvasHudProps) {
             setAnchorCanvasTool((p) => (p === 'box-zoom' ? 'edit' : 'box-zoom'))
           }
           aria-pressed={anchorCanvasTool === 'box-zoom'}
-          className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-medium min-h-[26px] lg:min-h-[36px] lg:py-1 whitespace-nowrap cursor-pointer ${
+          className={`inline-flex items-center gap-0.5 rounded px-1 py-0.5 font-medium min-h-[24px] lg:min-h-[36px] lg:py-1 whitespace-nowrap cursor-pointer ${
             anchorCanvasTool === 'box-zoom'
               ? 'bg-blue-400 text-slate-950 font-bold'
               : 'text-blue-200 hover:bg-white/10'
@@ -128,7 +128,7 @@ export function AnchorCanvasHud(props: AnchorCanvasHudProps) {
           disabled={anchorZoom <= 0.5}
           aria-label="缩小主图（最小 0.5 倍）"
           title="缩小主图（最小 0.5 倍）"
-          className="inline-flex min-h-[26px] min-w-[26px] items-center justify-center rounded p-0.5 text-slate-200 hover:bg-white/10 disabled:opacity-35 cursor-pointer lg:min-h-[36px] lg:min-w-[36px] lg:p-1"
+          className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded p-0.5 text-slate-200 hover:bg-white/10 disabled:opacity-35 cursor-pointer lg:min-h-[36px] lg:min-w-[36px] lg:p-1"
         >
           <ZoomOut className="h-3 w-3 lg:h-3.5 lg:w-3.5" />
         </button>
@@ -144,7 +144,7 @@ export function AnchorCanvasHud(props: AnchorCanvasHudProps) {
           disabled={anchorZoom >= 3}
           aria-label="放大主图（最大 3 倍）"
           title="放大主图（最大 3 倍）"
-          className="inline-flex min-h-[26px] min-w-[26px] items-center justify-center rounded p-0.5 text-slate-200 hover:bg-white/10 disabled:opacity-35 cursor-pointer lg:min-h-[36px] lg:min-w-[36px] lg:p-1"
+          className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded p-0.5 text-slate-200 hover:bg-white/10 disabled:opacity-35 cursor-pointer lg:min-h-[36px] lg:min-w-[36px] lg:p-1"
         >
           <ZoomIn className="h-3 w-3 lg:h-3.5 lg:w-3.5" />
         </button>
@@ -171,10 +171,10 @@ export function AnchorCanvasHud(props: AnchorCanvasHudProps) {
           type="button"
           onClick={() => handleFocusActiveTarget()}
           title="聚焦当前锚点 (G)"
-          className="inline-flex items-center gap-0.5 rounded bg-blue-500/30 px-1.5 py-0.5 font-semibold text-blue-200 hover:bg-blue-500/45 min-h-[26px] lg:min-h-[36px] lg:py-1 whitespace-nowrap cursor-pointer"
+          className="inline-flex items-center gap-0.5 rounded bg-blue-500/30 px-1 py-0.5 font-semibold text-blue-200 hover:bg-blue-500/45 min-h-[24px] lg:min-h-[36px] lg:py-1 whitespace-nowrap cursor-pointer"
         >
-          <Crosshair className="h-2.5 w-2.5 lg:h-3 lg:w-3" />
-          聚焦
+          <Crosshair className="h-3 w-3" />
+          <span className="hidden lg:inline">聚焦</span>
         </button>
       </div>
     </div>

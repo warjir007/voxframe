@@ -16,6 +16,12 @@
     overflow-x: clip;
   }
 
+  /* vf-no-clip: canvases/media never exceed their column on phones */
+  canvas, img, video { max-width: 100%; }
+  @media (max-width: 767px) {
+    .vf-chiprow { scrollbar-width: none; }
+  }
+
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }

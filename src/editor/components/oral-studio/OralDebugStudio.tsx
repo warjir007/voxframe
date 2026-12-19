@@ -178,7 +178,7 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
         />
 
         {/* Real Digital Human Mouth Preview (default) + Optional Tooth-Picker Schematic */}
-        <div className="grid gap-3 md:grid-cols-[1.05fr_1fr] items-start">
+        <div className="grid min-w-0 gap-3 md:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] items-start [&>*]:min-w-0">
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100/80 p-0.5 text-[11px]">
@@ -328,7 +328,7 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
           onChangeDentalConfig={onChangeDentalConfig}
         />
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+        <div className="grid min-w-0 grid-cols-1 lg:grid-cols-3 gap-3 [&>*]:min-w-0">
           {/* Gums Card */}
           <GumsCard
             dentalConfig={dentalConfig}
@@ -368,7 +368,7 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="grid min-w-0 grid-cols-1 lg:grid-cols-2 gap-4 [&>*]:min-w-0">
           {/* Big Laugh Card */}
           <BigLaughCard
             mouthExpressiveConfig={mouthExpressiveConfig}

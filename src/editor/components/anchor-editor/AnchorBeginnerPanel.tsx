@@ -548,7 +548,7 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
                     key={preset.id}
                     type="button"
                     onClick={() => onApplyEyebrowPreset(preset.id)}
-                    className="min-h-[44px] rounded-xl border border-indigo-400/30 bg-indigo-500/15 px-2 text-[11.5px] font-semibold text-indigo-100 hover:bg-indigo-500/30 cursor-pointer touch-manipulation"
+                    className="min-h-[36px] sm:min-h-[44px] rounded-lg sm:rounded-xl border border-indigo-400/30 bg-indigo-500/15 px-2 text-[11.5px] font-semibold text-indigo-100 hover:bg-indigo-500/30 cursor-pointer touch-manipulation"
                   >
                     {preset.label}
                   </button>
@@ -689,7 +689,7 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
   return (
     <div className="space-y-2.5">
       {/* 3-step onboarding */}
-      <section className="rounded-2xl border border-sky-400/30 bg-gradient-to-br from-sky-500/15 via-slate-950/60 to-slate-950/60 p-3 space-y-2">
+      <section className="rounded-xl sm:rounded-2xl border border-sky-400/30 bg-gradient-to-br from-sky-500/15 via-slate-950/60 to-slate-950/60 p-2 sm:p-3 space-y-1.5 sm:space-y-2">
         <div className="flex items-center gap-2">
           <Sparkles className="h-4 w-4 shrink-0 text-sky-300" />
           <span className="text-[13px] font-bold text-white">不会调？按这 3 步做就行</span>
@@ -774,7 +774,7 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
 
       {onUpdateHeadSphere &&
         (anchorOrganTab === 'face' || anchorOrganTab === 'hair' || anchorOrganTab === 'all') && (
-          <section className="rounded-2xl border border-cyan-400/25 bg-slate-950/55 p-3 space-y-2">
+          <section className="rounded-xl sm:rounded-2xl border border-cyan-400/25 bg-slate-950/55 p-2 sm:p-3 space-y-1.5 sm:space-y-2">
             <div className="space-y-0.5">
               <h3 className="text-[12.5px] font-bold text-slate-100">
                 3D 头部转动驱动（可选 · 默认关闭）
@@ -838,7 +838,7 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
         )}
 
       {/* Universal safe reset + mode hint */}
-      <section className="rounded-2xl border border-white/10 bg-slate-950/55 p-3 space-y-2">
+      <section className="rounded-xl sm:rounded-2xl border border-white/10 bg-slate-950/55 p-2 sm:p-3 space-y-1.5 sm:space-y-2">
         <div className="flex items-center gap-2">
           <HelpCircle className="h-4 w-4 shrink-0 text-slate-400" />
           <span className="text-[11.5px] font-semibold text-slate-200">调乱了怎么办？</span>

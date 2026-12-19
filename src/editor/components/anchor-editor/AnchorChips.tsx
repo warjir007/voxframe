@@ -649,7 +649,7 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
   return (
     <>
       {/* 1) Sub-Anchor Selector Chips */}
-      <div className="rounded-xl border border-white/10 bg-slate-950/55 p-2 sm:p-2.5 space-y-1.5 sm:space-y-2">
+      <div className="rounded-lg sm:rounded-xl border border-white/10 bg-slate-950/55 p-1.5 sm:p-2.5 space-y-1 sm:space-y-2">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] sm:text-[12px] font-bold text-slate-200">
             锚点选择
@@ -700,7 +700,7 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
         ) : (
           <div
             ref={chipsBoxRef}
-            className="anchor-editor-scroll relative flex max-h-[132px] sm:max-h-[196px] flex-wrap content-start gap-1 sm:gap-1.5 overflow-y-auto overscroll-contain pr-0.5"
+            className="anchor-editor-scroll relative flex flex-nowrap gap-1 overflow-x-auto overscroll-contain pb-0.5 no-scrollbar sm:max-h-[196px] sm:flex-wrap sm:content-start sm:gap-1.5 sm:overflow-y-auto sm:overflow-x-hidden sm:pb-0"
           >
             {visibleItems.map((item) => (
               <button
