@@ -1,7 +1,7 @@
 // Split from avatarProfile.ts (behaviour-preserving modularization): core responsibility.
 import { SubtitleStyleOption } from './types';
 import { AvatarExpression, AvatarVfxMode, BackdropMode, BodyMotionMode, DefaultLanguage, FaceLandmarks, MouthStyle, Point2D, SubjectType, VoiceOption, VoiceTimbreProfile } from '../../../core/types';
-import { MAX_BROW_ANCHORS_PER_BROW, MAX_EYE_CONTOUR_ANCHORS_PER_EYE, MAX_LIP_CONTOUR_ANCHORS, sanitizeLipExtraPoints } from '../../../core/anchorStorage';
+import { MAX_BROW_ANCHORS_PER_BROW, MAX_EYE_CONTOUR_ANCHORS_PER_EYE, MAX_LIP_CONTOUR_ANCHORS, clampHeadSphereConfig, sanitizeLipExtraPoints } from '../../../core/anchorStorage';
 import { VOICE_TIMBRE_PRESETS, VoiceTimbrePresetId } from '../../../core/voiceTimbre';
 
 export const AVATAR_PROFILE_SCHEMA = 'voxframe.avatar.v2' as const;
@@ -283,6 +283,10 @@ export function stripNestedLandmarkConfigs(lm: FaceLandmarks): FaceLandmarks {
   }
   if (typeof lm.faceRigidMargin === 'number' && Number.isFinite(lm.faceRigidMargin)) {
     clean.faceRigidMargin = roundNum(Math.max(0, Math.min(60, lm.faceRigidMargin)), 2);
+  }
+  const cleanSphere = clampHeadSphereConfig(lm.headSphere);
+  if (cleanSphere) {
+    clean.headSphere = cleanSphere;
   }
 
   for (const flagKey of CONTOUR_FLAG_KEYS) {

@@ -47,6 +47,7 @@ export type LandmarkKey = Exclude<
   | 'faceFeatherScale'
   | 'faceRigidMargin'
   | 'throatConfig'
+  | 'headSphere'
 >;
 
 export type EyeGroupTarget = 'both' | 'left' | 'right';

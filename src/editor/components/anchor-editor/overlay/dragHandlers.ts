@@ -646,7 +646,7 @@ export function createDragHandlers(deps: DragHandlerDeps) {
   const handleNearestAnchorPointerDownCapture = (
     e: React.PointerEvent<SVGSVGElement>
   ) => {
-    if (suppressDrag || e.button !== 0 || activeDragRef.current) return;
+    if (suppressDrag || (e.pointerType === 'mouse' && e.button !== 0) || activeDragRef.current) return;
     if (placingEyeStep !== 'idle' || selectionLocked) return;
     const svg = svgRef.current;
     if (!svg) return;
@@ -655,7 +655,7 @@ export function createDragHandlers(deps: DragHandlerDeps) {
     if (!hitAnchorEl && target !== svg) return;
     const rect = svg.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
-    const reachPx = e.pointerType === 'mouse' ? 24 : 28;
+    const reachPx = e.pointerType === 'mouse' ? 22 : 18;
     let bestEl: Element | null = null;
     let bestDist = reachPx;
     svg.querySelectorAll('[data-vf-anchor]').forEach((el) => {

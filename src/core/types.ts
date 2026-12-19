@@ -299,6 +299,34 @@ export interface FaceLandmarks {
   mouthPerspective?: MouthPerspectiveConfig; // Optional off-axis/side camera perspective sync for speaking
   throat?: Point2D;            // Optional larynx / Adam's apple / upper-throat micro-motion center (0..1000)
   throatConfig?: ThroatMotionConfig; // Subtle speech-coupled throat/hyoid micro-motion parameters
+  headSphere?: HeadSphereConfig; // Optional user-fitted 3D head sphere bounds & mask anchors (0..1000)
+}
+
+export interface HeadFaceMeshData {
+  /** Flat 468 * 3 coordinates [x0, y0, z0, ...] in 0..1000 space (+z protrudes toward viewer). */
+  verts: number[];
+  /** Optional 256x256 PNG alpha mask from MediaPipe ImageSegmenter (head + hair + ears, no collar/shoulders). */
+  hairMaskDataUrl?: string;
+}
+
+export interface HeadSphereConfig {
+  enabled: boolean;
+  cx: number;         // Sphere/capsule center X (0..1000)
+  cy: number;         // Sphere/capsule center Y (0..1000)
+  rx: number;         // Horizontal half-radius (20..500)
+  ry: number;         // Vertical half-radius (20..500)
+  depthScale: number; // Depth radius rz = min(rx, ry) * depthScale (0.4..1.4, default 0.86)
+  pivotX?: number;    // Optional cervical neck pivot X (0..1000)
+  pivotY?: number;    // Optional cervical neck pivot Y (0..1000)
+  featherPx?: number; // Soft edge feather in px (0..18, default 5)
+  maskMode?: 'sphere' | 'contour'; // 'sphere' covers whole sphere/capsule; 'contour' clips to face+hair polygon
+  shape?: 'sphere' | 'capsule' | 'facemesh'; // 'facemesh' = real 468-pt 3D relief + hair parallax; 'capsule' = rounded cylinder; 'sphere' = ellipsoid
+  capsuleStraight?: number; // Vertical straight-body fraction of capsule half-height (0..0.65, default 0.28)
+  headTiltDeg?: number; // Optional rest-pose head axis tilt alignment in degrees (-35..35)
+  meshDepthScale?: number; // Relief depth multiplier for 'facemesh' mode (0.3..1.8, default 1.0)
+  hairSway?: number; // Spring-damped hair follow-through lag for 'facemesh' mode (0..1.5, default 0.55)
+  meshData?: HeadFaceMeshData; // Saved 468-pt 3D mesh & optional hair mask for instant reload
+  autoSource?: 'mediapipe' | 'contour' | 'manual'; // How the geometry was fitted
 }
 
 export interface ThroatMotionConfig {

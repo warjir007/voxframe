@@ -1,6 +1,9 @@
-// Finishing overlays: mesh-deform debug overlays, head-affine restore,
-// deferred front-of-torso arms, avatar VFX and body skeleton/wireframe.
-// Moved verbatim from renderLipSyncFrame; behaviour unchanged.
+// Finishing overlays: face mesh-deform debug overlays, face-attached VFX,
+// deferred front-of-torso arms, and body skeleton/wireframe.
+// When the 3D head sphere is active, `renderFaceDebugAndVfx` runs on the
+// neutral head texture canvas so VFX and face wireframes rotate rigidly on
+// the 3D sphere; `renderBodyOverlays` runs on outCtx after the sphere pass so
+// raised arms/hands properly occlude the 3D head.
 
 import { renderBodyMeshWireframeOverlay } from '../bodyRigEngine';
 import { buildFaceRigWire, type FaceRigDeformState, type FaceRigMesh } from '../faceRigMesh';
@@ -10,11 +13,11 @@ import type { CachedMouthGeometry, RenderFrameParams, SideArmPart } from './type
 import type { AvatarExpression, AvatarVfxMode, BodyRigState, EyebrowConfig, FaceLandmarks } from '../../../core/types';
 import type { OcularFrameState } from '../ocularExpression';
 import type { BodySegRigCache, evaluateLiveBodyPose } from '../bodyRigEngine';
-import type { ApplyHeadAffine } from './headPose';
 import type { RenderLbsSide } from './bodyComposite';
 
 export interface FinishOverlaysContext {
   outCtx: CanvasRenderingContext2D;
+  faceCtx: CanvasRenderingContext2D;
   width: number;
   height: number;
   landmarks: FaceLandmarks;
@@ -32,16 +35,13 @@ export interface FinishOverlaysContext {
   showMeshDeformOverlay: boolean;
   faceRigWire: RenderFrameParams['faceRigWire'];
   activeOcular: OcularFrameState | null;
-  applyHeadAffineToCtx: ApplyHeadAffine;
   browCfg: EyebrowConfig;
   cg: CachedMouthGeometry;
   chin: CachedMouthGeometry['chin'];
-  ctx: CanvasRenderingContext2D;
   effExpression: AvatarExpression;
   effEyebrowRaise: number;
   effIsLive: boolean;
   effOcularInput: OcularFrameState | null | undefined;
-  hasHeadPose: boolean;
   hasManualIkOrExternal: boolean;
   le: CachedMouthGeometry['le'];
   leBot: CachedMouthGeometry['leBot'];
@@ -69,13 +69,50 @@ export interface FinishOverlaysContext {
   solvedBody: ReturnType<typeof evaluateLiveBodyPose> | null;
 }
 
-/** Debug overlays, deferred arms, VFX and skeleton overlays; restores the head affine. */
-export function renderFinishOverlays(frame: FinishOverlaysContext): void {
-  const { outCtx, width, height, landmarks, timeSec, isLive, skinLuminance, expression, browLidCoupling, vfxMode, bodyRig, bodySegCache, showBodySkeletonOverlay, editingAnchors, previewMaxEyelidClosure, showMeshDeformOverlay, faceRigWire, activeOcular, applyHeadAffineToCtx, browCfg, cg, chin, ctx, effExpression, effEyebrowRaise, effIsLive, effOcularInput, hasHeadPose, hasManualIkOrExternal, le, leBot, leInner, leOuter, leTop, mouthCenterX, mouthCenterY, openness, pendingFallbackLeftAngle, pendingFallbackLeftLift, pendingFallbackLeftPart, pendingFallbackLeftWave, pendingFallbackRightAngle, pendingFallbackRightLift, pendingFallbackRightPart, pendingFallbackRightWave, re, reBot, reInner, reOuter, reTop, renderLbsSideRef, size, solvedBody } = frame;
+/** Draw face-attached wireframe debug overlays and face VFX onto `faceCtx` (baked onto the 3D head sphere when rotated). */
+export function renderFaceDebugAndVfx(frame: FinishOverlaysContext): void {
+  const {
+    faceCtx,
+    width,
+    height,
+    landmarks,
+    timeSec,
+    skinLuminance,
+    expression,
+    browLidCoupling,
+    vfxMode,
+    editingAnchors,
+    previewMaxEyelidClosure,
+    showMeshDeformOverlay,
+    faceRigWire,
+    activeOcular,
+    browCfg,
+    cg,
+    chin,
+    effExpression,
+    effEyebrowRaise,
+    effIsLive,
+    effOcularInput,
+    le,
+    leBot,
+    leInner,
+    leOuter,
+    leTop,
+    mouthCenterX,
+    mouthCenterY,
+    openness,
+    re,
+    reBot,
+    reInner,
+    reOuter,
+    reTop,
+    size,
+  } = frame;
+
   if (showMeshDeformOverlay) {
-    drawMouthJawCheekDeformMesh(ctx, cg);
+    drawMouthJawCheekDeformMesh(faceCtx, cg);
     drawEyeDeformMeshOverlay(
-      ctx,
+      faceCtx,
       landmarks,
       cg,
       'left',
@@ -93,7 +130,7 @@ export function renderFinishOverlays(frame: FinishOverlaysContext): void {
       browLidCoupling
     );
     drawEyeDeformMeshOverlay(
-      ctx,
+      faceCtx,
       landmarks,
       cg,
       'right',
@@ -110,16 +147,51 @@ export function renderFinishOverlays(frame: FinishOverlaysContext): void {
       browCfg,
       browLidCoupling
     );
-    drawBrowDeformMeshOverlay(ctx, cg, size, true, browCfg, _meshBrowLeft);
-    drawBrowDeformMeshOverlay(ctx, cg, size, false, browCfg, _meshBrowRight);
+    drawBrowDeformMeshOverlay(faceCtx, cg, size, true, browCfg, _meshBrowLeft);
+    drawBrowDeformMeshOverlay(faceCtx, cg, size, false, browCfg, _meshBrowRight);
     if (faceRigWire) {
-      drawFaceRigWireOverlay(ctx, size, faceRigWire.mesh, faceRigWire.state);
+      drawFaceRigWireOverlay(faceCtx, size, faceRigWire.mesh, faceRigWire.state);
     }
   }
 
-  if (hasHeadPose) {
-    ctx.restore();
-  }
+  renderAvatarVfx(
+    faceCtx,
+    vfxMode,
+    expression,
+    timeSec,
+    mouthCenterX,
+    mouthCenterY,
+    le,
+    re,
+    chin,
+    openness,
+    { leInner, leOuter, leTop, leBot, reInner, reOuter, reTop, reBot },
+    skinLuminance
+  );
+}
+
+/** Deferred front-of-torso arms, body wireframe, and body skeleton (drawn after the 3D head sphere). */
+export function renderBodyFinishOverlays(frame: FinishOverlaysContext): void {
+  const {
+    outCtx,
+    isLive,
+    bodyRig,
+    bodySegCache,
+    showBodySkeletonOverlay,
+    showMeshDeformOverlay,
+    hasManualIkOrExternal,
+    pendingFallbackLeftAngle,
+    pendingFallbackLeftLift,
+    pendingFallbackLeftPart,
+    pendingFallbackLeftWave,
+    pendingFallbackRightAngle,
+    pendingFallbackRightLift,
+    pendingFallbackRightPart,
+    pendingFallbackRightWave,
+    renderLbsSideRef,
+    size,
+    solvedBody,
+  } = frame;
 
   if (renderLbsSideRef) {
     renderLbsSideRef(outCtx, 'left', 'front-of-torso');
@@ -151,28 +223,6 @@ export function renderFinishOverlays(frame: FinishOverlaysContext): void {
     outCtx.restore();
   }
 
-  if (hasHeadPose) {
-    outCtx.save();
-    applyHeadAffineToCtx(outCtx);
-  }
-  renderAvatarVfx(
-    outCtx,
-    vfxMode,
-    expression,
-    timeSec,
-    mouthCenterX,
-    mouthCenterY,
-    le,
-    re,
-    chin,
-    openness,
-    { leInner, leOuter, leTop, leBot, reInner, reOuter, reTop, reBot },
-    skinLuminance
-  );
-  if (hasHeadPose) {
-    outCtx.restore();
-  }
-
   if (showMeshDeformOverlay && bodyRig && bodySegCache && solvedBody) {
     renderBodyMeshWireframeOverlay(outCtx, bodyRig, solvedBody, bodySegCache, isLive || hasManualIkOrExternal);
   }
@@ -180,14 +230,11 @@ export function renderFinishOverlays(frame: FinishOverlaysContext): void {
   if (showBodySkeletonOverlay && bodyRig && solvedBody) {
     renderLiveBodySkeletonOverlay(outCtx, size, bodyRig, solvedBody, bodySegCache ?? null);
   }
-
 }
 
 /**
  * Draw the unified full-face binding rig as a wireframe: faint rest lattice,
  * bright moved segments where anchors pulled the skin, and yellow handle dots.
- * Visual-only overlay; never touches avatar pixels. Ports the local full-face-rig
- * branch's visualization to the modular renderer.
  */
 function drawFaceRigWireOverlay(
   ctx: CanvasRenderingContext2D,

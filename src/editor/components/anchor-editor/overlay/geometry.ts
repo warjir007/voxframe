@@ -39,17 +39,20 @@ export interface HitSizing {
  *  staying compact on desktop; dense handles cap at 2.4x base and rely on
  *  nearest-anchor capture for the remaining reach. */
 export function computeHitSizing(zoom: number, svgLayoutWidth: number): HitSizing {
+  // Compact visual icons/handles/labels on narrow mobile screens (< 520px)
+  // while keeping desktop sizes untouched.
+  const mobileVisualScale =
+    svgLayoutWidth < 520 ? Math.max(0.54, Math.min(1, svgLayoutWidth / 560)) : 1;
   // Keep handles crisp & compact when zoomed in for precise placement
-  const invScale = 1 / Math.max(1, Math.pow(zoom, 0.72));
-  // When the main image is shrunk below 1x (min 0.5x), handles shrink with
-  // it, so allow larger stage-unit hit radii to keep ~44px touch targets;
-  // nearest-anchor capture resolves overlaps in dense areas.
+  const invScale = mobileVisualScale / Math.max(1, Math.pow(zoom, 0.72));
+  // Keep touch hit targets usable on small screens without letting dense
+  // lip/eye handles swallow neighboring anchors or block dragging.
   const touchHitR = Math.min(
-    zoom < 1 ? 128 : 64,
-    22000 / Math.max(240, svgLayoutWidth * Math.max(zoom, 0.5))
+    zoom < 1 ? 72 : 38,
+    12500 / Math.max(240, svgLayoutWidth * Math.max(zoom, 0.5))
   );
   const hitRadius = (baseUnits: number) =>
-    Math.max(baseUnits * invScale, Math.min(touchHitR, baseUnits * (zoom < 1 ? 4.5 : 2.4)));
+    Math.max(baseUnits * invScale, Math.min(touchHitR, baseUnits * (zoom < 1 ? 3.2 : 1.75)));
   return { invScale, touchHitR, hitRadius };
 }
 

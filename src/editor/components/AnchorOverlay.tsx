@@ -30,6 +30,7 @@ import { BodyOverlay } from './anchor-editor/overlay/BodyOverlay';
 import { ContourOverlay } from './anchor-editor/overlay/ContourOverlay';
 import { EyesOverlay } from './anchor-editor/overlay/EyesOverlay';
 import { GlassesOverlay } from './anchor-editor/overlay/GlassesOverlay';
+import { HeadSphereOverlay } from './anchor-editor/overlay/HeadSphereOverlay';
 import { HudOverlay } from './anchor-editor/overlay/HudOverlay';
 import { MouthOverlay } from './anchor-editor/overlay/MouthOverlay';
 import { deriveFaceGeometry, deriveTabOpacity } from './anchor-editor/overlay/geometry';
@@ -436,6 +437,14 @@ export const AnchorOverlay = memo(function AnchorOverlay({
           <ContourOverlay ctx={ctx} />
           <AnchorsOverlay ctx={ctx} />
           <HudOverlay ctx={ctx} />
+          <HeadSphereOverlay
+            landmarks={landmarks}
+            invScale={invScale}
+            clampPoint={clampPoint}
+            onChange={onChange}
+            onDragStateChange={onDragStateChange}
+            suppressDrag={suppressDrag}
+          />
         </>
       )}
 

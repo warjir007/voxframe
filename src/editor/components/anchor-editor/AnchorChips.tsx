@@ -649,11 +649,11 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
   return (
     <>
       {/* 1) Sub-Anchor Selector Chips */}
-      <div className="rounded-xl border border-white/10 bg-slate-950/55 p-2.5 space-y-2">
+      <div className="rounded-xl border border-white/10 bg-slate-950/55 p-2 sm:p-2.5 space-y-1.5 sm:space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[12px] font-bold text-slate-200">
+          <span className="text-[11px] sm:text-[12px] font-bold text-slate-200">
             锚点选择
-            <span className="ml-1.5 font-mono text-[10.5px] font-medium tabular-nums text-slate-500">
+            <span className="ml-1.5 font-mono text-[9.5px] sm:text-[10.5px] font-medium tabular-nums text-slate-500">
               {normalizedQuery ? `${visibleItems.length} / ${items.length}` : `${items.length} 个`}
             </span>
           </span>
@@ -661,14 +661,14 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
 
         {showSearch && (
           <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 sm:h-4 sm:w-4 -translate-y-1/2 text-slate-500" />
             <input
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="搜索锚点，如：左眼 / 虹膜 / lip"
               aria-label="搜索锚点"
-              className={`min-h-[44px] sm:min-h-[38px] w-full rounded-lg border border-white/10 bg-white/5 pl-9 pr-11 text-[12.5px] text-slate-100 placeholder:text-slate-500 ${FOCUS_RING}`}
+              className={`min-h-[32px] sm:min-h-[38px] w-full rounded-lg border border-white/10 bg-white/5 pl-7 sm:pl-9 pr-9 sm:pr-11 text-[11px] sm:text-[12.5px] text-slate-100 placeholder:text-slate-500 ${FOCUS_RING}`}
             />
             {query && (
               <button
@@ -676,23 +676,23 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
                 onClick={() => setQuery('')}
                 aria-label="清除搜索"
                 title="清除搜索"
-                className={`absolute right-1 top-1/2 flex h-10 w-10 sm:h-8 sm:w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white cursor-pointer touch-manipulation ${FOCUS_RING}`}
+                className={`absolute right-1 top-1/2 flex h-7 w-7 sm:h-8 sm:w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white cursor-pointer touch-manipulation ${FOCUS_RING}`}
               >
-                <X className="h-4 w-4" />
+                <X className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               </button>
             )}
           </div>
         )}
 
         {visibleItems.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-white/15 px-3 py-5 text-center">
-            <span className="text-[12px] text-slate-400">
+          <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-white/15 px-3 py-4 text-center">
+            <span className="text-[11px] sm:text-[12px] text-slate-400">
               没有匹配「{query.trim()}」的锚点
             </span>
             <button
               type="button"
               onClick={() => setQuery('')}
-              className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center rounded-lg bg-sky-500/20 px-4 text-[11.5px] font-semibold text-sky-200 hover:bg-sky-500/30 cursor-pointer touch-manipulation ${FOCUS_RING}`}
+              className={`inline-flex min-h-[30px] sm:min-h-[36px] items-center rounded-lg bg-sky-500/20 px-3 text-[10.5px] sm:text-[11.5px] font-semibold text-sky-200 hover:bg-sky-500/30 cursor-pointer touch-manipulation ${FOCUS_RING}`}
             >
               清除搜索，显示全部
             </button>
@@ -700,7 +700,7 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
         ) : (
           <div
             ref={chipsBoxRef}
-            className="anchor-editor-scroll relative flex max-h-[176px] sm:max-h-[196px] flex-wrap content-start gap-1.5 overflow-y-auto overscroll-contain pr-0.5"
+            className="anchor-editor-scroll relative flex max-h-[132px] sm:max-h-[196px] flex-wrap content-start gap-1 sm:gap-1.5 overflow-y-auto overscroll-contain pr-0.5"
           >
             {visibleItems.map((item) => (
               <button
@@ -710,11 +710,11 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
                 aria-pressed={item.active}
                 title={item.id.startsWith('__') ? item.label : `${item.label} (${item.id})`}
                 onClick={item.onSelect}
-                className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1 rounded-lg px-3 py-1.5 text-[11.5px] font-medium whitespace-nowrap cursor-pointer touch-manipulation select-none transition-colors active:scale-[0.97] ${FOCUS_RING} ${
+                className={`inline-flex min-h-[28px] sm:min-h-[36px] items-center gap-0.5 sm:gap-1 rounded-md sm:rounded-lg px-2 sm:px-3 py-1 sm:py-1.5 text-[10.5px] sm:text-[11.5px] font-medium whitespace-nowrap cursor-pointer touch-manipulation select-none transition-colors active:scale-[0.97] ${FOCUS_RING} ${
                   item.active ? 'bg-sky-500 text-white font-bold' : item.idleCls ?? IDLE
                 }`}
               >
-                {item.active && <Check className="h-3.5 w-3.5 shrink-0" />}
+                {item.active && <Check className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />}
                 {item.label}
               </button>
             ))}

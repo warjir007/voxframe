@@ -8979,7 +8979,7 @@ export default function App() {
   const {
     handleScaleMouth, handleInsertFacePoint, handlePanelAddFaceAnchor,
     handleRemoveFaceAnchor, handleResetFaceAnchors, handleScaleFace,
-    handleUpdateFaceWarpParams, handleToggleMouthPerspective, handleUpdateMouthPerspective,
+    handleUpdateFaceWarpParams, handleUpdateHeadSphere, handleToggleMouthPerspective, handleUpdateMouthPerspective,
     handleAutoEstimateMouthPerspective, handleUpdateThroatConfig, handleAddLipAnchorPair,
     handleAddSingleLipAnchor, handleAddPresetOuterLipAnchors, handleResetOuterLipAnchors,
     handleRemoveLipAnchorPair, handleAlignLipSingleLine, handleSeparateCoincidentLips,
@@ -9007,6 +9007,42 @@ export default function App() {
     speakTextWithAvatar, standbyOcularVersionRef, stopGeneratedAudioPlayback,
     syncBrowWithEyes, syncJawWithMouth, ttsText,
   });
+
+  const [mediaPipeFitting, setMediaPipeFitting] = useState(false);
+  const [mediaPipeStatus, setMediaPipeStatus] = useState<string | null>(null);
+
+  const handleAutoFitHeadCapsuleMediaPipe = useCallback(async () => {
+    if (mediaPipeFitting) return;
+    const srcCanvas = bufferRef.current?.buffer;
+    if (!srcCanvas) {
+      setMediaPipeStatus('请先加载或上传头像图片');
+      return;
+    }
+    setMediaPipeFitting(true);
+    setMediaPipeStatus('正在启动 MediaPipe...');
+    try {
+      const { detectHeadCapsuleWithMediaPipe } = await import('./editor/lib/mediapipeHeadFit');
+      const result = await detectHeadCapsuleWithMediaPipe(
+        srcCanvas,
+        landmarksRef.current,
+        (msg) => setMediaPipeStatus(msg)
+      );
+      pushUndoSnapshot();
+      landmarksRef.current = result.landmarks;
+      standbyOcularVersionRef.current += 1;
+      setLandmarks(result.landmarks);
+      setMediaPipeStatus(result.summary);
+      setAnchorSaveNotice?.(result.summary);
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'MediaPipe 检测失败，请重试或手动调整胶囊锚点';
+      setMediaPipeStatus(message);
+    } finally {
+      setMediaPipeFitting(false);
+    }
+  }, [mediaPipeFitting, pushUndoSnapshot, setAnchorSaveNotice, setLandmarks]);
 
   useEffect(() => {
     if (!editingAnchors) return;
@@ -9767,6 +9803,8 @@ export default function App() {
                   }
                 }}
                 className={`relative mx-auto aspect-square overflow-hidden ${
+                  editingAnchors ? 'touch-none' : ''
+                } ${
                   backdropMode === 'transparent'
                     ? stageMode === 'clean'
                       ? 'bg-transparent'
@@ -9780,9 +9818,9 @@ export default function App() {
                     : editingAnchors
                       ? `${
                           mobileEditorExpandedStage
-                            ? 'w-[min(calc(100vw-16px),58dvh)] h-[min(calc(100vw-16px),58dvh)]'
-                            : 'w-[min(calc(100vw-16px),43dvh)] h-[min(calc(100vw-16px),43dvh)]'
-                        } my-1.5 rounded-xl shadow-2xl ring-1 ring-white/10 lg:my-0 lg:w-[min(calc(100vw-500px),calc(100dvh-48px))] lg:h-[min(calc(100vw-500px),calc(100dvh-48px))]`
+                            ? 'w-[min(calc(100vw-16px),52dvh)] h-[min(calc(100vw-16px),52dvh)]'
+                            : 'w-[min(calc(100vw-16px),37dvh)] h-[min(calc(100vw-16px),37dvh)]'
+                        } my-1 rounded-xl shadow-2xl ring-1 ring-white/10 lg:my-0 lg:w-[min(calc(100vw-500px),calc(100dvh-48px))] lg:h-[min(calc(100vw-500px),calc(100dvh-48px))]`
                       : 'w-full max-w-[min(100%,380px)] sm:max-w-[min(100%,480px)] lg:max-w-[min(100%,calc(100vh-285px))] rounded-lg'
                 } ${
                   editingAnchors && placingEyeStep === 'idle'
@@ -10176,6 +10214,10 @@ export default function App() {
                       onResetFaceAnchors={handleResetFaceAnchors}
                       onScaleFace={handleScaleFace}
                       onUpdateFaceWarpParams={handleUpdateFaceWarpParams}
+                      onUpdateHeadSphere={handleUpdateHeadSphere}
+                      onAutoFitHeadCapsuleMediaPipe={handleAutoFitHeadCapsuleMediaPipe}
+                      mediaPipeFitting={mediaPipeFitting}
+                      mediaPipeStatus={mediaPipeStatus}
                       headTurnDebug={headTurnDebug}
                       onUpdateHeadTurnDebug={handleUpdateHeadTurnDebug}
                       freezeImageSway={freezeAnchorSway}

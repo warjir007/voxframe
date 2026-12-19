@@ -160,7 +160,7 @@ export function useStagePointerHandlers(deps: UseStagePointerHandlersDeps) {
     if (anchorTouchPtsRef.current.size >= 2 || isPinchingStage) return;
 
     const wantsBoxZoom =
-      e.button === 0 &&
+      (e.pointerType !== 'mouse' || e.button === 0) &&
       (anchorCanvasTool === 'box-zoom' || (e.shiftKey && anchorCanvasTool === 'edit'));
     if (wantsBoxZoom) {
       const rect = e.currentTarget.getBoundingClientRect();

@@ -126,24 +126,24 @@ export function MobileEditorHeader(props: MobileEditorHeaderProps) {
       ref={mobileTopHeaderDragRef}
       onPointerDown={handleMobileTopHeaderPointerDown}
       onClickCapture={handleMobileTopHeaderClickCapture}
-      className="flex lg:hidden w-full h-11 shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-slate-950 px-2 text-[11px] overflow-x-auto no-scrollbar cursor-grab select-none"
+      className="flex lg:hidden w-full h-9 shrink-0 items-center justify-between gap-1.5 border-b border-white/10 bg-slate-950 px-1.5 text-[10px] overflow-x-auto no-scrollbar cursor-grab select-none"
     >
       <div className="flex items-center gap-1 shrink-0 py-0.5">
         <button
           type="button"
           onClick={handleToggleEditingAnchors}
-      onPointerEnter={preloadAnchorWorkbench}
-      onTouchStart={preloadAnchorWorkbench}
-      onFocus={preloadAnchorWorkbench}
-          className="inline-flex h-8 items-center gap-1 rounded-md bg-emerald-600 px-2 font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
+          onPointerEnter={preloadAnchorWorkbench}
+          onTouchStart={preloadAnchorWorkbench}
+          onFocus={preloadAnchorWorkbench}
+          className="inline-flex h-7 items-center gap-0.5 rounded-md bg-emerald-600 px-1.5 font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
         >
-          <Check className="h-3.5 w-3.5" />
+          <Check className="h-3 w-3" />
           完成
         </button>
         <button
           type="button"
           onClick={() => handleSaveAnchorConfig(undefined, { saveToCurrentProfile: true })}
-          className={`inline-flex h-8 items-center gap-1 rounded-md px-2 font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+          className={`inline-flex h-7 items-center gap-0.5 rounded-md px-1.5 font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
             anchorSaveNotice
               ? 'bg-emerald-600 ring-1 ring-emerald-300/60'
               : 'bg-blue-600'
@@ -151,12 +151,12 @@ export function MobileEditorHeader(props: MobileEditorHeaderProps) {
         >
           {anchorSaveNotice ? (
             <>
-              <Check className="h-3.5 w-3.5" />
-              已保存
+              <Check className="h-3 w-3" />
+              已存
             </>
           ) : (
             <>
-              <Save className="h-3.5 w-3.5" />
+              <Save className="h-3 w-3" />
               保存
             </>
           )}
@@ -166,28 +166,31 @@ export function MobileEditorHeader(props: MobileEditorHeaderProps) {
           onClick={handleUndoAnchor}
           disabled={!canUndoAnchor}
           title="撤销当前操作 (Ctrl+Z)"
-          className="inline-flex h-8 items-center gap-1 rounded-md bg-white/10 px-2 font-medium text-slate-200 hover:bg-white/20 disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer"
+          aria-label="撤销"
+          className="inline-flex h-7 items-center gap-0.5 rounded-md bg-white/10 px-1.5 font-medium text-slate-200 hover:bg-white/20 disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer"
         >
-          <Undo2 className="h-3.5 w-3.5" />
-          撤销
+          <Undo2 className="h-3 w-3" />
+          <span className="hidden min-[380px]:inline">撤销</span>
         </button>
         <button
           type="button"
           onClick={handleRedoAnchor}
           disabled={!canRedoAnchor}
           title="重做操作 (Ctrl+Y / Shift+Ctrl+Z)"
-          className="inline-flex h-8 items-center gap-0.5 rounded-md bg-white/10 px-1.5 font-medium text-slate-200 hover:bg-white/20 disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer"
+          aria-label="重做"
+          className="inline-flex h-7 items-center gap-0.5 rounded-md bg-white/10 px-1.5 font-medium text-slate-200 hover:bg-white/20 disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer"
         >
-          <Redo2 className="h-3.5 w-3.5" />
+          <Redo2 className="h-3 w-3" />
         </button>
         <button
           type="button"
           onClick={handleResetToOrigin}
           title="重置锚点与视角回到初始原点"
-          className="inline-flex h-8 items-center gap-1 rounded-md bg-white/10 px-2 font-medium text-slate-200 hover:bg-white/20 whitespace-nowrap shrink-0 cursor-pointer"
+          aria-label="重置原点"
+          className="inline-flex h-7 items-center gap-0.5 rounded-md bg-white/10 px-1.5 font-medium text-slate-200 hover:bg-white/20 whitespace-nowrap shrink-0 cursor-pointer"
         >
-          <RotateCcw className="h-3.5 w-3.5" />
-          原点
+          <RotateCcw className="h-3 w-3" />
+          <span className="hidden min-[420px]:inline">原点</span>
         </button>
       </div>
 
@@ -195,62 +198,66 @@ export function MobileEditorHeader(props: MobileEditorHeaderProps) {
         <button
           type="button"
           onClick={handlePlaySampleVoiceInEditor}
-          className={`inline-flex h-8 items-center gap-1 rounded-md px-2 font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
+          className={`inline-flex h-7 items-center gap-0.5 rounded-md px-1.5 font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
             isPlayingGeneratedAudio
               ? 'bg-rose-500 text-white'
               : 'bg-emerald-500 text-slate-950'
           }`}
         >
           {isPlayingGeneratedAudio ? (
-            <Square className="h-3 w-3 fill-current" />
+            <Square className="h-2.5 w-2.5 fill-current" />
           ) : (
-            <Play className="h-3 w-3 fill-current" />
+            <Play className="h-2.5 w-2.5 fill-current" />
           )}
-          {isPlayingGeneratedAudio ? '停止' : '示例'}
+          {isPlayingGeneratedAudio ? '停' : '示例'}
         </button>
         <button
           type="button"
           onClick={() => setLoopAudio((v) => !v)}
           aria-pressed={loopAudio}
-          className={`inline-flex h-8 items-center gap-0.5 rounded-md px-2 font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
+          title="循环播放"
+          aria-label="循环"
+          className={`inline-flex h-7 items-center gap-0.5 rounded-md px-1.5 font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
             loopAudio
               ? 'bg-amber-400 text-slate-950'
               : 'bg-white/10 text-slate-300'
           }`}
         >
-          <Repeat className="h-3 w-3" />
-          循环
+          <Repeat className="h-2.5 w-2.5" />
+          <span className="hidden min-[420px]:inline">循环</span>
         </button>
         <button
           type="button"
           onClick={handleToggleFreezeAnchorSway}
           aria-pressed={freezeAnchorSway}
           title="一键禁止图片摆动"
-          className={`inline-flex h-8 items-center gap-0.5 rounded-md px-2 font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
+          aria-label="禁摆"
+          className={`inline-flex h-7 items-center gap-0.5 rounded-md px-1.5 font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
             freezeAnchorSway
               ? 'bg-amber-400 text-slate-950'
               : 'bg-white/10 text-slate-200'
           }`}
         >
           {freezeAnchorSway ? (
-            <Lock className="h-3 w-3" />
+            <Lock className="h-2.5 w-2.5" />
           ) : (
-            <Pause className="h-3 w-3" />
+            <Pause className="h-2.5 w-2.5" />
           )}
-          {freezeAnchorSway ? '已静止' : '禁摆'}
+          {freezeAnchorSway ? '静止' : '禁摆'}
         </button>
         <button
           type="button"
           onClick={handleToggleShowAnchorMeshOverlay}
           aria-pressed={showAnchorMeshOverlay}
           title="编辑锚点时实时查看面部/口型/眼睑/身体网格形变"
-          className={`inline-flex h-8 items-center gap-0.5 rounded-md px-2 font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
+          aria-label="网格"
+          className={`inline-flex h-7 items-center gap-0.5 rounded-md px-1.5 font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
             showAnchorMeshOverlay
               ? 'bg-blue-400 text-slate-950'
               : 'bg-white/10 text-slate-200'
           }`}
         >
-          <Grid3x3 className="h-3 w-3" />
+          <Grid3x3 className="h-2.5 w-2.5" />
           网格
         </button>
         <button
@@ -258,16 +265,16 @@ export function MobileEditorHeader(props: MobileEditorHeaderProps) {
           onClick={() => setMobileEditorExpandedStage((v) => !v)}
           aria-pressed={mobileEditorExpandedStage}
           title={mobileEditorExpandedStage ? '切换紧凑人物窗口' : '放大人物窗口'}
-          className={`inline-flex h-8 items-center gap-0.5 rounded-md px-2 font-medium cursor-pointer whitespace-nowrap shrink-0 ${
+          className={`inline-flex h-7 items-center gap-0.5 rounded-md px-1.5 font-medium cursor-pointer whitespace-nowrap shrink-0 ${
             mobileEditorExpandedStage
               ? 'bg-blue-500 text-white'
               : 'bg-white/10 text-slate-200'
           }`}
         >
           {mobileEditorExpandedStage ? (
-            <Minimize2 className="h-3 w-3" />
+            <Minimize2 className="h-2.5 w-2.5" />
           ) : (
-            <Maximize2 className="h-3 w-3" />
+            <Maximize2 className="h-2.5 w-2.5" />
           )}
           {mobileEditorExpandedStage ? '收起' : '大窗'}
         </button>

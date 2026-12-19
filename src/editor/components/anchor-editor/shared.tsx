@@ -427,7 +427,7 @@ export const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({
   title,
   defaultOpen = false,
   forceOpen = false,
-  className = 'rounded-xl border border-white/10 bg-slate-950/55 p-2.5',
+  className = 'rounded-xl border border-white/10 bg-slate-950/55 p-2 sm:p-2.5',
   titleCls = 'text-slate-200',
   children,
 }) => {
@@ -441,14 +441,14 @@ export const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-lg px-1 text-left cursor-pointer touch-manipulation select-none ${FOCUS_RING}`}
+        className={`flex min-h-[34px] sm:min-h-[40px] w-full items-center justify-between gap-2 rounded-lg px-1 text-left cursor-pointer touch-manipulation select-none ${FOCUS_RING}`}
       >
-        <span className={`min-w-0 truncate text-[12px] font-bold ${titleCls}`}>{title}</span>
+        <span className={`min-w-0 truncate text-[11px] sm:text-[12px] font-bold ${titleCls}`}>{title}</span>
         <ChevronDown
-          className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`}
+          className={`h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`}
         />
       </button>
-      {open ? <div className="space-y-2 pt-1.5">{children}</div> : null}
+      {open ? <div className="space-y-1.5 sm:space-y-2 pt-1.5">{children}</div> : null}
     </div>
   );
 };
@@ -485,7 +485,7 @@ export const ToggleChip: React.FC<ToggleChipProps> = ({
     title={title}
     aria-label={ariaLabel}
     aria-pressed={active === undefined ? undefined : active}
-    className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-[11.5px] font-semibold whitespace-nowrap shrink-0 cursor-pointer touch-manipulation select-none transition-colors active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed ${FOCUS_RING} ${
+    className={`inline-flex min-h-[30px] sm:min-h-[36px] items-center justify-center gap-1 sm:gap-1.5 rounded-md sm:rounded-lg px-2 sm:px-3 py-1 sm:py-1.5 text-[10.5px] sm:text-[11.5px] font-semibold whitespace-nowrap shrink-0 cursor-pointer touch-manipulation select-none transition-colors active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed ${FOCUS_RING} ${
       active ? activeCls : idleCls
     } ${className}`}
   >
@@ -540,7 +540,7 @@ const StepperButton: React.FC<{
       title={`${label}（长按连续）`}
       disabled={disabled}
       {...press}
-      className={`flex h-11 w-11 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-slate-100 hover:bg-white/20 active:bg-sky-500/60 cursor-pointer touch-manipulation select-none disabled:opacity-40 disabled:cursor-not-allowed ${FOCUS_RING}`}
+      className={`flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-md sm:rounded-lg bg-white/10 text-slate-100 hover:bg-white/20 active:bg-sky-500/60 cursor-pointer touch-manipulation select-none disabled:opacity-40 disabled:cursor-not-allowed ${FOCUS_RING}`}
     >
       {children}
     </button>
@@ -610,9 +610,9 @@ export const SliderRow: React.FC<SliderRowProps> = ({
               disabled={disabled}
               title={resetTitle}
               aria-label={`${labelText}：${resetTitle}`}
-              className={`inline-flex min-h-[40px] sm:min-h-[32px] items-center gap-0.5 rounded-md bg-white/10 px-2 text-[10.5px] text-slate-300 hover:bg-white/20 cursor-pointer touch-manipulation disabled:opacity-40 ${FOCUS_RING}`}
+              className={`inline-flex min-h-[26px] sm:min-h-[30px] items-center gap-0.5 rounded-md bg-white/10 px-1.5 sm:px-2 text-[9.5px] sm:text-[10.5px] text-slate-300 hover:bg-white/20 cursor-pointer touch-manipulation disabled:opacity-40 ${FOCUS_RING}`}
             >
-              <RotateCcw className="h-3 w-3" />
+              <RotateCcw className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
               重置
             </button>
           )}
@@ -637,25 +637,25 @@ export const SliderRow: React.FC<SliderRowProps> = ({
                   (e.target as HTMLInputElement).blur();
                 }
               }}
-              className={`h-9 sm:h-7 w-[64px] rounded-md border border-white/10 bg-white/5 px-1.5 text-right font-mono text-[11.5px] font-semibold tabular-nums ${valueCls} ${FOCUS_RING}`}
+              className={`h-6 sm:h-7 w-[52px] sm:w-[64px] rounded-md border border-white/10 bg-white/5 px-1 sm:px-1.5 text-right font-mono text-[10.5px] sm:text-[11.5px] font-semibold tabular-nums ${valueCls} ${FOCUS_RING}`}
             />
           ) : (
-            <span className={`font-mono text-[11.5px] font-semibold tabular-nums ${valueCls}`}>
+            <span className={`font-mono text-[10.5px] sm:text-[11.5px] font-semibold tabular-nums ${valueCls}`}>
               {readout}
             </span>
           )}
           {editable && unit ? (
-            <span className="font-mono text-[10.5px] text-slate-400">{unit}</span>
+            <span className="font-mono text-[9.5px] sm:text-[10.5px] text-slate-400">{unit}</span>
           ) : null}
         </span>
       </div>
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-1 sm:gap-1.5">
         <StepperButton
           label={`${labelText}减小`}
           disabled={disabled || value <= min}
           onStep={() => onChange(clampSnap(value - step))}
         >
-          <Minus className="h-4 w-4" />
+          <Minus className="h-3 w-3 sm:h-4 sm:w-4" />
         </StepperButton>
         <input
           type="range"
@@ -673,7 +673,7 @@ export const SliderRow: React.FC<SliderRowProps> = ({
           disabled={disabled || value >= max}
           onStep={() => onChange(clampSnap(value + step))}
         >
-          <Plus className="h-4 w-4" />
+          <Plus className="h-3 w-3 sm:h-4 sm:w-4" />
         </StepperButton>
       </div>
       {hint ? <div className="text-[10px] leading-snug text-slate-500">{hint}</div> : null}

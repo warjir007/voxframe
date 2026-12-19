@@ -399,12 +399,12 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
           background-color: rgba(255,255,255,0.18);
         }
         @media (pointer: coarse) {
-          .anchor-editor-panel input[type='range'] { min-height: 40px; }
+          .anchor-editor-panel input[type='range'] { min-height: 28px; }
           .anchor-editor-panel input[type='range']::-webkit-slider-thumb {
-            height: 26px; width: 26px; margin-top: -10px;
+            height: 18px; width: 18px; margin-top: -6px;
           }
           .anchor-editor-panel input[type='range']::-moz-range-thumb {
-            height: 26px; width: 26px;
+            height: 18px; width: 18px;
           }
         }
         .anchor-editor-scroll { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.25) transparent; }
@@ -551,18 +551,18 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
       {/* Beginner / Professional mode switch (visible on every screen size) */}
       <div
         style={{
-          paddingLeft: 'max(0.75rem, env(safe-area-inset-left))',
-          paddingRight: 'max(0.75rem, env(safe-area-inset-right))',
+          paddingLeft: 'max(0.5rem, env(safe-area-inset-left))',
+          paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
         }}
-        className="flex items-center justify-between gap-2 border-b border-white/10 bg-slate-950/80 py-2 shrink-0"
+        className="flex items-center justify-between gap-2 border-b border-white/10 bg-slate-950/80 py-1 sm:py-2 shrink-0"
       >
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1 sm:gap-1.5">
           <span className="hidden sm:inline text-[10.5px] text-slate-400">界面</span>
           <button
             type="button"
             onClick={() => setUiMode('simple')}
             aria-pressed={uiMode === 'simple'}
-            className={`min-h-[44px] sm:min-h-[36px] rounded-lg px-3 text-[11.5px] font-semibold cursor-pointer touch-manipulation ${
+            className={`min-h-[30px] sm:min-h-[36px] rounded-md sm:rounded-lg px-2 sm:px-3 text-[10.5px] sm:text-[11.5px] font-semibold cursor-pointer touch-manipulation ${
               uiMode === 'simple'
                 ? 'bg-sky-500 text-white shadow-sm shadow-sky-500/30'
                 : 'bg-white/10 text-slate-300 hover:bg-white/20'
@@ -574,7 +574,7 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
             type="button"
             onClick={() => setUiMode('pro')}
             aria-pressed={uiMode === 'pro'}
-            className={`min-h-[44px] sm:min-h-[36px] rounded-lg px-3 text-[11.5px] font-semibold cursor-pointer touch-manipulation ${
+            className={`min-h-[30px] sm:min-h-[36px] rounded-md sm:rounded-lg px-2 sm:px-3 text-[10.5px] sm:text-[11.5px] font-semibold cursor-pointer touch-manipulation ${
               uiMode === 'pro'
                 ? 'bg-sky-500 text-white shadow-sm shadow-sky-500/30'
                 : 'bg-white/10 text-slate-300 hover:bg-white/20'
@@ -583,30 +583,30 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
             专业模式
           </button>
         </div>
-        <span className="min-w-0 truncate text-right text-[10.5px] text-slate-500">
-          {uiMode === 'simple' ? '常用操作，一步一步来' : '按部位编辑全部锚点；参数在校准/口齿舌头/表演页'}
+        <span className="min-w-0 truncate text-right text-[9.5px] sm:text-[10.5px] text-slate-500">
+          {uiMode === 'simple' ? '常用操作，一步步来' : '按部位编辑锚点'}
         </span>
       </div>
 
       {uiMode === 'simple' && (
         <div
-          style={{ paddingLeft: 'max(0.75rem, env(safe-area-inset-left))' }}
-          className="shrink-0 pt-2 text-[10.5px] font-medium text-slate-400"
+          style={{ paddingLeft: 'max(0.5rem, env(safe-area-inset-left))' }}
+          className="shrink-0 pt-1 sm:pt-2 text-[9.5px] sm:text-[10.5px] font-medium text-slate-400"
         >
           ① 先选你想改的部位
         </div>
       )}
 
-      {/* Organ tabs as a wrapped grid: no hidden horizontal scrolling, every
-          body part is visible at once on a phone. */}
+      {/* Organ tabs as a compact 5-col wrapped grid (2 rows instead of 3 tall
+          rows on phones, so every part is visible while saving ~90px height). */}
       <div
         role="tablist"
         aria-label="编辑部位"
         style={{
-          paddingLeft: 'max(0.75rem, env(safe-area-inset-left))',
-          paddingRight: 'max(0.75rem, env(safe-area-inset-right))',
+          paddingLeft: 'max(0.5rem, env(safe-area-inset-left))',
+          paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
         }}
-        className="grid grid-cols-3 gap-1.5 border-b border-white/10 bg-slate-950/70 py-2 shrink-0 sm:grid-cols-5"
+        className="grid grid-cols-5 gap-1 border-b border-white/10 bg-slate-950/70 py-1 sm:gap-1.5 sm:py-2 shrink-0"
       >
         {organTabs.map((tab) => {
           const active = anchorOrganTab === tab.id;
@@ -623,14 +623,14 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
               onPointerEnter={() => preloadAnchorRegion(tab.id)}
               onTouchStart={() => preloadAnchorRegion(tab.id)}
               onFocus={() => preloadAnchorRegion(tab.id)}
-              className={`flex min-h-[48px] w-full flex-col items-center justify-center gap-0.5 rounded-xl border px-1.5 py-1.5 text-center text-[11.5px] font-semibold leading-tight transition-colors cursor-pointer touch-manipulation active:scale-[0.98] ${
+              className={`flex min-h-[36px] sm:min-h-[46px] w-full flex-col items-center justify-center gap-0.5 rounded-lg sm:rounded-xl border px-0.5 py-1 sm:px-1.5 sm:py-1.5 text-center text-[9.5px] sm:text-[11.5px] font-semibold leading-tight transition-colors cursor-pointer touch-manipulation active:scale-[0.98] ${
                 active
                   ? 'border-sky-300/70 bg-sky-500 text-white shadow-sm shadow-sky-500/30'
                   : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white active:bg-white/15'
               }`}
             >
-              <Icon className={`h-3.5 w-3.5 ${active ? 'opacity-100' : 'text-slate-400'}`} />
-              <span>{tab.label}</span>
+              <Icon className={`h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 ${active ? 'opacity-100' : 'text-slate-400'}`} />
+              <span className="truncate max-w-full">{tab.label}</span>
             </button>
           );
         })}
@@ -644,31 +644,31 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
       <div
         aria-live="polite"
         style={{
-          paddingLeft: 'max(0.75rem, env(safe-area-inset-left))',
-          paddingRight: 'max(0.75rem, env(safe-area-inset-right))',
+          paddingLeft: 'max(0.5rem, env(safe-area-inset-left))',
+          paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
         }}
-        className="flex min-h-[40px] shrink-0 items-center gap-2 border-b border-white/10 bg-slate-950/50 py-1 text-[11.5px]"
+        className="flex min-h-[30px] sm:min-h-[40px] shrink-0 items-center gap-1.5 sm:gap-2 border-b border-white/10 bg-slate-950/50 py-0.5 sm:py-1 text-[10.5px] sm:text-[11.5px]"
       >
         {canUndo && (
           <span
             title="本轮已有修改，可用撤销回退"
-            className="h-2 w-2 shrink-0 rounded-full bg-amber-400"
+            className="h-1.5 w-1.5 sm:h-2 sm:w-2 shrink-0 rounded-full bg-amber-400"
           />
         )}
         {selectedSummary ? (
           <>
-            <Crosshair className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+            <Crosshair className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 text-sky-400" />
             <span className="min-w-0 truncate font-bold text-sky-200">{selectedSummary.label}</span>
             {selectionLocked && (
-              <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
-                <Lock className="h-3 w-3" />
+              <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-amber-400/20 px-1.5 py-0.5 text-[9.5px] sm:text-[10px] font-bold text-amber-300">
+                <Lock className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
                 已锁定
               </span>
             )}
             <button
               type="button"
               onClick={selectedSummary.clear}
-              className="ml-auto inline-flex min-h-[36px] shrink-0 items-center rounded-lg bg-white/10 px-2.5 font-semibold text-slate-200 hover:bg-white/20 active:bg-white/25 cursor-pointer touch-manipulation"
+              className="ml-auto inline-flex min-h-[24px] sm:min-h-[34px] shrink-0 items-center rounded-md sm:rounded-lg bg-white/10 px-2 sm:px-2.5 text-[10px] sm:text-[11px] font-semibold text-slate-200 hover:bg-white/20 active:bg-white/25 cursor-pointer touch-manipulation"
             >
               取消选择
             </button>
@@ -677,7 +677,7 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
           <>
             <span className="min-w-0 truncate text-slate-300">
               当前：<span className="font-bold text-slate-100">{activeTabLabel}整体</span>
-              <span className="text-slate-500"> · 点选下方锚点可精细微调</span>
+              <span className="hidden sm:inline text-slate-500"> · 点选下方锚点可精细微调</span>
             </span>
           </>
         )}
@@ -690,11 +690,11 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
         role="region"
         aria-label="锚点编辑控件"
         style={{
-          paddingLeft: 'max(0.75rem, env(safe-area-inset-left))',
-          paddingRight: 'max(0.75rem, env(safe-area-inset-right))',
-          paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom))',
+          paddingLeft: 'max(0.5rem, env(safe-area-inset-left))',
+          paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
+          paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom))',
         }}
-        className="anchor-editor-scroll flex-1 min-h-0 overflow-y-auto overscroll-contain py-2.5 space-y-2.5"
+        className="anchor-editor-scroll flex-1 min-h-0 overflow-y-auto overscroll-contain py-1.5 sm:py-2.5 space-y-2 sm:space-y-2.5"
       >
         {uiMode === 'simple' ? (
           <AnchorBeginnerPanel {...props} {...derived} />

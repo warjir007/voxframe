@@ -232,6 +232,24 @@ export function useAnchorConfigHandlers(deps: UseAnchorConfigHandlersDeps) {
     []
   );
 
+  const handleUpdateHeadSphere = useCallback(
+    (patch: import('../../core/types').HeadSphereConfig | undefined) => {
+      pushUndoSnapshot();
+      setLandmarks((prev) => {
+        const next = cloneLandmarks(prev);
+        if (patch) {
+          next.headSphere = patch;
+        } else {
+          delete next.headSphere;
+        }
+        landmarksRef.current = next;
+        standbyOcularVersionRef.current += 1;
+        return next;
+      });
+    },
+    [pushUndoSnapshot]
+  );
+
   const handleToggleMouthPerspective = useCallback(() => {
     setLandmarks((prev) => {
       const next = cloneLandmarks(prev);
@@ -1457,7 +1475,7 @@ export function useAnchorConfigHandlers(deps: UseAnchorConfigHandlersDeps) {
   return {
     handleScaleMouth, handleInsertFacePoint, handlePanelAddFaceAnchor,
     handleRemoveFaceAnchor, handleResetFaceAnchors, handleScaleFace,
-    handleUpdateFaceWarpParams, handleToggleMouthPerspective, handleUpdateMouthPerspective,
+    handleUpdateFaceWarpParams, handleUpdateHeadSphere, handleToggleMouthPerspective, handleUpdateMouthPerspective,
     handleAutoEstimateMouthPerspective, handleUpdateThroatConfig, handleAddLipAnchorPair,
     handleAddSingleLipAnchor, handleAddPresetOuterLipAnchors, handleResetOuterLipAnchors,
     handleRemoveLipAnchorPair, handleAlignLipSingleLine, handleSeparateCoincidentLips,

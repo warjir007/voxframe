@@ -25,7 +25,7 @@ export interface HeadContourResult {
   hairContourActiveFlag: boolean;
 }
 
-/** Build the sorted face-contour polygon and hair-contour polygon for applyHeadPoseWarp. */
+/** Build the sorted face-contour polygon and hair-contour polygon for the 3D head sphere mask. */
 export function buildHeadContourPolygons(frame: HeadContourContext): HeadContourResult {
   const { cg, landmarks, width, height } = frame;
   const faceFull = cg.fullLm;

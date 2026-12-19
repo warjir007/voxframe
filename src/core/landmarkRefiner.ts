@@ -1058,6 +1058,7 @@ export class LandmarkTemporalTracker {
       | 'glassesConfig'
       | 'mouthPerspective'
       | 'throatConfig'
+      | 'headSphere'
       | 'upperLipExtra'
       | 'lowerLipExtra'
       | 'leftUpperLidExtra'
@@ -1093,6 +1094,7 @@ export class LandmarkTemporalTracker {
       'glassesConfig',
       'mouthPerspective',
       'throatConfig',
+      'headSphere',
       'upperLipExtra',
       'lowerLipExtra',
       'leftUpperLidExtra',

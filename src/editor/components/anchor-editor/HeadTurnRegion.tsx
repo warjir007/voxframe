@@ -11,6 +11,7 @@ import {
   Glasses,
   Grid3x3,
   Hand,
+  Loader2,
   Lock,
   Mic,
   Pause,
@@ -30,6 +31,12 @@ import {
 } from 'lucide-react';
 import {
   BASE_LIP_CONTOUR_ANCHORS,
+  autoFitHeadSphereFromLandmarks,
+  DEFAULT_CAPSULE_STRAIGHT,
+  DEFAULT_FACEMESH_DEPTH,
+  DEFAULT_HAIR_SWAY,
+  DEFAULT_HEAD_SPHERE_DEPTH,
+  DEFAULT_HEAD_SPHERE_FEATHER,
   DEFAULT_PERSPECTIVE_OCCLUSION,
   DEFAULT_THROAT_CONFIG,
   DEFAULT_VISEME_TUNING_ENTRY,
@@ -225,6 +232,10 @@ export const HeadTurnRegion: React.FC<AnchorEditorRegionProps> = (props) => {
     onResetFaceAnchors,
     onScaleFace,
     onUpdateFaceWarpParams,
+    onUpdateHeadSphere,
+    onAutoFitHeadCapsuleMediaPipe,
+    mediaPipeFitting = false,
+    mediaPipeStatus = null,
     headTurnDebug,
     onUpdateHeadTurnDebug,
     freezeImageSway = false,
@@ -262,102 +273,394 @@ export const HeadTurnRegion: React.FC<AnchorEditorRegionProps> = (props) => {
   return (
     <>
         {/* Head-Turn Debug Studio Card (available across editor tabs) */}
-        {headTurnDebug && (
+        {headTurnDebug && (() => {
+          const hs = landmarks.headSphere;
+          const hsEnabled = Boolean(hs?.enabled);
+          const hsMode = hs?.maskMode ?? 'sphere';
+          const hsShape = hs?.shape ?? 'sphere';
+          const hsStraight = hs?.capsuleStraight ?? DEFAULT_CAPSULE_STRAIGHT;
+          const hsTilt = hs?.headTiltDeg ?? 0;
+          const hsDepth = hs?.depthScale ?? DEFAULT_HEAD_SPHERE_DEPTH;
+          const hsFeather = hs?.featherPx ?? DEFAULT_HEAD_SPHERE_FEATHER;
+          const hsMeshDepth = hs?.meshDepthScale ?? DEFAULT_FACEMESH_DEPTH;
+          const hsHairSway = hs?.hairSway ?? DEFAULT_HAIR_SWAY;
+          const hasMeshData = Boolean(hs?.meshData?.verts?.length);
+          const ensureSphere = () => hs ?? autoFitHeadSphereFromLandmarks(landmarks);
+          return (
           <CollapsibleSection
             title={
-              headTurnDebug.autoSweep
-                ? '转头与三维视角调试 · 自动摆动中'
-                : headTurnDebug.enabled
-                  ? '转头与三维视角调试 · 已启用'
-                  : '转头与三维视角调试'
+              !hsEnabled
+                ? '转头与 3D 头部驱动（可选 · 未启用）'
+                : headTurnDebug.autoSweep
+                  ? '转头与 3D 头部驱动 · 自动摆动中'
+                  : hsShape === 'facemesh'
+                    ? '转头与 3D 人脸网格 · 已启用'
+                    : '转头与 3D 刚性球体 · 已启用'
             }
-            forceOpen={headTurnDebug.enabled}
+            forceOpen={headTurnDebug.enabled || hsEnabled}
             className="rounded-xl border border-violet-500/35 bg-violet-950/35 p-2.5 mt-3"
             titleCls="text-violet-300"
           >
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => onUpdateHeadTurnDebug?.({ autoSweep: !headTurnDebug.autoSweep })}
-                  aria-pressed={headTurnDebug.autoSweep}
-                  className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
-                    headTurnDebug.autoSweep ? 'bg-emerald-400 text-slate-950 font-bold' : 'bg-white/10 text-emerald-200'
-                  }`}
-                >
-                  自动转头摆动 (Auto) {headTurnDebug.autoSweep ? '开' : '关'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onUpdateHeadTurnDebug?.({ yaw: 0, pitch: 0, rollDeg: 0, autoSweep: false })}
-                  className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-white/10 px-2 py-0.5 text-[10.5px] text-slate-300 cursor-pointer"
-                >
-                  归位正视
-                </button>
+            {!hsEnabled && (
+              <p className="mb-2 rounded-lg border border-white/10 bg-slate-950/55 px-2.5 py-2 text-[10.5px] leading-relaxed text-slate-300">
+                当前默认关闭：头部保持原图静态且不会产生 3D 贴图变形，仅五官、口型与喉咙正常工作。如需头部转动，请主动开启下方「3D 刚性球体 / 胶囊」或使用 MediaPipe 一键识别。
+              </p>
+            )}
+            <div className={hsEnabled ? '' : 'opacity-50 pointer-events-none select-none'}>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={!hsEnabled}
+                    onClick={() => onUpdateHeadTurnDebug?.({ autoSweep: !headTurnDebug.autoSweep })}
+                    aria-pressed={headTurnDebug.autoSweep}
+                    className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
+                      headTurnDebug.autoSweep ? 'bg-emerald-400 text-slate-950 font-bold' : 'bg-white/10 text-emerald-200'
+                    }`}
+                  >
+                    自动转头摆动 (Auto) {headTurnDebug.autoSweep ? '开' : '关'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!hsEnabled}
+                    onClick={() => onUpdateHeadTurnDebug?.({ yaw: 0, pitch: 0, rollDeg: 0, autoSweep: false })}
+                    className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-white/10 px-2 py-0.5 text-[10.5px] text-slate-300 cursor-pointer"
+                  >
+                    归位正视
+                  </button>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1 mt-1.5">
+                {[
+                  { label: '正视', yaw: 0, pitch: 0, roll: 0 },
+                  { label: '左转', yaw: -0.75, pitch: 0, roll: -3 },
+                  { label: '右转', yaw: 0.75, pitch: 0, roll: 3 },
+                  { label: '仰头', yaw: 0, pitch: 0.9, roll: 0 },
+                  { label: '低头', yaw: 0, pitch: -0.9, roll: 0 },
+                ].map((p) => (
+                  <button
+                    key={p.label}
+                    type="button"
+                    disabled={!hsEnabled}
+                    onClick={() => onUpdateHeadTurnDebug?.({ yaw: p.yaw, pitch: p.pitch, rollDeg: p.roll, enabled: true })}
+                    className="min-h-[44px] sm:min-h-[38px] rounded px-2 py-0.5 font-mono text-[10.5px] bg-white/10 text-violet-200 hover:bg-violet-500/20 cursor-pointer"
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-2">
+                <SliderRow
+                  label="左右转头"
+                  value={headTurnDebug.yaw}
+                  min={-0.95}
+                  max={0.95}
+                  step={0.05}
+                  onChange={(v) => onUpdateHeadTurnDebug?.({ enabled: true, yaw: v })}
+                  editable
+                  unit="%"
+                        toDisplay={(v) => Math.round(v * 100)}
+                        fromDisplay={(n) => n / 100}
+                  valueCls="text-violet-300"
+                  sliderCls="accent-violet-400"
+                />
+                <SliderRow
+                  label="抬头低头"
+                  value={headTurnDebug.pitch}
+                  min={-1.15}
+                  max={1.15}
+                  step={0.05}
+                  onChange={(v) => onUpdateHeadTurnDebug?.({ enabled: true, pitch: v })}
+                  editable
+                  unit="%"
+                        toDisplay={(v) => Math.round(v * 100)}
+                        fromDisplay={(n) => n / 100}
+                  valueCls="text-violet-300"
+                  sliderCls="accent-violet-400"
+                />
+                <SliderRow
+                  label="歪头 Roll"
+                  value={headTurnDebug.rollDeg}
+                  min={-15}
+                  max={15}
+                  step={1}
+                  onChange={(v) => onUpdateHeadTurnDebug?.({ enabled: true, rollDeg: v })}
+                  editable
+                  unit="°"
+                  valueCls="text-violet-300"
+                  sliderCls="accent-violet-400"
+                />
               </div>
             </div>
-            <div className="flex flex-wrap gap-1">
-              {[
-                { label: '正视', yaw: 0, pitch: 0, roll: 0 },
-                { label: '左转', yaw: -0.75, pitch: 0, roll: -3 },
-                { label: '右转', yaw: 0.75, pitch: 0, roll: 3 },
-                { label: '仰头', yaw: 0, pitch: 0.9, roll: 0 },
-                { label: '低头', yaw: 0, pitch: -0.9, roll: 0 },
-              ].map((p) => (
-                <button
-                  key={p.label}
-                  type="button"
-                  onClick={() => onUpdateHeadTurnDebug?.({ yaw: p.yaw, pitch: p.pitch, rollDeg: p.roll, enabled: true })}
-                  className="min-h-[44px] sm:min-h-[38px] rounded px-2 py-0.5 font-mono text-[10.5px] bg-white/10 text-violet-200 hover:bg-violet-500/20 cursor-pointer"
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <SliderRow
-                label="左右转头"
-                value={headTurnDebug.yaw}
-                min={-0.95}
-                max={0.95}
-                step={0.05}
-                onChange={(v) => onUpdateHeadTurnDebug?.({ enabled: true, yaw: v })}
-                editable
-                unit="%"
-                      toDisplay={(v) => Math.round(v * 100)}
-                      fromDisplay={(n) => n / 100}
-                valueCls="text-violet-300"
-                sliderCls="accent-violet-400"
-              />
-              <SliderRow
-                label="抬头低头"
-                value={headTurnDebug.pitch}
-                min={-1.15}
-                max={1.15}
-                step={0.05}
-                onChange={(v) => onUpdateHeadTurnDebug?.({ enabled: true, pitch: v })}
-                editable
-                unit="%"
-                      toDisplay={(v) => Math.round(v * 100)}
-                      fromDisplay={(n) => n / 100}
-                valueCls="text-violet-300"
-                sliderCls="accent-violet-400"
-              />
-              <SliderRow
-                label="歪头 Roll"
-                value={headTurnDebug.rollDeg}
-                min={-15}
-                max={15}
-                step={1}
-                onChange={(v) => onUpdateHeadTurnDebug?.({ enabled: true, rollDeg: v })}
-                editable
-                unit="°"
-                valueCls="text-violet-300"
-                sliderCls="accent-violet-400"
-              />
-            </div>
+
+            {/* 3D Head Sphere / Rigid Capsule Anchor Fitting Controls */}
+            {onUpdateHeadSphere && (
+                <div className="mt-2.5 space-y-2 rounded-lg border border-cyan-400/25 bg-slate-950/55 p-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="text-[11px] font-bold text-cyan-200">
+                      {hsShape === 'facemesh'
+                        ? '3D 人脸网格（分层）'
+                        : hsShape === 'capsule'
+                          ? '3D 刚性胶囊'
+                          : '3D 刚性球体'}
+                      （可选）
+                      {hsEnabled
+                        ? hs?.autoSource === 'mediapipe'
+                          ? ' · MediaPipe 已贴合'
+                          : ' · 已开启'
+                        : ' · 默认关闭'}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (hsEnabled && hs) {
+                            onUpdateHeadSphere({ ...hs, enabled: false });
+                            onUpdateHeadTurnDebug?.({ yaw: 0, pitch: 0, rollDeg: 0, autoSweep: false, enabled: false });
+                          } else {
+                            onUpdateHeadSphere({ ...ensureSphere(), enabled: true });
+                          }
+                        }}
+                        aria-pressed={hsEnabled}
+                        className={`min-h-[34px] rounded-lg px-2.5 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
+                          hsEnabled
+                            ? 'bg-cyan-500 text-slate-950 font-bold'
+                            : 'bg-white/10 text-cyan-200 hover:bg-cyan-500/25'
+                        }`}
+                      >
+                        {hsEnabled ? '关闭 3D 转头' : '开启 3D 转头'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onUpdateHeadSphere(autoFitHeadSphereFromLandmarks(landmarks))}
+                        className="min-h-[34px] rounded-lg bg-white/10 px-2.5 py-0.5 text-[10.5px] font-semibold text-violet-200 hover:bg-violet-500/20 cursor-pointer"
+                      >
+                        按轮廓贴合
+                      </button>
+                      {hs && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUpdateHeadSphere(undefined);
+                            onUpdateHeadTurnDebug?.({ yaw: 0, pitch: 0, rollDeg: 0, autoSweep: false, enabled: false });
+                          }}
+                          className="min-h-[34px] rounded-lg bg-white/10 px-2 py-0.5 text-[10px] text-slate-300 hover:bg-white/20 cursor-pointer"
+                        >
+                          重置
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {onAutoFitHeadCapsuleMediaPipe && (
+                    <div className="space-y-1">
+                      <button
+                        type="button"
+                        disabled={mediaPipeFitting}
+                        onClick={() => onAutoFitHeadCapsuleMediaPipe()}
+                        className="flex w-full min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-emerald-300/45 bg-gradient-to-r from-emerald-500/25 to-cyan-500/20 px-3 py-1.5 text-[11px] font-bold text-emerald-100 hover:from-emerald-500/35 hover:to-cyan-500/30 disabled:cursor-wait disabled:opacity-65 cursor-pointer transition-colors"
+                      >
+                        {mediaPipeFitting ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+                        )}
+                        <span>
+                          {mediaPipeFitting
+                            ? mediaPipeStatus || 'MediaPipe 正在检测 3D 网格...'
+                            : 'MediaPipe 一键生成 3D 人脸网格（最逼真）'}
+                        </span>
+                      </button>
+                      {!mediaPipeFitting && mediaPipeStatus && (
+                        <p className="text-[10px] leading-snug text-cyan-200/90">
+                          {mediaPipeStatus}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  <p className="text-[10px] leading-relaxed text-slate-300/90">
+                    拖动画面上的「头顶 / 下巴 / 左缘 / 右缘 / 中心」覆盖完整头部与头发，拖动绿色「颈轴」菱形对齐脖子根部。
+                  </p>
+
+                  {hsEnabled && hs && (
+                    <div className="space-y-2 border-t border-white/10 pt-2">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <span className="text-[10.5px] text-slate-300">模式：</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateHeadSphere({
+                                ...hs,
+                                shape: 'facemesh',
+                                meshDepthScale: hs.meshDepthScale ?? DEFAULT_FACEMESH_DEPTH,
+                                hairSway: hs.hairSway ?? DEFAULT_HAIR_SWAY,
+                              })
+                            }
+                            aria-pressed={hsShape === 'facemesh'}
+                            className={`min-h-[30px] rounded px-2 py-0.5 text-[10.5px] cursor-pointer ${
+                              hsShape === 'facemesh'
+                                ? 'bg-emerald-400 text-slate-950 font-bold'
+                                : 'bg-white/10 text-slate-200 hover:bg-white/20'
+                            }`}
+                          >
+                            3D 人脸网格
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateHeadSphere({
+                                ...hs,
+                                shape: 'capsule',
+                                capsuleStraight: hs.capsuleStraight ?? DEFAULT_CAPSULE_STRAIGHT,
+                              })
+                            }
+                            aria-pressed={hsShape === 'capsule'}
+                            className={`min-h-[30px] rounded px-2 py-0.5 text-[10.5px] cursor-pointer ${
+                              hsShape === 'capsule'
+                                ? 'bg-cyan-400 text-slate-950 font-bold'
+                                : 'bg-white/10 text-slate-200 hover:bg-white/20'
+                            }`}
+                          >
+                            刚性胶囊
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onUpdateHeadSphere({ ...hs, shape: 'sphere' })}
+                            aria-pressed={hsShape === 'sphere'}
+                            className={`min-h-[30px] rounded px-2 py-0.5 text-[10.5px] cursor-pointer ${
+                              hsShape === 'sphere'
+                                ? 'bg-violet-400 text-slate-950 font-bold'
+                                : 'bg-white/10 text-slate-200 hover:bg-white/20'
+                            }`}
+                          >
+                            椭球体
+                          </button>
+                        </div>
+                        {hsShape !== 'facemesh' && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span className="text-[10.5px] text-slate-300">裁剪：</span>
+                            <button
+                              type="button"
+                              onClick={() => onUpdateHeadSphere({ ...hs, maskMode: 'sphere' })}
+                              aria-pressed={hsMode === 'sphere'}
+                              className={`min-h-[30px] rounded px-2 py-0.5 text-[10.5px] cursor-pointer ${
+                                hsMode === 'sphere'
+                                  ? 'bg-cyan-400 text-slate-950 font-bold'
+                                  : 'bg-white/10 text-slate-200 hover:bg-white/20'
+                              }`}
+                            >
+                              整壳覆盖
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onUpdateHeadSphere({ ...hs, maskMode: 'contour' })}
+                              aria-pressed={hsMode === 'contour'}
+                              className={`min-h-[30px] rounded px-2 py-0.5 text-[10.5px] cursor-pointer ${
+                                hsMode === 'contour'
+                                  ? 'bg-violet-400 text-slate-950 font-bold'
+                                  : 'bg-white/10 text-slate-200 hover:bg-white/20'
+                              }`}
+                            >
+                              仅轮廓内
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      {hsShape === 'facemesh' && !hasMeshData && (
+                        <p className="rounded bg-amber-500/15 px-2 py-1.5 text-[10px] text-amber-200">
+                          还没有 468 点网格数据，请先点上方「MediaPipe 一键生成 3D 人脸网格」（未生成前暂由胶囊兜底）。
+                        </p>
+                      )}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {hsShape === 'facemesh' && (
+                          <>
+                            <SliderRow
+                              label="面部立体起伏"
+                              value={hsMeshDepth}
+                              min={0.3}
+                              max={1.8}
+                              step={0.05}
+                              onChange={(v) => onUpdateHeadSphere({ ...hs, meshDepthScale: v })}
+                              toDisplay={(v) => Math.round(v * 100)}
+                              fromDisplay={(n) => n / 100}
+                              unit="%"
+                              valueCls="text-emerald-300"
+                              sliderCls="accent-emerald-400"
+                            />
+                            <SliderRow
+                              label="头发随动阻尼"
+                              value={hsHairSway}
+                              min={0}
+                              max={1.5}
+                              step={0.05}
+                              onChange={(v) => onUpdateHeadSphere({ ...hs, hairSway: v })}
+                              toDisplay={(v) => Math.round(v * 100)}
+                              fromDisplay={(n) => n / 100}
+                              unit="%"
+                              valueCls="text-emerald-300"
+                              sliderCls="accent-emerald-400"
+                            />
+                          </>
+                        )}
+                        {hsShape === 'capsule' && (
+                          <SliderRow
+                            label="胶囊直段"
+                            value={hsStraight}
+                            min={0}
+                            max={0.6}
+                            step={0.02}
+                            onChange={(v) => onUpdateHeadSphere({ ...hs, capsuleStraight: v })}
+                            toDisplay={(v) => Math.round(v * 100)}
+                            fromDisplay={(n) => n / 100}
+                            unit="%"
+                            valueCls="text-cyan-300"
+                            sliderCls="accent-cyan-400"
+                          />
+                        )}
+                        <SliderRow
+                          label="头轴倾角"
+                          value={hsTilt}
+                          min={-30}
+                          max={30}
+                          step={0.5}
+                          onChange={(v) => onUpdateHeadSphere({ ...hs, headTiltDeg: v })}
+                          unit="°"
+                          valueCls="text-cyan-300"
+                          sliderCls="accent-cyan-400"
+                        />
+                        {hsShape !== 'facemesh' && (
+                          <SliderRow
+                            label="3D 深度"
+                            value={hsDepth}
+                            min={0.4}
+                            max={1.4}
+                            step={0.02}
+                            onChange={(v) => onUpdateHeadSphere({ ...hs, depthScale: v })}
+                            valueCls="text-violet-300"
+                            sliderCls="accent-violet-400"
+                          />
+                        )}
+                        <SliderRow
+                          label="边缘羽化"
+                          value={hsFeather}
+                          min={0}
+                          max={16}
+                          step={1}
+                          onChange={(v) => onUpdateHeadSphere({ ...hs, featherPx: v })}
+                          unit="px"
+                          valueCls="text-violet-300"
+                          sliderCls="accent-violet-400"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+            )}
           </CollapsibleSection>
-        )}
+          );
+        })()}
     </>
   );
 };

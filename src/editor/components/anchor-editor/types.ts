@@ -70,6 +70,7 @@ import type {
   EyePerspectiveOcclusion,
   FaceLandmarks,
   HandKeypoints21,
+  HeadSphereConfig,
   MouthExpressiveConfig,
   Point2D,
   ThroatMotionConfig,
@@ -232,6 +233,10 @@ export interface AnchorEditorPanelProps {
   onResetFaceAnchors?: () => void;
   onScaleFace?: (factor: number) => void;
   onUpdateFaceWarpParams?: (patch: { faceFeatherScale?: number; faceRigidMargin?: number }) => void;
+  onUpdateHeadSphere?: (next: HeadSphereConfig | undefined) => void;
+  onAutoFitHeadCapsuleMediaPipe?: () => void;
+  mediaPipeFitting?: boolean;
+  mediaPipeStatus?: string | null;
   headTurnDebug?: { enabled: boolean; yaw: number; pitch: number; rollDeg: number; autoSweep: boolean; hideOverlayOnSweep: boolean };
   onUpdateHeadTurnDebug?: (patch: Partial<{ enabled: boolean; yaw: number; pitch: number; rollDeg: number; autoSweep: boolean; hideOverlayOnSweep: boolean }>) => void;
   freezeImageSway?: boolean;

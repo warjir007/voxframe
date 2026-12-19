@@ -39,11 +39,13 @@ import { resolveBodySway, resolveBodyTransformScalars } from './renderer/bodyPos
 import { resolveMouthGeometry } from './renderer/mouthGeometry';
 import { compositeBackdropBehind, prepareBackdrop } from './renderer/backdrop';
 import { renderBodyComposite } from './renderer/bodyComposite';
-import { renderHeadPose } from './renderer/headPose';
+import { resolveHeadPose, renderThroatMicroLayer } from './renderer/headPose';
+import { getHeadTextureCanvas, renderHeadSphere3D } from './renderer/headSphere3D';
+import { renderHeadFaceMesh3D } from './renderer/headFaceMesh3D';
 import { renderMouthStage } from './renderer/mouthStage';
 import { renderBrowStage } from './renderer/browStage';
 import { renderEyeStage } from './renderer/eyeStage';
-import { renderFinishOverlays } from './renderer/finishOverlays';
+import { renderBodyFinishOverlays, renderFaceDebugAndVfx } from './renderer/finishOverlays';
 import { renderPhotoBlink } from './renderer/photoBlink';
 
 import { _liveMouthEdgeContour, type LiveMouthEdgeContour } from './renderer/mouth';
@@ -58,7 +60,8 @@ export function getLiveMouthEdgeContour(): LiveMouthEdgeContour {
 
 /**
  * Renders a single 60fps lip-synced frame onto the main video canvas using
- * crisp bicubic 2D mouth-aligned mesh warping + seamless anti-aliased oral cavity compositing.
+ * crisp bicubic 2D mouth-aligned mesh warping + seamless anti-aliased oral cavity
+ * compositing, driven by a true 3D rigid textured head sphere for head rotation.
  */
 export function renderLipSyncFrame({
   ctx: outCtx,
@@ -155,27 +158,91 @@ export function renderLipSyncFrame({
   // 1. Base portrait + body/arms (pushes global body transform)
   const { solvedBody, hasManualIkOrExternal, renderLbsSideRef, pendingFallbackLeftPart, pendingFallbackLeftAngle, pendingFallbackLeftLift, pendingFallbackLeftWave, pendingFallbackRightPart, pendingFallbackRightAngle, pendingFallbackRightLift, pendingFallbackRightWave } = renderBodyComposite({ outCtx, sourceCanvas, sourcePixels, width, height, timeSec, isLive, gesture, armRig, bodyMotion, bodyRig, bodySegCache, externalMotionDrive, evaluatedAnimation, editingAnchors, animSpineY, bodyFloatY, bodyScaleX, bodyScaleY, breatheY, chin, chinSpan, ctx, effScale, footPivotY, groundedShearX, hbActive, hbPulse, isBounceMode, isMacroCloseUp, isMiniature, le, mouthCenterX, mouthWidth, offY, openness, poseLeanY, re, speechBob, totalSwayX, totalTilt });
 
-  // 1d/1e. Head-pose + throat warp (pushes head affine when active)
-  const { hasHeadPose, applyHeadAffineToCtx } = renderHeadPose({ sourcePixels, width, height, landmarks, peakHz, timeSec, isLive, heartbeat, bodyRig, externalMotionDrive, evaluatedAnimation, editingAnchors, headTurnDebug, showMeshDeformOverlay, activeOcular, allowEyeOverlay, cg, chin, ctx, effIsLive, effScale, hasManualOralPose, isMiniature, labiodental, le, lipPress, mouthCenterX, mouthWidth, openness, perspEnabled, perspYawDeg, re, size, throat });
+  // 1d. True 3D head-sphere pose resolution (clears/inpaints rest head on base layer when rotated)
+  const headPoseFrameCtx = { sourceCanvas, sourcePixels, width, height, landmarks, peakHz, timeSec, isLive, heartbeat, bodyRig, externalMotionDrive, evaluatedAnimation, editingAnchors, headTurnDebug, activeOcular, allowEyeOverlay, cg, chin, ctx, effIsLive, hasManualOralPose, labiodental, le, lipPress, mouthCenterX, mouthWidth, openness, perspEnabled, perspYawDeg, re, throat };
+  const headPose = resolveHeadPose(headPoseFrameCtx);
+
+  // 1e. Subtle larynx / throat micro-movement in stationary neck space below the 3D head sphere
+  renderThroatMicroLayer(headPoseFrameCtx, headPose);
+
+  // When head pose is active, render all neutral-space facial stages (mouth,
+  // brows, eyes, photo blink, face VFX) into an offscreen head texture canvas
+  // and map the entire animated head onto the true 3D rigid sphere.
+  const headTexBuf =
+    headPose.hasHeadPose && headPose.sphere && headPose.layerCache
+      ? getHeadTextureCanvas(width, height)
+      : null;
+  const use3DSphere = Boolean(headTexBuf && headPose.sphere && headPose.layerCache);
+  const faceCtx = use3DSphere ? headTexBuf!.ctx : ctx;
+
+  if (use3DSphere && headTexBuf) {
+    headTexBuf.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    headTexBuf.ctx.clearRect(0, 0, width, height);
+    headTexBuf.ctx.drawImage(sourceCanvas, 0, 0, width, height);
+  }
 
   // 2. Mouth mesh warp + oral cavity + cheek flush
-  const { eyeSpan } = renderMouthStage({ sourcePixels, width, height, landmarks, mouthStyle, timeSec, isLive, skinLuminance, teethBalance, teethGap, dentalConfig, editingAnchors, showMeshDeformOverlay, activeOcular, cg, chin, chinSpan, cosT, ctx, dentalHash, effIsLive, expressiveCfg, halfW, hasHeadPose, hbLub, hfCrispness, labiodental, le, lipPress, ll, ml, mouthCenterX, mouthCenterY, mouthWidth, mr, openness, perspCfg, perspEnabled, perspFarDampen, perspPitchDeg, perspYawDeg, re, roundness, widthScale, sinT, size, spread, theta, tongueBlade, tongueCurl, tongueLift, tongueProtrusion, ul, edgeOffsets, hasEdgeAnchors, activeEdgeVisemes, activeEdgeVisemeCount, hasExtraEdgeAnchors });
+  const { eyeSpan } = renderMouthStage({ sourcePixels, width, height, landmarks, mouthStyle, timeSec, isLive, skinLuminance, teethBalance, teethGap, dentalConfig, editingAnchors, showMeshDeformOverlay, activeOcular, cg, chin, chinSpan, cosT, ctx: faceCtx, dentalHash, effIsLive, expressiveCfg, halfW, hasHeadPose: false, hbLub, hfCrispness, labiodental, le, lipPress, ll, ml, mouthCenterX, mouthCenterY, mouthWidth, mr, openness, perspCfg, perspEnabled, perspFarDampen, perspPitchDeg, perspYawDeg, re, roundness, widthScale, sinT, size, spread, theta, tongueBlade, tongueCurl, tongueLift, tongueProtrusion, ul, edgeOffsets, hasEdgeAnchors, activeEdgeVisemes, activeEdgeVisemeCount, hasExtraEdgeAnchors });
 
   // 2c. Brow shaping + supraorbital warp
-  renderBrowStage({ sourcePixels, width, height, landmarks, mouthStyle, isLive, expression, ocular, eyebrowRaise, browLidCoupling, editingAnchors, previewMaxEyelidClosure, showMeshDeformOverlay, activeOcular, allowEyeOverlay, browCfg, cg, ctx, effIsLive, eyeSpan, hasCustomBrow, le, leTop, re, reTop, size });
+  renderBrowStage({ sourcePixels, width, height, landmarks, mouthStyle, isLive, expression, ocular, eyebrowRaise, browLidCoupling, editingAnchors, previewMaxEyelidClosure, showMeshDeformOverlay, activeOcular, allowEyeOverlay, browCfg, cg, ctx: faceCtx, effIsLive, eyeSpan, hasCustomBrow, le, leTop, re, reTop, size });
 
   // 3. Eyeball & eyelid overlay
-  renderEyeStage({ sourcePixels, width, height, landmarks, mouthStyle, eyelidColorLeft, eyelidColorRight, browLidCoupling, editingAnchors, previewMaxEyelidClosure, activeOcular, allowEyeOverlay, browCfg, cg, ctx, effExpression, effEyebrowRaise, effIsLive, effOcularInput, perspEnabled, perspYawDeg, size });
+  renderEyeStage({ sourcePixels, width, height, landmarks, mouthStyle, eyelidColorLeft, eyelidColorRight, browLidCoupling, editingAnchors, previewMaxEyelidClosure, activeOcular, allowEyeOverlay, browCfg, cg, ctx: faceCtx, effExpression, effEyebrowRaise, effIsLive, effOcularInput, perspEnabled, perspYawDeg, size });
 
-  // Debug overlays, deferred arms, VFX (restores head affine)
-  renderFinishOverlays({ outCtx, width, height, landmarks, timeSec, isLive, skinLuminance, expression, browLidCoupling, vfxMode, bodyRig, bodySegCache, showBodySkeletonOverlay, editingAnchors, previewMaxEyelidClosure, showMeshDeformOverlay, faceRigWire, activeOcular, applyHeadAffineToCtx, browCfg, cg, chin, ctx, effExpression, effEyebrowRaise, effIsLive, effOcularInput, hasHeadPose, hasManualIkOrExternal, le, leBot, leInner, leOuter, leTop, mouthCenterX, mouthCenterY, openness, pendingFallbackLeftAngle, pendingFallbackLeftLift, pendingFallbackLeftPart, pendingFallbackLeftWave, pendingFallbackRightAngle, pendingFallbackRightLift, pendingFallbackRightPart, pendingFallbackRightWave, re, reBot, reInner, reOuter, reTop, renderLbsSideRef, size, solvedBody });
+  // 4. Photo blink (baked onto the 3D head texture when rotated)
+  renderPhotoBlink({ outCtx: faceCtx, width, height, landmarks, ocular, editingAnchors, closedEyeCanvas, photoBlinkLeft, photoBlinkRight, applyHeadAffineToCtx: headPose.applyHeadAffineToCtx, hasHeadPose: false });
 
-  // Photo blink (inside global body transform)
-  renderPhotoBlink({ outCtx, width, height, landmarks, ocular, editingAnchors, closedEyeCanvas, photoBlinkLeft, photoBlinkRight, applyHeadAffineToCtx, hasHeadPose });
+  // 5. Face-attached wireframe debug + face VFX (also baked onto the 3D head sphere when rotated)
+  const overlayCtx = { outCtx, faceCtx, width, height, landmarks, timeSec, isLive, skinLuminance, expression, browLidCoupling, vfxMode, bodyRig, bodySegCache, showBodySkeletonOverlay, editingAnchors, previewMaxEyelidClosure, showMeshDeformOverlay, faceRigWire, activeOcular, browCfg, cg, chin, effExpression, effEyebrowRaise, effIsLive, effOcularInput, hasManualIkOrExternal, le, leBot, leInner, leOuter, leTop, mouthCenterX, mouthCenterY, openness, pendingFallbackLeftAngle, pendingFallbackLeftLift, pendingFallbackLeftPart, pendingFallbackLeftWave, pendingFallbackRightAngle, pendingFallbackRightLift, pendingFallbackRightPart, pendingFallbackRightWave, re, reBot, reInner, reOuter, reTop, renderLbsSideRef, size, solvedBody };
+  renderFaceDebugAndVfx(overlayCtx);
+
+  // 6. Composite the true 3D head layer onto outCtx:
+  //    - 'facemesh' + saved 468-pt vertices => real anatomical 3D relief mesh + spring-damped hair parallax
+  //    - 'capsule' / 'sphere' => true 3D rigid capsule/ellipsoid
+  if (use3DSphere && headTexBuf && headPose.sphere && headPose.layerCache) {
+    const hs = landmarks.headSphere;
+    if (hs?.enabled && hs.shape === 'facemesh' && hs.meshData) {
+      renderHeadFaceMesh3D({
+        outCtx,
+        headCanvas: headTexBuf.canvas,
+        maskTexCanvas: headPose.layerCache.maskCanvas,
+        width,
+        height,
+        sphere: headPose.sphere,
+        headSphere: hs,
+        meshData: hs.meshData,
+        yaw: headPose.yaw,
+        pitch: headPose.pitch,
+        roll: headPose.roll,
+        timeSec,
+        isMiniature,
+        effScale,
+        showWireframe: showMeshDeformOverlay,
+      });
+    } else {
+      renderHeadSphere3D({
+        outCtx,
+        headCanvas: headTexBuf.canvas,
+        width,
+        height,
+        sphere: headPose.sphere,
+        yaw: headPose.yaw,
+        pitch: headPose.pitch,
+        roll: headPose.roll,
+        isMiniature,
+        effScale,
+        showWireframe: showMeshDeformOverlay,
+        maskTexCanvas: headPose.layerCache.maskCanvas,
+      });
+    }
+  }
+
+  // 7. Front-of-torso arms, body wireframe & skeleton (drawn after the 3D head sphere)
+  renderBodyFinishOverlays(overlayCtx);
 
   outCtx.restore();
 
   // Backdrop/shadow/custom wallpaper strictly behind the character
-
   compositeBackdropBehind({ outCtx, width, height, backdropMode, customBgImage, hasCustomBg, isMiniature, offY, scale });
 }

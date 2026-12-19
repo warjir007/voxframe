@@ -661,7 +661,7 @@ export function getLipAnchorSide(ref: LipAnchorRef): 'upper' | 'lower' {
 }
 
 export function getLipAnchorPoint(
-  full: Required<FaceLandmarks>,
+  full: Omit<Required<FaceLandmarks>, 'headSphere'>,
   ref: LipAnchorRef
 ): Point2D | null {
   if (ref.kind === 'key') return full[ref.key];
@@ -699,7 +699,7 @@ export function clearDerivedInnerLipAnchors(lm: FaceLandmarks): void {
 }
 
 export function findCoincidentOppositeLipAnchor(
-  full: Required<FaceLandmarks>,
+  full: Omit<Required<FaceLandmarks>, 'headSphere'>,
   ref: LipAnchorRef,
   threshold = COINCIDENT_LIP_ANCHOR_DIST
 ): LipAnchorRef | null {

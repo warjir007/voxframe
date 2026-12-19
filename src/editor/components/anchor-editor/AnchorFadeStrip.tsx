@@ -276,13 +276,13 @@ export const AnchorFadeStrip: React.FC<AnchorEditorRegionProps> = (props) => {
   return (
     <>
       {/* 3) Visual Clarity / Fade Strip */}
-      <div className="rounded-xl border border-white/10 bg-slate-950/45 p-2.5 space-y-2">
+      <div className="rounded-xl border border-white/10 bg-slate-950/45 p-2 sm:p-2.5 space-y-1.5 sm:space-y-2">
         <SectionHeader
           title="视图清晰度"
           hint="淡化无关部分，专心看正在调的锚点"
           titleCls="text-slate-200"
         />
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
           <ToggleChip
             active={fadeMode === 'subject'}
             activeCls="bg-amber-400 text-slate-950 font-bold"
@@ -356,7 +356,7 @@ export const AnchorFadeStrip: React.FC<AnchorEditorRegionProps> = (props) => {
           <button
             type="button"
             aria-pressed={anchorPreviewHold}
-            className={`min-h-[44px] rounded-full px-3 text-xs font-semibold touch-none select-none ${
+            className={`min-h-[30px] sm:min-h-[36px] rounded-full px-2.5 sm:px-3 text-[10.5px] sm:text-xs font-semibold touch-none select-none ${
               anchorPreviewHold ? 'bg-emerald-400 text-slate-950' : 'bg-white/10 text-slate-200'
             }`}
             title="按住隐藏全部锚点看干净预览，松开恢复"

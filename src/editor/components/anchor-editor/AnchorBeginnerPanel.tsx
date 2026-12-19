@@ -14,7 +14,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import { ANCHOR_META, type AnchorOrganTab } from '../../lib/anchorTransforms';
-import { getThroatConfig } from '../../../core/anchorStorage';
+import { autoFitHeadSphereFromLandmarks, getThroatConfig } from '../../../core/anchorStorage';
 import type { AnchorEditorRegionProps } from './types';
 import { BODY_JOINT_LABELS, FOCUS_RING, getAnchorDisplayLabel } from './shared';
 
@@ -133,19 +133,19 @@ const ActionButton: React.FC<ActionButtonProps> = ({
       disabled={disabled}
       aria-label={ariaLabel}
       aria-pressed={active || undefined}
-      className={`flex w-full min-h-[52px] items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer touch-manipulation active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING} ${
+      className={`flex w-full min-h-[38px] sm:min-h-[48px] items-center justify-between gap-2 rounded-lg sm:rounded-xl border px-2.5 sm:px-3 py-1.5 sm:py-2 text-left transition-colors cursor-pointer touch-manipulation active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING} ${
         active ? 'border-sky-300/70 bg-sky-500 text-white' : `${toneCls} hover:bg-white/10`
       }`}
     >
       <span className="min-w-0">
-        <span className="block text-[12.5px] font-semibold leading-tight">{label}</span>
+        <span className="block text-[11.5px] sm:text-[12.5px] font-semibold leading-tight">{label}</span>
         {desc ? (
-          <span className={`mt-0.5 block text-[10.5px] leading-snug ${active ? 'text-sky-100/85' : 'text-slate-400'}`}>
+          <span className={`mt-0.5 block text-[9.5px] sm:text-[10.5px] leading-snug ${active ? 'text-sky-100/85' : 'text-slate-400'}`}>
             {desc}
           </span>
         ) : null}
       </span>
-      {active ? <Check className="h-4 w-4 shrink-0" /> : null}
+      {active ? <Check className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" /> : null}
     </button>
   );
 };
@@ -186,12 +186,12 @@ const StepCard: React.FC<{ step: number | string; title: string; children: React
   title,
   children,
 }) => (
-  <section className="rounded-2xl border border-white/10 bg-slate-950/55 p-3 space-y-2.5">
-    <div className="flex items-center gap-2">
-      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sky-500/20 font-mono text-[11px] font-bold text-sky-300">
+  <section className="rounded-xl sm:rounded-2xl border border-white/10 bg-slate-950/55 p-2 sm:p-3 space-y-1.5 sm:space-y-2.5">
+    <div className="flex items-center gap-1.5 sm:gap-2">
+      <span className="flex h-5 w-5 sm:h-6 sm:w-6 shrink-0 items-center justify-center rounded-full bg-sky-500/20 font-mono text-[10px] sm:text-[11px] font-bold text-sky-300">
         {step}
       </span>
-      <h3 className="text-[12.5px] font-bold text-slate-100">{title}</h3>
+      <h3 className="text-[11.5px] sm:text-[12.5px] font-bold text-slate-100">{title}</h3>
     </div>
     {children}
   </section>
@@ -256,6 +256,10 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
     onResetBodyIk,
     onResetBodyRigToFace,
     onOpenHandStudio,
+    onUpdateHeadSphere,
+    onAutoFitHeadCapsuleMediaPipe,
+    mediaPipeFitting = false,
+    mediaPipeStatus = null,
     lipPairSummary,
   } = props;
 
@@ -310,16 +314,16 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
             直接在画面上拖动这个点，或用下面的大按钮一点点挪
           </div>
 
-          <div className="mx-auto grid w-[176px] grid-cols-3 gap-1.5">
+          <div className="mx-auto grid w-[132px] sm:w-[164px] grid-cols-3 gap-1 sm:gap-1.5">
             <span />
             <button
               type="button"
               onClick={() => nudge(0, -nudgeStep)}
               aria-label="向上移动"
               title="向上移动"
-              className={`flex h-12 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-sky-500 active:scale-95 cursor-pointer touch-manipulation ${FOCUS_RING}`}
+              className={`flex h-9 sm:h-11 items-center justify-center rounded-lg sm:rounded-xl bg-white/10 text-white hover:bg-sky-500 active:scale-95 cursor-pointer touch-manipulation ${FOCUS_RING}`}
             >
-              <ArrowUp className="h-5 w-5" />
+              <ArrowUp className="h-4 w-4 sm:h-5 sm:w-5" />
             </button>
             <span />
             <button
@@ -327,27 +331,27 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
               onClick={() => nudge(-nudgeStep, 0)}
               aria-label="向左移动"
               title="向左移动"
-              className={`flex h-12 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-sky-500 active:scale-95 cursor-pointer touch-manipulation ${FOCUS_RING}`}
+              className={`flex h-9 sm:h-11 items-center justify-center rounded-lg sm:rounded-xl bg-white/10 text-white hover:bg-sky-500 active:scale-95 cursor-pointer touch-manipulation ${FOCUS_RING}`}
             >
-              <ArrowLeft className="h-5 w-5" />
+              <ArrowLeft className="h-4 w-4 sm:h-5 sm:w-5" />
             </button>
             <button
               type="button"
               onClick={() => onFocusActiveTarget()}
               aria-label="让画面回到这个点"
               title="让画面回到这个点"
-              className={`flex h-12 items-center justify-center rounded-xl bg-sky-500/25 text-sky-300 hover:bg-sky-500/45 active:scale-95 cursor-pointer touch-manipulation ${FOCUS_RING}`}
+              className={`flex h-9 sm:h-11 items-center justify-center rounded-lg sm:rounded-xl bg-sky-500/25 text-sky-300 hover:bg-sky-500/45 active:scale-95 cursor-pointer touch-manipulation ${FOCUS_RING}`}
             >
-              <Crosshair className="h-4 w-4" />
+              <Crosshair className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             </button>
             <button
               type="button"
               onClick={() => nudge(nudgeStep, 0)}
               aria-label="向右移动"
               title="向右移动"
-              className={`flex h-12 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-sky-500 active:scale-95 cursor-pointer touch-manipulation ${FOCUS_RING}`}
+              className={`flex h-9 sm:h-11 items-center justify-center rounded-lg sm:rounded-xl bg-white/10 text-white hover:bg-sky-500 active:scale-95 cursor-pointer touch-manipulation ${FOCUS_RING}`}
             >
-              <ArrowRight className="h-5 w-5" />
+              <ArrowRight className="h-4 w-4 sm:h-5 sm:w-5" />
             </button>
             <span />
             <button
@@ -355,23 +359,23 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
               onClick={() => nudge(0, nudgeStep)}
               aria-label="向下移动"
               title="向下移动"
-              className={`flex h-12 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-sky-500 active:scale-95 cursor-pointer touch-manipulation ${FOCUS_RING}`}
+              className={`flex h-9 sm:h-11 items-center justify-center rounded-lg sm:rounded-xl bg-white/10 text-white hover:bg-sky-500 active:scale-95 cursor-pointer touch-manipulation ${FOCUS_RING}`}
             >
-              <ArrowDown className="h-5 w-5" />
+              <ArrowDown className="h-4 w-4 sm:h-5 sm:w-5" />
             </button>
             <span />
           </div>
 
           <div>
-            <div className="mb-1 text-[11px] font-medium text-slate-400">每次移动多少</div>
-            <div className="grid grid-cols-5 gap-1.5">
+            <div className="mb-1 text-[10px] sm:text-[11px] font-medium text-slate-400">每次移动多少</div>
+            <div className="grid grid-cols-5 gap-1 sm:gap-1.5">
               {NUDGE_STEPS.map((stepVal) => (
                 <button
                   key={stepVal}
                   type="button"
                   onClick={() => onSetNudgeStep(stepVal)}
                   aria-pressed={nudgeStep === stepVal}
-                  className={`min-h-[44px] rounded-lg px-1 font-mono text-[11.5px] font-semibold cursor-pointer touch-manipulation ${
+                  className={`min-h-[30px] sm:min-h-[40px] rounded-md sm:rounded-lg px-1 font-mono text-[10.5px] sm:text-[11.5px] font-semibold cursor-pointer touch-manipulation ${
                     nudgeStep === stepVal
                       ? 'bg-sky-500 text-white'
                       : 'bg-white/10 text-slate-300 hover:bg-white/15'
@@ -381,7 +385,7 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
                 </button>
               ))}
             </div>
-            <div className="mt-1 text-[10px] text-slate-500">
+            <div className="mt-1 text-[9.5px] sm:text-[10px] text-slate-500">
               数值越小越精细；一般用 1 或 3 就好。
             </div>
           </div>
@@ -391,9 +395,9 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
               <button
                 type="button"
                 onClick={() => onResetSelectedAnchorToOrigin()}
-                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-amber-500/15 px-3 text-[11.5px] font-semibold text-amber-200 hover:bg-amber-500/25 cursor-pointer touch-manipulation"
+                className="inline-flex min-h-[32px] sm:min-h-[40px] flex-1 items-center justify-center gap-1 rounded-lg bg-amber-500/15 px-2.5 text-[10.5px] sm:text-[11.5px] font-semibold text-amber-200 hover:bg-amber-500/25 cursor-pointer touch-manipulation"
               >
-                <RotateCcw className="h-3.5 w-3.5" />
+                <RotateCcw className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
                 恢复这个点
               </button>
             ) : null}
@@ -403,7 +407,7 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
                 if (isBody) onSelectBodyAnchorId?.(null);
                 else onSelectAnchorKey(null);
               }}
-              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-white/10 px-3 text-[11.5px] font-semibold text-slate-200 hover:bg-white/20 cursor-pointer touch-manipulation"
+              className="inline-flex min-h-[32px] sm:min-h-[40px] flex-1 items-center justify-center gap-1 rounded-lg bg-white/10 px-2.5 text-[10.5px] sm:text-[11.5px] font-semibold text-slate-200 hover:bg-white/20 cursor-pointer touch-manipulation"
             >
               取消选中
             </button>
@@ -693,14 +697,14 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
       {/* Step 2: quick point picker */}
       <StepCard step={2} title="常用位置（点一下选中）">
         {isBody ? (
-          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+          <div className="grid grid-cols-3 gap-1 sm:gap-1.5">
             {BODY_QUICK_JOINTS.map((j) => (
               <button
                 key={j.id}
                 type="button"
                 onClick={() => onSelectBodyAnchorId?.(j.id)}
                 aria-pressed={selectedBodyAnchorId === j.id}
-                className={`min-h-[44px] rounded-lg border px-2 text-[11.5px] font-medium cursor-pointer touch-manipulation ${
+                className={`min-h-[30px] sm:min-h-[40px] rounded-md sm:rounded-lg border px-1.5 sm:px-2 text-[10.5px] sm:text-[11.5px] font-medium cursor-pointer touch-manipulation ${
                   selectedBodyAnchorId === j.id
                     ? 'border-sky-300/70 bg-sky-500 text-white font-bold'
                     : 'border-white/10 bg-white/5 text-slate-200 hover:bg-white/10'
@@ -711,14 +715,14 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
             ))}
           </div>
         ) : quickAnchors.length > 0 ? (
-          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+          <div className="grid grid-cols-3 gap-1 sm:gap-1.5">
             {quickAnchors.map((item) => (
               <button
                 key={item.key}
                 type="button"
                 onClick={() => onSelectAnchorKey(item.key)}
                 aria-pressed={selectedAnchorKey === item.key}
-                className={`min-h-[44px] rounded-lg border px-2 text-[11.5px] font-medium cursor-pointer touch-manipulation ${
+                className={`min-h-[30px] sm:min-h-[40px] rounded-md sm:rounded-lg border px-1.5 sm:px-2 text-[10.5px] sm:text-[11.5px] font-medium cursor-pointer touch-manipulation ${
                   selectedAnchorKey === item.key
                     ? 'border-sky-300/70 bg-sky-500 text-white font-bold'
                     : 'border-white/10 bg-white/5 text-slate-200 hover:bg-white/10'
@@ -747,6 +751,71 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
       <StepCard step={4} title={`${info.name} · 一键调整`}>
         <div className="space-y-1.5">{renderRegionActions()}</div>
       </StepCard>
+
+      {onUpdateHeadSphere &&
+        (anchorOrganTab === 'face' || anchorOrganTab === 'hair' || anchorOrganTab === 'all') && (
+          <section className="rounded-2xl border border-cyan-400/25 bg-slate-950/55 p-3 space-y-2">
+            <div className="space-y-0.5">
+              <h3 className="text-[12.5px] font-bold text-slate-100">
+                3D 头部转动驱动（可选 · 默认关闭）
+              </h3>
+              <p className="text-[11px] leading-snug text-slate-400">
+                关闭时头部保持原图静态不变形。开启后推荐使用 MediaPipe 生成真实 468 点 3D 人脸凹凸网格与分层头发随动，也可切换刚性胶囊或球体。
+              </p>
+            </div>
+            <div className="space-y-1.5">
+              <ActionButton
+                label={
+                  landmarks.headSphere?.enabled
+                    ? '已开启 3D 头部驱动（点击关闭）'
+                    : '开启 3D 头部驱动'
+                }
+                desc="开启后可在画面上直接拖动覆盖整个头部、头发和耳朵"
+                active={Boolean(landmarks.headSphere?.enabled)}
+                onClick={() => {
+                  const cur = landmarks.headSphere;
+                  if (!cur) {
+                    onUpdateHeadSphere(autoFitHeadSphereFromLandmarks(landmarks));
+                  } else {
+                    onUpdateHeadSphere({ ...cur, enabled: !cur.enabled });
+                  }
+                }}
+              />
+              {onAutoFitHeadCapsuleMediaPipe && (
+                <ActionButton
+                  label={
+                    mediaPipeFitting
+                      ? mediaPipeStatus || 'MediaPipe 正在检测...'
+                      : 'MediaPipe 一键生成 3D 人脸网格（最逼真）'
+                  }
+                  desc={
+                    !mediaPipeFitting && mediaPipeStatus
+                      ? mediaPipeStatus
+                      : '真实鼻梁/脸颊起伏 + 头发延迟随动，自动锁定衣领'
+                  }
+                  tone="primary"
+                  disabled={mediaPipeFitting}
+                  onClick={() => onAutoFitHeadCapsuleMediaPipe()}
+                />
+              )}
+              <div className={landmarks.headSphere ? 'grid grid-cols-2 gap-1.5' : ''}>
+                <ActionButton
+                  label="按当前锚点贴合"
+                  onClick={() => onUpdateHeadSphere(autoFitHeadSphereFromLandmarks(landmarks))}
+                />
+                {landmarks.headSphere ? (
+                  <ActionButton
+                    label="关闭并重置"
+                    onClick={() => onUpdateHeadSphere(undefined)}
+                  />
+                ) : null}
+              </div>
+            </div>
+            <p className="rounded-xl bg-white/5 px-2.5 py-2 text-[10.5px] leading-snug text-slate-400">
+              拖动画面上的「头顶 / 下巴 / 左缘 / 右缘 / 中心」调整胶囊范围，拖动绿色菱形「颈轴」调整转头支点。
+            </p>
+          </section>
+        )}
 
       {/* Universal safe reset + mode hint */}
       <section className="rounded-2xl border border-white/10 bg-slate-950/55 p-3 space-y-2">

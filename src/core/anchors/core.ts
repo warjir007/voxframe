@@ -2,6 +2,7 @@
 import { clearDerivedInnerLipAnchors, deriveChinSubAnchors, deriveFaceContourAnchors, deriveHairAnchors, deriveLipSubAnchors, formatLipAnchorKeyString, getLipAnchorPoint } from './storage';
 import { MAX_EYE_CONTOUR_ANCHORS_PER_EYE, MAX_HIDDEN_LID_ANCHORS_PER_EYE, clampEyeCustomConfig, clampEyeIrisScale, clampEyeMotionConfig, clampEyeNormalizedRadius, clampEyebrowConfig, clampGlassesConfig, deriveEyeSubAnchors, getEyeCustomConfig, getEyeIrisScale, getEyeMotionConfig, getEyeNormalizedRadius, getEyebrowConfig, getGlassesConfig } from './eyeConfig';
 import { clampMouthPerspectiveConfig, clampThroatConfig, deriveThroatAnchor, getMouthPerspectiveConfig, getThroatConfig } from './mouthConfig';
+import { clampHeadSphereConfig } from './headSphere';
 import { LipAnchorRef, LipFixedIntermediateKey, MultiAnchorContourGroup } from './types';
 import { R } from './state';
 import { EyePerspectiveOcclusion, FaceLandmarks, GlassesFrameConfig, GlassesFrameShapePreset, Point2D, PupilSymmetryMode } from '../types';
@@ -180,7 +181,9 @@ export function roundSub(v: number): number {
   return Math.max(10, Math.min(990, Math.round(v * 100) / 100));
 }
 
-export function resolveFullLandmarks(lm: FaceLandmarks): Required<FaceLandmarks> {
+export function resolveFullLandmarks(
+  lm: FaceLandmarks
+): Omit<Required<FaceLandmarks>, 'headSphere'> & { headSphere?: FaceLandmarks['headSphere'] } {
   const lipSub = deriveLipSubAnchors(lm);
   const chinSub = deriveChinSubAnchors(lm);
   const eyeSub = deriveEyeSubAnchors(lm);
@@ -300,6 +303,7 @@ export function resolveFullLandmarks(lm: FaceLandmarks): Required<FaceLandmarks>
     mouthPerspective: getMouthPerspectiveConfig(lm),
     throat: deriveThroatAnchor(lm),
     throatConfig: getThroatConfig(lm),
+    headSphere: lm.headSphere,
   };
 }
 
@@ -491,6 +495,10 @@ export function cloneLandmarks(lm: FaceLandmarks): FaceLandmarks {
   if (typeof lm.faceRigidMargin === 'number' && Number.isFinite(lm.faceRigidMargin)) {
     out.faceRigidMargin = Math.max(0, Math.min(60, Math.round(lm.faceRigidMargin * 100) / 100));
   }
+  const cleanSphere = clampHeadSphereConfig(lm.headSphere);
+  if (cleanSphere) {
+    out.headSphere = cleanSphere;
+  }
 
   return out;
 }
@@ -546,7 +554,7 @@ export function sanitizeLipExtraPoints(
 }
 
 export function getAllLipRefsForSide(
-  full: Required<FaceLandmarks>,
+  full: Omit<Required<FaceLandmarks>, 'headSphere'>,
   side: 'upper' | 'lower'
 ): LipAnchorRef[] {
   const keys = side === 'upper' ? UPPER_LIP_REF_KEYS : LOWER_LIP_REF_KEYS;
@@ -577,7 +585,7 @@ export function getCanonicalPartnerRef(ref: LipAnchorRef): LipAnchorRef {
   };
 }
 
-export function getCoincidentLipPairsSummary(full: Required<FaceLandmarks>): {
+export function getCoincidentLipPairsSummary(full: Omit<Required<FaceLandmarks>, 'headSphere'>): {
   coincidentUpperKeys: Set<string>;
   hiddenCoincidentLowerKeys: Set<string>;
   pairMap: Map<string, LipAnchorRef>;
