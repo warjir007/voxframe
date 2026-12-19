@@ -136,7 +136,11 @@ export function resolveHeadPose(frame: HeadPoseContext): HeadPoseResolved {
   // Keep portrait-aware safe bounds so a single photo never rotates around
   // into missing backside geometry.
   const portraitYawDeg = Math.abs(cg.autoEstYawDeg) >= 8 ? cg.autoEstYawDeg : 0;
-  const safe = computeHeadSafeLimits(portraitYawDeg);
+  // A generated back-of-head texture relaxes the single-photo geometry limit.
+  const hasCompletedBack = Boolean(
+    landmarks.headSphere?.enabled && landmarks.headSphere.meshData?.completedHeadDataUrl
+  );
+  const safe = computeHeadSafeLimits(portraitYawDeg, { completedBack: hasCompletedBack });
   const headPitchC = softSaturateRange(sm.pitch, safe.pitchMin, safe.pitchMax);
   const headYawC = softSaturateRange(sm.yaw, safe.yawMin, safe.yawMax);
   const headRollC = softSaturateRange(sm.roll, safe.rollMin, safe.rollMax);
@@ -342,4 +346,59 @@ function smoothHeadPose(pitch: number, yaw: number, roll: number, timeSec: numbe
   s.roll += (roll - s.roll) * a;
   s.t = timeSec;
   return s;
+}
+
+/**
+ * Skinned neck band: the strip between the jaw and the collar follows a
+ * fraction of the head rotation, fading to zero at the collar, so the rotating
+ * 3D head and the stationary body never show a hard seam. Config-gated via
+ * `headSphere.neckBandStrength` (0..1, default 0.55; 0 disables).
+ */
+export function renderNeckBandLayer(frame: HeadPoseContext, pose: HeadPoseResolved): void {
+  const { ctx, sourcePixels, width, height, chin, le, re, cg, landmarks } = frame;
+  if (!pose.hasHeadPose || !pose.sphere || !sourcePixels) return;
+  const hs = landmarks.headSphere;
+  const strength = hs?.enabled ? Math.max(0, Math.min(1, hs.neckBandStrength ?? 0.55)) : 0;
+  if (strength <= 0.01) return;
+
+  const faceH = Math.max(36, chin.y - (le.y + re.y) * 0.5, cg.eyeSpan * 0.85);
+  const bandTop = chin.y - faceH * 0.05;
+  const bandBot = Math.min(height - 2, chin.y + faceH * 0.34);
+  if (bandBot <= bandTop + 2) return;
+
+  const shiftX = Math.sin(pose.yaw) * pose.sphere.rz * 0.5;
+  const shiftY = -Math.sin(pose.pitch) * pose.sphere.rz * 0.35;
+  if (Math.abs(shiftX) < 0.3 && Math.abs(shiftY) < 0.3) return;
+
+  const top = Math.max(0, Math.floor(bandTop));
+  const bandH = Math.min(height - top, Math.ceil(bandBot) + 1 - top);
+  if (bandH <= 1) return;
+
+  const img = ctx.getImageData(0, top, width, bandH);
+  const dst = img.data;
+  const neckCx = pose.sphere.pivotX;
+  const neckHalfW = Math.max(18, faceH * 0.5);
+  const src = sourcePixels;
+  for (let ry = 0; ry < bandH; ry++) {
+    const ay = top + ry;
+    const t = Math.max(0, Math.min(1, (ay - bandTop) / (bandBot - bandTop)));
+    const g = t * t * (3 - 2 * t); // 0 at the jaw (full follow) -> 1 at the collar (static)
+    const follow = (1 - g) * strength;
+    const dx = shiftX * follow;
+    const dy = shiftY * follow;
+    const rowOff = ry * width;
+    for (let x = 0; x < width; x++) {
+      const corr = 1 - smoothstep(neckHalfW * 0.8, neckHalfW * 1.3, Math.abs(x - neckCx));
+      const w = corr * follow * (1 - smoothstep(0.9, 1.0, t));
+      if (w <= 0.004) continue;
+      const pxy = (rowOff + x) * 4;
+      const sx = Math.max(0, Math.min(width - 1, Math.round(x - dx)));
+      const sy = Math.max(0, Math.min(height - 1, Math.round(ay - dy)));
+      const sp = (sy * width + sx) * 4;
+      dst[pxy] += (src[sp] - dst[pxy]) * w;
+      dst[pxy + 1] += (src[sp + 1] - dst[pxy + 1]) * w;
+      dst[pxy + 2] += (src[sp + 2] - dst[pxy + 2]) * w;
+    }
+  }
+  ctx.putImageData(img, 0, top);
 }

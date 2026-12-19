@@ -42,6 +42,11 @@ export interface HeadSphereRenderParams {
   showWireframe: boolean;
   maskTexCanvas: HTMLCanvasElement;
   headMaskPixels?: Uint8Array | null;
+  depthCanvas?: HTMLCanvasElement | null;
+  backCanvas?: HTMLCanvasElement | null;
+  depthScale?: number;
+  relight?: number;
+  ao?: { chinY01: number; noseY01: number } | null;
 }
 
 export interface HeadLayerCache {
@@ -99,9 +104,14 @@ uniform float uCapsuleStraight;
 uniform float uTiltCos;
 uniform float uTiltSin;
 uniform float uJawStrength;
+uniform sampler2D uDepthTex;
+uniform float uDepthScale;
 
 varying vec2 vUv;
 varying float vRim;
+varying vec2 vEquUv;
+varying vec3 vN;
+varying float vUnitZ;
 
 void main() {
   vec3 unitShape = aUnit;
@@ -136,6 +146,19 @@ void main() {
     unitShape.z += uJawStrength * 0.24 * below * front * front;
   }
 
+  // Equirectangular coords of the rest-pose sphere (front centre = u 0.5).
+  float equU = atan(aUnit.x, aUnit.z) * 0.15915494 + 0.5;
+  float equV = 0.5 - asin(clamp(aUnit.y, -1.0, 1.0)) * 0.31830988;
+  vEquUv = vec2(equU, equV);
+  vUnitZ = aUnit.z;
+  // Depth relief (3D-photo style): bulge the front surface along the view
+  // axis from a monocular depth map (Depth Anything V2). Front hemisphere
+  // only, tapered to zero at the rim, so the silhouette never changes.
+  if (uDepthScale > 0.001 && aUnit.z > 0.0) {
+    float d = texture2D(uDepthTex, vec2(equU, equV)).r;
+    unitShape.z += uDepthScale * 0.9 * max(0.0, d - 0.45) * aUnit.z;
+  }
+
   vec3 local = unitShape * uRadii;
   vec2 unrotLocal = vec2(
     local.x * uTiltCos - local.y * uTiltSin,
@@ -145,6 +168,15 @@ void main() {
   vec3 rel = worldRest - uPivot;
   vec3 rotRel = uRot * rel;
   vec3 world = uPivot + rotRel;
+
+  // Ellipsoid normal (approximate for relief/capsule) for cheap relighting.
+  vec3 nLocal = normalize(unitShape / uRadii);
+  vec3 nRest = vec3(
+    nLocal.x * uTiltCos - nLocal.y * uTiltSin,
+    nLocal.x * uTiltSin + nLocal.y * uTiltCos,
+    nLocal.z
+  );
+  vN = uRot * nRest;
 
   float denom = max(0.35, 1.0 - world.z * uInvCamDist * uPerspBlend);
   float projX = uPivot.x + (world.x - uPivot.x) / denom;
@@ -165,10 +197,17 @@ precision mediump float;
 
 uniform sampler2D uHeadTex;
 uniform sampler2D uMaskTex;
+uniform sampler2D uBackTex;
 uniform float uIsWire;
+uniform float uHasBack;
+uniform float uRelight;
+uniform vec4 uAoParams; // x: chin uv.y, y: nose uv.y
 
 varying vec2 vUv;
 varying float vRim;
+varying vec2 vEquUv;
+varying vec3 vN;
+varying float vUnitZ;
 
 void main() {
   if (uIsWire > 0.5) {
@@ -177,10 +216,32 @@ void main() {
   }
   vec2 uv = clamp(vUv, vec2(0.0), vec2(1.0));
   vec4 col = texture2D(uHeadTex, uv);
+  // Back-of-head completion texture, sampled equirectangularly in the
+  // wrapped zone beyond the photo rim (u shifted so the back view centres).
+  if (uHasBack > 0.5) {
+    float backW = smoothstep(0.10, -0.20, vUnitZ);
+    if (backW > 0.001) {
+      vec4 back = texture2D(uBackTex, vec2(fract(vEquUv.x - 0.5), clamp(vEquUv.y, 0.0, 1.0)));
+      col.rgb = mix(col.rgb, back.rgb, backW * back.a);
+      col.a = mix(col.a, 1.0, backW * back.a);
+    }
+  }
   // Crisp mask edge: removes the light halo left by the feathered 2D mask when
   // the head rotates, while keeping a smooth, non-aliased transition.
   float m = smoothstep(0.02, 0.45, texture2D(uMaskTex, uv).a);
   float alpha = col.a * m;
+  // Cheap relight: world-space directional key + analytic AO (under-chin
+  // core shadow, nose wings) so the rotating head stops reading as a sticker.
+  if (uRelight > 0.001) {
+    vec3 n = normalize(vN);
+    vec3 L = normalize(vec3(-0.32, -0.62, 0.72));
+    float diff = max(dot(n, L), 0.0);
+    float ao = 1.0 - 0.38 * smoothstep(uAoParams.x - 0.035, uAoParams.x + 0.06, uv.y) * uRelight;
+    float noseD = distance(vec2(uv.x * 1.6, uv.y), vec2(0.8, uAoParams.y));
+    ao *= 1.0 - 0.22 * smoothstep(0.16, 0.0, noseD) * uRelight;
+    float shade = mix(1.0, (0.66 + 0.46 * diff) * ao, uRelight);
+    col.rgb = min(col.rgb * shade, vec3(1.0));
+  }
   if (alpha < 0.004) discard;
   gl_FragColor = vec4(col.rgb * vRim * alpha, alpha);
 }
@@ -197,6 +258,10 @@ interface GlState {
   wireIndexCount: number;
   headTex: WebGLTexture;
   maskTex: WebGLTexture;
+  depthTex: WebGLTexture;
+  backTex: WebGLTexture;
+  lastDepthCanvas: HTMLCanvasElement | null;
+  lastBackCanvas: HTMLCanvasElement | null;
   lastMaskCanvas: HTMLCanvasElement | null;
   lastMaskW: number;
   lastMaskH: number;
@@ -217,6 +282,12 @@ interface GlState {
   locTiltCos: WebGLUniformLocation | null;
   locTiltSin: WebGLUniformLocation | null;
   locJawStrength: WebGLUniformLocation | null;
+  locDepthTex: WebGLUniformLocation | null;
+  locDepthScale: WebGLUniformLocation | null;
+  locBackTex: WebGLUniformLocation | null;
+  locHasBack: WebGLUniformLocation | null;
+  locRelight: WebGLUniformLocation | null;
+  locAoParams: WebGLUniformLocation | null;
   locHeadTex: WebGLUniformLocation | null;
   locMaskTex: WebGLUniformLocation | null;
   locIsWire: WebGLUniformLocation | null;
@@ -233,6 +304,29 @@ let _segMaskUrl = '';
 let _segMaskImg: HTMLImageElement | null = null;
 let _segMaskReady = false;
 let _segMaskVersion = 0;
+
+// Decoded auxiliary canvases (depth map / back-of-head texture), keyed by URL.
+const _auxCache = new Map<string, { canvas: HTMLCanvasElement; ready: boolean }>();
+
+export function getDecodedAuxCanvas(url?: string | null): HTMLCanvasElement | null {
+  if (!url) return null;
+  let e = _auxCache.get(url);
+  if (!e) {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    e = { canvas, ready: false };
+    _auxCache.set(url, e);
+    const img = new Image();
+    img.onload = () => {
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      ctx?.drawImage(img, 0, 0);
+      e!.ready = true;
+    };
+    img.src = url;
+  }
+  return e.ready ? e.canvas : null;
+}
 
 function getDecodedHairMaskImage(url?: string): { img: HTMLImageElement | null; version: number } {
   if (!url) {
@@ -1115,6 +1209,8 @@ function initWebGL(width: number, height: number): GlState | null {
 
   const headTex = makeTex();
   const maskTex = makeTex();
+  const depthTex = makeTex();
+  const backTex = makeTex();
 
   gl.useProgram(program);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
@@ -1132,6 +1228,10 @@ function initWebGL(width: number, height: number): GlState | null {
     wireIndexCount: wireIdx.length,
     headTex,
     maskTex,
+    depthTex,
+    backTex,
+    lastDepthCanvas: null,
+    lastBackCanvas: null,
     lastMaskCanvas: null,
     lastMaskW: 0,
     lastMaskH: 0,
@@ -1152,6 +1252,12 @@ function initWebGL(width: number, height: number): GlState | null {
     locTiltCos: gl.getUniformLocation(program, 'uTiltCos'),
     locTiltSin: gl.getUniformLocation(program, 'uTiltSin'),
     locJawStrength: gl.getUniformLocation(program, 'uJawStrength'),
+    locDepthTex: gl.getUniformLocation(program, 'uDepthTex'),
+    locDepthScale: gl.getUniformLocation(program, 'uDepthScale'),
+    locBackTex: gl.getUniformLocation(program, 'uBackTex'),
+    locHasBack: gl.getUniformLocation(program, 'uHasBack'),
+    locRelight: gl.getUniformLocation(program, 'uRelight'),
+    locAoParams: gl.getUniformLocation(program, 'uAoParams'),
     locHeadTex: gl.getUniformLocation(program, 'uHeadTex'),
     locMaskTex: gl.getUniformLocation(program, 'uMaskTex'),
     locIsWire: gl.getUniformLocation(program, 'uIsWire'),
@@ -1204,6 +1310,11 @@ export function renderHeadSphere3D(params: HeadSphereRenderParams): void {
     effScale,
     showWireframe,
     maskTexCanvas,
+    depthCanvas,
+    backCanvas,
+    depthScale,
+    relight,
+    ao,
   } = params;
 
   const state = initWebGL(width, height);
@@ -1272,6 +1383,27 @@ export function renderHeadSphere3D(params: HeadSphereRenderParams): void {
     state.lastMaskH = height;
   }
   gl.uniform1i(state.locMaskTex, 1);
+
+  // Auxiliary textures: monocular depth relief + back-of-head completion.
+  gl.activeTexture(gl.TEXTURE2);
+  gl.bindTexture(gl.TEXTURE_2D, state.depthTex);
+  if (depthCanvas && state.lastDepthCanvas !== depthCanvas) {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, depthCanvas);
+    state.lastDepthCanvas = depthCanvas;
+  }
+  gl.uniform1i(state.locDepthTex, 2);
+  gl.uniform1f(state.locDepthScale, depthCanvas ? Math.max(0, Math.min(1.2, depthScale ?? 0.5)) : 0);
+
+  gl.activeTexture(gl.TEXTURE3);
+  gl.bindTexture(gl.TEXTURE_2D, state.backTex);
+  if (backCanvas && state.lastBackCanvas !== backCanvas) {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, backCanvas);
+    state.lastBackCanvas = backCanvas;
+  }
+  gl.uniform1i(state.locBackTex, 3);
+  gl.uniform1f(state.locHasBack, backCanvas ? 1 : 0);
+  gl.uniform1f(state.locRelight, Math.max(0, Math.min(1, relight ?? 0)));
+  gl.uniform4f(state.locAoParams, ao?.chinY01 ?? 1.2, ao?.noseY01 ?? -0.2, 0, 0);
 
   fillHeadRotMat3(yaw, pitch, roll, _rotMat3);
   const poseMag = Math.hypot(yaw, pitch);
