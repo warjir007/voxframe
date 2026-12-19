@@ -838,7 +838,7 @@ const combinedExpressionOptions = [
               ) : (
                 <Copy className="h-3 w-3 text-blue-600" />
               )}
-              <span>{copiedRules ? 'Copied' : 'Copy Rules'}</span>
+              <span>{copiedRules ? '已复制' : '复制规则'}</span>
             </button>
             <input
               ref={emotionJsonFileInputRef}
@@ -963,28 +963,6 @@ const combinedExpressionOptions = [
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => void handleCopyPromptRules()}
-                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold border transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer ${
-                      copiedRules
-                        ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
-                        : 'border-blue-300 bg-white text-blue-700 hover:bg-blue-100/70'
-                    }`}
-                    title="Copy complete parameter rules and schema specification to clipboard to supply to ChatGPT, Claude, DeepSeek, or other LLMs"
-                  >
-                    {copiedRules ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-emerald-600" />
-                        <span>Copied Prompt Rules! (已复制规则)</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5 text-blue-600" />
-                        <span>Copy Rules for External LLM (复制提示词)</span>
-                      </>
-                    )}
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => setShowPromptPreview((p) => !p)}
                     className="text-[10px] text-blue-600 hover:text-blue-800 underline cursor-pointer"
                   >
@@ -1010,13 +988,6 @@ const combinedExpressionOptions = [
                     <span className="font-semibold text-slate-700">
                       Full LLM Prompt &amp; Parameter Rules Specification:
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyPromptRules()}
-                      className="font-medium text-blue-600 hover:underline cursor-pointer"
-                    >
-                      {copiedRules ? 'Copied!' : 'Copy to Clipboard'}
-                    </button>
                   </div>
                   <textarea
                     readOnly
@@ -1054,14 +1025,6 @@ const combinedExpressionOptions = [
                   JSON Definition Editor (pupilX/Y: -1..1, eyelidClosure: -0.35..1)
                 </span>
                 <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyPromptRules()}
-                    className="rounded border border-blue-200 bg-blue-50/80 px-2 py-0.5 text-[10px] font-medium text-blue-700 hover:bg-blue-100 min-h-[44px] sm:min-h-[36px] cursor-pointer"
-                    title="Copy formatted prompt rules and coordinate guide to supply to any external LLM"
-                  >
-                    {copiedRules ? 'Copied Prompt Rules' : 'Copy Prompt Rules'}
-                  </button>
                   <button
                     type="button"
                     onClick={() => {

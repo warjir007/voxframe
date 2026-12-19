@@ -23,7 +23,7 @@ export function WorkbenchSwitcher(props: WorkbenchSwitcherProps) {
   } = props;
   return (
     <div className="flex items-center justify-between gap-2 border-b border-slate-200/90 bg-slate-50/60 px-3 pt-2 sm:px-5">
-      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+      <div className="hidden lg:flex items-center gap-1 overflow-x-auto no-scrollbar">
         {STUDIO_TABS.map((tab) => {
           const Icon = tab.icon;
           const active = studioInspectorTab === tab.id;

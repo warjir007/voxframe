@@ -337,24 +337,24 @@ export const BrowsRegion: React.FC<AnchorEditorRegionProps> = (props) => {
               <span className="text-[10.5px] text-slate-400">眉毛高低 (Raise):</span>
               <button
                 type="button"
-                onClick={() => onChangeEyebrowRaise(Math.max(-20, eyebrowRaise - 1))}
-                aria-label="眉毛降低 1"
-                title="眉毛降低 1"
+                onClick={() => onChangeEyebrowRaise(Math.max(-1, Math.round((eyebrowRaise - 0.05) * 100) / 100))}
+                aria-label="眉毛降低 5%"
+                title="眉毛降低 5%（与表演页眉毛高低同一参数，-100%..+100%）"
                 className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-white/10 px-2.5 font-mono cursor-pointer"
               >
-                -1
+                -5%
               </button>
               <span className="font-mono text-cyan-300 font-bold min-w-6 text-center">
-                {eyebrowRaise > 0 ? `+${eyebrowRaise}` : eyebrowRaise}
+                {Math.abs(eyebrowRaise) <= 0.005 ? '自动' : `${eyebrowRaise > 0 ? '+' : ''}${Math.round(eyebrowRaise * 100)}%`}
               </span>
               <button
                 type="button"
-                onClick={() => onChangeEyebrowRaise(Math.min(20, eyebrowRaise + 1))}
-                aria-label="眉毛抬高 1"
-                title="眉毛抬高 1"
+                onClick={() => onChangeEyebrowRaise(Math.min(1, Math.round((eyebrowRaise + 0.05) * 100) / 100))}
+                aria-label="眉毛抬高 5%"
+                title="眉毛抬高 5%（与表演页眉毛高低同一参数，-100%..+100%）"
                 className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-white/10 px-2.5 font-mono cursor-pointer"
               >
-                +1
+                +5%
               </button>
               <button
                 type="button"

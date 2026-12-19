@@ -1,4 +1,7 @@
-// Top studio bar (setup mode): brand, workbench nav and live toggle.
+// Top studio bar (setup mode): brand + live toggle. Tab navigation lives
+// in exactly one place per breakpoint: WorkbenchSwitcher (desktop) /
+// MobileBottomNav (mobile) — the header copy was removed (desktop saw two
+// tab bars, mobile saw switcher + bottom nav).
 // Default language lives only in VoiceTab (one canonical entry per
 // parameter; the header copy was removed to declutter the mobile bar).
 // Split from App.tsx (behaviour-preserving modularization); JSX moved verbatim,
@@ -6,7 +9,7 @@
 import { type Dispatch, type SetStateAction } from 'react';
 import { type FaceAnalysisResult } from '../../core/types';
 import { Maximize2, Video, VideoOff } from 'lucide-react';
-import { STUDIO_TABS, type StudioInspectorTab } from './studioTabs';
+import { type StudioInspectorTab } from './studioTabs';
 
 export interface StudioHeaderProps {
   analysis: FaceAnalysisResult;
@@ -59,30 +62,6 @@ export function StudioHeader(props: StudioHeaderProps) {
         </div>
 
         <nav className="hidden lg:flex items-center gap-6 text-sm font-medium text-slate-500">
-          {STUDIO_TABS.map((item) => {
-            const active = studioInspectorTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setStudioInspectorTab(item.id);
-                  if (item.id === 'oral' && !isLiveRef.current) {
-                    setOralDebugActive(true);
-                  }
-                  document.getElementById('studio-workbench')?.scrollIntoView({ behavior: 'smooth' });
-                }}
-                className={`relative py-1 transition-colors whitespace-nowrap shrink-0 min-h-[44px] sm:min-h-[36px] cursor-pointer ${
-                  active ? 'text-slate-950 font-semibold' : 'hover:text-slate-900'
-                }`}
-              >
-                {item.label}
-                {active && (
-                  <span className="absolute inset-x-0 -bottom-[15px] h-0.5 bg-blue-600" />
-                )}
-              </button>
-            );
-          })}
           <a
             href="#meet"
             className="inline-flex min-h-[44px] sm:min-h-[36px] items-center py-1 transition-colors hover:text-slate-900 whitespace-nowrap shrink-0"

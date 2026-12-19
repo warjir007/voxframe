@@ -217,32 +217,6 @@ export function PerformanceTab(props: PerformanceTabProps) {
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => {
-                  stopGeneratedAudioPlayback();
-                  const testText = ttsText.trim() || `Hello! This is a live performance test for ${analysis.speciesOrLabel || 'my avatar'}.`;
-                  void speakTextWithAvatar(testText, {
-                    browserOnly: chatVoiceMode === 'browser',
-                    label: 'Performance Test',
-                    onNotice: setAnalyzeError,
-                  }).catch(() => {});
-                }}
-                className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-blue-700 min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap"
-              >
-                <Play className="h-3 w-3 fill-current" />
-                {isPlayingGeneratedAudio ? 'Replay' : 'Test Voice'}
-              </button>
-              {isPlayingGeneratedAudio && (
-                <button
-                  type="button"
-                  onClick={stopGeneratedAudioPlayback}
-                  className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-white px-2 py-1 text-[11px] font-medium text-red-700 hover:bg-red-50 min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap"
-                >
-                  <Square className="h-3 w-3 fill-current" />
-                  Stop
-                </button>
-              )}
-              <button
-                type="button"
                 onClick={() => setAutoExpression((prev) => !prev)}
                 className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap ${
                   autoExpression
@@ -251,7 +225,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                 }`}
                 title="Automatically adapt facial expression to dialogue emotion"
               >
-                Auto {autoExpression ? 'On' : 'Off'}
+                自动表情 {autoExpression ? '开' : '关'}
               </button>
             </div>
           </div>
@@ -398,26 +372,6 @@ export function PerformanceTab(props: PerformanceTabProps) {
               </p>
             </div>
             <div className="flex flex-1 min-w-[200px] sm:min-w-[220px] max-w-sm flex-col gap-2">
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                {[
-                  { s: 1.0, l: '100%' },
-                  { s: 0.65, l: '65% 矮人' },
-                  { s: 0.45, l: '45% 袖珍' },
-                  { s: 1.15, l: '115% 特写' },
-                ].map((p) => (
-                  <ToggleChip
-                    key={p.s}
-                    active={Math.abs(avatarScale - p.s) < 0.02}
-                    onClick={() => {
-                      setAvatarScale(p.s);
-                      setAvatarScaleInput(p.s.toFixed(2));
-                    }}
-                    className="w-full"
-                  >
-                    {p.l}
-                  </ToggleChip>
-                ))}
-              </div>
               <SliderRow
                 label="身形缩放"
                 value={avatarScale}
@@ -435,7 +389,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
           </div>
         </div>
 
-        {/* 表演 2. 特效与舞台: VFX overlay, stage background, window border */}
+        {/* 表演 2. 场景特效 (stage background/border live in the stage quick switcher) */}
         <div className="py-5">
           <div className="mb-2.5 flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
@@ -451,8 +405,8 @@ export function PerformanceTab(props: PerformanceTabProps) {
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             {(
               [
-                { id: 'none', label: 'None' },
-                { id: 'auto-emotion', label: 'Auto Match' },
+                { id: 'none', label: '无' },
+                { id: 'auto-emotion', label: '自动特效' },
                 { id: 'hearts', label: 'Hearts' },
                 { id: 'blush-glow', label: 'Blush' },
                 { id: 'anger-vein', label: 'Anger Vein' },
@@ -482,108 +436,6 @@ export function PerformanceTab(props: PerformanceTabProps) {
                 {vfx.label}
               </button>
             ))}
-          </div>
-        </div>
-
-        {/* Group C1: Custom Stage Background & Modal Border Transparency */}
-        <div className="border-t border-slate-100 py-5 space-y-4">
-          <div>
-            <span className="text-xs font-semibold text-slate-800">
-              舞台背景图片
-            </span>
-            <p className="text-[11px] text-slate-500">
-              上传任意图片作为实时舞台背景（支持任何场景壁纸）
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 min-h-[44px] sm:min-h-[36px] cursor-pointer shadow-xs">
-              <Upload className="h-3.5 w-3.5 text-blue-600" />
-              <span>选择背景图片</span>
-              <input
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) {
-                    const reader = new FileReader();
-                    reader.onload = (ev) => {
-                      const url = ev.target?.result as string;
-                      if (url) {
-                        setCustomStageBgUrl(url);
-                        try {
-                          localStorage.setItem('voxframe-custom-stage-bg', url);
-                        } catch {}
-                      }
-                    };
-                    reader.readAsDataURL(file);
-                  }
-                }}
-              />
-            </label>
-            {customStageBgUrl && (
-              <button
-                type="button"
-                onClick={() => {
-                  setCustomStageBgUrl(null);
-                  try {
-                    localStorage.removeItem('voxframe-custom-stage-bg');
-                  } catch {}
-                }}
-                className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100 min-h-[44px] sm:min-h-[36px] cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>移除背景</span>
-              </button>
-            )}
-            {customStageBgUrl && (
-              <span className="text-[11px] font-medium text-emerald-600">
-                ✓ 已应用自定义背景
-              </span>
-            )}
-          </div>
-
-          <div className="pt-2">
-            <div className="flex items-center justify-between gap-2 mb-1.5">
-              <span className="text-xs font-semibold text-slate-800">
-                弹窗边框透明度
-              </span>
-              <span className="font-mono text-xs tabular-nums text-slate-600">
-                {Math.round(modalBorderTransparency * 100)}%
-              </span>
-            </div>
-            <div className="flex items-center gap-3">
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={modalBorderTransparency}
-                onChange={(e) => setModalBorderTransparency(Number(e.target.value))}
-                className="h-1.5 flex-1 cursor-pointer accent-blue-600"
-              />
-              <div className="flex items-center gap-1">
-                {[
-                  { v: 0.0, l: '实线' },
-                  { v: 0.2, l: '微透' },
-                  { v: 0.5, l: '半透' },
-                  { v: 1.0, l: '全透' },
-                ].map((p) => (
-                  <button
-                    key={p.v}
-                    type="button"
-                    onClick={() => setModalBorderTransparency(p.v)}
-                    className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap ${
-                      Math.abs(modalBorderTransparency - p.v) < 0.05
-                        ? 'bg-blue-600 text-white'
-                        : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                    }`}
-                  >
-                    {p.l}
-                  </button>
-                ))}
-              </div>
-            </div>
           </div>
         </div>
 
@@ -1154,10 +1006,12 @@ export function PerformanceTab(props: PerformanceTabProps) {
                   : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
               }`}
             >
-              Auto Speech-Synced
+              自动手势
             </button>
             {(
               [
+                { id: 'greeting', label: 'Greeting' },
+                { id: 'gratitude', label: 'Gratitude' },
                 { id: 'emphasis', label: 'Emphasis' },
                 { id: 'enumeration', label: 'Counting' },
                 { id: 'question', label: 'Question' },
@@ -1200,14 +1054,6 @@ export function PerformanceTab(props: PerformanceTabProps) {
                 </span>
               </div>
               <div className="flex items-center gap-1.5 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => setShowMotionStudio(true)}
-                  className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 py-0.5 font-medium text-blue-700 hover:bg-blue-100 min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap"
-                >
-                  <Sparkles className="h-3 w-3" />
-                  动作编排 & AI Prompt 调试台
-                </button>
                 <button
                   type="button"
                   onClick={() => setAnimationLoopMode((v) => !v)}
