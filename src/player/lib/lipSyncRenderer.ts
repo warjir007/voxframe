@@ -39,8 +39,8 @@ import { resolveBodySway, resolveBodyTransformScalars } from './renderer/bodyPos
 import { resolveMouthGeometry } from './renderer/mouthGeometry';
 import { compositeBackdropBehind, prepareBackdrop } from './renderer/backdrop';
 import { renderBodyComposite } from './renderer/bodyComposite';
-import { resolveHeadPose, renderThroatMicroLayer, renderNeckBandLayer } from './renderer/headPose';
-import { getDecodedAuxCanvas, getHeadTextureCanvas, renderHeadSphere3D } from './renderer/headSphere3D';
+import { resolveHeadPose, renderThroatMicroLayer } from './renderer/headPose';
+import { getHeadTextureCanvas, renderHeadSphere3D } from './renderer/headSphere3D';
 import { renderHeadFaceMesh3D } from './renderer/headFaceMesh3D';
 import { renderMouthStage } from './renderer/mouthStage';
 import { renderBrowStage } from './renderer/browStage';
@@ -165,9 +165,6 @@ export function renderLipSyncFrame({
   // 1e. Subtle larynx / throat micro-movement in stationary neck space below the 3D head sphere
   renderThroatMicroLayer(headPoseFrameCtx, headPose);
 
-  // 1f. Skinned neck band so the rotating 3D head meets the body without a seam.
-  renderNeckBandLayer(headPoseFrameCtx, headPose);
-
   // When head pose is active, render all neutral-space facial stages (mouth,
   // brows, eyes, photo blink, face VFX) into an offscreen head texture canvas
   // and map the entire animated head onto the true 3D rigid sphere.
@@ -237,14 +234,6 @@ export function renderLipSyncFrame({
         effScale,
         showWireframe: showMeshDeformOverlay,
         maskTexCanvas: headPose.layerCache.maskCanvas,
-        depthCanvas: getDecodedAuxCanvas(hs?.meshData?.depthDataUrl),
-        backCanvas: getDecodedAuxCanvas(hs?.meshData?.completedHeadDataUrl),
-        depthScale: hs?.depthScale ?? 0.5,
-        relight: hs?.relight ?? 0.35,
-        ao: {
-          chinY01: chin.y / height,
-          noseY01: (mouthCenterY - (chin.y - mouthCenterY) * 0.9) / height,
-        },
       });
     }
   }

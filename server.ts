@@ -24,8 +24,6 @@ import { registerTranscribeRoutes } from './server/transcribeRoutes';
 import { registerAvatarChatRoutes } from './server/avatarChatRoutes';
 import { registerMeetRoutes } from './server/meetRoutes';
 import { registerSyncExportRoutes } from './server/syncExportRoutes';
-import { registerDepthRoutes } from './server/depthRoutes';
-import { registerCompleteHeadRoutes } from './server/completeHeadRoutes';
 import { attachLiveCallWebSocket } from './server/liveCall';
 
 const execFileAsync = promisify(execFile);
@@ -83,8 +81,6 @@ registerTranscribeRoutes(app, ctx);
 registerAvatarChatRoutes(app, ctx);
 registerMeetRoutes(app);
 registerSyncExportRoutes(app, ctx);
-registerDepthRoutes(app, ctx);
-registerCompleteHeadRoutes(app, ctx);
 
 async function startServer() {
   const distDir = path.join(__dirname, 'dist');

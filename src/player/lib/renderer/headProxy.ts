@@ -89,12 +89,9 @@ export interface HeadSafeLimits {
 
 const DEG = Math.PI / 180;
 const FRONTAL_YAW_LIMIT = 28 * DEG;
-const FRONTAL_YAW_LIMIT_COMPLETED = 40 * DEG;
 const PROFILE_EXTRA_YAW = 16 * DEG;
 const MAX_YAW_TRAVEL = 60 * DEG;
-const MAX_YAW_TRAVEL_COMPLETED = 75 * DEG;
 const PITCH_LIMIT = 16 * DEG;
-const PITCH_LIMIT_COMPLETED = 20 * DEG;
 const ROLL_LIMIT = 9 * DEG;
 const SOFT_KNEE = 0.85;
 
@@ -107,22 +104,13 @@ const SOFT_KNEE = 0.85;
  * turn back towards frontal. 0 is always inside the range so the source photo
  * stays the neutral pose.
  */
-export function computeHeadSafeLimits(
-  portraitYawDeg: number,
-  opts?: { completedBack?: boolean }
-): HeadSafeLimits {
-  // A generated back-of-head texture means the wrapped side of the sphere has
-  // real content, so the safe range can widen beyond single-photo limits.
-  const completed = Boolean(opts?.completedBack);
-  const frontalYawLimit = completed ? FRONTAL_YAW_LIMIT_COMPLETED : FRONTAL_YAW_LIMIT;
-  const maxYawTravel = completed ? MAX_YAW_TRAVEL_COMPLETED : MAX_YAW_TRAVEL;
-  const pitchLimit = completed ? PITCH_LIMIT_COMPLETED : PITCH_LIMIT;
+export function computeHeadSafeLimits(portraitYawDeg: number): HeadSafeLimits {
   const portraitYaw = Math.max(-80 * DEG, Math.min(80 * DEG, portraitYawDeg * DEG));
   const absBase = Math.abs(portraitYaw);
   const maxTotalYaw =
-    frontalYawLimit + Math.min(PROFILE_EXTRA_YAW, absBase * 0.9);
+    FRONTAL_YAW_LIMIT + Math.min(PROFILE_EXTRA_YAW, absBase * 0.9);
   const roomSameDir = Math.max(0, maxTotalYaw - absBase);
-  const roomBack = Math.min(maxYawTravel, maxTotalYaw + absBase);
+  const roomBack = Math.min(MAX_YAW_TRAVEL, maxTotalYaw + absBase);
   let yawMin: number;
   let yawMax: number;
   if (portraitYaw >= 0) {
@@ -135,8 +123,8 @@ export function computeHeadSafeLimits(
   return {
     yawMin,
     yawMax,
-    pitchMin: -pitchLimit,
-    pitchMax: pitchLimit,
+    pitchMin: -PITCH_LIMIT,
+    pitchMax: PITCH_LIMIT,
     rollMin: -ROLL_LIMIT,
     rollMax: ROLL_LIMIT,
     maxTotalYaw,
