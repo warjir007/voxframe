@@ -1,10 +1,8 @@
 /**
- * Oral debug studio composition root.
- *
- * Owns no panel markup: it wires the tooth-editing hook, the memoized
- * schematic geometry, and the section panels (./panels) together inside
- * the original section wrappers, so DOM structure, classes and
- * mobile-first behaviour are unchanged from the pre-split component.
+ * 口齿舌头 composition root, ordered by tuning workflow:
+ * 1 嘴型与预览 -> 2 音素微调 -> 3 牙齿 -> 4 口腔外观与舌头 ->
+ * 5 表达专项 -> 6 调试姿态 (temporary pose, not saved).
+ * Sensitivity lives only in 校准 · 口型动力学 (duplicate removed here).
  */
 import React, { useMemo, useState } from 'react';
 import { DEFAULT_VISEME_TUNING_ENTRY } from '../../../core/anchorStorage';
@@ -31,7 +29,6 @@ import { OralCavityCard } from './panels/OralCavityCard';
 import { TongueCard } from './panels/TongueCard';
 import { TongueShapeMotionPanel } from './panels/TongueShapeMotionPanel';
 import { MouthPoseControls } from './panels/MouthPoseControls';
-import { SensitivityControls } from './panels/SensitivityControls';
 import { BigLaughCard } from './panels/BigLaughCard';
 import { OPuckerCard } from './panels/OPuckerCard';
 import { SpeechSkinCard } from './panels/SpeechSkinCard';
@@ -46,12 +43,6 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
   onChangeTeethBalance,
   teethGap,
   onChangeTeethGap,
-  sensitivity,
-  onChangeSensitivity,
-  verticalSensitivity,
-  onChangeVerticalSensitivity,
-  horizontalSensitivity,
-  onChangeHorizontalSensitivity,
   dentalConfig,
   onChangeDentalConfig,
   mouthExpressiveConfig,
@@ -163,7 +154,7 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
   return (
     <div className="vf-studio vf-safe-b divide-y divide-slate-100 p-3.5 sm:p-5 space-y-5">
       <style>{VF_STUDIO_CSS}</style>
-      {/* 1. Live Stage Oral Debug Bar + Interactive SVG + Viseme Chips */}
+      {/* 1. 嘴型与预览 */}
       <div className="space-y-3">
         <OralHeader
           oralDebugActive={oralDebugActive}
@@ -257,7 +248,28 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
         </div>
       </div>
 
-      {/* 2. Per-Tooth Arch Arranger & Type Editor */}
+      {/* 2. 音素微调: per-viseme offsets next to the preview they affect */}
+      <div className="pt-5 space-y-3.5">
+        {/* 3b. Per-Viseme Fine-Tuning (各音素口型微调) */}
+        <VisemeTuningPanel
+          mouthExpressiveConfig={mouthExpressiveConfig}
+          onChangeMouthExpressiveConfig={onChangeMouthExpressiveConfig}
+          oralDebugActive={oralDebugActive}
+          onToggleOralDebugActive={onToggleOralDebugActive}
+          oralDebugAutoCycle={oralDebugAutoCycle}
+          onToggleOralDebugAutoCycle={onToggleOralDebugAutoCycle}
+          oralParams={oralParams}
+          onChangeOralParams={onChangeOralParams}
+          selectedVisemeTune={selectedVisemeTune}
+          setSelectedVisemeTune={setSelectedVisemeTune}
+          isLive={isLive}
+          sourceCanvasRef={sourceCanvasRef}
+          landmarks={landmarks}
+          onSpeakSampleText={onSpeakSampleText}
+        />
+      </div>
+
+      {/* 3. 牙齿: per-tooth arch arranger, type editor, enamel/balance */}
       <div className="pt-5 space-y-4">
         <ToothArchHeader
           mouthStyle={mouthStyle}
@@ -298,9 +310,18 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
           handleMirrorToPair={handleMirrorToPair}
           handleApplyTypeToArch={handleApplyTypeToArch}
         />
+      {/* 4. Global Oral Rig & Enamel Mechanics */}
+      <EnamelBalanceSection
+        teethBalance={teethBalance}
+        onChangeTeethBalance={onChangeTeethBalance}
+        teethGap={teethGap}
+        onChangeTeethGap={onChangeTeethGap}
+        dentalConfig={dentalConfig}
+        onChangeDentalConfig={onChangeDentalConfig}
+      />
       </div>
 
-      {/* 2.5 Oral Cavity, Gums & Tongue Color/Style Customization */}
+      {/* 4. 口腔外观与舌头 */}
       <div className="pt-5 space-y-3.5">
         <AppearanceHeader
           dentalConfig={dentalConfig}
@@ -334,34 +355,12 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
         />
       </div>
 
-      {/* 3. Mouth Pose & 3-Part Tongue Articulation Debugger */}
-      <div className="pt-5 space-y-4">
-        <MouthPoseControls
-          oralDebugActive={oralDebugActive}
-          onToggleOralDebugActive={onToggleOralDebugActive}
-          oralDebugAutoCycle={oralDebugAutoCycle}
-          onToggleOralDebugAutoCycle={onToggleOralDebugAutoCycle}
-          oralParams={oralParams}
-          onChangeOralParams={onChangeOralParams}
-        />
-
-        {/* Directional Lip-Sync Sensitivity Controls */}
-        <SensitivityControls
-          sensitivity={sensitivity}
-          onChangeSensitivity={onChangeSensitivity}
-          verticalSensitivity={verticalSensitivity}
-          onChangeVerticalSensitivity={onChangeVerticalSensitivity}
-          horizontalSensitivity={horizontalSensitivity}
-          onChangeHorizontalSensitivity={onChangeHorizontalSensitivity}
-        />
-      </div>
-
-      {/* 3.5 Big Laugh & O-Pucker Expressive Mouth Config */}
+      {/* 5. 表达专项: Big Laugh & O-Pucker */}
       <div className="pt-5 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-xs font-semibold text-slate-900">
-              大笑与 O 型嘟嘴专项配置（Big Laugh &amp; O-Pucker Config）
+              大笑与 O 型嘟嘴
             </h3>
             <p className="text-[11px] text-slate-500">
               强化大笑时的横向拉伸、上扬嘴角、上排亮齿与提肌笑纹，以及 O 型嘟嘴时的紧缩圆孔、唇缘前凸高光与牙齿内隐
@@ -395,34 +394,25 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
           onChangeMouthExpressiveConfig={onChangeMouthExpressiveConfig}
         />
 
-        {/* 3b. Per-Viseme Fine-Tuning (各音素口型微调) */}
-        <VisemeTuningPanel
-          mouthExpressiveConfig={mouthExpressiveConfig}
-          onChangeMouthExpressiveConfig={onChangeMouthExpressiveConfig}
+      </div>
+
+      {/* 6. 调试姿态: temporary pose preview only, never saved (distinct
+          from 音素微调 offsets above, which do affect speech) */}
+      <div className="pt-5 space-y-4">
+        <div>
+          <h3 className="text-xs font-semibold text-slate-900">调试姿态（临时预览，不保存）</h3>
+          <p className="text-[11px] text-slate-500">摆姿势看效果用；要改说话时的口型请用上方「音素微调」</p>
+        </div>
+        <MouthPoseControls
           oralDebugActive={oralDebugActive}
           onToggleOralDebugActive={onToggleOralDebugActive}
           oralDebugAutoCycle={oralDebugAutoCycle}
           onToggleOralDebugAutoCycle={onToggleOralDebugAutoCycle}
           oralParams={oralParams}
           onChangeOralParams={onChangeOralParams}
-          selectedVisemeTune={selectedVisemeTune}
-          setSelectedVisemeTune={setSelectedVisemeTune}
-          isLive={isLive}
-          sourceCanvasRef={sourceCanvasRef}
-          landmarks={landmarks}
-          onSpeakSampleText={onSpeakSampleText}
         />
-      </div>
 
-      {/* 4. Global Oral Rig & Enamel Mechanics */}
-      <EnamelBalanceSection
-        teethBalance={teethBalance}
-        onChangeTeethBalance={onChangeTeethBalance}
-        teethGap={teethGap}
-        onChangeTeethGap={onChangeTeethGap}
-        dentalConfig={dentalConfig}
-        onChangeDentalConfig={onChangeDentalConfig}
-      />
+      </div>
 
       {shapeModalState.open && buildCurrentLipSyncShape && onApplyLipSyncShape && (
         <LipSyncShapeModal

@@ -3,7 +3,8 @@
 // former App locals arrive as props.
 import { type Dispatch, type SetStateAction } from 'react';
 import { type AvatarExpression } from '../../core/types';
-import { ArrowUp, AudioLines, Film, ImagePlus, SlidersHorizontal, Smile } from 'lucide-react';
+import { ArrowUp } from 'lucide-react';
+import { STUDIO_TABS, type StudioInspectorTab } from './studioTabs';
 
 export interface WorkbenchSwitcherProps {
   avatarExpression: AvatarExpression;
@@ -11,8 +12,8 @@ export interface WorkbenchSwitcherProps {
   eyebrowRaise: number;
   isLiveRef: { current: boolean };
   setOralDebugActive: Dispatch<SetStateAction<boolean>>;
-  setStudioInspectorTab: Dispatch<SetStateAction<'voice' | 'cast' | 'oral' | 'performance' | 'export'>>;
-  studioInspectorTab: 'voice' | 'cast' | 'oral' | 'performance' | 'export';
+  setStudioInspectorTab: Dispatch<SetStateAction<StudioInspectorTab>>;
+  studioInspectorTab: StudioInspectorTab;
 }
 
 export function WorkbenchSwitcher(props: WorkbenchSwitcherProps) {
@@ -23,15 +24,7 @@ export function WorkbenchSwitcher(props: WorkbenchSwitcherProps) {
   return (
     <div className="flex items-center justify-between gap-2 border-b border-slate-200/90 bg-slate-50/60 px-3 pt-2 sm:px-5">
       <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-        {(
-          [
-            { id: 'voice', label: 'Voice & Audio', icon: AudioLines },
-            { id: 'cast', label: 'Cast & Calibration', icon: ImagePlus },
-            { id: 'oral', label: '口型与齿舌', icon: SlidersHorizontal },
-            { id: 'performance', label: 'Performance & Rig', icon: Smile },
-            { id: 'export', label: '25fps Export', icon: Film },
-          ] as const
-        ).map((tab) => {
+        {STUDIO_TABS.map((tab) => {
           const Icon = tab.icon;
           const active = studioInspectorTab === tab.id;
           return (

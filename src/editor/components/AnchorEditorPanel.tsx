@@ -562,7 +562,7 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
             type="button"
             onClick={() => setUiMode('simple')}
             aria-pressed={uiMode === 'simple'}
-            className={`min-h-[42px] sm:min-h-[36px] rounded-lg px-3 text-[11.5px] font-semibold cursor-pointer touch-manipulation ${
+            className={`min-h-[44px] sm:min-h-[36px] rounded-lg px-3 text-[11.5px] font-semibold cursor-pointer touch-manipulation ${
               uiMode === 'simple'
                 ? 'bg-sky-500 text-white shadow-sm shadow-sky-500/30'
                 : 'bg-white/10 text-slate-300 hover:bg-white/20'
@@ -574,7 +574,7 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
             type="button"
             onClick={() => setUiMode('pro')}
             aria-pressed={uiMode === 'pro'}
-            className={`min-h-[42px] sm:min-h-[36px] rounded-lg px-3 text-[11.5px] font-semibold cursor-pointer touch-manipulation ${
+            className={`min-h-[44px] sm:min-h-[36px] rounded-lg px-3 text-[11.5px] font-semibold cursor-pointer touch-manipulation ${
               uiMode === 'pro'
                 ? 'bg-sky-500 text-white shadow-sm shadow-sky-500/30'
                 : 'bg-white/10 text-slate-300 hover:bg-white/20'
@@ -584,7 +584,7 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
           </button>
         </div>
         <span className="min-w-0 truncate text-right text-[10.5px] text-slate-500">
-          {uiMode === 'simple' ? '常用操作，一步一步来' : '全部高级控件'}
+          {uiMode === 'simple' ? '常用操作，一步一步来' : '按部位编辑全部锚点；参数在校准/口齿舌头/表演页'}
         </span>
       </div>
 

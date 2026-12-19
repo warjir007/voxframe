@@ -1,4 +1,7 @@
-/** Props contract and shared view-model for the oral debug studio. */
+/** Props contract and shared view-model for the oral debug studio.
+ * Sensitivity/response/damping/smoothing intentionally absent: their one
+ * canonical entry is 校准 · 口型动力学 (this page previously duplicated the
+ * sensitivity trio and carried dead response/damping/smoothing wiring). */
 import React from 'react';
 import type { OralDebugPoseParams } from '../../../core/oralPresets';
 import type { DentalArchConfig, FaceLandmarks, MouthExpressiveConfig, MouthStyle, ToothSpec, ToothType, VisemeTuningId } from '../../../core/types';
@@ -12,18 +15,6 @@ export interface OralDebugStudioProps {
   onChangeTeethBalance: (val: number) => void;
   teethGap: number;
   onChangeTeethGap: (val: number) => void;
-  sensitivity: number;
-  onChangeSensitivity: (val: number) => void;
-  verticalSensitivity: number;
-  onChangeVerticalSensitivity: (val: number) => void;
-  horizontalSensitivity: number;
-  onChangeHorizontalSensitivity: (val: number) => void;
-  mouthResponse: number;
-  onChangeMouthResponse: (val: number) => void;
-  mouthDamping: number;
-  onChangeMouthDamping: (val: number) => void;
-  smoothing: number;
-  onChangeSmoothing: (val: number) => void;
   dentalConfig: DentalArchConfig;
   onChangeDentalConfig: (next: DentalArchConfig) => void;
   mouthExpressiveConfig: MouthExpressiveConfig;
@@ -57,12 +48,6 @@ export interface OralStudioViewModel {
   onChangeTeethBalance: OralDebugStudioProps['onChangeTeethBalance'];
   teethGap: OralDebugStudioProps['teethGap'];
   onChangeTeethGap: OralDebugStudioProps['onChangeTeethGap'];
-  sensitivity: OralDebugStudioProps['sensitivity'];
-  onChangeSensitivity: OralDebugStudioProps['onChangeSensitivity'];
-  verticalSensitivity: OralDebugStudioProps['verticalSensitivity'];
-  onChangeVerticalSensitivity: OralDebugStudioProps['onChangeVerticalSensitivity'];
-  horizontalSensitivity: OralDebugStudioProps['horizontalSensitivity'];
-  onChangeHorizontalSensitivity: OralDebugStudioProps['onChangeHorizontalSensitivity'];
   dentalConfig: OralDebugStudioProps['dentalConfig'];
   onChangeDentalConfig: OralDebugStudioProps['onChangeDentalConfig'];
   mouthExpressiveConfig: OralDebugStudioProps['mouthExpressiveConfig'];

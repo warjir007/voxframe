@@ -22,10 +22,10 @@ export const EnamelBalanceSection: React.FC<Pick<
       <div className="pt-5 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-xs font-semibold text-slate-900">
-            牙釉亮度与牙列比例（Enamel &amp; Teeth Balance）
+            牙釉亮度与牙列比例
           </h3>
           <span className="text-[11px] text-slate-400">
-            唇动灵敏度与阻尼请前往 Cast · 嘴唇动力学
+            灵敏度与阻尼在「校准 · 口型动力学」
           </span>
         </div>
 

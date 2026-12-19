@@ -10415,7 +10415,7 @@ export default function App() {
               />
 
 
-            {/* Cast & Calibration Tab: Portraits, AI Landmarks, Mouth Calibration & Profiles */}
+            {/* 校准 Tab: 素材与人像 / 口型动力学 / 眼眉镜 / 角色档案 */}
             {studioInspectorTab === 'cast' && (
               <CastTab
                 activeAnchorConfig={activeAnchorConfig}
@@ -10533,7 +10533,7 @@ export default function App() {
               />
             )}
 
-            {/* Dedicated Oral, Per-Tooth & Tongue Debug Workbench */}
+            {/* 口齿舌头 Tab: 嘴型与预览 / 音素微调 / 牙齿 / 口腔外观与舌头 / 表达专项 / 调试姿态 */}
             {studioInspectorTab === 'oral' && (
               <Suspense fallback={null}>
                 <OralDebugStudio
@@ -10543,27 +10543,6 @@ export default function App() {
                   onChangeTeethBalance={setTeethBalance}
                   teethGap={teethGap}
                   onChangeTeethGap={setTeethGap}
-                  sensitivity={sensitivity}
-                  onChangeSensitivity={(val: number) => {
-                    setSensitivity(val);
-                    setSensitivityInput(val.toFixed(2));
-                  }}
-                  verticalSensitivity={verticalSensitivity}
-                  onChangeVerticalSensitivity={(val: number) => {
-                    setVerticalSensitivity(val);
-                    setVerticalSensitivityInput(val.toFixed(2));
-                  }}
-                  horizontalSensitivity={horizontalSensitivity}
-                  onChangeHorizontalSensitivity={(val: number) => {
-                    setHorizontalSensitivity(val);
-                    setHorizontalSensitivityInput(val.toFixed(2));
-                  }}
-                  mouthResponse={mouthResponse}
-                  onChangeMouthResponse={setMouthResponse}
-                  mouthDamping={mouthDamping}
-                  onChangeMouthDamping={setMouthDamping}
-                  smoothing={smoothing}
-                  onChangeSmoothing={setSmoothing}
                   dentalConfig={dentalConfig}
                   onChangeDentalConfig={(next: DentalArchConfig) => {
                     dentalConfigRef.current = next;
@@ -10691,7 +10670,7 @@ export default function App() {
               />
             )}
 
-            {/* Performance & Rig Tab: Expressions, Eyebrow Raise, VFX, Physiology, 2D Body IK & Limb Motion */}
+            {/* 表演 Tab: 表情与眼神 / 特效与舞台 / 身体骨骼与动作 */}
             {studioInspectorTab === 'performance' && (
               <PerformanceTab
                 activeAnimationId={activeAnimationId}

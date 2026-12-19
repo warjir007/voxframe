@@ -49,7 +49,7 @@ export function MeetSection(props: MeetSectionProps) {
               </h3>
             </div>
             <p className="mt-1 pl-6 text-xs leading-relaxed text-slate-600">
-              Verify mouth and jaw anchors under Cast &amp; Calibration, then click Start Video to run live blinking, breathing, and lip sync.
+              先在「校准」页确认嘴部与下巴锚点，再点 Start Video 运行实时眨眼、呼吸与口型同步。
             </p>
           </li>
           <li className="py-4">

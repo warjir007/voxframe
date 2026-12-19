@@ -1,10 +1,14 @@
-// Cast & Calibration tab: portraits, AI landmarks, mouth/eye calibration and profiles.
+// 校准 tab, reorganized into logical sections: 素材与人像 (portrait +
+// landmarks) -> 口型动力学 (lip kinematics, canonical sensitivity entry)
+// -> 眼眉镜 (eye/brow/glasses) -> 角色档案 (profiles). Duplicates removed:
+// mouth-style chips (canonical in 口齿舌头), side-profile perspective panel
+// (incomplete copy; full version incl. jaw trajectory lives in the anchor
+// editor MouthRegion), second Detect Mouth, second Save-to-Profile.
 // Split from App.tsx (behaviour-preserving modularization); JSX moved verbatim,
 // former App locals arrive as props.
 import { type Dispatch, type SetStateAction } from 'react';
 import { VISUAL_AUDIO_LEAD_FRAMES_25FPS } from '../../player/api/audioFeatures';
 import { type PreparedPortrait } from '../../player/api/lipSyncRenderer';
-import { MOUTH_STYLE_OPTIONS } from '../../core/oralPresets';
 import { AVATAR_PRESETS } from '../../core/presets';
 import { type SubtitleStyle } from '../../player/api/subtitleEngine';
 import { type VoiceTimbreSettings } from '../../core/voiceTimbre';
@@ -50,7 +54,6 @@ import {
   Star,
   Trash2,
 } from 'lucide-react';
-import { MouthPerspectivePanel } from './MouthPerspectivePanel';
 import { EyeCustomizationPanel } from './EyeCustomizationPanel';
 
 export interface CastTabProps {
@@ -256,10 +259,10 @@ export function CastTab(props: CastTabProps) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">
-              Portrait Source &amp; Landmarks
+              素材与人像
             </h2>
             <p className="text-[11px] text-slate-500">
-              Upload any human or animal portrait, or choose a studio sample below
+              上传人像或动物照片，或从下方选择样例；锚点在锚点编辑器里校准
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -274,7 +277,7 @@ export function CastTab(props: CastTabProps) {
                   : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
               }`}
             >
-              Auto-Detect {autoDetectMouth ? 'On' : 'Off'}
+              自动检测 {autoDetectMouth ? '开' : '关'}
             </button>
             <button
               type="button"
@@ -285,7 +288,7 @@ export function CastTab(props: CastTabProps) {
               <RefreshCw
                 className={`h-3 w-3 ${isAnalyzingFace ? 'animate-spin' : ''}`}
               />
-              Detect Mouth
+              检测嘴部
             </button>
           </div>
         </div>
@@ -365,15 +368,7 @@ export function CastTab(props: CastTabProps) {
       !isAnalyzingFace &&
       !analyzeError && (
         <p className="mt-2.5 text-xs text-slate-600">
-          Manual mode active — drag markers on the portrait to align the mouth, or click{' '}
-          <button
-            type="button"
-            onClick={handleReanalyzeCurrent}
-            className="font-medium text-blue-600 hover:underline"
-          >
-            Detect Mouth
-          </button>{' '}
-          anytime.
+手动模式：拖动人像上的标记对齐嘴部，或点上方「检测嘴部」重新自动检测。
         </p>
       )}
 
@@ -431,7 +426,7 @@ export function CastTab(props: CastTabProps) {
       <div className="py-5 space-y-4">
         <div>
           <p className="text-xs font-semibold text-slate-800">
-            Quick Sample Faces
+            样例人像
           </p>
       <div className="mt-2 grid grid-cols-3 sm:grid-cols-5 gap-2">
         {AVATAR_PRESETS.map((preset) => {
@@ -530,7 +525,7 @@ export function CastTab(props: CastTabProps) {
           <div className="flex flex-col gap-0.5">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-sm font-semibold text-slate-900">
-                Mouth &amp; Lip Kinematics
+                口型动力学
               </h3>
               <span className="text-[11px] text-slate-400">·</span>
               <span className="text-[11px] font-medium text-blue-700">
@@ -538,7 +533,7 @@ export function CastTab(props: CastTabProps) {
               </span>
             </div>
             <p className="text-[11px] text-slate-500">
-              Articulation sensitivity, response speed, anti-jitter damping, audio lead, teeth, eyebrows, and stature/dwarf settings saved to active archive profile
+              灵敏度、响应速度、抗抖阻尼与音频提前的唯一入口（口齿舌头页不再重复）；侧脸透视在锚点编辑器嘴巴部位调
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -556,72 +551,14 @@ export function CastTab(props: CastTabProps) {
                 setMouthDamping(0.25);
                 setVisualLeadFrames(VISUAL_AUDIO_LEAD_FRAMES_25FPS);
                 setVisualLeadInput(VISUAL_AUDIO_LEAD_FRAMES_25FPS.toFixed(2));
-                setTeethBalance(1.0);
-                setTeethGap(1.0);
-                setEyebrowRaise(0);
-                setAvatarScale(1.0);
-                setAvatarScaleInput('1.00');
-                setAvatarOffsetY(0);
-                setBackdropMode('ambient-blur');
               }}
               className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap"
             >
-              Reset Defaults
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSaveAnchorConfig()}
-              className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-slate-800 min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap"
-            >
-              <Save className="h-3 w-3" />
-              Save to Profile
+              恢复动力学默认
             </button>
           </div>
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2.5 space-y-1.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-slate-800">
-              嘴型结构模式（支持猫咪 / 犬狐 / 兔兔 / 鸟喙等动物嘴型）
-            </span>
-            <span className="text-[11px] text-slate-500">
-              {MOUTH_STYLE_OPTIONS.find((o) => o.id === analysis.mouthStyle)?.zh ?? analysis.mouthStyle}
-            </span>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {MOUTH_STYLE_OPTIONS.map((opt) => {
-              const active = analysis.mouthStyle === opt.id;
-              const isAnimal = opt.group === '动物';
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => handleChangeMouthStyle(opt.id)}
-                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap ${
-                    active
-                      ? 'border-blue-600 bg-blue-600 text-white'
-                      : isAnimal
-                        ? 'border-amber-200 bg-amber-50/60 text-amber-900 hover:border-amber-300 hover:bg-amber-100/70'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <span>{opt.zh}</span>
-                  <span className={`text-[10px] ${active ? 'text-blue-100' : 'text-slate-400'}`}>
-                    {opt.label}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Optional Side-Profile / Off-Axis Lip-Sync */}
-        <MouthPerspectivePanel
-    handleAutoEstimateMouthPerspective={handleAutoEstimateMouthPerspective}
-    handleToggleMouthPerspective={handleToggleMouthPerspective}
-    handleUpdateMouthPerspective={handleUpdateMouthPerspective}
-    landmarks={landmarks}
-    />
 
         <div className="grid grid-cols-1 gap-x-5 gap-y-3.5 sm:grid-cols-2">
           <div>
@@ -967,7 +904,7 @@ export function CastTab(props: CastTabProps) {
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
           <span className="text-[11px] text-slate-500">
-            Teeth layout, gums, tongue, Big Laugh &amp; O-Pucker settings
+            牙齿、牙龈、舌头与大笑/O 型嘟嘴在口齿舌头页调
           </span>
           <button
             type="button"
@@ -977,11 +914,19 @@ export function CastTab(props: CastTabProps) {
             }}
             className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline whitespace-nowrap cursor-pointer"
           >
-            Open Oral &amp; Teeth →
+            去口齿舌头 →
           </button>
         </div>
 
-        {/* Independent Eye Shape Mask, Eyelid Closure (0-100%) & Pupil/Iris Customization */}
+      </div>
+
+      {/* 眼眉镜: eye shape/eyelid/pupil, brows, glasses (own section;
+          previously nested inside 口型动力学) */}
+      <div className="py-5 space-y-4">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900">眼眉镜</h3>
+          <p className="text-[11px] text-slate-500">眼型、眼睑、瞳孔、睫毛、眉毛与眼镜框保护的参数入口；轮廓锚点在锚点编辑器里拖</p>
+        </div>
         <EyeCustomizationPanel
     bufferRef={bufferRef}
     glassesSymmetric={glassesSymmetric}
@@ -1022,7 +967,7 @@ export function CastTab(props: CastTabProps) {
     />
       </div>
 
-      {/* Group D: Avatar Profiles (avatar.json) */}
+      {/* Group D: 角色档案 */}
       <div className="pt-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button

@@ -207,12 +207,12 @@ export function PerformanceTab(props: PerformanceTabProps) {
   } = props;
   return (
     <div className="divide-y divide-slate-100 p-4 sm:p-5">
-      {/* Group A: Facial Expression & Eyebrow Raise */}
+      {/* 表演 1. 表情与眼神: expression, emotion->ocular mapping, brow/eye motion */}
       <div className="pb-5">
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
               <Smile className="h-3.5 w-3.5 text-blue-600" />
-              Facial Expression
+              表情与眼神
             </span>
             <div className="flex items-center gap-1.5">
               <button
@@ -340,7 +340,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
           <div className="mt-3.5 space-y-4 border-t border-slate-100 pt-3.5">
             <div className="grid grid-cols-1 gap-x-5 gap-y-3 sm:grid-cols-2">
               <SliderRow
-                label="Eyebrow Height (眉毛高低)"
+                label="眉毛高低"
                 hint="-100% furrow ↔ Auto ↔ +100% lift · coupled with upper eyelid"
                 value={eyebrowRaise}
                 min={-1}
@@ -354,7 +354,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                 resetTitle="Return brow height to automatic emotion control"
               />
               <SliderRow
-                label="Brow-Lid Muscle Coupling (眉眼肌肉联动)"
+                label="眉眼肌肉联动"
                 hint="Supraorbital & upper eyelid linkage intensity"
                 value={browLidCoupling}
                 min={0}
@@ -385,7 +385,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                   htmlFor="performance-avatar-scale"
                   className="text-xs font-medium text-slate-800 whitespace-nowrap"
                 >
-                  Dwarf &amp; Stature (身形缩放)
+                  身形缩放
                 </label>
                 {avatarScale < 0.99 && (
                   <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
@@ -394,7 +394,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
                 )}
               </div>
               <p className="text-[11px] text-slate-500">
-                Scale avatar into miniature dwarf proportions
+                缩小为迷你身形比例（舞台呈现，不改锚点）
               </p>
             </div>
             <div className="flex flex-1 min-w-[200px] sm:min-w-[220px] max-w-sm flex-col gap-2">
@@ -435,12 +435,12 @@ export function PerformanceTab(props: PerformanceTabProps) {
           </div>
         </div>
 
-        {/* Group B: Scene VFX Overlay */}
+        {/* 表演 2. 特效与舞台: VFX overlay, stage background, window border */}
         <div className="py-5">
           <div className="mb-2.5 flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
               <Sparkles className="h-3.5 w-3.5 text-blue-600" />
-              Special Effects (VFX)
+              场景特效
             </span>
             <span className="text-[11px] font-medium text-slate-500">
               {vfxMode === 'auto-emotion'
@@ -489,7 +489,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
         <div className="border-t border-slate-100 py-5 space-y-4">
           <div>
             <span className="text-xs font-semibold text-slate-800">
-              舞台自定义背景图片 (Custom Stage Background)
+              舞台背景图片
             </span>
             <p className="text-[11px] text-slate-500">
               上传任意图片作为实时舞台背景（支持任何场景壁纸）
@@ -546,7 +546,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
           <div className="pt-2">
             <div className="flex items-center justify-between gap-2 mb-1.5">
               <span className="text-xs font-semibold text-slate-800">
-                弹窗边框透明度 (Pop-up Window Border Transparency)
+                弹窗边框透明度
               </span>
               <span className="font-mono text-xs tabular-nums text-slate-600">
                 {Math.round(modalBorderTransparency * 100)}%
@@ -587,7 +587,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
           </div>
         </div>
 
-        {/* Group C: Heartbeat & Speech Gestures */}
+        {/* 表演 3. 身体骨骼与动作: heartbeat, gestures, body rig, animations */}
         <div className="grid grid-cols-1 gap-4 py-5 sm:grid-cols-2">
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
@@ -668,7 +668,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
             <div className="flex items-center gap-2 text-xs">
               <Hand className="h-4 w-4 text-blue-600" />
               <span className="font-semibold text-slate-800">
-                2D Body Rig &amp; 21-Pt Hands
+                身体骨骼与手部
               </span>
               <span className="font-mono text-[11px] text-slate-500">
                 ·{' '}
@@ -1194,7 +1194,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs">
                 <Play className="h-3.5 w-3.5 text-blue-600" />
-                <span className="font-semibold text-slate-800">Character Rig Animations</span>
+                <span className="font-semibold text-slate-800">动作动画</span>
                 <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-medium text-blue-700">
                   {characterAnimations.length} Clips
                 </span>
@@ -1262,7 +1262,7 @@ export function PerformanceTab(props: PerformanceTabProps) {
             <div className="rounded-lg bg-slate-50 p-3">
               <div className="mb-1.5 flex items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold text-slate-700">
-                  External Keypoint / Motion Script Drive (0..1000 coords)
+                  外部驱动（高级 · 关键点/动作脚本，0..1000 坐标）
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button

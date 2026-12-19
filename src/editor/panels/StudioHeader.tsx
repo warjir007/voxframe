@@ -6,6 +6,7 @@
 import { type Dispatch, type SetStateAction } from 'react';
 import { type FaceAnalysisResult } from '../../core/types';
 import { Maximize2, Video, VideoOff } from 'lucide-react';
+import { STUDIO_TABS, type StudioInspectorTab } from './studioTabs';
 
 export interface StudioHeaderProps {
   analysis: FaceAnalysisResult;
@@ -14,8 +15,8 @@ export interface StudioHeaderProps {
   isLive: boolean;
   isLiveRef: { current: boolean };
   setOralDebugActive: Dispatch<SetStateAction<boolean>>;
-  setStudioInspectorTab: Dispatch<SetStateAction<'voice' | 'cast' | 'oral' | 'performance' | 'export'>>;
-  studioInspectorTab: 'voice' | 'cast' | 'oral' | 'performance' | 'export';
+  setStudioInspectorTab: Dispatch<SetStateAction<StudioInspectorTab>>;
+  studioInspectorTab: StudioInspectorTab;
 }
 
 export function StudioHeader(props: StudioHeaderProps) {
@@ -58,15 +59,7 @@ export function StudioHeader(props: StudioHeaderProps) {
         </div>
 
         <nav className="hidden lg:flex items-center gap-6 text-sm font-medium text-slate-500">
-          {(
-            [
-              { id: 'voice', label: 'Voice' },
-              { id: 'cast', label: 'Cast & Rig' },
-              { id: 'oral', label: 'Oral & Teeth' },
-              { id: 'performance', label: 'Performance' },
-              { id: 'export', label: 'Export' },
-            ] as const
-          ).map((item) => {
+          {STUDIO_TABS.map((item) => {
             const active = studioInspectorTab === item.id;
             return (
               <button

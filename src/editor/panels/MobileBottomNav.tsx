@@ -2,13 +2,13 @@
 // Split from App.tsx (behaviour-preserving modularization); JSX moved verbatim,
 // former App locals arrive as props.
 import { type Dispatch, type SetStateAction } from 'react';
-import { AudioLines, Film, ImagePlus, SlidersHorizontal, Smile } from 'lucide-react';
+import { STUDIO_TABS, type StudioInspectorTab } from './studioTabs';
 
 export interface MobileBottomNavProps {
   isLiveRef: { current: boolean };
   setOralDebugActive: Dispatch<SetStateAction<boolean>>;
-  setStudioInspectorTab: Dispatch<SetStateAction<'voice' | 'cast' | 'oral' | 'performance' | 'export'>>;
-  studioInspectorTab: 'voice' | 'cast' | 'oral' | 'performance' | 'export';
+  setStudioInspectorTab: Dispatch<SetStateAction<StudioInspectorTab>>;
+  studioInspectorTab: StudioInspectorTab;
 }
 
 export function MobileBottomNav(props: MobileBottomNavProps) {
@@ -19,15 +19,7 @@ export function MobileBottomNav(props: MobileBottomNavProps) {
       className="lg:hidden fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/90 bg-white/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
     >
       <div className="grid h-14 grid-cols-5 items-center">
-        {(
-          [
-            { id: 'voice', label: 'Voice', icon: AudioLines },
-            { id: 'cast', label: 'Cast', icon: ImagePlus },
-            { id: 'oral', label: 'Oral', icon: SlidersHorizontal },
-            { id: 'performance', label: 'Motion', icon: Smile },
-            { id: 'export', label: 'Export', icon: Film },
-          ] as const
-        ).map((item) => {
+        {STUDIO_TABS.map((item) => {
           const Icon = item.icon;
           const active = studioInspectorTab === item.id;
           return (
@@ -51,7 +43,7 @@ export function MobileBottomNav(props: MobileBottomNavProps) {
                 <span className="absolute top-0 inset-x-4 h-0.5 rounded-full bg-blue-600" />
               )}
               <Icon className="h-[18px] w-[18px]" />
-              <span className="tracking-tight leading-none">{item.label}</span>
+              <span className="tracking-tight leading-none">{item.shortLabel}</span>
             </button>
           );
         })}
