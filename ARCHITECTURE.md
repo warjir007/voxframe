@@ -104,6 +104,20 @@ imports for state). Pure helpers (math, codecs) have no state and no DOM.
   depth-only bulge on the lower-front surface so pitch/yaw foreshortening of
   the jaw reads as a real mandible. Rest-pose silhouette is unchanged, so the
   2D head mask stays an exact match.
+- Head realism pass (2026-12-19, config-gated, sphere/capsule path only):
+  - Cheap normal-based relight (`headSphere.relight`, default 0.35): world
+    -space directional key light from the sphere normal plus analytic AO
+    (under-chin core shadow, nose wings) driven by landmark uv uniforms.
+  - Skinned neck band (`headSphere.neckBandStrength`, default 0.55): the strip
+    between jaw and collar follows a fraction of the head rotation with a
+    smooth vertical fade, removing the head/body seam (`renderNeckBandLayer`).
+  - Depth relief: `meshData.depthDataUrl` (grayscale Depth Anything V2 map,
+    `POST /api/head/depth`, needs `HF_TOKEN`) displaces the front hemisphere
+    along the view axis; silhouette-preserving, strength `headSphere.depthScale`.
+  - Back-of-head completion: `meshData.completedHeadDataUrl` (`POST
+    /api/head/complete`, Gemini image model) is sampled equirectangularly in
+    the wrapped zone (nz < 0) and widens the safe pose range via
+    `computeHeadSafeLimits(..., { completedBack: true })`.
 
 ## Speech skin dynamics (2026-12-19)
 - `src/player/lib/renderer/mouthSkin.ts` — pure perioral micro-crease sampler

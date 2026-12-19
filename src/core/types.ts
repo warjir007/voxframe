@@ -307,6 +307,10 @@ export interface HeadFaceMeshData {
   verts: number[];
   /** Optional 256x256 PNG alpha mask from MediaPipe ImageSegmenter (head + hair + ears, no collar/shoulders). */
   hairMaskDataUrl?: string;
+  /** Optional grayscale depth map (Depth Anything V2) driving front-hemisphere relief displacement. */
+  depthDataUrl?: string;
+  /** Optional generated back-of-head texture; enables wrapped-zone back sampling and widens safe pose range. */
+  completedHeadDataUrl?: string;
 }
 
 export interface HeadSphereConfig {
@@ -323,6 +327,9 @@ export interface HeadSphereConfig {
   shape?: 'sphere' | 'capsule' | 'facemesh'; // 'facemesh' = real 468-pt 3D relief + hair parallax; 'capsule' = rounded cylinder; 'sphere' = ellipsoid
   capsuleStraight?: number; // Vertical straight-body fraction of capsule half-height (0..0.65, default 0.28)
   jawStrength?: number; // Chin/jaw depth relief (0..1, default 0): depth-only lower-front bulge so pitch/yaw foreshortening reads as a real mandible; rest-pose silhouette unchanged
+  relight?: number; // Cheap normal-based relight strength (0..1, default 0.35; 0 disables)
+  depthScale?: number; // Depth-relief displacement strength for meshData.depthDataUrl (0..1.2, default 0.5)
+  neckBandStrength?: number; // Skinned neck band follow strength (0..1, default 0.55; 0 disables)
   headTiltDeg?: number; // Optional rest-pose head axis tilt alignment in degrees (-35..35)
   meshDepthScale?: number; // Relief depth multiplier for 'facemesh' mode (0.3..1.8, default 1.0)
   hairSway?: number; // Spring-damped hair follow-through lag for 'facemesh' mode (0..1.5, default 0.55)
