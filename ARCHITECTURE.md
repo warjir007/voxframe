@@ -97,6 +97,13 @@ imports for state). Pure helpers (math, codecs) have no state and no DOM.
   exact affine.
 - Still pending from `docs/NATURALNESS_PLAN.md`: layered masks/occlusion
   (stage 1) and full anatomical mouth/tongue constraints (stage 3).
+- Head sphere polish (2026-12-19): fragment shader applies a crisp smoothstep
+  to the mask alpha (removes the feathered-mask halo while the head rotates,
+  keeping anti-aliased edges), and the sphere/capsule proxy supports an
+  optional jaw depth relief (`HeadSphereConfig.jawStrength`, default 0): a
+  depth-only bulge on the lower-front surface so pitch/yaw foreshortening of
+  the jaw reads as a real mandible. Rest-pose silhouette is unchanged, so the
+  2D head mask stays an exact match.
 
 ## Speech skin dynamics (2026-12-19)
 - `src/player/lib/renderer/mouthSkin.ts` — pure perioral micro-crease sampler

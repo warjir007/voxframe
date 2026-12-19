@@ -25,6 +25,7 @@ export interface HeadSphereGeometry {
   pivotZ: number;
   capsuleStraight: number; // 0 = ellipsoid/sphere, 0.01..0.65 = rigid rounded capsule
   tiltRad: number;         // Rest-pose head axis tilt alignment in radians
+  jawStrength: number;     // Chin/jaw depth relief 0..1 (0 = plain ellipsoid/capsule)
 }
 
 export interface HeadSphereRenderParams {
@@ -97,6 +98,7 @@ uniform float uMaxDepth;
 uniform float uCapsuleStraight;
 uniform float uTiltCos;
 uniform float uTiltSin;
+uniform float uJawStrength;
 
 varying vec2 vUv;
 varying float vRim;
@@ -123,6 +125,15 @@ void main() {
       rMul = cos(theta);
     }
     unitShape = vec3(dirXZ.x * rMul, capY, dirXZ.y * rMul);
+  }
+
+  if (uJawStrength > 0.001) {
+    // Chin/jaw depth relief: bulges the lower-front surface outward (depth only,
+    // rest-pose silhouette unchanged), so pitch/yaw foreshortening of the jaw
+    // reads as a real head with a mandible instead of a smooth ellipsoid.
+    float below = smoothstep(0.05, -0.55, unitShape.y);
+    float front = max(0.0, unitShape.z);
+    unitShape.z += uJawStrength * 0.24 * below * front * front;
   }
 
   vec3 local = unitShape * uRadii;
@@ -166,7 +177,9 @@ void main() {
   }
   vec2 uv = clamp(vUv, vec2(0.0), vec2(1.0));
   vec4 col = texture2D(uHeadTex, uv);
-  float m = texture2D(uMaskTex, uv).a;
+  // Crisp mask edge: removes the light halo left by the feathered 2D mask when
+  // the head rotates, while keeping a smooth, non-aliased transition.
+  float m = smoothstep(0.02, 0.45, texture2D(uMaskTex, uv).a);
   float alpha = col.a * m;
   if (alpha < 0.004) discard;
   gl_FragColor = vec4(col.rgb * vRim * alpha, alpha);
@@ -203,6 +216,7 @@ interface GlState {
   locCapsuleStraight: WebGLUniformLocation | null;
   locTiltCos: WebGLUniformLocation | null;
   locTiltSin: WebGLUniformLocation | null;
+  locJawStrength: WebGLUniformLocation | null;
   locHeadTex: WebGLUniformLocation | null;
   locMaskTex: WebGLUniformLocation | null;
   locIsWire: WebGLUniformLocation | null;
@@ -314,6 +328,10 @@ export function computeHeadSphereGeometry(i: ComputeHeadSphereInput): HeadSphere
       typeof headSphere.headTiltDeg === 'number' && Number.isFinite(headSphere.headTiltDeg)
         ? (Math.max(-35, Math.min(35, headSphere.headTiltDeg)) * Math.PI) / 180
         : 0;
+    const jawStrength =
+      typeof headSphere.jawStrength === 'number' && Number.isFinite(headSphere.jawStrength)
+        ? Math.max(0, Math.min(1, headSphere.jawStrength))
+        : 0;
     return {
       cx,
       cy,
@@ -325,6 +343,7 @@ export function computeHeadSphereGeometry(i: ComputeHeadSphereInput): HeadSphere
       pivotZ: -rz * 0.28,
       capsuleStraight,
       tiltRad,
+      jawStrength,
     };
   }
 
@@ -399,6 +418,7 @@ export function computeHeadSphereGeometry(i: ComputeHeadSphereInput): HeadSphere
     pivotZ: -rz * 0.28,
     capsuleStraight: 0,
     tiltRad: 0,
+    jawStrength: 0,
   };
 }
 
@@ -1131,6 +1151,7 @@ function initWebGL(width: number, height: number): GlState | null {
     locCapsuleStraight: gl.getUniformLocation(program, 'uCapsuleStraight'),
     locTiltCos: gl.getUniformLocation(program, 'uTiltCos'),
     locTiltSin: gl.getUniformLocation(program, 'uTiltSin'),
+    locJawStrength: gl.getUniformLocation(program, 'uJawStrength'),
     locHeadTex: gl.getUniformLocation(program, 'uHeadTex'),
     locMaskTex: gl.getUniformLocation(program, 'uMaskTex'),
     locIsWire: gl.getUniformLocation(program, 'uIsWire'),
@@ -1269,6 +1290,7 @@ export function renderHeadSphere3D(params: HeadSphereRenderParams): void {
   gl.uniform1f(state.locCapsuleStraight, sphere.capsuleStraight);
   gl.uniform1f(state.locTiltCos, Math.cos(sphere.tiltRad));
   gl.uniform1f(state.locTiltSin, Math.sin(sphere.tiltRad));
+  gl.uniform1f(state.locJawStrength, Number.isFinite(sphere.jawStrength) ? sphere.jawStrength : 0);
 
   gl.bindBuffer(gl.ARRAY_BUFFER, state.vbo);
   const strideBytes = 6 * 4;
