@@ -234,6 +234,16 @@ import { StageTransport } from './player/components/StageTransport';
 import { WorkbenchSwitcher } from './editor/panels/WorkbenchSwitcher';
 import { CastTab } from './editor/panels/CastTab';
 import { VoiceTab } from './editor/panels/VoiceTab';
+import {
+  isElevenLabsReady,
+  loadElevenLabsSettings,
+  loadVoiceProvider,
+  saveElevenLabsSettings,
+  saveVoiceProvider,
+  synthesizeElevenLabs,
+  type ElevenLabsSettings,
+  type VoiceProvider,
+} from './editor/lib/elevenlabs';
 import { PerformanceTab } from './editor/panels/PerformanceTab';
 import { ExportTab } from './editor/panels/ExportTab';
 import { MeetSection } from './editor/panels/MeetSection';
@@ -615,6 +625,27 @@ export default function App() {
     initialSetup.preset.analysis.suggestedVoice
   );
   const [ttsStyle, setTtsStyle] = useState('Friendly, articulate, conversational');
+  // Voice provider: Gemini built-in TTS/live voice, or ElevenLabs with the
+  // user's own API key (localStorage only, see editor/lib/elevenlabs.ts).
+  const [voiceProvider, setVoiceProvider] = useState<VoiceProvider>(loadVoiceProvider);
+  const [elevenLabsSettings, setElevenLabsSettings] = useState<ElevenLabsSettings>(
+    loadElevenLabsSettings
+  );
+  const voiceProviderRef = useRef(voiceProvider);
+  const elevenLabsSettingsRef = useRef(elevenLabsSettings);
+  const handleVoiceProviderChange = (provider: VoiceProvider) => {
+    voiceProviderRef.current = provider;
+    setVoiceProvider(provider);
+    saveVoiceProvider(provider);
+  };
+  const handleElevenLabsSettingsChange = (settings: ElevenLabsSettings) => {
+    elevenLabsSettingsRef.current = settings;
+    setElevenLabsSettings(settings);
+    saveElevenLabsSettings(settings);
+  };
+  const useElevenLabsVoice = () =>
+    voiceProviderRef.current === 'elevenlabs' &&
+    isElevenLabsReady(elevenLabsSettingsRef.current);
   const [isGeneratingTts, setIsGeneratingTts] = useState(false);
   const [ttsError, setTtsError] = useState<string | null>(null);
   const [isPlayingGeneratedAudio, setIsPlayingGeneratedAudio] = useState(false);
@@ -1324,6 +1355,13 @@ export default function App() {
   const liveCallPeakRmsRef = useRef(0.06);
   const liveCallSentenceAccumRef = useRef('');
   const liveCallTurnJustEndedRef = useRef(false);
+  // ElevenLabs live re-voicing: Gemini Live still listens/reasons, but its
+  // native audio is muted and reply sentences are synthesized by ElevenLabs.
+  const elevenLiveBufferRef = useRef('');
+  const elevenLiveQueueRef = useRef<string[]>([]);
+  const elevenLiveBusyRef = useRef(false);
+  const elevenLiveAbortRef = useRef<AbortController | null>(null);
+  const elevenLiveFailedRef = useRef(false);
 
   // Live Camera Vision refs (1 FPS to Live Call + snapshots for Type-to-Talk)
   const cameraActiveRef = useRef(cameraActive);
@@ -4311,6 +4349,10 @@ export default function App() {
     liveCallChunksRef.current = [];
     liveCallNextStartTimeRef.current = 0;
     liveCallPeakRmsRef.current = 0.06;
+    elevenLiveBufferRef.current = '';
+    elevenLiveQueueRef.current = [];
+    elevenLiveAbortRef.current?.abort();
+    elevenLiveAbortRef.current = null;
 
     if (liveCallWorkletNodeRef.current) {
       try {
@@ -4407,6 +4449,100 @@ export default function App() {
     isNetworkDegradedRef.current = false;
   }, []);
 
+  // --- ElevenLabs live re-voicing -------------------------------------------
+  // Gemini Live cannot be re-voiced natively, so when ElevenLabs is selected
+  // its native audio chunks are muted and the reply transcript is buffered
+  // sentence-by-sentence, synthesized by ElevenLabs, and scheduled into the
+  // same liveCallChunks lip-sync timeline as native audio.
+  const cancelElevenLiveQueue = useCallback(() => {
+    elevenLiveBufferRef.current = '';
+    elevenLiveQueueRef.current = [];
+    elevenLiveAbortRef.current?.abort();
+    elevenLiveAbortRef.current = null;
+  }, []);
+
+  const processElevenLiveQueue = useCallback(async () => {
+    if (elevenLiveBusyRef.current) return;
+    elevenLiveBusyRef.current = true;
+    try {
+      while (elevenLiveQueueRef.current.length > 0) {
+        const sentence = elevenLiveQueueRef.current.shift() as string;
+        const controller = new AbortController();
+        elevenLiveAbortRef.current = controller;
+        try {
+          const data = await synthesizeElevenLabs(
+            elevenLabsSettingsRef.current,
+            sentence,
+            controller.signal
+          );
+          const binary = atob(data.audioBase64);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i++) {
+            bytes[i] = binary.charCodeAt(i);
+          }
+          const { ctx, timbreInput } = await ensureAudioGraph();
+          if (ctx.state === 'suspended') {
+            await ctx.resume();
+          }
+          const audioBuffer = await ctx.decodeAudioData(bytes.buffer.slice(0));
+          let timeline = buildAudioTimeline(audioBuffer, 120);
+          timeline = applyPhonemesToAudioTimeline(timeline, sentence);
+          const startTime = Math.max(
+            ctx.currentTime,
+            liveCallNextStartTimeRef.current
+          );
+          const endTime = startTime + audioBuffer.duration;
+          liveCallNextStartTimeRef.current = endTime;
+          liveCallLastAudioEndTimeRef.current = endTime;
+          const source = ctx.createBufferSource();
+          source.buffer = audioBuffer;
+          source.connect(timbreInput);
+          liveCallActiveSourcesRef.current.add(source);
+          liveCallChunksRef.current.push({ startTime, endTime, timeline });
+          source.onended = () => {
+            liveCallActiveSourcesRef.current.delete(source);
+          };
+          source.start(startTime);
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') {
+            return;
+          }
+          // Fall back to Gemini native voice for the rest of the call.
+          elevenLiveFailedRef.current = true;
+          elevenLiveQueueRef.current = [];
+          elevenLiveBufferRef.current = '';
+          setLiveCallError(
+            `${
+              err instanceof Error ? err.message : 'ElevenLabs 合成失败。'
+            } 本次通话已切回 Gemini 原生语音。`
+          );
+          return;
+        } finally {
+          if (elevenLiveAbortRef.current === controller) {
+            elevenLiveAbortRef.current = null;
+          }
+        }
+      }
+    } finally {
+      elevenLiveBusyRef.current = false;
+    }
+  }, [ensureAudioGraph]);
+
+  const queueElevenLiveText = useCallback(
+    (fragment: string, flush: boolean) => {
+      elevenLiveBufferRef.current +=
+        (elevenLiveBufferRef.current ? ' ' : '') + fragment;
+      const buffer = elevenLiveBufferRef.current.trim();
+      const endsSentence = /[。！？.!?…]["'”’）)]?$/.test(buffer);
+      if (buffer && (flush || (endsSentence && buffer.length >= 4))) {
+        elevenLiveQueueRef.current.push(buffer);
+        elevenLiveBufferRef.current = '';
+        void processElevenLiveQueue();
+      }
+    },
+    [processElevenLiveQueue]
+  );
+
   const startLiveAudioCall = async () => {
     stopMicrophone();
     stopGeneratedAudioPlayback();
@@ -4419,6 +4555,8 @@ export default function App() {
     activeSubtitleRef.current = '';
     setActiveSubtitle('');
     setLiveCallStatus('connecting');
+    elevenLiveFailedRef.current = false;
+    cancelElevenLiveQueue();
 
     try {
       const { ctx, timbreInput, recordDest } = await ensureAudioGraph();
@@ -4672,6 +4810,7 @@ export default function App() {
             liveCallChunksRef.current = [];
             liveCallNextStartTimeRef.current = 0;
             liveCallPeakRmsRef.current = 0.06;
+            cancelElevenLiveQueue();
             liveCallTurnJustEndedRef.current = true;
             liveCallToolEmotionTurnRef.current = false;
             setLiveCallSearchingQuery(null);
@@ -4679,6 +4818,9 @@ export default function App() {
           }
 
           if (msg.type === 'turnComplete') {
+            if (useElevenLabsVoice() && !elevenLiveFailedRef.current) {
+              queueElevenLiveText('', true);
+            }
             liveCallTurnJustEndedRef.current = true;
             liveCallToolEmotionTurnRef.current = false;
             liveCallPeakRmsRef.current = 0.06;
@@ -4721,10 +4863,16 @@ export default function App() {
                 return updated;
               });
             }
+            if (useElevenLabsVoice() && !elevenLiveFailedRef.current) {
+              queueElevenLiveText(msg.text, false);
+            }
             return;
           }
 
           if (msg.type === 'audio' && msg.data) {
+            if (useElevenLabsVoice() && !elevenLiveFailedRef.current) {
+              return; // ElevenLabs re-voices the reply; mute Gemini native audio.
+            }
             if (ctx.state === 'suspended') {
               void ctx.resume();
             }
@@ -7083,6 +7231,68 @@ export default function App() {
       return;
     }
 
+    if (voiceProviderRef.current === 'elevenlabs' && !useElevenLabsVoice()) {
+      const startedFallback = speakWithBrowserFallback(cleanText, expressionFallback);
+      setNotice(
+        startedFallback
+          ? 'ElevenLabs 尚未配置完整（缺 API Key 或音色），已用浏览器语音兜底；请在声音设置补全，或切回 Gemini。'
+          : 'ElevenLabs 尚未配置完整（缺 API Key 或音色），请在声音设置补全，或切回 Gemini。'
+      );
+      return;
+    }
+
+    if (useElevenLabsVoice()) {
+      const settings = elevenLabsSettingsRef.current;
+      const elevenCacheKey =
+        `elevenlabs|${settings.voiceId}|${settings.modelId}|` +
+        `${settings.stability}|${settings.similarityBoost}|${settings.style}|${spokenCleanText}`;
+      const cachedEleven = ttsClientCacheRef.current.get(elevenCacheKey);
+      if (cachedEleven) {
+        latestAudioSourceRef.current = {
+          base64: arrayBufferToBase64(encodeAudioBufferToWav(cachedEleven)),
+          mimeType: 'audio/wav',
+          scriptText: cleanText,
+          label,
+        };
+        setHasExportableAudio(true);
+        await playAudioBufferWithLipSync(cachedEleven, cleanText, expressionFallback);
+        return;
+      }
+      try {
+        const data = await synthesizeElevenLabs(settings, spokenCleanText);
+        latestAudioSourceRef.current = {
+          base64: data.audioBase64,
+          mimeType: data.mimeType,
+          scriptText: cleanText,
+          label,
+        };
+        setHasExportableAudio(true);
+        const binary = atob(data.audioBase64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        const { ctx } = await ensureAudioGraph();
+        const decoded = await ctx.decodeAudioData(bytes.buffer.slice(0));
+        if (ttsClientCacheRef.current.size >= 12) {
+          const oldestKey = ttsClientCacheRef.current.keys().next().value;
+          if (oldestKey) ttsClientCacheRef.current.delete(oldestKey);
+        }
+        ttsClientCacheRef.current.set(elevenCacheKey, decoded);
+        await playAudioBufferWithLipSync(decoded, cleanText, expressionFallback);
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'ElevenLabs 合成失败。';
+        const startedFallback = speakWithBrowserFallback(cleanText, expressionFallback);
+        setNotice(
+          startedFallback
+            ? `${message} 已用浏览器语音兜底播放；也可在声音设置切回 Gemini。`
+            : `${message} 可在声音设置切回 Gemini。`
+        );
+      }
+      return;
+    }
+
     const cacheKey = `${defaultLanguage}|${ttsVoice}|${ttsStyle.trim()}|${spokenCleanText}`;
     const cachedBuffer = ttsClientCacheRef.current.get(cacheKey);
     if (cachedBuffer) {
@@ -7167,6 +7377,28 @@ export default function App() {
     } finally {
       setIsGeneratingTts(false);
     }
+  };
+
+  // ElevenLabs settings "试听": synthesize a sample and drive lip-sync.
+  // Throws on failure so the settings UI can show the exact error.
+  const handleTestElevenLabsVoice = async () => {
+    const settings = elevenLabsSettingsRef.current;
+    if (!isElevenLabsReady(settings)) {
+      throw new Error('请先填写 ElevenLabs API Key 并选择音色。');
+    }
+    const sample =
+      defaultLanguage.startsWith('zh') || defaultLanguage.startsWith('cmn')
+        ? '你好，我是你的数字人，很高兴认识你。'
+        : 'Hello, I am your digital avatar. Nice to meet you.';
+    const data = await synthesizeElevenLabs(settings, sample);
+    const binary = atob(data.audioBase64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const { ctx } = await ensureAudioGraph();
+    const decoded = await ctx.decodeAudioData(bytes.buffer.slice(0));
+    await playAudioBufferWithLipSync(decoded, sample, 'happy');
   };
 
   // Multi-turn Type-to-Talk conversation with avatar (text -> Gemini reply -> spoken lip-sync)
@@ -10748,6 +10980,11 @@ export default function App() {
                 uploadedSubtitleSchedule={uploadedSubtitleSchedule}
                 voiceTimbre={voiceTimbre}
                 webSearchEnabled={webSearchEnabled}
+                voiceProvider={voiceProvider}
+                onVoiceProviderChange={handleVoiceProviderChange}
+                elevenLabsSettings={elevenLabsSettings}
+                onElevenLabsSettingsChange={handleElevenLabsSettingsChange}
+                onTestElevenLabsVoice={handleTestElevenLabsVoice}
               />
             )}
 

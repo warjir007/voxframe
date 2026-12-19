@@ -50,6 +50,11 @@ import {
   Volume2,
 } from 'lucide-react';
 import { SliderRow } from '../ui/primitives';
+import { ElevenLabsSettings } from './ElevenLabsSettings';
+import type {
+  ElevenLabsSettings as ElevenLabsSettingsValue,
+  VoiceProvider,
+} from '../lib/elevenlabs';
 
 export interface VoiceTabProps {
   analysis: FaceAnalysisResult;
@@ -157,6 +162,11 @@ export interface VoiceTabProps {
   uploadedSubtitleSchedule: SubtitleSchedule | null;
   voiceTimbre: VoiceTimbreSettings;
   webSearchEnabled: boolean;
+  voiceProvider: VoiceProvider;
+  onVoiceProviderChange: (provider: VoiceProvider) => void;
+  elevenLabsSettings: ElevenLabsSettingsValue;
+  onElevenLabsSettingsChange: (settings: ElevenLabsSettingsValue) => void;
+  onTestElevenLabsVoice: () => Promise<void>;
 }
 
 export function VoiceTab(props: VoiceTabProps) {
@@ -182,6 +192,8 @@ export function VoiceTab(props: VoiceTabProps) {
     stopLiveAudioCall, stopMicrophone, subtitleGenError, toggleCameraStream,
     transcribeAudioForSubtitles, ttsError, ttsStyle, ttsText,
     ttsVoice, uploadedSubtitleSchedule, voiceTimbre, webSearchEnabled,
+    voiceProvider, onVoiceProviderChange, elevenLabsSettings,
+    onElevenLabsSettingsChange, onTestElevenLabsVoice,
   } = props;
   return (
     <div className="p-5">
@@ -277,6 +289,14 @@ export function VoiceTab(props: VoiceTabProps) {
         Audio File
       </button>
     </div>
+
+    <ElevenLabsSettings
+      provider={voiceProvider}
+      onProviderChange={onVoiceProviderChange}
+      settings={elevenLabsSettings}
+      onSettingsChange={onElevenLabsSettingsChange}
+      onTestSpeak={onTestElevenLabsVoice}
+    />
 
     {/* Mode-Specific Controls */}
     {audioMode === 'microphone' && (
