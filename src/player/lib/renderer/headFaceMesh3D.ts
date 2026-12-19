@@ -14,6 +14,7 @@ import type { HeadFaceMeshData, HeadSphereConfig } from '../../../core/types';
 import {
   FACE_MESH_EDGE_ALPHA,
   FACE_MESH_OVAL_INDICES,
+  FACE_MESH_SKIN_TRIANGLE_COUNT,
   FACE_MESH_TRIANGLE_COUNT,
   FACE_MESH_TRIANGLES,
   FACE_MESH_VERTEX_COUNT,
@@ -285,10 +286,11 @@ function initFaceMeshGl(width: number, height: number): FaceMeshGlState | null {
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, FACE_MESH_TRIANGLES, gl.STATIC_DRAW);
 
-  // Build deduplicated wireframe edge index buffer once from canonical triangles.
+  // Build deduplicated wireframe edge index buffer once from skin triangles.
   const edgeSet = new Set<number>();
   const wireList: number[] = [];
-  for (let i = 0; i < FACE_MESH_TRIANGLES.length; i += 3) {
+  const wireTriEnd = Math.min(FACE_MESH_TRIANGLES.length, FACE_MESH_SKIN_TRIANGLE_COUNT * 3);
+  for (let i = 0; i < wireTriEnd; i += 3) {
     const a = FACE_MESH_TRIANGLES[i];
     const b = FACE_MESH_TRIANGLES[i + 1];
     const c = FACE_MESH_TRIANGLES[i + 2];

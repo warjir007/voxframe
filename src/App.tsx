@@ -9010,6 +9010,8 @@ export default function App() {
 
   const [mediaPipeFitting, setMediaPipeFitting] = useState(false);
   const [mediaPipeStatus, setMediaPipeStatus] = useState<string | null>(null);
+  const [mediaPipeEyeFitting, setMediaPipeEyeFitting] = useState(false);
+  const [mediaPipeEyeStatus, setMediaPipeEyeStatus] = useState<string | null>(null);
 
   const handleAutoFitHeadCapsuleMediaPipe = useCallback(async () => {
     if (mediaPipeFitting) return;
@@ -9043,6 +9045,40 @@ export default function App() {
       setMediaPipeFitting(false);
     }
   }, [mediaPipeFitting, pushUndoSnapshot, setAnchorSaveNotice, setLandmarks]);
+
+  const handleAutoDetectEyesMediaPipe = useCallback(async () => {
+    if (mediaPipeEyeFitting) return;
+    const srcCanvas = bufferRef.current?.buffer;
+    if (!srcCanvas) {
+      setMediaPipeEyeStatus('请先加载或上传头像图片');
+      return;
+    }
+    setMediaPipeEyeFitting(true);
+    setMediaPipeEyeStatus('正在启动 MediaPipe 眼部检测...');
+    try {
+      const { detectEyeContoursWithMediaPipe } = await import('./editor/lib/mediapipeHeadFit');
+      const result = await detectEyeContoursWithMediaPipe(
+        srcCanvas,
+        landmarksRef.current,
+        (msg) => setMediaPipeEyeStatus(msg)
+      );
+      pushUndoSnapshot();
+      landmarksRef.current = result.landmarks;
+      standbyOcularVersionRef.current += 1;
+      setLandmarks(result.landmarks);
+      setShowFineEyeContour(true);
+      setMediaPipeEyeStatus(result.summary);
+      setAnchorSaveNotice?.(result.summary);
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'MediaPipe 眼部识别失败，请重试或手动调整眼眶锚点';
+      setMediaPipeEyeStatus(message);
+    } finally {
+      setMediaPipeEyeFitting(false);
+    }
+  }, [mediaPipeEyeFitting, pushUndoSnapshot, setAnchorSaveNotice, setLandmarks, setShowFineEyeContour]);
 
   useEffect(() => {
     if (!editingAnchors) return;
@@ -10218,6 +10254,9 @@ export default function App() {
                       onAutoFitHeadCapsuleMediaPipe={handleAutoFitHeadCapsuleMediaPipe}
                       mediaPipeFitting={mediaPipeFitting}
                       mediaPipeStatus={mediaPipeStatus}
+                      onAutoDetectEyesMediaPipe={handleAutoDetectEyesMediaPipe}
+                      mediaPipeEyeFitting={mediaPipeEyeFitting}
+                      mediaPipeEyeStatus={mediaPipeEyeStatus}
                       headTurnDebug={headTurnDebug}
                       onUpdateHeadTurnDebug={handleUpdateHeadTurnDebug}
                       freezeImageSway={freezeAnchorSway}

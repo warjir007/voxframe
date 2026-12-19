@@ -11,6 +11,7 @@
 import type { FaceLandmarker, ImageSegmenter } from '@mediapipe/tasks-vision';
 import {
   cloneLandmarks,
+  DEFAULT_EYE_CUSTOM_CONFIG,
   DEFAULT_FACEMESH_DEPTH,
   DEFAULT_HAIR_SWAY,
 } from '../../core/anchorStorage';
@@ -48,6 +49,7 @@ interface CachedRuntime {
 }
 
 let _runtimePromise: Promise<CachedRuntime> | null = null;
+let _faceLandmarkerPromise: Promise<FaceLandmarker> | null = null;
 let _tfliteFilterDepth = 0;
 let _origConsoleError: typeof console.error | null = null;
 
@@ -116,6 +118,57 @@ function percentile(sorted: number[], p: number): number {
   return sorted[idx];
 }
 
+async function getOrCreateFaceLandmarker(
+  onProgress?: (msg: string) => void
+): Promise<FaceLandmarker> {
+  if (_faceLandmarkerPromise) return _faceLandmarkerPromise;
+
+  _faceLandmarkerPromise = (async () => {
+    enterBenignTfliteLogFilter();
+    try {
+      onProgress?.('正在加载 MediaPipe 视觉引擎...');
+      const vision = await import('@mediapipe/tasks-vision');
+      const fileset = await vision.FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_URL);
+
+      onProgress?.('正在加载人脸 478 点 3D 模型...');
+      try {
+        return await vision.FaceLandmarker.createFromOptions(fileset, {
+          baseOptions: {
+            modelAssetPath: FACE_LANDMARKER_MODEL_URL,
+            delegate: 'GPU',
+          },
+          runningMode: 'IMAGE',
+          numFaces: 1,
+          outputFaceBlendshapes: false,
+          outputFacialTransformationMatrixes: true,
+          minFaceDetectionConfidence: 0.35,
+          minFacePresenceConfidence: 0.35,
+        });
+      } catch {
+        return await vision.FaceLandmarker.createFromOptions(fileset, {
+          baseOptions: {
+            modelAssetPath: FACE_LANDMARKER_MODEL_URL,
+            delegate: 'CPU',
+          },
+          runningMode: 'IMAGE',
+          numFaces: 1,
+          outputFaceBlendshapes: false,
+          outputFacialTransformationMatrixes: true,
+          minFaceDetectionConfidence: 0.35,
+          minFacePresenceConfidence: 0.35,
+        });
+      }
+    } finally {
+      exitBenignTfliteLogFilter();
+    }
+  })().catch((err) => {
+    _faceLandmarkerPromise = null;
+    throw err;
+  });
+
+  return _faceLandmarkerPromise;
+}
+
 async function getOrCreateRuntime(
   onProgress?: (msg: string) => void
 ): Promise<CachedRuntime> {
@@ -124,68 +177,38 @@ async function getOrCreateRuntime(
   _runtimePromise = (async () => {
     enterBenignTfliteLogFilter();
     try {
-      onProgress?.('正在加载 MediaPipe 视觉引擎...');
+      const faceLandmarker = await getOrCreateFaceLandmarker(onProgress);
       const vision = await import('@mediapipe/tasks-vision');
       const fileset = await vision.FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_URL);
 
-    onProgress?.('正在加载人脸 478 点 3D 模型...');
-    let faceLandmarker: FaceLandmarker;
-    try {
-      faceLandmarker = await vision.FaceLandmarker.createFromOptions(fileset, {
-        baseOptions: {
-          modelAssetPath: FACE_LANDMARKER_MODEL_URL,
-          delegate: 'GPU',
-        },
-        runningMode: 'IMAGE',
-        numFaces: 1,
-        outputFaceBlendshapes: false,
-        outputFacialTransformationMatrixes: true,
-        minFaceDetectionConfidence: 0.35,
-        minFacePresenceConfidence: 0.35,
-      });
-    } catch {
-      faceLandmarker = await vision.FaceLandmarker.createFromOptions(fileset, {
-        baseOptions: {
-          modelAssetPath: FACE_LANDMARKER_MODEL_URL,
-          delegate: 'CPU',
-        },
-        runningMode: 'IMAGE',
-        numFaces: 1,
-        outputFaceBlendshapes: false,
-        outputFacialTransformationMatrixes: true,
-        minFaceDetectionConfidence: 0.35,
-        minFacePresenceConfidence: 0.35,
-      });
-    }
-
-    onProgress?.('正在加载头发/头型分割模型...');
-    let imageSegmenter: ImageSegmenter | null = null;
-    try {
-      imageSegmenter = await vision.ImageSegmenter.createFromOptions(fileset, {
-        baseOptions: {
-          modelAssetPath: IMAGE_SEGMENTER_MODEL_URL,
-          delegate: 'GPU',
-        },
-        runningMode: 'IMAGE',
-        outputCategoryMask: true,
-        outputConfidenceMasks: false,
-      });
-    } catch {
+      onProgress?.('正在加载头发/头型分割模型...');
+      let imageSegmenter: ImageSegmenter | null = null;
       try {
         imageSegmenter = await vision.ImageSegmenter.createFromOptions(fileset, {
           baseOptions: {
             modelAssetPath: IMAGE_SEGMENTER_MODEL_URL,
-            delegate: 'CPU',
+            delegate: 'GPU',
           },
           runningMode: 'IMAGE',
           outputCategoryMask: true,
           outputConfidenceMasks: false,
         });
       } catch {
-        // Gracefully fall back to 478-point landmark capsule fitting if segmentation CDN is blocked.
-        imageSegmenter = null;
+        try {
+          imageSegmenter = await vision.ImageSegmenter.createFromOptions(fileset, {
+            baseOptions: {
+              modelAssetPath: IMAGE_SEGMENTER_MODEL_URL,
+              delegate: 'CPU',
+            },
+            runningMode: 'IMAGE',
+            outputCategoryMask: true,
+            outputConfidenceMasks: false,
+          });
+        } catch {
+          // Gracefully fall back to 478-point landmark capsule fitting if segmentation CDN is blocked.
+          imageSegmenter = null;
+        }
       }
-    }
 
       return { faceLandmarker, imageSegmenter };
     } finally {
@@ -208,6 +231,353 @@ export interface MediaPipeHeadFitResult {
   headTiltDeg: number;
   hairDetected: boolean;
   summary: string;
+}
+
+export interface MediaPipeEyeFitResult {
+  detected: boolean;
+  landmarks: FaceLandmarks;
+  leftContourCount: number;
+  rightContourCount: number;
+  leftHiddenCount: number;
+  rightHiddenCount: number;
+  summary: string;
+}
+
+interface ExtractedEyeSide {
+  center: Point2D;
+  inner: Point2D;
+  outer: Point2D;
+  top: Point2D;
+  bottom: Point2D;
+  upperQ1: Point2D;
+  upperQ2: Point2D;
+  lowerQ1: Point2D;
+  lowerQ2: Point2D;
+  upperExtra: Point2D[];
+  lowerExtra: Point2D[];
+  hiddenInner: Point2D;
+  hiddenMid: Point2D;
+  hiddenOuter: Point2D;
+  hiddenExtra: Point2D[];
+  irisTop: Point2D;
+  irisBottom: Point2D;
+  irisLeft: Point2D;
+  irisRight: Point2D;
+  eyeWidth: number;
+  eyeRadiusNorm: number;
+}
+
+interface ExtractedEyesPair {
+  left: ExtractedEyeSide;
+  right: ExtractedEyeSide;
+  swapEyes: boolean;
+}
+
+function extractPreciseEyeContours(rawLm: NormPt3[]): ExtractedEyesPair {
+  // Detect mirrored photos via iris horizontal positions.
+  const irisA = rawLm[468] ?? rawLm[159];
+  const irisB = rawLm[473] ?? rawLm[386];
+  const swapEyes = irisA.x > irisB.x;
+
+  const buildSide = (spec: {
+    centerIdx: number;
+    cornerAIdx: number;
+    cornerBIdx: number;
+    topIdx: number;
+    bottomIdx: number;
+    upperQPair: [number, number];
+    lowerQPair: [number, number];
+    upperExtraIdx: number[];
+    lowerExtraIdx: number[];
+    creasePairs: {
+      inner: [number, number];
+      extraInner: [number, number];
+      mid: [number, number];
+      extraOuter: [number, number];
+      outer: [number, number];
+    };
+    irisIndices: number[];
+    fallbackTopIdx: number;
+    fallbackBottomIdx: number;
+  }): ExtractedEyeSide => {
+    const center = toPt(rawLm[spec.centerIdx] ?? rawLm[spec.fallbackTopIdx]);
+    const cornerA = toPt(rawLm[spec.cornerAIdx]);
+    const cornerB = toPt(rawLm[spec.cornerBIdx]);
+    // For viewer-left eye, outer is smaller x and inner is larger x; caller provides A/B so we resolve by distance to nose bridge (lm[168]).
+    const noseBridge = toPt(rawLm[168] ?? rawLm[6]);
+    const dA = Math.hypot(cornerA.x - noseBridge.x, cornerA.y - noseBridge.y);
+    const dB = Math.hypot(cornerB.x - noseBridge.x, cornerB.y - noseBridge.y);
+    const inner = dA <= dB ? cornerA : cornerB;
+    const outer = dA <= dB ? cornerB : cornerA;
+
+    const cdx = outer.x - inner.x;
+    const cdy = outer.y - inner.y;
+    const eyeWidth = Math.max(16, Math.hypot(cdx, cdy));
+    const ux = cdx / eyeWidth;
+    const uy = cdy / eyeWidth;
+
+    const bottom = toPt(rawLm[spec.bottomIdx] ?? rawLm[spec.fallbackBottomIdx]);
+    const top = toPt(rawLm[spec.topIdx] ?? rawLm[spec.fallbackTopIdx]);
+
+    // Upward normal pointing from lower lid toward upper lid / brow (works for tilted faces).
+    let nx = -uy;
+    let ny = ux;
+    const topDot = (top.x - inner.x) * nx + (top.y - inner.y) * ny;
+    if (topDot < 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+
+    const chordDist = (pt: Point2D) => (pt.x - inner.x) * ux + (pt.y - inner.y) * uy;
+    const orderByChord = (a: Point2D, b: Point2D): [Point2D, Point2D] =>
+      chordDist(a) <= chordDist(b) ? [a, b] : [b, a];
+
+    const [upperQ1, upperQ2] = orderByChord(
+      toPt(rawLm[spec.upperQPair[0]]),
+      toPt(rawLm[spec.upperQPair[1]])
+    );
+    const [lowerQ1, lowerQ2] = orderByChord(
+      toPt(rawLm[spec.lowerQPair[0]]),
+      toPt(rawLm[spec.lowerQPair[1]])
+    );
+
+    const upperExtra = spec.upperExtraIdx
+      .map((i) => rawLm[i])
+      .filter(Boolean)
+      .map(toPt)
+      .sort((a, b) => chordDist(a) - chordDist(b));
+    const lowerExtra = spec.lowerExtraIdx
+      .map((i) => rawLm[i])
+      .filter(Boolean)
+      .map(toPt)
+      .sort((a, b) => chordDist(a) - chordDist(b));
+
+    // Build hidden upper eyelid dermis fold band by blending each lash-line point
+    // halfway toward its anatomical supraorbital crease landmark, clamped to a clean
+    // height band above the upper lid so eyebrows are never dragged down on blink.
+    const buildCreasePt = (lidIdx: number, creaseIdx: number, minScale: number, maxScale: number): Point2D => {
+      const lid = toPt(rawLm[lidIdx]);
+      const cr = rawLm[creaseIdx] ? toPt(rawLm[creaseIdx]) : {
+        x: round1(lid.x + nx * eyeWidth * 0.28),
+        y: round1(lid.y + ny * eyeWidth * 0.28),
+      };
+      const blendT = 0.56;
+      const bx = lid.x + (cr.x - lid.x) * blendT;
+      const by = lid.y + (cr.y - lid.y) * blendT;
+      const h = (bx - lid.x) * nx + (by - lid.y) * ny;
+      const minH = eyeWidth * minScale;
+      const maxH = eyeWidth * maxScale;
+      const clampedH = clamp(h, minH, maxH);
+      const delta = clampedH - h;
+      return {
+        x: round1(clamp(bx + nx * delta, 10, 990)),
+        y: round1(clamp(by + ny * delta, 10, 990)),
+      };
+    };
+
+    const hiddenInner = buildCreasePt(spec.creasePairs.inner[0], spec.creasePairs.inner[1], 0.14, 0.34);
+    const hiddenExtraIn = buildCreasePt(spec.creasePairs.extraInner[0], spec.creasePairs.extraInner[1], 0.18, 0.38);
+    const hiddenMid = buildCreasePt(spec.creasePairs.mid[0], spec.creasePairs.mid[1], 0.22, 0.42);
+    const hiddenExtraOut = buildCreasePt(spec.creasePairs.extraOuter[0], spec.creasePairs.extraOuter[1], 0.18, 0.38);
+    const hiddenOuter = buildCreasePt(spec.creasePairs.outer[0], spec.creasePairs.outer[1], 0.14, 0.34);
+
+    // Iris bounds (4 perimeter landmarks when present)
+    const irisPts = spec.irisIndices.map((i) => rawLm[i]).filter(Boolean).map(toPt);
+    const fallbackR = eyeWidth * 0.26;
+    const irisBounds = irisPts.length >= 4
+      ? {
+          top: { x: round1(center.x), y: round1(Math.min(...irisPts.map((p) => p.y))) },
+          bottom: { x: round1(center.x), y: round1(Math.max(...irisPts.map((p) => p.y))) },
+          left: { x: round1(Math.min(...irisPts.map((p) => p.x))), y: round1(center.y) },
+          right: { x: round1(Math.max(...irisPts.map((p) => p.x))), y: round1(center.y) },
+        }
+      : {
+          top: { x: center.x, y: round1(center.y - fallbackR) },
+          bottom: { x: center.x, y: round1(center.y + fallbackR) },
+          left: { x: round1(center.x - fallbackR), y: center.y },
+          right: { x: round1(center.x + fallbackR), y: center.y },
+        };
+
+    return {
+      center,
+      inner,
+      outer,
+      top,
+      bottom,
+      upperQ1,
+      upperQ2,
+      lowerQ1,
+      lowerQ2,
+      upperExtra,
+      lowerExtra,
+      hiddenInner,
+      hiddenMid,
+      hiddenOuter,
+      hiddenExtra: [hiddenExtraIn, hiddenExtraOut],
+      irisTop: irisBounds.top,
+      irisBottom: irisBounds.bottom,
+      irisLeft: irisBounds.left,
+      irisRight: irisBounds.right,
+      eyeWidth,
+      eyeRadiusNorm: round2(clamp((eyeWidth * 0.62) / 1000, 0.02, 0.16)),
+    };
+  };
+
+  // Canonical MediaPipe specs for subject's right eye (33..133) and left eye (362..263)
+  const subjectRightSpec = {
+    centerIdx: 468,
+    cornerAIdx: 33,
+    cornerBIdx: 133,
+    topIdx: 159,
+    bottomIdx: 145,
+    upperQPair: [158, 160] as [number, number],
+    lowerQPair: [153, 144] as [number, number],
+    upperExtraIdx: [246, 161, 157, 173],
+    lowerExtraIdx: [7, 163, 154, 155],
+    creasePairs: {
+      inner: [173, 190] as [number, number],
+      extraInner: [157, 56] as [number, number],
+      mid: [159, 27] as [number, number],
+      extraOuter: [161, 30] as [number, number],
+      outer: [246, 247] as [number, number],
+    },
+    irisIndices: [469, 470, 471, 472],
+    fallbackTopIdx: 159,
+    fallbackBottomIdx: 145,
+  };
+
+  const subjectLeftSpec = {
+    centerIdx: 473,
+    cornerAIdx: 263,
+    cornerBIdx: 362,
+    topIdx: 386,
+    bottomIdx: 374,
+    upperQPair: [385, 387] as [number, number],
+    lowerQPair: [380, 373] as [number, number],
+    upperExtraIdx: [398, 384, 388, 466],
+    lowerExtraIdx: [382, 381, 390, 249],
+    creasePairs: {
+      inner: [398, 414] as [number, number],
+      extraInner: [384, 286] as [number, number],
+      mid: [386, 257] as [number, number],
+      extraOuter: [388, 260] as [number, number],
+      outer: [466, 467] as [number, number],
+    },
+    irisIndices: [474, 475, 476, 477],
+    fallbackTopIdx: 386,
+    fallbackBottomIdx: 374,
+  };
+
+  const left = buildSide(swapEyes ? subjectLeftSpec : subjectRightSpec);
+  const right = buildSide(swapEyes ? subjectRightSpec : subjectLeftSpec);
+  return { left, right, swapEyes };
+}
+
+function applyExtractedEyesToLandmarks(
+  target: FaceLandmarks,
+  eyes: ExtractedEyesPair,
+  enableNativeLidMode: boolean
+): void {
+  const { left, right } = eyes;
+  target.leftEye = left.center;
+  target.leftEyeInner = left.inner;
+  target.leftEyeOuter = left.outer;
+  target.leftEyeTop = left.top;
+  target.leftEyeBottom = left.bottom;
+  target.leftUpperLidQ1 = left.upperQ1;
+  target.leftUpperLidQ2 = left.upperQ2;
+  target.leftLowerLidQ1 = left.lowerQ1;
+  target.leftLowerLidQ2 = left.lowerQ2;
+  target.leftUpperLidExtra = left.upperExtra;
+  target.leftLowerLidExtra = left.lowerExtra;
+  target.leftHiddenLidInner = left.hiddenInner;
+  target.leftHiddenLid = left.hiddenMid;
+  target.leftHiddenLidOuter = left.hiddenOuter;
+  target.leftHiddenLidExtra = left.hiddenExtra;
+  target.leftIrisTop = left.irisTop;
+  target.leftIrisBottom = left.irisBottom;
+  target.leftIrisLeft = left.irisLeft;
+  target.leftIrisRight = left.irisRight;
+  target.leftEyeRadius = left.eyeRadiusNorm;
+  target.leftEyeContourActive = true;
+  target.leftIrisContourActive = true;
+
+  target.rightEye = right.center;
+  target.rightEyeInner = right.inner;
+  target.rightEyeOuter = right.outer;
+  target.rightEyeTop = right.top;
+  target.rightEyeBottom = right.bottom;
+  target.rightUpperLidQ1 = right.upperQ1;
+  target.rightUpperLidQ2 = right.upperQ2;
+  target.rightLowerLidQ1 = right.lowerQ1;
+  target.rightLowerLidQ2 = right.lowerQ2;
+  target.rightUpperLidExtra = right.upperExtra;
+  target.rightLowerLidExtra = right.lowerExtra;
+  target.rightHiddenLidInner = right.hiddenInner;
+  target.rightHiddenLid = right.hiddenMid;
+  target.rightHiddenLidOuter = right.hiddenOuter;
+  target.rightHiddenLidExtra = right.hiddenExtra;
+  target.rightIrisTop = right.irisTop;
+  target.rightIrisBottom = right.irisBottom;
+  target.rightIrisLeft = right.irisLeft;
+  target.rightIrisRight = right.irisRight;
+  target.rightEyeRadius = right.eyeRadiusNorm;
+  target.rightEyeContourActive = true;
+  target.rightIrisContourActive = true;
+
+  if (enableNativeLidMode) {
+    target.leftEyeConfig = {
+      ...DEFAULT_EYE_CUSTOM_CONFIG,
+      ...(target.leftEyeConfig ?? {}),
+      eyeRenderMode: 'native-lid',
+    };
+    target.rightEyeConfig = {
+      ...DEFAULT_EYE_CUSTOM_CONFIG,
+      ...(target.rightEyeConfig ?? {}),
+      eyeRenderMode: 'native-lid',
+    };
+  }
+}
+
+/**
+ * Fast eyes-only MediaPipe detection: extracts full 16-point eye contours,
+ * 5-point upper eyelid dermis creases, and iris bounds for both eyes, and
+ * enables `native-lid` mode without modifying head/mouth/brow/body anchors.
+ */
+export async function detectEyeContoursWithMediaPipe(
+  source: HTMLCanvasElement | HTMLImageElement,
+  baseLandmarks: FaceLandmarks,
+  onProgress?: (msg: string) => void
+): Promise<MediaPipeEyeFitResult> {
+  const canvas = prepareSourceCanvas(source);
+  const faceLandmarker = await getOrCreateFaceLandmarker(onProgress);
+
+  onProgress?.('正在识别双眼 16 点轮廓与上眼睑折痕...');
+  const faceRes = withFilteredTfliteInfoSync(() => faceLandmarker.detect(canvas));
+  const rawLm = faceRes.faceLandmarks?.[0];
+
+  if (!rawLm || rawLm.length < 468) {
+    throw new Error('未检测到清晰的双眼轮廓（卡通/动物头像请手动微调眼眶锚点）');
+  }
+
+  const eyes = extractPreciseEyeContours(rawLm);
+  const updated = cloneLandmarks(baseLandmarks);
+  applyExtractedEyesToLandmarks(updated, eyes, true);
+
+  const leftContourCount = 8 + eyes.left.upperExtra.length + eyes.left.lowerExtra.length;
+  const rightContourCount = 8 + eyes.right.upperExtra.length + eyes.right.lowerExtra.length;
+  const leftHiddenCount = 3 + eyes.left.hiddenExtra.length;
+  const rightHiddenCount = 3 + eyes.right.hiddenExtra.length;
+
+  return {
+    detected: true,
+    landmarks: updated,
+    leftContourCount,
+    rightContourCount,
+    leftHiddenCount,
+    rightHiddenCount,
+    summary: `已识别双眼轮廓（左 ${leftContourCount} 点 / 右 ${rightContourCount} 点 + 上眼睑各 ${leftHiddenCount} 点）· 已切换原眼直驱眨眼`,
+  };
 }
 
 /**
@@ -282,94 +652,13 @@ export async function detectHeadCapsuleWithMediaPipe(
     throw new Error('未检测到清晰的人脸（卡通/动物头像请继续使用手动球体锚点贴合）');
   }
 
-  // Extract viewer-left vs viewer-right eyes safely (works for mirrored or front photos).
-  const irisA = rawLm[468] ?? rawLm[159];
-  const irisB = rawLm[473] ?? rawLm[386];
-  const swapEyes = irisA.x > irisB.x;
-
-  // Helper returning landmark index swapped if photo is mirrored.
+  // Extract viewer-left vs viewer-right 16-pt eye contours, upper lid creases & iris bounds.
+  const extractedEyes = extractPreciseEyeContours(rawLm);
+  const { swapEyes } = extractedEyes;
+  const vLeftCenter = extractedEyes.left.center;
+  const vRightCenter = extractedEyes.right.center;
   const eyeIdx = (rightSideIdx: number, leftSideIdx: number) =>
     swapEyes ? leftSideIdx : rightSideIdx;
-
-  // Viewer-left eye (subject right eye in standard unmirrored photo)
-  const vLeftCenter = toPt(rawLm[eyeIdx(468, 473)] ?? rawLm[eyeIdx(159, 386)]);
-  const vLeftCornerA = toPt(rawLm[eyeIdx(33, 263)]);
-  const vLeftCornerB = toPt(rawLm[eyeIdx(133, 362)]);
-  const vLeftOuter = vLeftCornerA.x <= vLeftCornerB.x ? vLeftCornerA : vLeftCornerB;
-  const vLeftInner = vLeftCornerA.x <= vLeftCornerB.x ? vLeftCornerB : vLeftCornerA;
-  const vLeftTop = toPt(rawLm[eyeIdx(159, 386)]);
-  const vLeftBottom = toPt(rawLm[eyeIdx(145, 374)]);
-  const vLeftUq1Raw = toPt(rawLm[eyeIdx(158, 385)]);
-  const vLeftUq2Raw = toPt(rawLm[eyeIdx(160, 387)]);
-  const vLeftLq1Raw = toPt(rawLm[eyeIdx(153, 380)]);
-  const vLeftLq2Raw = toPt(rawLm[eyeIdx(144, 373)]);
-  const [vLeftUpperQ1, vLeftUpperQ2] =
-    Math.abs(vLeftUq1Raw.x - vLeftInner.x) <= Math.abs(vLeftUq2Raw.x - vLeftInner.x)
-      ? [vLeftUq1Raw, vLeftUq2Raw]
-      : [vLeftUq2Raw, vLeftUq1Raw];
-  const [vLeftLowerQ1, vLeftLowerQ2] =
-    Math.abs(vLeftLq1Raw.x - vLeftInner.x) <= Math.abs(vLeftLq2Raw.x - vLeftInner.x)
-      ? [vLeftLq1Raw, vLeftLq2Raw]
-      : [vLeftLq2Raw, vLeftLq1Raw];
-
-  // Viewer-right eye (subject left eye in standard unmirrored photo)
-  const vRightCenter = toPt(rawLm[eyeIdx(473, 468)] ?? rawLm[eyeIdx(386, 159)]);
-  const vRightCornerA = toPt(rawLm[eyeIdx(263, 33)]);
-  const vRightCornerB = toPt(rawLm[eyeIdx(362, 133)]);
-  const vRightInner = vRightCornerA.x <= vRightCornerB.x ? vRightCornerA : vRightCornerB;
-  const vRightOuter = vRightCornerA.x <= vRightCornerB.x ? vRightCornerB : vRightCornerA;
-  const vRightTop = toPt(rawLm[eyeIdx(386, 159)]);
-  const vRightBottom = toPt(rawLm[eyeIdx(374, 145)]);
-  const vRightUq1Raw = toPt(rawLm[eyeIdx(385, 158)]);
-  const vRightUq2Raw = toPt(rawLm[eyeIdx(387, 160)]);
-  const vRightLq1Raw = toPt(rawLm[eyeIdx(380, 153)]);
-  const vRightLq2Raw = toPt(rawLm[eyeIdx(373, 144)]);
-  const [vRightUpperQ1, vRightUpperQ2] =
-    Math.abs(vRightUq1Raw.x - vRightInner.x) <= Math.abs(vRightUq2Raw.x - vRightInner.x)
-      ? [vRightUq1Raw, vRightUq2Raw]
-      : [vRightUq2Raw, vRightUq1Raw];
-  const [vRightLowerQ1, vRightLowerQ2] =
-    Math.abs(vRightLq1Raw.x - vRightInner.x) <= Math.abs(vRightLq2Raw.x - vRightInner.x)
-      ? [vRightLq1Raw, vRightLq2Raw]
-      : [vRightLq2Raw, vRightLq1Raw];
-
-  // Iris oval bounds (469..472 and 474..477) when present
-  const buildIrisBounds = (indices: number[], center: Point2D, fallbackR: number) => {
-    const pts = indices.map((i) => rawLm[i]).filter(Boolean).map(toPt);
-    if (pts.length < 4) {
-      return {
-        top: { x: center.x, y: round1(center.y - fallbackR) },
-        bottom: { x: center.x, y: round1(center.y + fallbackR) },
-        left: { x: round1(center.x - fallbackR), y: center.y },
-        right: { x: round1(center.x + fallbackR), y: center.y },
-        radiusPxNorm: fallbackR,
-      };
-    }
-    const minX = Math.min(...pts.map((p) => p.x));
-    const maxX = Math.max(...pts.map((p) => p.x));
-    const minY = Math.min(...pts.map((p) => p.y));
-    const maxY = Math.max(...pts.map((p) => p.y));
-    return {
-      top: { x: round1(center.x), y: round1(minY) },
-      bottom: { x: round1(center.x), y: round1(maxY) },
-      left: { x: round1(minX), y: round1(center.y) },
-      right: { x: round1(maxX), y: round1(center.y) },
-      radiusPxNorm: Math.max(8, (maxX - minX + (maxY - minY)) * 0.25),
-    };
-  };
-
-  const leftEyeW = Math.max(16, Math.hypot(vLeftOuter.x - vLeftInner.x, vLeftOuter.y - vLeftInner.y));
-  const rightEyeW = Math.max(16, Math.hypot(vRightOuter.x - vRightInner.x, vRightOuter.y - vRightInner.y));
-  const leftIris = buildIrisBounds(
-    swapEyes ? [474, 475, 476, 477] : [469, 470, 471, 472],
-    vLeftCenter,
-    leftEyeW * 0.26
-  );
-  const rightIris = buildIrisBounds(
-    swapEyes ? [469, 470, 471, 472] : [474, 475, 476, 477],
-    vRightCenter,
-    rightEyeW * 0.26
-  );
 
   // Eyebrows (viewer-left vs viewer-right)
   const vLeftBrowInner = toPt(rawLm[eyeIdx(107, 336)]);
@@ -710,39 +999,7 @@ export async function detectHeadCapsuleWithMediaPipe(
 
   // Build updated precise FaceLandmarks preserving user's unrelated customization configs.
   const updated = cloneLandmarks(baseLandmarks);
-  updated.leftEye = vLeftCenter;
-  updated.leftEyeInner = vLeftInner;
-  updated.leftEyeOuter = vLeftOuter;
-  updated.leftEyeTop = vLeftTop;
-  updated.leftEyeBottom = vLeftBottom;
-  updated.leftUpperLidQ1 = vLeftUpperQ1;
-  updated.leftUpperLidQ2 = vLeftUpperQ2;
-  updated.leftLowerLidQ1 = vLeftLowerQ1;
-  updated.leftLowerLidQ2 = vLeftLowerQ2;
-  updated.leftIrisTop = leftIris.top;
-  updated.leftIrisBottom = leftIris.bottom;
-  updated.leftIrisLeft = leftIris.left;
-  updated.leftIrisRight = leftIris.right;
-  updated.leftEyeRadius = round2(clamp((leftEyeW * 0.62) / 1000, 0.02, 0.16));
-  updated.leftEyeContourActive = true;
-  updated.leftIrisContourActive = true;
-
-  updated.rightEye = vRightCenter;
-  updated.rightEyeInner = vRightInner;
-  updated.rightEyeOuter = vRightOuter;
-  updated.rightEyeTop = vRightTop;
-  updated.rightEyeBottom = vRightBottom;
-  updated.rightUpperLidQ1 = vRightUpperQ1;
-  updated.rightUpperLidQ2 = vRightUpperQ2;
-  updated.rightLowerLidQ1 = vRightLowerQ1;
-  updated.rightLowerLidQ2 = vRightLowerQ2;
-  updated.rightIrisTop = rightIris.top;
-  updated.rightIrisBottom = rightIris.bottom;
-  updated.rightIrisLeft = rightIris.left;
-  updated.rightIrisRight = rightIris.right;
-  updated.rightEyeRadius = round2(clamp((rightEyeW * 0.62) / 1000, 0.02, 0.16));
-  updated.rightEyeContourActive = true;
-  updated.rightIrisContourActive = true;
+  applyExtractedEyesToLandmarks(updated, extractedEyes, false);
 
   updated.leftBrow = vLeftBrowPeak;
   updated.leftBrowInner = vLeftBrowInner;

@@ -237,6 +237,9 @@ export interface AnchorEditorPanelProps {
   onAutoFitHeadCapsuleMediaPipe?: () => void;
   mediaPipeFitting?: boolean;
   mediaPipeStatus?: string | null;
+  onAutoDetectEyesMediaPipe?: () => void;
+  mediaPipeEyeFitting?: boolean;
+  mediaPipeEyeStatus?: string | null;
   headTurnDebug?: { enabled: boolean; yaw: number; pitch: number; rollDeg: number; autoSweep: boolean; hideOverlayOnSweep: boolean };
   onUpdateHeadTurnDebug?: (patch: Partial<{ enabled: boolean; yaw: number; pitch: number; rollDeg: number; autoSweep: boolean; hideOverlayOnSweep: boolean }>) => void;
   freezeImageSway?: boolean;

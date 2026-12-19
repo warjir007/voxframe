@@ -179,6 +179,9 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
     onChangeOcclusionEditSide,
     onUpdateEyePerspectiveOcclusion,
     onAutoAdaptEyeOcclusionFromPerspective,
+  onAutoDetectEyesMediaPipe,
+  mediaPipeEyeFitting = false,
+  mediaPipeEyeStatus = null,
     eyebrowRaise,
     onChangeEyebrowRaise,
     onApplyEyebrowPreset,
@@ -268,6 +271,44 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                   {isNativeLid ? '原眼保留 · 无假眼球' : '合成眼球 · 覆盖重绘'}
                 </span>
               </div>
+
+              {onAutoDetectEyesMediaPipe && (
+                <div className="rounded-lg border border-cyan-400/35 bg-cyan-950/30 p-2 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={mediaPipeEyeFitting}
+                      onClick={() => onAutoDetectEyesMediaPipe()}
+                      className={`inline-flex flex-1 min-h-[38px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-cyan-500 to-emerald-500 px-3 py-1.5 text-[11px] font-bold text-slate-950 shadow-sm transition-opacity hover:opacity-95 disabled:opacity-60 cursor-pointer touch-manipulation ${FOCUS_RING}`}
+                    >
+                      <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">
+                        {mediaPipeEyeFitting
+                          ? '正在识别双眼轮廓...'
+                          : 'MediaPipe 一键识别眼部轮廓'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onPointerDown={() => onHoldPreviewBlink?.(true)}
+                      onPointerUp={() => onHoldPreviewBlink?.(false)}
+                      onPointerLeave={() => onHoldPreviewBlink?.(false)}
+                      onPointerCancel={() => onHoldPreviewBlink?.(false)}
+                      className={`inline-flex min-h-[38px] sm:min-h-[34px] shrink-0 items-center justify-center rounded-lg px-2.5 py-1.5 text-[10.5px] font-bold select-none cursor-pointer touch-manipulation transition-colors ${FOCUS_RING} ${
+                        previewBlinkHold
+                          ? 'bg-amber-400 text-slate-950'
+                          : 'bg-white/10 text-emerald-200 hover:bg-white/15'
+                      }`}
+                    >
+                      {previewBlinkHold ? '闭合中...' : '按住测试眨眼'}
+                    </button>
+                  </div>
+                  <p className="text-[10px] leading-snug text-cyan-100/85">
+                    {mediaPipeEyeStatus ||
+                      '自动定位双眼各 16 个精准眼眶点 + 5 个上眼睑真皮折痕点，并开启原眼直驱精准眨眼。'}
+                  </p>
+                </div>
+              )}
 
               {/* Mode switch buttons */}
               <div className="grid grid-cols-2 gap-2">

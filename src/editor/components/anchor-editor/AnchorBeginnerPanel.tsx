@@ -260,6 +260,9 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
     onAutoFitHeadCapsuleMediaPipe,
     mediaPipeFitting = false,
     mediaPipeStatus = null,
+    onAutoDetectEyesMediaPipe,
+    mediaPipeEyeFitting = false,
+    mediaPipeEyeStatus = null,
     lipPairSummary,
   } = props;
 
@@ -469,6 +472,23 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
       case 'eyes':
         return (
           <>
+            {onAutoDetectEyesMediaPipe && (
+              <ActionButton
+                label={
+                  mediaPipeEyeFitting
+                    ? mediaPipeEyeStatus || 'MediaPipe 正在识别双眼...'
+                    : 'MediaPipe 一键识别眼部轮廓'
+                }
+                desc={
+                  !mediaPipeEyeFitting && mediaPipeEyeStatus
+                    ? mediaPipeEyeStatus
+                    : '自动精确定位 16 点眼眶 + 上眼睑折痕，实现自然眨眼'
+                }
+                tone="primary"
+                disabled={mediaPipeEyeFitting}
+                onClick={() => onAutoDetectEyesMediaPipe()}
+              />
+            )}
             <ActionButton
               label={placingEyeStep === 'idle' ? '重新点眼睛位置' : '再点一次：取消重新定位'}
               desc={
@@ -476,7 +496,7 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
                   ? '按提示依次点左眼中心、右眼中心'
                   : '继续在画面上点眼睛中心，或点这里取消'
               }
-              tone="primary"
+              tone={onAutoDetectEyesMediaPipe ? 'neutral' : 'primary'}
               active={placingEyeStep !== 'idle'}
               onClick={() => onStartPlaceEyes()}
             />

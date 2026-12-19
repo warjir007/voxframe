@@ -3,7 +3,8 @@
 // Pure static index data — zero runtime dependency on @mediapipe/tasks-vision for saved avatars.
 
 export const FACE_MESH_VERTEX_COUNT = 468;
-export const FACE_MESH_TRIANGLE_COUNT = 854;
+export const FACE_MESH_SKIN_TRIANGLE_COUNT = 855;
+export const FACE_MESH_TRIANGLE_COUNT = 901; // 855 skin + 14 right eye + 14 left eye + 18 mouth
 
 /** Flat triangle index triplets [a0, b0, c0, ...] (winding normalized per portrait at upload). */
 export const FACE_MESH_TRIANGLES = new Uint16Array([
@@ -221,6 +222,22 @@ export const FACE_MESH_TRIANGLES = new Uint16Array([
   424, 430, 431, 425, 427, 436, 425, 426, 436, 427, 432, 434,
   427, 432, 436, 438, 440, 457, 453, 464, 465, 457, 459, 461,
   458, 461, 462, 458, 459, 461,
+  // 14 Right eye aperture triangles (solid eye surface)
+  33, 246, 7, 246, 161, 163, 246, 163, 7, 161, 160, 144,
+  161, 144, 163, 160, 159, 145, 160, 145, 144, 159, 158, 153,
+  159, 153, 145, 158, 157, 154, 158, 154, 153, 157, 173, 155,
+  157, 155, 154, 173, 133, 155,
+  // 14 Left eye aperture triangles (solid eye surface)
+  362, 398, 382, 398, 384, 381, 398, 381, 382, 384, 385, 380,
+  384, 380, 381, 385, 386, 374, 385, 374, 380, 386, 387, 373,
+  386, 373, 374, 387, 388, 390, 387, 390, 373, 388, 466, 249,
+  388, 249, 390, 466, 263, 249,
+  // 18 Mouth inner opening triangles (solid oral cavity / speech viseme surface)
+  78, 191, 95, 191, 80, 88, 191, 88, 95, 80, 81, 178,
+  80, 178, 88, 81, 82, 87, 81, 87, 178, 82, 13, 14,
+  82, 14, 87, 13, 312, 317, 13, 317, 14, 312, 311, 402,
+  312, 402, 317, 311, 310, 318, 311, 318, 402, 310, 415, 324,
+  310, 324, 318, 415, 308, 324,
 ]);
 
 /** Outer face-oval vertex indices. */
