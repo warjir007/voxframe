@@ -271,41 +271,8 @@ export function applyBodyMotionWarp(
   // more than 0.55*step, which bounds the inverse-map Jacobian away from
   // fold-over (the direct cause of tearing/breaking at extreme poses).
   // Interior rigid zone gradient is naturally far below this, so feature
-  // alignment with the affine face stages is preserved. Gauss-Seidel passes
-  // alternating direction; grid is small (~61x61), no allocation.
-  {
-    const maxDelta = step * 0.55;
-    for (let pass = 0; pass < 4; pass++) {
-      const fwd = pass % 2 === 0;
-      for (let gy = dirtyMinGy; gy <= dirtyMaxGy; gy++) {
-        for (let k = 0; k <= dirtyMaxGx - dirtyMinGx; k++) {
-          const gx = fwd ? dirtyMinGx + k : dirtyMaxGx - k;
-          const gi = gy * gw + gx;
-          if (gridMask[gi] <= 0.002) continue;
-          // right + down neighbours (covered both ways across passes)
-          for (let n = 0; n < 2; n++) {
-            const nx = n === 0 ? gx + 1 : gx;
-            const ny = n === 0 ? gy : gy + 1;
-            if (nx > dirtyMaxGx || ny > dirtyMaxGy) continue;
-            const ni = ny * gw + nx;
-            let ddx = gridDx[ni] - gridDx[gi];
-            let ddy = gridDy[ni] - gridDy[gi];
-            const dMag = Math.hypot(ddx, ddy);
-            if (dMag > maxDelta) {
-              const excess = (dMag - maxDelta) * 0.5 / dMag;
-              // Move the less-rigid node more, keep rigid interior anchored.
-              const wHere = gridMask[gi], wThere = gridMask[ni];
-              const shareHere = (1 - wHere) / Math.max(0.05, 2 - wHere - wThere);
-              gridDx[gi] += ddx * excess * 2 * shareHere;
-              gridDy[gi] += ddy * excess * 2 * shareHere;
-              gridDx[ni] -= ddx * excess * 2 * (1 - shareHere);
-              gridDy[ni] -= ddy * excess * 2 * (1 - shareHere);
-            }
-          }
-        }
-      }
-    }
-  }
+  // alignment with the affine face stages is preserved.
+  limitDisplacementGradient(gridDx, gridDy, gridMask, gw, dirtyMinGx, dirtyMaxGx, dirtyMinGy, dirtyMaxGy, step * 0.55, 4);
 
   const cellsX = gw - 1;
   const cellsY = gh - 1;
@@ -488,6 +455,72 @@ export function applyBodyMotionWarp(
   }
   motionCtx.putImageData(motionImageData, 0, 0, dirtyX, dirtyY, dirtyW, dirtyH);
   ctx.drawImage(motionCanvas, dirtyX, dirtyY, dirtyW, dirtyH, dirtyX, dirtyY, dirtyW, dirtyH);
+}
+
+/**
+ * Lipschitz-limit a coarse displacement lattice in place: no neighbouring node
+ * pair may differ by more than `maxDelta` (in pixels). Because the lattice stores
+ * the inverse map (dest -> source offset), bounding the node-to-node difference
+ * bounds the Jacobian of the inverse map away from singular, i.e. it removes
+ * fold-over (the direct cause of tearing / mirrored slivers at pose extremes).
+ *
+ * Gauss-Seidel sweeps alternate direction. The less-rigid node (lower mask
+ * weight) absorbs the correction, so the fully-rigid interior stays on the exact
+ * affine and the eyes/brows/mouth overlays remain locked to the skin. Stops early
+ * once a sweep finds no violation. Allocation-free.
+ */
+function limitDisplacementGradient(
+  gridDx: Float32Array,
+  gridDy: Float32Array,
+  gridMask: Float32Array,
+  gw: number,
+  minGx: number,
+  maxGx: number,
+  minGy: number,
+  maxGy: number,
+  maxDelta: number,
+  passes: number
+): void {
+  for (let pass = 0; pass < passes; pass++) {
+    const fwd = pass % 2 === 0;
+    let violated = false;
+    for (let gy = minGy; gy <= maxGy; gy++) {
+      for (let k = 0; k <= maxGx - minGx; k++) {
+        const gx = fwd ? minGx + k : maxGx - k;
+        const gi = gy * gw + gx;
+        if (gridMask[gi] <= 0.002) continue;
+        // right + down neighbours (covered both ways across passes)
+        for (let n = 0; n < 2; n++) {
+          const nx = n === 0 ? gx + 1 : gx;
+          const ny = n === 0 ? gy : gy + 1;
+          if (nx > maxGx || ny > maxGy) continue;
+          const ni = ny * gw + nx;
+          const ddx = gridDx[ni] - gridDx[gi];
+          const ddy = gridDy[ni] - gridDy[gi];
+          const dMag = Math.hypot(ddx, ddy);
+          if (dMag > maxDelta) {
+            violated = true;
+            const excess = ((dMag - maxDelta) * 0.5) / dMag;
+            // Move the less-rigid node more, keep rigid interior anchored.
+            const wHere = gridMask[gi];
+            const wThere = gridMask[ni];
+            const shareHere = (1 - wHere) / Math.max(0.05, 2 - wHere - wThere);
+            gridDx[gi] += ddx * excess * 2 * shareHere;
+            gridDy[gi] += ddy * excess * 2 * shareHere;
+            gridDx[ni] -= ddx * excess * 2 * (1 - shareHere);
+            gridDy[ni] -= ddy * excess * 2 * (1 - shareHere);
+          }
+        }
+      }
+    }
+    if (!violated) break;
+  }
+}
+
+let headJawScratch = new Float32Array(0);
+function getHeadJawScratch(n: number): Float32Array {
+  if (headJawScratch.length < n) headJawScratch = new Float32Array(n);
+  return headJawScratch;
 }
 
 export const cachedHeadHullByPixels = new WeakMap<Uint8ClampedArray, CachedHeadRigidHull>();
@@ -1246,10 +1279,42 @@ export function applyHeadPoseWarp(
   const neckHalfW = Math.max(eyeSpan * 0.60, mouthWidth * 0.55);
   const neckTaperFeather = Math.min(eyeSpan * 0.6, Math.max(eyeSpan * 0.30, dispMag * 2.2 + 12));
 
+  // Per-column jaw-start line, computed once per frame instead of per node.
+  // The head-ellipse fallback used to jump from "ellipse equator" (just inside
+  // the rim) to faceCenterY (just outside it), a step of ~0.4*faceH. Every
+  // node pair straddling that step flipped between fully rigid and fully
+  // released, which cut a vertical seam through the head layer at ear level
+  // (the original, un-warped pixels showed through next to warped ones). The
+  // jaw line is now slope-limited, so it can never step: it ramps instead.
+  const jawStartCol = getHeadJawScratch(gw);
+  const jawLo = eyeMidYApprox + faceH * 0.16;
+  for (let gx = 0; gx < gw; gx++) {
+    const x = Math.min(width - 1, gx * step);
+    let jawBase = hull.jawBottomY[gx];
+    if (!faceContourActive) {
+      const du = (x - headCx) * invEllRx;
+      const e = du * du;
+      const ellJaw = e >= 1 ? faceCenterY : chinY - ellRy * (1 - Math.sqrt(1 - e));
+      if (ellJaw < jawBase) jawBase = ellJaw;
+    }
+    jawStartCol[gx] = Math.max(jawLo, Math.min(height - 6, jawBase + jawPitchShift));
+  }
+  const maxJawRise = step * 1.5;
+  for (let gx = 1; gx < gw; gx++) {
+    if (jawStartCol[gx] > jawStartCol[gx - 1] + maxJawRise) jawStartCol[gx] = jawStartCol[gx - 1] + maxJawRise;
+  }
+  for (let gx = gw - 2; gx >= 0; gx--) {
+    if (jawStartCol[gx] > jawStartCol[gx + 1] + maxJawRise) jawStartCol[gx] = jawStartCol[gx + 1] + maxJawRise;
+  }
+
+  // Canvas-border fade (only used when no contour bounds the hull). The width
+  // scales with the displacement so the weight ramp never outruns the
+  // rotation lever arm at the corners (gradient = disp / span stays bounded).
+  const canvasEdgeSpan = Math.max(22, Math.min(64, dispMag * 2.2 + 12));
   for (let gy = minGy; gy <= maxGy; gy++) {
     const y = Math.min(height - 1, gy * step);
     const bottomEdge = smootherstep(2, 30, height - 1 - y);
-    const topEdge = smootherstep(0, 22, y);
+    const topEdge = smootherstep(0, canvasEdgeSpan, y);
 
     const hullGy = Math.max(0, Math.min(gh - 1, Math.round((y - headTy * 0.72) / step)));
     const effLeftInner = hull.leftInner[hullGy] * headSx;
@@ -1263,20 +1328,13 @@ export function applyHeadPoseWarp(
       const x = Math.min(width - 1, gx * step);
       const gi = gy * gw + gx;
 
-      // Per-column curved jawline transition + upper crown fade tracked smoothly with pitch/nod translation
-      // Without a user face contour the hull's jaw line is flat across the
-      // whole canvas width, so the body at the shoulders sat "under the chin"
-      // and was dragged with the head. Use a head-ellipse jaw estimate per
-      // column instead: columns outside the head's lower curve start fading
-      // (and tapering to neck width) well above the shoulder line.
-      let jawBase = hull.jawBottomY[gx];
-      if (!faceContourActive) {
-        const du = (x - headCx) * invEllRx;
-        const e = du * du;
-        const ellJaw = e >= 1 ? faceCenterY : chinY - ellRy * (1 - Math.sqrt(1 - e));
-        if (ellJaw < jawBase) jawBase = ellJaw;
-      }
-      const jawStartY = Math.max(eyeMidYApprox + faceH * 0.16, Math.min(height - 6, jawBase + jawPitchShift));
+      // Per-column curved jawline transition (see jawStartCol above) + upper
+      // crown fade tracked smoothly with pitch/nod translation. Without a user
+      // face contour the hull's jaw line is flat across the whole canvas width,
+      // so the body at the shoulders sat "under the chin" and was dragged with
+      // the head; columns outside the head's lower curve therefore start
+      // fading (and tapering to neck width) well above the shoulder line.
+      const jawStartY = jawStartCol[gx];
       const jawBotY = Math.min(height - 3, jawStartY + neckFadeSpan);
       const vertNeckFade =
         y <= jawStartY ? 1.0 : 1.0 - smootherstep(jawStartY, jawBotY, y);
@@ -1324,7 +1382,12 @@ export function applyHeadPoseWarp(
         horizMask = horizMask * (1 - neckT) + Math.min(horizMask, neckHoriz) * neckT;
       }
 
-      const headWeight = horizMask * vertMask * bottomEdge * (faceContourActive || hairContourActive ? 1.0 : topEdge);
+      // Without a contour the hull spans the full canvas width, so the weight
+      // must also reach zero at the left/right borders: otherwise the rotation
+      // lever arm (~700px at the corners) pushes sampling positions off-canvas
+      // and the clamped border pixels smear into streaks.
+      const sideEdge = faceContourActive || hairContourActive ? 1.0 : smootherstep(0, canvasEdgeSpan, x) * smootherstep(0, canvasEdgeSpan, width - 1 - x);
+      const headWeight = horizMask * vertMask * bottomEdge * sideEdge * (faceContourActive || hairContourActive ? 1.0 : topEdge);
       gridMask[gi] = headWeight;
 
       if (headWeight <= 0.002) {
@@ -1381,6 +1444,16 @@ export function applyHeadPoseWarp(
   }
 
   if (dirtyMaxGx < dirtyMinGx || dirtyMaxGy < dirtyMinGy) return;
+
+  // Bound the node-to-node difference of the inverse map so its Jacobian cannot
+  // reach zero (fold-over = torn / mirrored slivers). The feather width above
+  // already targets this analytically, but the mask boundaries (hull, jaw,
+  // neck taper, crown, canvas edges) multiply a rotation whose lever arm grows
+  // with distance from the neck pivot, so the analytic bound alone is not
+  // sufficient there. The rigid face interior differs by far less than this
+  // between neighbours, so it stays on the exact affine and the overlays stay
+  // skin-locked.
+  limitDisplacementGradient(gridDx, gridDy, gridMask, gw, dirtyMinGx, dirtyMaxGx, dirtyMinGy, dirtyMaxGy, step * 0.5, 24);
 
   const cellsX = gw - 1;
   const cellsY = gh - 1;
