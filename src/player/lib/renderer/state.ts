@@ -44,6 +44,7 @@ export const R = {
   cachedCavTime4: 0,
   cachedCavDentalHash: 0,
   cachedCavTeethSpread: 0,
+  cachedCavSpread: 0,
   cachedCavPuckerHide: 0,
   cachedCavLaughReveal: 0,
   cachedCavYaw: 0,

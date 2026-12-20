@@ -7,7 +7,7 @@ import { createMeshBrowLiveState } from './vfx';
 import { R } from './state';
 import { EyeCustomConfig, EyeMaskShape, EyebrowConfig, FaceLandmarks, GlassesFrameConfig } from '../../../core/types';
 import { EyeMaskBezier, createEmptyEyeMaskBezier, getEyeIrisScale, getEyeNormalizedRadius, getPaintedGlassesMaskVersion, isPointInsideGlassesFrame } from '../../../core/anchorStorage';
-import { createEmptyBuiltEyeGeometry, createEmptyOcularFrameState } from '../ocularExpression';
+import { EYE_GEOMETRY_RATIOS, createEmptyBuiltEyeGeometry, createEmptyOcularFrameState } from '../ocularExpression';
 
 export const _glassesProtectCache: GlassesProtectMaskCache = {
   cfgRef: null,
@@ -386,6 +386,8 @@ export function createEyeSpriteCacheEntry(): EyeSpriteCacheEntry {
     nativeSourceRef: null,
     nativeQClosure: -1,
     nativeQLowerLid: -1,
+    nativeQLookX: 0,
+    nativeQLookY: 0,
     nativeQHash: -1,
     nativeGlassesVer: -1,
     nativeDrawMinX: 0,
@@ -569,7 +571,7 @@ export function fillIrisContourMetricsZeroAlloc(
   }
   const center = side === 'left' ? lm.leftEye : lm.rightEye;
   const rPx = getEyeNormalizedRadius(lm, side) * canvasSize;
-  const baseIrisR = Math.max(2, rPx * 0.44 * getEyeIrisScale(lm, side));
+  const baseIrisR = Math.max(2, Math.min(rPx * 0.92, rPx * EYE_GEOMETRY_RATIOS.irisRatio * getEyeIrisScale(lm, side)));
   const il = side === 'left' ? lm.leftIrisLeft : lm.rightIrisLeft;
   const ir = side === 'left' ? lm.leftIrisRight : lm.rightIrisRight;
   const it = side === 'left' ? lm.leftIrisTop : lm.rightIrisTop;
@@ -577,14 +579,24 @@ export function fillIrisContourMetricsZeroAlloc(
   const scaleNorm = canvasSize / 1000;
   const cxPx = center.x * scaleNorm;
   const cyPx = center.y * scaleNorm;
-  const halfW = il && ir ? Math.max(2, Math.abs(ir.x - il.x) * scaleNorm * 0.5) : baseIrisR;
-  const halfH = it && ib ? Math.max(2, Math.abs(ib.y - it.y) * scaleNorm * 0.5) : baseIrisR;
-  const midX = il && ir ? (il.x + ir.x) * 0.5 * scaleNorm : cxPx;
-  const midY = it && ib ? (it.y + ib.y) * 0.5 * scaleNorm : cyPx;
-  _irisContourMetricsScratch.scaleX = Math.max(0.45, Math.min(2.1, halfW / baseIrisR));
-  _irisContourMetricsScratch.scaleY = Math.max(0.45, Math.min(2.1, halfH / baseIrisR));
-  _irisContourMetricsScratch.offsetX = Math.max(-rPx * 0.45, Math.min(rPx * 0.45, midX - cxPx));
-  _irisContourMetricsScratch.offsetY = Math.max(-rPx * 0.45, Math.min(rPx * 0.45, midY - cyPx));
+  const halfW = il && ir ? Math.max(2, Math.hypot(ir.x - il.x, ir.y - il.y) * scaleNorm * 0.5) : baseIrisR;
+  const halfH = it && ib ? Math.max(2, Math.hypot(ib.x - it.x, ib.y - it.y) * scaleNorm * 0.5) : baseIrisR;
+  const midX =
+    il && ir && it && ib
+      ? (il.x + ir.x + it.x + ib.x) * 0.25 * scaleNorm
+      : il && ir
+        ? (il.x + ir.x) * 0.5 * scaleNorm
+        : cxPx;
+  const midY =
+    il && ir && it && ib
+      ? (il.y + ir.y + it.y + ib.y) * 0.25 * scaleNorm
+      : it && ib
+        ? (it.y + ib.y) * 0.5 * scaleNorm
+        : cyPx;
+  _irisContourMetricsScratch.scaleX = Math.max(0.35, Math.min(2.2, halfW / baseIrisR));
+  _irisContourMetricsScratch.scaleY = Math.max(0.35, Math.min(2.2, halfH / baseIrisR));
+  _irisContourMetricsScratch.offsetX = Math.max(-rPx * 0.85, Math.min(rPx * 0.85, midX - cxPx));
+  _irisContourMetricsScratch.offsetY = Math.max(-rPx * 0.85, Math.min(rPx * 0.85, midY - cyPx));
 }
 
 export const _browLinkedEyeMaskScratch: EyeMaskShape = {

@@ -163,11 +163,16 @@ export function stepMouthTemporalPredictor(
       buf.velocities[c] = 0;
     }
     if (canSmoothTongue) {
-      const tAlpha = 1 - Math.exp(-dt * (36 - 24 * safeTongueSmooth));
-      buf.filtered[5] = prevT5 + (rawTongueLift - prevT5) * tAlpha;
-      buf.filtered[6] = prevT6 + (rawTongueCurl - prevT6) * tAlpha;
-      buf.filtered[7] = prevT7 + (rawTongueBlade - prevT7) * tAlpha;
-      buf.filtered[8] = prevT8 + (rawTongueProtrusion - prevT8) * tAlpha;
+      // Anatomically staggered muscular inertia: agile tip (lift/prot) > curled anterior body > heavy posterior dorsum (blade)
+      const baseRate = 36 - 24 * safeTongueSmooth;
+      const aLift = 1 - Math.exp(-dt * baseRate * 1.14);
+      const aCurl = 1 - Math.exp(-dt * baseRate * 0.92);
+      const aBlade = 1 - Math.exp(-dt * baseRate * 0.78);
+      const aProt = 1 - Math.exp(-dt * baseRate * 1.04);
+      buf.filtered[5] = prevT5 + (rawTongueLift - prevT5) * aLift;
+      buf.filtered[6] = prevT6 + (rawTongueCurl - prevT6) * aCurl;
+      buf.filtered[7] = prevT7 + (rawTongueBlade - prevT7) * aBlade;
+      buf.filtered[8] = prevT8 + (rawTongueProtrusion - prevT8) * aProt;
     }
     _temporalOut.openness = buf.filtered[0];
     _temporalOut.spread = buf.filtered[1];
@@ -335,7 +340,9 @@ export function stepMouthTemporalPredictor(
 
     // 3) Coherence-adaptive temporal stabilization & chatter slew clamp
     const isShapeChannel = c === 1 || c === 2 || c >= 5;
-    const tongueCutScale = c >= 5 ? 1 - safeTongueSmooth * 0.56 : 1;
+    const tongueChannelMult =
+      c === 5 ? 1.14 : c === 8 ? 1.04 : c === 6 ? 0.92 : c === 7 ? 0.78 : 1.0;
+    const tongueCutScale = c >= 5 ? (1 - safeTongueSmooth * 0.56) * tongueChannelMult : 1;
     const baseCutoff =
       (isShapeChannel
         ? 18 + 26 * coherence + (1 - hfCrispness) * 8

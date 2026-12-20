@@ -32,6 +32,7 @@ import {
 import {
   BASE_LIP_CONTOUR_ANCHORS,
   autoFitHeadSphereFromLandmarks,
+  computeAnatomicalPivotFromLandmarks,
   DEFAULT_CAPSULE_STRAIGHT,
   DEFAULT_FACEMESH_DEPTH,
   DEFAULT_HAIR_SWAY,
@@ -480,8 +481,31 @@ export const HeadTurnRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                   )}
 
                   <p className="text-[10px] leading-relaxed text-slate-300/90">
-                    拖动画面上的「头顶 / 下巴 / 左缘 / 右缘 / 中心」覆盖完整头部与头发，拖动绿色「颈轴」菱形对齐脖子根部。
+                    拖动画面上的「头顶 / 下巴 / 左缘 / 右缘 / 中心」覆盖完整头部、耳朵与头发；绿色「旋转中心」靶心即抬头低头与左右转头的 3D 轴心（建议放在耳根/下颌角附近）。
                   </p>
+
+                  {hsEnabled && hs && (() => {
+                    const fallbackPivot = computeAnatomicalPivotFromLandmarks(landmarks);
+                    const curPivotX = typeof hs.pivotX === 'number' ? hs.pivotX : fallbackPivot.x;
+                    const curPivotY = typeof hs.pivotY === 'number' ? hs.pivotY : fallbackPivot.y;
+                    return (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-400/25 bg-emerald-950/25 px-2.5 py-1.5">
+                        <span className="font-mono text-[10px] text-emerald-200">
+                          旋转中心: X {Math.round(curPivotX)} · Y {Math.round(curPivotY)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const p = computeAnatomicalPivotFromLandmarks(landmarks);
+                            onUpdateHeadSphere({ ...hs, pivotX: p.x, pivotY: p.y });
+                          }}
+                          className="min-h-[28px] rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/35 cursor-pointer"
+                        >
+                          对齐耳根/颅底轴心
+                        </button>
+                      </div>
+                    );
+                  })()}
 
                   {hsEnabled && hs && (
                     <div className="space-y-2 border-t border-white/10 pt-2">

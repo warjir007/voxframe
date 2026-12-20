@@ -227,6 +227,8 @@ export interface EyeSpriteCacheEntry {
   nativeSourceRef: Uint8ClampedArray | null;
   nativeQClosure: number;
   nativeQLowerLid: number;
+  nativeQLookX: number;
+  nativeQLookY: number;
   nativeQHash: number;
   nativeGlassesVer: number;
   nativeDrawMinX: number;

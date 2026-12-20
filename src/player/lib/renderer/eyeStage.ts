@@ -14,6 +14,12 @@ import type { CachedMouthGeometry } from './types';
 import type { AvatarExpression, EyebrowConfig, FaceLandmarks, MouthStyle } from '../../../core/types';
 import type { OcularFrameState } from '../ocularExpression';
 
+// Zero-allocation scratch arrays for per-eye real sclera color sampling in native-lid gaze shifting
+const _sclR = new Float32Array(48);
+const _sclG = new Float32Array(48);
+const _sclB = new Float32Array(48);
+const _sclL = new Float32Array(48);
+
 export interface EyeStageContext {
   sourcePixels: Uint8ClampedArray | undefined;
   width: number;
@@ -189,7 +195,9 @@ export function renderEyeStage(frame: EyeStageContext): void {
     const renderNativeEyelidBlink = (
       eye: BuiltEyeGeometry,
       cfg: EyeCustomConfig,
-      cache: EyeSpriteCacheEntry
+      cache: EyeSpriteCacheEntry,
+      lookX: number,
+      lookY: number
     ) => {
       const isLeftSide = eye.side === 'left';
       const rawLowerLidDrv = liveGazeActive
@@ -220,14 +228,19 @@ export function renderEyeStage(frame: EyeStageContext): void {
               )
             );
 
-      // Fast path: When eye is open, keep original portrait eye 100% untouched with 0 overhead!
-      if (effectiveClosure <= 0.008 && eyeLowerLidDrv <= 0.015) {
+      const pupilActive = Math.abs(lookX) > 0.018 || Math.abs(lookY) > 0.018;
+      const needBlink = effectiveClosure > 0.008 || eyeLowerLidDrv > 0.015;
+
+      // Fast path: When eye is open and gaze is centered, keep original portrait eye 100% untouched with 0 overhead!
+      if (!needBlink && !pupilActive) {
         return;
       }
       if (!sourcePixels) return;
 
       const qCl = Math.round(effectiveClosure * 50);
       const qLow = Math.round(eyeLowerLidDrv * 50);
+      const qLookX = Math.round(lookX * 40);
+      const qLookY = Math.round(lookY * 40);
 
       const flm = cg.fullLm;
       const pInnerRaw = isLeftSide ? flm.leftEyeInner : flm.rightEyeInner;
@@ -246,6 +259,26 @@ export function renderEyeStage(frame: EyeStageContext): void {
       const hOutRaw = isLeftSide ? flm.leftHiddenLidOuter : flm.rightHiddenLidOuter;
       const hExtra = isLeftSide ? (landmarks.leftHiddenLidExtra ?? []) : (landmarks.rightHiddenLidExtra ?? []);
 
+      const iLRaw = isLeftSide ? flm.leftIrisLeft : flm.rightIrisLeft;
+      const iRRaw = isLeftSide ? flm.leftIrisRight : flm.rightIrisRight;
+      const iTRaw = isLeftSide ? flm.leftIrisTop : flm.rightIrisTop;
+      const iBRaw = isLeftSide ? flm.leftIrisBottom : flm.rightIrisBottom;
+
+      const customScleraHex =
+        typeof cfg.scleraColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(cfg.scleraColor)
+          ? cfg.scleraColor
+          : null;
+      let scleraR = 232;
+      let scleraG = 224;
+      let scleraB = 220;
+      const hasCustomSclera = customScleraHex !== null;
+      if (customScleraHex) {
+        const rgb = parseCachedCssRgb(customScleraHex);
+        scleraR = rgb[0];
+        scleraG = rgb[1];
+        scleraB = rgb[2];
+      }
+
       let qNativeHash = 17;
       const foldNativePt = (pt: Point2D) => {
         qNativeHash = ((qNativeHash * 131 + Math.round(pt.x * 4)) ^ Math.round(pt.y * 4)) | 0;
@@ -261,15 +294,23 @@ export function renderEyeStage(frame: EyeStageContext): void {
       foldNativePt(hInRaw);
       foldNativePt(hMidRaw);
       foldNativePt(hOutRaw);
+      foldNativePt(iLRaw);
+      foldNativePt(iRRaw);
+      foldNativePt(iTRaw);
+      foldNativePt(iBRaw);
       for (let i = 0; i < uExtra.length; i++) foldNativePt(uExtra[i]);
       for (let i = 0; i < lExtra.length; i++) foldNativePt(lExtra[i]);
       for (let i = 0; i < hExtra.length; i++) foldNativePt(hExtra[i]);
+      qNativeHash =
+        ((qNativeHash * 131 + (hasCustomSclera ? 1 + (scleraR << 16) + (scleraG << 8) + scleraB : 0)) | 0);
 
       if (
         cache.nativeValid &&
         cache.nativeSourceRef === sourcePixels &&
         cache.nativeQClosure === qCl &&
         cache.nativeQLowerLid === qLow &&
+        cache.nativeQLookX === qLookX &&
+        cache.nativeQLookY === qLookY &&
         cache.nativeQHash === qNativeHash &&
         cache.nativeGlassesVer === glassesVerEye
       ) {
@@ -461,9 +502,118 @@ export function renderEyeStage(frame: EyeStageContext): void {
       const gMaxX = glassesProtectEye ? glassesProtectEye.maxX : -1;
       const gMinY = glassesProtectEye ? glassesProtectEye.minY : 0;
       const gMaxY = glassesProtectEye ? glassesProtectEye.maxY : -1;
+      const chordInv = 1.0 / chordLen;
+
+      // Precompute anchored real iris geometry & sclera fill tone when gaze shifts
+      const irisCx = (iLRaw.x + iRRaw.x + iTRaw.x + iBRaw.x) * 0.25 * sx;
+      const irisCy = (iLRaw.y + iRRaw.y + iTRaw.y + iBRaw.y) * 0.25 * sy;
+      const iAxisDx = (iRRaw.x - iLRaw.x) * sx;
+      const iAxisDy = (iRRaw.y - iLRaw.y) * sy;
+      const iSpanH = Math.hypot(iAxisDx, iAxisDy);
+      const irisRx = Math.max(3.0 * sx, iSpanH * 0.5);
+      const iSignH = iAxisDx >= 0 ? 1 : -1;
+      const iUx = iSpanH > 0.5 ? (iAxisDx * iSignH) / iSpanH : 1;
+      const iUy = iSpanH > 0.5 ? (iAxisDy * iSignH) / iSpanH : 0;
+      const iVx = -iUy;
+      const iVy = iUx;
+      const irisRy = Math.max(3.0 * sy, Math.hypot((iBRaw.x - iTRaw.x) * sx, (iBRaw.y - iTRaw.y) * sy) * 0.5);
+      const eyeOpenH = Math.max(4.0 * sy, Math.abs(pBotY - pTopRaw.y * sy));
+      const isScreenLeftEye = isLeftSide ? isLeftEyeScreenLeft : !isLeftEyeScreenLeft;
+      const isFarEye = (perspYawDeg < 0 && isScreenLeftEye) || (perspYawDeg > 0 && !isScreenLeftEye);
+      const irisPerspScaleX =
+        perspEnabled && perspYawAbsEye > 1
+          ? Math.max(0.40, Math.cos(perspYawRadEye * (isFarEye ? 0.92 : 0.48)))
+          : 1;
+      const maxShiftX = Math.max(
+        2.2 * sx,
+        Math.min(chordLen * 0.25, Math.max(chordLen * 0.46 - irisRx * 0.62, chordLen * 0.16))
+      );
+      const maxShiftY = Math.max(
+        1.8 * sy,
+        Math.min(eyeOpenH * 0.30, Math.max(eyeOpenH * 0.44 - irisRy * 0.40, eyeOpenH * 0.16))
+      );
+      const shiftX = lookX * maxShiftX * irisPerspScaleX;
+      const shiftY = -lookY * maxShiftY;
+      const doPupilShift = Math.abs(shiftX) >= 0.15 || Math.abs(shiftY) >= 0.15;
+      const irisDstCx = irisCx + shiftX;
+      const irisDstCy = irisCy + shiftY;
+      const invIrisRx = 1.0 / irisRx;
+      const invIrisRy = 1.0 / irisRy;
+      const irisU = projU(irisCx, irisCy);
+      const irisV = projV(irisCx, irisCy);
+      const irisULeft = Math.max(0.06, (irisU - irisRx * 1.12) * chordInv);
+      const irisURight = Math.min(0.94, (irisU + irisRx * 1.12) * chordInv);
+
+      // Sample true portrait sclera tone from clear left/right eye-white pockets when scleraColor is 'auto'
+      if (doPupilShift && !hasCustomSclera) {
+        let sCnt = 0;
+        const sampleBand = (uStart: number, uEnd: number) => {
+          if (uEnd <= uStart + 0.02) return;
+          for (let k = 0; k < 4 && sCnt < 48; k++) {
+            const uf = uStart + (uEnd - uStart) * ((k + 0.5) / 4);
+            const binF = uf * (NUM_NAT_SAMPLES - 1);
+            const b0 = Math.floor(binF);
+            const b1 = Math.min(NUM_NAT_SAMPLES - 1, b0 + 1);
+            const tb = binF - b0;
+            const vu = _natUpV[b0] * (1 - tb) + _natUpV[b1] * tb;
+            const vl = _natLoV[b0] * (1 - tb) + _natLoV[b1] * tb;
+            const span = vl - vu;
+            if (span < 1.8) continue;
+            for (let rIdx = 0; rIdx < 3 && sCnt < 48; rIdx++) {
+              const vf = vu + span * (0.36 + rIdx * 0.22);
+              const px = pInnerX + ux * (uf * chordLen) + nx * vf;
+              const py = pInnerY + uy * (uf * chordLen) + ny * vf;
+              sampleBilinearInto(sourcePixels, width, height, px, py, _natRgbScratch);
+              const r = _natRgbScratch[0];
+              const g = _natRgbScratch[1];
+              const b = _natRgbScratch[2];
+              _sclR[sCnt] = r;
+              _sclG[sCnt] = g;
+              _sclB[sCnt] = b;
+              _sclL[sCnt] = 0.299 * r + 0.587 * g + 0.114 * b;
+              sCnt++;
+            }
+          }
+        };
+        sampleBand(0.11, irisULeft);
+        sampleBand(irisURight, 0.89);
+        if (sCnt > 0) {
+          // Insertion sort by luminance to pick robust upper-middle sclera band (reject dark lashes & hot glints)
+          for (let i = 1; i < sCnt; i++) {
+            const kl = _sclL[i], kr = _sclR[i], kg = _sclG[i], kb = _sclB[i];
+            let j = i - 1;
+            while (j >= 0 && _sclL[j] > kl) {
+              _sclL[j + 1] = _sclL[j];
+              _sclR[j + 1] = _sclR[j];
+              _sclG[j + 1] = _sclG[j];
+              _sclB[j + 1] = _sclB[j];
+              j--;
+            }
+            _sclL[j + 1] = kl;
+            _sclR[j + 1] = kr;
+            _sclG[j + 1] = kg;
+            _sclB[j + 1] = kb;
+          }
+          const loIdx = Math.floor(sCnt * 0.45);
+          const hiIdx = Math.max(loIdx + 1, Math.min(sCnt, Math.ceil(sCnt * 0.86)));
+          let sr = 0, sg = 0, sb = 0, sc = 0;
+          for (let i = loIdx; i < hiIdx; i++) {
+            sr += _sclR[i];
+            sg += _sclG[i];
+            sb += _sclB[i];
+            sc++;
+          }
+          if (sc > 0) {
+            scleraR = sr / sc;
+            scleraG = sg / sc;
+            scleraB = sb / sc;
+          }
+        }
+      }
+
+      const padLidSrc = Math.max(0.9 * sy, eyeOpenH * 0.045);
 
       let anyPixel = false;
-      const chordInv = 1.0 / chordLen;
 
       for (let ly = 0; ly < roiH; ly++) {
         const gy = roiMinY + ly;
@@ -499,161 +649,298 @@ export function renderEyeStage(frame: EyeStageContext): void {
           const baseChY = pInnerY + uy * u;
           const bandH = Math.max(1.5 * sy, vUp - vHid);
 
-          if (v >= vStart && v <= curUp) {
-            const lidSpan = curUp - vStart;
-            if (lidSpan <= 0.001) continue;
+          // Step A: Shifted real iris/pupil inside open aperture (rendered beneath blinking eyelids)
+          let outR = 0;
+          let outG = 0;
+          let outB = 0;
+          let outA = 0;
 
-            let donorV: number;
-            if (v < curHid) {
-              // Zone A: Supraorbital eyelid skin unfolding down to moving crease curHid
-              const spanA = Math.max(0.001, curHid - vStart);
-              const tA = Math.max(0, Math.min(1, (v - vStart) / spanA));
-              donorV = vStart + tA * (vHid - vStart);
-            } else {
-              // Zone B: Pretarsal eyelid skin unfolding from moving crease curHid down to lash edge curUp
-              const spanB = Math.max(0.001, curUp - curHid);
-              const dFromEdge = curUp - v;
-              const rimPx = Math.min(spanB * 0.32, Math.max(1.5 * sy, bandH * 0.28));
+          if (doPupilShift && v >= vUp && v <= vLo && uFrac > 0.02 && uFrac < 0.98) {
+            const relDstX = gx - irisDstCx;
+            const relDstY = gy - irisDstCy;
+            const dDst = Math.hypot(
+              (relDstX * iUx + relDstY * iUy) * invIrisRx,
+              (relDstX * iVx + relDstY * iVy) * invIrisRy
+            );
 
-              if (dFromEdge <= rimPx) {
-                // 1:1 upper lash / eyelid rim translation — keeps eyelashes crisp without stretching
-                donorV = vUp - dFromEdge;
-              } else {
-                const remSpan = Math.max(0.5, spanB - rimPx);
-                const remDonor = Math.max(0.5, (vUp - rimPx) - vHid);
-                const uRem = Math.max(0, Math.min(1, (curUp - rimPx - v) / remSpan));
-                const linDonor = (vUp - rimPx) - uRem * remDonor;
-                if (remSpan > remDonor * 1.1) {
-                  const stretchFrac = Math.min(1, (remSpan / remDonor - 1.1) / 1.4);
-                  const midBell = Math.sin(uRem * Math.PI);
-                  const vMid = vHid + remDonor * 0.5;
-                  donorV = vMid + (linDonor - vMid) * (1 - 0.55 * stretchFrac * midBell);
+            const relSrcX = gx - irisCx;
+            const relSrcY = gy - irisCy;
+            const dSrc = Math.hypot(
+              (relSrcX * iUx + relSrcY * iUy) * invIrisRx,
+              (relSrcX * iVx + relSrcY * iVy) * invIrisRy
+            );
+
+            if (dDst <= 1.06 || dSrc <= 1.06) {
+              // Aperture interior soft clip so the whole eyeball (iris + inner pupil) glides cleanly behind lids & corners
+              let apAlpha = 1.0;
+              if (uFrac < 0.07) {
+                apAlpha = Math.min(apAlpha, (uFrac - 0.02) / 0.05);
+              } else if (uFrac > 0.93) {
+                apAlpha = Math.min(apAlpha, (0.98 - uFrac) / 0.05);
+              }
+              const topDist = v - vUp;
+              const botDist = vLo - v;
+              const rimFeather = Math.max(1.1 * sy, (vLo - vUp) * 0.08);
+              if (topDist < rimFeather) apAlpha = Math.min(apAlpha, topDist / rimFeather);
+              if (botDist < rimFeather) apAlpha = Math.min(apAlpha, botDist / rimFeather);
+              apAlpha = Math.max(0, Math.min(1, apAlpha));
+
+              if (apAlpha > 0.01) {
+                // Crisp limbus feather for the whole moving eyeball disc (clipped slightly inside to avoid dragging sclera fringe)
+                // and slightly wider sclera hole fill so zero dark halo stays behind at the origin.
+                const wDst =
+                  dDst >= 1.03
+                    ? 0
+                    : dDst <= 0.92
+                      ? 1
+                      : 1 - smoothstep(0.92, 1.03, dDst);
+                const wHole =
+                  dSrc >= 1.09
+                    ? 0
+                    : dSrc <= 0.95
+                      ? 1
+                      : 1 - smoothstep(0.95, 1.09, dSrc);
+
+                // Base exposed sclera pixel (subtle spherical corner AO, upper-lid shadow & warm caruncle tint)
+                const uCen = (uFrac - 0.5) * 2;
+                const scleraLuma = 0.299 * scleraR + 0.587 * scleraG + 0.114 * scleraB;
+                const cornerAO = hasCustomSclera
+                  ? Math.max(0.88, 1.0 - 0.12 * uCen * uCen)
+                  : Math.max(0.76, 1.0 - 0.22 * uCen * uCen);
+                const lidShadow =
+                  topDist < rimFeather * 2.4
+                    ? hasCustomSclera
+                      ? 0.90 + 0.10 * (topDist / (rimFeather * 2.4))
+                      : 0.84 + 0.16 * (topDist / (rimFeather * 2.4))
+                    : 1.0;
+                const innerPinkScale = hasCustomSclera ? (scleraLuma > 120 ? 0.35 : 0) : 1.0;
+                const innerPink = uFrac < 0.16 ? (1 - uFrac / 0.16) * 16 * innerPinkScale : 0;
+                const sShade = cornerAO * lidShadow;
+                const bgR = Math.min(255, Math.max(0, scleraR * sShade + innerPink));
+                const bgG = Math.min(255, Math.max(0, scleraG * sShade - innerPink * 0.22));
+                const bgB = Math.min(255, Math.max(0, scleraB * sShade - innerPink * 0.20));
+
+                if (wDst > 0.005) {
+                  // Sample real portrait iris pixel at shifted-back source coordinate with lid-reflection clamping
+                  // so upper eyelashes or lower-lid skin NEVER smear inside the moving eyeball!
+                  let srcX = gx - shiftX;
+                  let srcY = gy - shiftY;
+                  const srcU = projU(srcX, srcY);
+                  let srcV = projV(srcX, srcY);
+                  const srcUFrac = Math.max(0.02, Math.min(0.98, srcU * chordInv));
+                  const sbF = srcUFrac * (NUM_NAT_SAMPLES - 1);
+                  const sb0 = Math.floor(sbF);
+                  const sb1 = Math.min(NUM_NAT_SAMPLES - 1, sb0 + 1);
+                  const stb = sbF - sb0;
+                  const vUpSrc = _natUpV[sb0] * (1 - stb) + _natUpV[sb1] * stb;
+                  const vLoSrc = _natLoV[sb0] * (1 - stb) + _natLoV[sb1] * stb;
+                  const minV = vUpSrc + padLidSrc;
+                  const maxV = vLoSrc - padLidSrc;
+                  if (maxV > minV) {
+                    if (srcV < minV) {
+                      srcV = Math.min(maxV, Math.max(minV, irisV + (irisV - srcV) * 0.72));
+                    } else if (srcV > maxV) {
+                      srcV = Math.min(maxV, Math.max(minV, irisV - (srcV - irisV) * 0.72));
+                    }
+                  }
+                  const clampedU = Math.max(chordLen * 0.06, Math.min(chordLen * 0.94, srcU));
+                  srcX = pInnerX + ux * clampedU + nx * srcV;
+                  srcY = pInnerY + uy * clampedU + ny * srcV;
+                  sampleBilinearInto(sourcePixels, width, height, srcX, srcY, _natRgbScratch);
+
+                  // Soft upper-lid contact shadow on top edge of moving cornea
+                  const irLidShade =
+                    topDist < rimFeather * 2.1
+                      ? 0.80 + 0.20 * (topDist / (rimFeather * 2.1))
+                      : 1.0;
+                  const irR = _natRgbScratch[0] * irLidShade;
+                  const irG = _natRgbScratch[1] * irLidShade;
+                  const irB = _natRgbScratch[2] * irLidShade;
+
+                  if (wHole > 0.005) {
+                    // Moved iris partially overlaps original iris hole: blend iris over sampled sclera
+                    outR = bgR + (irR - bgR) * wDst;
+                    outG = bgG + (irG - bgG) * wDst;
+                    outB = bgB + (irB - bgB) * wDst;
+                    outA = apAlpha * Math.max(wDst, wHole);
+                  } else {
+                    outR = irR;
+                    outG = irG;
+                    outB = irB;
+                    outA = apAlpha * wDst;
+                  }
                 } else {
-                  donorV = linDonor;
+                  // Exposed original iris hole filled with sampled sclera
+                  outR = bgR;
+                  outG = bgG;
+                  outB = bgB;
+                  outA = apAlpha * wHole;
                 }
               }
             }
+          }
 
-            sampleBilinearInto(
-              sourcePixels,
-              width,
-              height,
-              baseChX + nx * donorV,
-              baseChY + ny * donorV,
-              _natRgbScratch
-            );
-
-            // 3D spherical eyeball curvature shading, moving crease depth & warm pretarsal subsurface tint
-            const uCentered = (uFrac - 0.5) * 2;
-            const uDome = Math.max(0, 1 - uCentered * uCentered);
-            const cornerSoft = Math.min(1, Math.min(uFrac, 1 - uFrac) / 0.14);
-            const vNorm = (v - vStart) / lidSpan;
-            const vArch = Math.sin(vNorm * Math.PI);
-            const domeLight = 0.055 * clNorm * uDome * vArch;
-            const canthusAO = 0.09 * clNorm * (1 - uDome);
-            const supraAO = 0.045 * clNorm * (1 - vNorm) * uDome;
-
-            // Subtle moving crease shadow along curHid
-            const creaseDist = Math.abs(v - curHid) / Math.max(1.4 * sy, bandH * 0.25);
-            const creaseAO = creaseDist < 1 ? 0.065 * clNorm * cornerSoft * (1 - creaseDist * creaseDist) : 0;
-
-            let shade = 1.0 + domeLight - canthusAO - supraAO - creaseAO;
-            if (v >= curHid) {
-              const bNorm = (v - curHid) / Math.max(0.001, curUp - curHid);
-              if (bNorm > 0.82) {
-                const edgeT = (bNorm - 0.82) / 0.18;
-                shade *= 1.0 - edgeT * edgeT * (0.14 + 0.12 * cornerSoft) * clNorm;
-              }
-            }
-            const sssWarm = clNorm * uDome * vArch * 0.72;
-
-            let alpha = 255;
-            const featherTop = Math.max(2.4 * sy, (vHid - vStart) * 0.68);
-            if (v - vStart < featherTop) {
-              const ft = Math.max(0, Math.min(1, (v - vStart) / featherTop));
-              alpha = Math.round(255 * ft * ft * (3 - 2 * ft));
-            }
-            if (uFrac < 0.04) {
-              alpha = Math.round(alpha * (uFrac / 0.04));
-            } else if (uFrac > 0.96) {
-              alpha = Math.round(alpha * ((1 - uFrac) / 0.04));
-            }
-
-            const pIdx = (ly * roiW + lx) * 4;
-            nData[pIdx] = Math.min(255, Math.max(0, Math.round(_natRgbScratch[0] * shade + 7.0 * sssWarm)));
-            nData[pIdx + 1] = Math.min(255, Math.max(0, Math.round(_natRgbScratch[1] * shade + 1.5 * sssWarm)));
-            nData[pIdx + 2] = Math.min(255, Math.max(0, Math.round(_natRgbScratch[2] * shade - 2.5 * sssWarm)));
-            nData[pIdx + 3] = alpha;
-            anyPixel = true;
-          } else if (v > curUp && v >= curLo && v <= vLo) {
-            // Rising lower eyelid skin from just below vLo so round eyes close smoothly at meetV without exposing bottom eyeball pixels
-            const loSpan = vLo - curLo;
-            if (loSpan <= 0.4) continue;
-            const loBandH = Math.max(4 * sy, Math.min(bandH * 0.85, Math.max(4 * sy, (vLo - vUp) * 0.28)));
-            const loRimPx = Math.min(loSpan * 0.35, Math.max(1.3 * sy, loBandH * 0.25));
-            const dLo = v - curLo;
-            let donorLoV: number;
-            if (dLo <= loRimPx) {
-              donorLoV = vLo + dLo;
-            } else {
-              const loBodySpan = Math.max(0.5, loSpan - loRimPx);
-              const loSkinTop = vLo + loRimPx;
-              const loSkinBot = vLo + loBandH;
-              const loSkinSpan = Math.max(1.0 * sy, loSkinBot - loSkinTop);
-              if (loBodySpan <= loSkinSpan * 1.08) {
-                donorLoV = Math.min(loSkinBot, loSkinTop + (dLo - loRimPx));
+          // Step B: Native eyelid blink skin + mid-blink upper-lid cast shadow composited cleanly on TOP
+          if (needBlink && v >= vStart && v <= curUp) {
+            const lidSpan = curUp - vStart;
+            if (lidSpan > 0.001) {
+              let donorV: number;
+              if (v < curHid) {
+                const spanA = Math.max(0.001, curHid - vStart);
+                const tA = Math.max(0, Math.min(1, (v - vStart) / spanA));
+                donorV = vStart + tA * (vHid - vStart);
               } else {
-                const tLo = Math.max(0, Math.min(1, (dLo - loRimPx) / loBodySpan));
-                const loMid = (loSkinTop + loSkinBot) * 0.5;
-                donorLoV = loMid + (loSkinTop + tLo * loSkinSpan - loMid) * (1 - 0.65 * Math.sin(tLo * Math.PI));
+                const spanB = Math.max(0.001, curUp - curHid);
+                const dFromEdge = curUp - v;
+                const rimPx = Math.min(spanB * 0.32, Math.max(1.5 * sy, bandH * 0.28));
+
+                if (dFromEdge <= rimPx) {
+                  donorV = vUp - dFromEdge;
+                } else {
+                  const remSpan = Math.max(0.5, spanB - rimPx);
+                  const remDonor = Math.max(0.5, (vUp - rimPx) - vHid);
+                  const uRem = Math.max(0, Math.min(1, (curUp - rimPx - v) / remSpan));
+                  const linDonor = (vUp - rimPx) - uRem * remDonor;
+                  if (remSpan > remDonor * 1.1) {
+                    const stretchFrac = Math.min(1, (remSpan / remDonor - 1.1) / 1.4);
+                    const midBell = Math.sin(uRem * Math.PI);
+                    const vMid = vHid + remDonor * 0.5;
+                    donorV = vMid + (linDonor - vMid) * (1 - 0.55 * stretchFrac * midBell);
+                  } else {
+                    donorV = linDonor;
+                  }
+                }
+              }
+
+              sampleBilinearInto(
+                sourcePixels,
+                width,
+                height,
+                baseChX + nx * donorV,
+                baseChY + ny * donorV,
+                _natRgbScratch
+              );
+
+              const uCentered = (uFrac - 0.5) * 2;
+              const uDome = Math.max(0, 1 - uCentered * uCentered);
+              const cornerSoft = Math.min(1, Math.min(uFrac, 1 - uFrac) / 0.14);
+              const vNorm = (v - vStart) / lidSpan;
+              const vArch = Math.sin(vNorm * Math.PI);
+              const domeLight = 0.055 * clNorm * uDome * vArch;
+              const canthusAO = 0.09 * clNorm * (1 - uDome);
+              const supraAO = 0.045 * clNorm * (1 - vNorm) * uDome;
+
+              const creaseDist = Math.abs(v - curHid) / Math.max(1.4 * sy, bandH * 0.25);
+              const creaseAO = creaseDist < 1 ? 0.065 * clNorm * cornerSoft * (1 - creaseDist * creaseDist) : 0;
+
+              let shade = 1.0 + domeLight - canthusAO - supraAO - creaseAO;
+              if (v >= curHid) {
+                const bNorm = (v - curHid) / Math.max(0.001, curUp - curHid);
+                if (bNorm > 0.82) {
+                  const edgeT = (bNorm - 0.82) / 0.18;
+                  shade *= 1.0 - edgeT * edgeT * (0.14 + 0.12 * cornerSoft) * clNorm;
+                }
+              }
+              const sssWarm = clNorm * uDome * vArch * 0.72;
+
+              let lidA = 1.0;
+              const featherTop = Math.max(2.4 * sy, (vHid - vStart) * 0.68);
+              if (v - vStart < featherTop) {
+                const ft = Math.max(0, Math.min(1, (v - vStart) / featherTop));
+                lidA = ft * ft * (3 - 2 * ft);
+              }
+              if (uFrac < 0.04) lidA *= uFrac / 0.04;
+              else if (uFrac > 0.96) lidA *= (1 - uFrac) / 0.04;
+
+              const lr = Math.min(255, Math.max(0, _natRgbScratch[0] * shade + 7.0 * sssWarm));
+              const lg = Math.min(255, Math.max(0, _natRgbScratch[1] * shade + 1.5 * sssWarm));
+              const lb = Math.min(255, Math.max(0, _natRgbScratch[2] * shade - 2.5 * sssWarm));
+              const combA = lidA + outA * (1 - lidA);
+              if (combA > 0.001) {
+                outR = (lr * lidA + outR * outA * (1 - lidA)) / combA;
+                outG = (lg * lidA + outG * outA * (1 - lidA)) / combA;
+                outB = (lb * lidA + outB * outA * (1 - lidA)) / combA;
+                outA = combA;
               }
             }
-            sampleBilinearInto(
-              sourcePixels,
-              width,
-              height,
-              baseChX + nx * donorLoV,
-              baseChY + ny * donorLoV,
-              _natRgbScratch
-            );
-            const uCenteredLo = (uFrac - 0.5) * 2;
-            const uDomeLo = Math.max(0, 1 - uCenteredLo * uCenteredLo);
-            const loRimShade =
-              (dLo < 2.2 ? 1.0 - (1 - dLo / 2.2) * 0.17 * clNorm : 1.0) *
-              (1.0 - 0.06 * clNorm * (1 - uDomeLo));
-            let alpha = 255;
-            if (vLo - v < 1.4) {
-              alpha = Math.round(255 * Math.max(0, (vLo - v) / 1.4));
+          } else if (needBlink && v > curUp && v >= curLo && v <= vLo) {
+            const loSpan = vLo - curLo;
+            if (loSpan > 0.4) {
+              const loBandH = Math.max(4 * sy, Math.min(bandH * 0.85, Math.max(4 * sy, (vLo - vUp) * 0.28)));
+              const loRimPx = Math.min(loSpan * 0.35, Math.max(1.3 * sy, loBandH * 0.25));
+              const dLo = v - curLo;
+              let donorLoV: number;
+              if (dLo <= loRimPx) {
+                donorLoV = vLo + dLo;
+              } else {
+                const loBodySpan = Math.max(0.5, loSpan - loRimPx);
+                const loSkinTop = vLo + loRimPx;
+                const loSkinBot = vLo + loBandH;
+                const loSkinSpan = Math.max(1.0 * sy, loSkinBot - loSkinTop);
+                if (loBodySpan <= loSkinSpan * 1.08) {
+                  donorLoV = Math.min(loSkinBot, loSkinTop + (dLo - loRimPx));
+                } else {
+                  const tLo = Math.max(0, Math.min(1, (dLo - loRimPx) / loBodySpan));
+                  const loMid = (loSkinTop + loSkinBot) * 0.5;
+                  donorLoV = loMid + (loSkinTop + tLo * loSkinSpan - loMid) * (1 - 0.65 * Math.sin(tLo * Math.PI));
+                }
+              }
+              sampleBilinearInto(
+                sourcePixels,
+                width,
+                height,
+                baseChX + nx * donorLoV,
+                baseChY + ny * donorLoV,
+                _natRgbScratch
+              );
+              const uCenteredLo = (uFrac - 0.5) * 2;
+              const uDomeLo = Math.max(0, 1 - uCenteredLo * uCenteredLo);
+              const loRimShade =
+                (dLo < 2.2 ? 1.0 - (1 - dLo / 2.2) * 0.17 * clNorm : 1.0) *
+                (1.0 - 0.06 * clNorm * (1 - uDomeLo));
+              let lidA = 1.0;
+              if (vLo - v < 1.4) lidA = Math.max(0, (vLo - v) / 1.4);
+              if (uFrac < 0.04) lidA *= uFrac / 0.04;
+              else if (uFrac > 0.96) lidA *= (1 - uFrac) / 0.04;
+
+              const lr = Math.min(255, _natRgbScratch[0] * loRimShade);
+              const lg = Math.min(255, _natRgbScratch[1] * loRimShade);
+              const lb = Math.min(255, _natRgbScratch[2] * loRimShade);
+              const combA = lidA + outA * (1 - lidA);
+              if (combA > 0.001) {
+                outR = (lr * lidA + outR * outA * (1 - lidA)) / combA;
+                outG = (lg * lidA + outG * outA * (1 - lidA)) / combA;
+                outB = (lb * lidA + outB * outA * (1 - lidA)) / combA;
+                outA = combA;
+              }
             }
-            if (uFrac < 0.04) {
-              alpha = Math.round(alpha * (uFrac / 0.04));
-            } else if (uFrac > 0.96) {
-              alpha = Math.round(alpha * ((1 - uFrac) / 0.04));
-            }
-            const pIdx = (ly * roiW + lx) * 4;
-            nData[pIdx] = Math.min(255, Math.round(_natRgbScratch[0] * loRimShade));
-            nData[pIdx + 1] = Math.min(255, Math.round(_natRgbScratch[1] * loRimShade));
-            nData[pIdx + 2] = Math.min(255, Math.round(_natRgbScratch[2] * loRimShade));
-            nData[pIdx + 3] = alpha;
-            anyPixel = true;
-          } else if (v > curUp && v < curLo && clNorm > 0.06 && clNorm < 0.96) {
-            // Dynamic descending upper-lid cast shadow onto exposed sclera & iris during mid-blink
+          } else if (needBlink && v > curUp && v < curLo && clNorm > 0.06 && clNorm < 0.96) {
             const openGap = curLo - curUp;
             const shadowReach = Math.min(openGap * 0.48, Math.max(2.6 * sy, (vLo - vUp) * 0.26));
             const dv = v - curUp;
             if (dv < shadowReach && shadowReach > 0.5) {
               const decay = 1 - dv / shadowReach;
               const uCorner = Math.min(1, Math.min(uFrac, 1 - uFrac) / 0.10);
-              const shadAlpha = Math.round(decay * decay * uCorner * Math.min(108, (44 + 78 * clNorm)));
-              if (shadAlpha > 1) {
-                const pIdx = (ly * roiW + lx) * 4;
-                nData[pIdx] = 22;
-                nData[pIdx + 1] = 14;
-                nData[pIdx + 2] = 18;
-                nData[pIdx + 3] = shadAlpha;
-                anyPixel = true;
+              const sA = Math.min(0.42, decay * decay * uCorner * ((44 + 78 * clNorm) / 255));
+              if (sA > 0.004) {
+                const combA = sA + outA * (1 - sA);
+                if (combA > 0.001) {
+                  outR = (22 * sA + outR * outA * (1 - sA)) / combA;
+                  outG = (14 * sA + outG * outA * (1 - sA)) / combA;
+                  outB = (18 * sA + outB * outA * (1 - sA)) / combA;
+                  outA = combA;
+                }
               }
             }
+          }
+
+          if (outA > 0.004) {
+            const pIdx = (ly * roiW + lx) * 4;
+            nData[pIdx] = Math.min(255, Math.max(0, Math.round(outR)));
+            nData[pIdx + 1] = Math.min(255, Math.max(0, Math.round(outG)));
+            nData[pIdx + 2] = Math.min(255, Math.max(0, Math.round(outB)));
+            nData[pIdx + 3] = Math.min(255, Math.max(0, Math.round(outA * 255)));
+            anyPixel = true;
           }
         }
       }
@@ -667,6 +954,8 @@ export function renderEyeStage(frame: EyeStageContext): void {
       cache.nativeSourceRef = sourcePixels;
       cache.nativeQClosure = qCl;
       cache.nativeQLowerLid = qLow;
+      cache.nativeQLookX = qLookX;
+      cache.nativeQLookY = qLookY;
       cache.nativeQHash = qNativeHash;
       cache.nativeGlassesVer = glassesVerEye;
       cache.nativeDrawMinX = roiMinX;
@@ -2227,7 +2516,7 @@ export function renderEyeStage(frame: EyeStageContext): void {
     };
 
     if (leftCfg.eyeRenderMode === 'native-lid') {
-      renderNativeEyelidBlink(_leftEyeGeomScratch, leftCfg, leftEyeSpriteCache);
+      renderNativeEyelidBlink(_leftEyeGeomScratch, leftCfg, leftEyeSpriteCache, leftLookX, leftLookY);
     } else {
       blitCachedEyeSprite(
         _leftEyeGeomScratch,
@@ -2239,7 +2528,7 @@ export function renderEyeStage(frame: EyeStageContext): void {
     }
 
     if (rightCfg.eyeRenderMode === 'native-lid') {
-      renderNativeEyelidBlink(_rightEyeGeomScratch, rightCfg, rightEyeSpriteCache);
+      renderNativeEyelidBlink(_rightEyeGeomScratch, rightCfg, rightEyeSpriteCache, rightLookX, rightLookY);
     } else {
       blitCachedEyeSprite(
         _rightEyeGeomScratch,

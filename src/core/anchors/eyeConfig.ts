@@ -1750,7 +1750,7 @@ export function resetEyeFineContour(lm: FaceLandmarks, side: 'left' | 'right'): 
   const center = side === 'left' ? next.leftEye : next.rightEye;
   const rPx = getEyeNormalizedRadius(next, side) * 1000;
   const curIrisScale = getEyeIrisScale(next, side);
-  const irisRPx = Math.min(rPx * 0.92, Math.round(rPx * 0.44 * curIrisScale * 100) / 100);
+  const irisRPx = Math.min(rPx * 0.92, Math.round(rPx * 0.52 * curIrisScale * 100) / 100);
   if (side === 'left') {
     delete next.leftEyeContourActive;
     delete next.leftIrisContourActive;
@@ -1809,7 +1809,7 @@ export function getEyeIrisContourMetrics(
   const center = side === 'left' ? lm.leftEye : lm.rightEye;
   const rPxNorm = getEyeNormalizedRadius(lm, side) * 1000;
   const irisScale = getEyeIrisScale(lm, side);
-  const baseIrisNorm = Math.max(1.5, Math.min(rPxNorm * 0.92, rPxNorm * 0.44 * irisScale));
+  const baseIrisNorm = Math.max(1.5, Math.min(rPxNorm * 0.92, rPxNorm * 0.52 * irisScale));
 
   const iL = side === 'left' ? lm.leftIrisLeft : lm.rightIrisLeft;
   const iR = side === 'left' ? lm.leftIrisRight : lm.rightIrisRight;
@@ -1818,13 +1818,23 @@ export function getEyeIrisContourMetrics(
 
   const rxNorm = iL && iR ? Math.max(1.5, Math.hypot(iR.x - iL.x, iR.y - iL.y) * 0.5) : baseIrisNorm;
   const ryNorm = iT && iB ? Math.max(1.5, Math.hypot(iB.x - iT.x, iB.y - iT.y) * 0.5) : baseIrisNorm;
-  const cxNorm = iL && iR ? (iL.x + iR.x) * 0.5 : center.x;
-  const cyNorm = iT && iB ? (iT.y + iB.y) * 0.5 : center.y;
+  const cxNorm =
+    iL && iR && iT && iB
+      ? (iL.x + iR.x + iT.x + iB.x) * 0.25
+      : iL && iR
+        ? (iL.x + iR.x) * 0.5
+        : center.x;
+  const cyNorm =
+    iL && iR && iT && iB
+      ? (iL.y + iR.y + iT.y + iB.y) * 0.25
+      : iT && iB
+        ? (iT.y + iB.y) * 0.5
+        : center.y;
 
   const pxPer1000 = canvasSize / 1000;
   return {
-    scaleX: Math.max(0.35, Math.min(1.85, rxNorm / baseIrisNorm)),
-    scaleY: Math.max(0.35, Math.min(1.85, ryNorm / baseIrisNorm)),
+    scaleX: Math.max(0.35, Math.min(2.2, rxNorm / baseIrisNorm)),
+    scaleY: Math.max(0.35, Math.min(2.2, ryNorm / baseIrisNorm)),
     offsetX: (cxNorm - center.x) * pxPer1000,
     offsetY: (cyNorm - center.y) * pxPer1000,
     active: true,

@@ -14,6 +14,7 @@ import {
   DEFAULT_EYE_CUSTOM_CONFIG,
   DEFAULT_FACEMESH_DEPTH,
   DEFAULT_HAIR_SWAY,
+  resolveFullLandmarks,
 } from '../../core/anchorStorage';
 import type { FaceLandmarks, HeadFaceMeshData, HeadSphereConfig, Point2D } from '../../core/types';
 
@@ -243,6 +244,16 @@ export interface MediaPipeEyeFitResult {
   summary: string;
 }
 
+export interface MediaPipePupilFitResult {
+  detected: boolean;
+  landmarks: FaceLandmarks;
+  leftCenter: Point2D;
+  rightCenter: Point2D;
+  leftRadiusNorm: number;
+  rightRadiusNorm: number;
+  summary: string;
+}
+
 interface ExtractedEyeSide {
   center: Point2D;
   inner: Point2D;
@@ -381,22 +392,46 @@ function extractPreciseEyeContours(rawLm: NormPt3[]): ExtractedEyesPair {
     const hiddenExtraOut = buildCreasePt(spec.creasePairs.extraOuter[0], spec.creasePairs.extraOuter[1], 0.18, 0.38);
     const hiddenOuter = buildCreasePt(spec.creasePairs.outer[0], spec.creasePairs.outer[1], 0.14, 0.34);
 
-    // Iris bounds (4 perimeter landmarks when present)
+    // Iris bounds (4 perimeter landmarks 469..472 / 474..477; orient cleanly along eye axis with viewer-left/right canonicalized)
+    const rxSign = ux >= 0 ? 1 : -1;
+    const rxUx = ux * rxSign;
+    const rxUy = uy * rxSign;
     const irisPts = spec.irisIndices.map((i) => rawLm[i]).filter(Boolean).map(toPt);
-    const fallbackR = eyeWidth * 0.26;
-    const irisBounds = irisPts.length >= 4
-      ? {
-          top: { x: round1(center.x), y: round1(Math.min(...irisPts.map((p) => p.y))) },
-          bottom: { x: round1(center.x), y: round1(Math.max(...irisPts.map((p) => p.y))) },
-          left: { x: round1(Math.min(...irisPts.map((p) => p.x))), y: round1(center.y) },
-          right: { x: round1(Math.max(...irisPts.map((p) => p.x))), y: round1(center.y) },
-        }
-      : {
-          top: { x: center.x, y: round1(center.y - fallbackR) },
-          bottom: { x: center.x, y: round1(center.y + fallbackR) },
-          left: { x: round1(center.x - fallbackR), y: center.y },
-          right: { x: round1(center.x + fallbackR), y: center.y },
-        };
+    const fallbackR = eyeWidth * 0.25;
+    let irisBounds: { top: Point2D; bottom: Point2D; left: Point2D; right: Point2D };
+    if (irisPts.length >= 4) {
+      let minU = Infinity;
+      let maxU = -Infinity;
+      let minV = Infinity;
+      let maxV = -Infinity;
+      for (const p of irisPts) {
+        const pu = (p.x - center.x) * rxUx + (p.y - center.y) * rxUy;
+        const pv = (p.x - center.x) * nx + (p.y - center.y) * ny;
+        if (pu < minU) minU = pu;
+        if (pu > maxU) maxU = pu;
+        if (pv < minV) minV = pv;
+        if (pv > maxV) maxV = pv;
+      }
+      const rxRaw = Math.max(2.5, (maxU - minU) * 0.5);
+      const ryRaw = Math.max(2.5, (maxV - minV) * 0.5);
+      // In partial-blink/natural resting portraits upper lid may slightly cover top of the eyeball (iris disc);
+      // keep horizontal radius accurate and preserve a near-circular whole-eyeball ring enclosing the inner pupil.
+      const rx = clamp(rxRaw, eyeWidth * 0.14, eyeWidth * 0.44);
+      const ry = clamp(Math.max(ryRaw, rx * 0.92), eyeWidth * 0.14, eyeWidth * 0.44);
+      irisBounds = {
+        top: { x: round1(clamp(center.x + nx * ry, 10, 990)), y: round1(clamp(center.y + ny * ry, 10, 990)) },
+        bottom: { x: round1(clamp(center.x - nx * ry, 10, 990)), y: round1(clamp(center.y - ny * ry, 10, 990)) },
+        left: { x: round1(clamp(center.x - rxUx * rx, 10, 990)), y: round1(clamp(center.y - rxUy * rx, 10, 990)) },
+        right: { x: round1(clamp(center.x + rxUx * rx, 10, 990)), y: round1(clamp(center.y + rxUy * rx, 10, 990)) },
+      };
+    } else {
+      irisBounds = {
+        top: { x: round1(clamp(center.x + nx * fallbackR, 10, 990)), y: round1(clamp(center.y + ny * fallbackR, 10, 990)) },
+        bottom: { x: round1(clamp(center.x - nx * fallbackR, 10, 990)), y: round1(clamp(center.y - ny * fallbackR, 10, 990)) },
+        left: { x: round1(clamp(center.x - rxUx * fallbackR, 10, 990)), y: round1(clamp(center.y - rxUy * fallbackR, 10, 990)) },
+        right: { x: round1(clamp(center.x + rxUx * fallbackR, 10, 990)), y: round1(clamp(center.y + rxUy * fallbackR, 10, 990)) },
+      };
+    }
 
     return {
       center,
@@ -473,6 +508,569 @@ function extractPreciseEyeContours(rawLm: NormPt3[]): ExtractedEyesPair {
   return { left, right, swapEyes };
 }
 
+interface PixelBufferView {
+  data: Uint8ClampedArray;
+  width: number;
+  height: number;
+}
+
+function readCanvasPixels(canvas: HTMLCanvasElement): PixelBufferView | null {
+  try {
+    const ctx = canvas.getContext('2d', { willReadFrequently: true }) ?? canvas.getContext('2d');
+    if (!ctx || canvas.width <= 0 || canvas.height <= 0) return null;
+    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    return { data: img.data, width: canvas.width, height: canvas.height };
+  } catch {
+    return null;
+  }
+}
+
+function samplePixelBilinearRgb(
+  pix: PixelBufferView,
+  x1000: number,
+  y1000: number
+): [number, number, number] {
+  const { data, width, height } = pix;
+  const fx = clamp((x1000 / 1000) * width - 0.5, 0, width - 1);
+  const fy = clamp((y1000 / 1000) * height - 0.5, 0, height - 1);
+  const x0 = Math.floor(fx);
+  const y0 = Math.floor(fy);
+  const x1 = Math.min(width - 1, x0 + 1);
+  const y1 = Math.min(height - 1, y0 + 1);
+  const tx = fx - x0;
+  const ty = fy - y0;
+  const w00 = (1 - tx) * (1 - ty);
+  const w10 = tx * (1 - ty);
+  const w01 = (1 - tx) * ty;
+  const w11 = tx * ty;
+  const i00 = (y0 * width + x0) * 4;
+  const i10 = (y0 * width + x1) * 4;
+  const i01 = (y1 * width + x0) * 4;
+  const i11 = (y1 * width + x1) * 4;
+  return [
+    data[i00] * w00 + data[i10] * w10 + data[i01] * w01 + data[i11] * w11,
+    data[i00 + 1] * w00 + data[i10 + 1] * w10 + data[i01 + 1] * w01 + data[i11 + 1] * w11,
+    data[i00 + 2] * w00 + data[i10 + 2] * w10 + data[i01 + 2] * w01 + data[i11 + 2] * w11,
+  ];
+}
+
+interface EyeballApertureContour {
+  inner: Point2D;
+  outer: Point2D;
+  top: Point2D;
+  bottom: Point2D;
+  upperQ1: Point2D;
+  upperQ2: Point2D;
+  lowerQ1: Point2D;
+  lowerQ2: Point2D;
+  upperExtra: Point2D[];
+  lowerExtra: Point2D[];
+  center: Point2D;
+  irisLeft: Point2D;
+  irisRight: Point2D;
+  irisTop: Point2D;
+  irisBottom: Point2D;
+}
+
+/**
+ * Segment the entire eyeball ("除了眼白之外的，都是眼珠的整体") directly from
+ * portrait pixels inside the eye aperture polygon:
+ *   1. Samples clean eye-white (sclera) baseline color from high-whiteness pockets.
+ *   2. Scores every interior pixel by luminance drop + chroma shift away from sclera
+ *      (catches both dark pupils/irises AND bright colored blue/green/amber/anime irises).
+ *   3. Fills interior specular highlight glints so catchlights never punch holes in the eyeball.
+ *   4. Uses exact 4-case circle geometry to reconstruct true eyeball center & vertical extent
+ *      even when the upper eyelid naturally overlaps the top arc of the eyeball.
+ */
+function refineEyeballBoundsFromPixels(
+  pix: PixelBufferView,
+  ap: EyeballApertureContour
+): { center: Point2D; irisLeft: Point2D; irisRight: Point2D; irisTop: Point2D; irisBottom: Point2D } | null {
+  const cdx = ap.outer.x - ap.inner.x;
+  const cdy = ap.outer.y - ap.inner.y;
+  const eyeWidth = Math.hypot(cdx, cdy);
+  if (eyeWidth < 14) return null;
+
+  const ux = cdx / eyeWidth;
+  const uy = cdy / eyeWidth;
+  let nx = -uy;
+  let ny = ux;
+  if ((ap.top.x - ap.inner.x) * nx + (ap.top.y - ap.inner.y) * ny < 0) {
+    nx = -nx;
+    ny = -ny;
+  }
+
+  const projU = (p: Point2D) => (p.x - ap.inner.x) * ux + (p.y - ap.inner.y) * uy;
+  const projV = (p: Point2D) => (p.x - ap.inner.x) * nx + (p.y - ap.inner.y) * ny;
+
+  const buildChain = (pts: Point2D[]) => {
+    const mapped = pts
+      .map((p) => ({ u: projU(p), v: projV(p) }))
+      .sort((a, b) => a.u - b.u);
+    const dedup: { u: number; v: number }[] = [];
+    for (const item of mapped) {
+      const last = dedup[dedup.length - 1];
+      if (!last || item.u - last.u > 0.25) {
+        dedup.push(item);
+      } else {
+        last.v = (last.v + item.v) * 0.5;
+      }
+    }
+    return dedup;
+  };
+
+  const upChain = buildChain([ap.inner, ap.upperQ1, ap.top, ap.upperQ2, ...ap.upperExtra, ap.outer]);
+  const loChain = buildChain([ap.inner, ap.lowerQ1, ap.bottom, ap.lowerQ2, ...ap.lowerExtra, ap.outer]);
+  if (upChain.length < 2 || loChain.length < 2) return null;
+
+  const evalChainV = (chain: { u: number; v: number }[], uVal: number): number => {
+    if (uVal <= chain[0].u) return chain[0].v;
+    const lastIdx = chain.length - 1;
+    if (uVal >= chain[lastIdx].u) return chain[lastIdx].v;
+    for (let i = 0; i < lastIdx; i++) {
+      const a = chain[i];
+      const b = chain[i + 1];
+      if (uVal >= a.u && uVal <= b.u) {
+        const span = b.u - a.u;
+        const t = span > 1e-4 ? (uVal - a.u) / span : 0;
+        return a.v + (b.v - a.v) * t;
+      }
+    }
+    return chain[lastIdx].v;
+  };
+
+  const NU = 64;
+  const NV = 19;
+  const uStartFrac = 0.04;
+  const uEndFrac = 0.96;
+  const vStartFrac = 0.08;
+  const vEndFrac = 0.92;
+
+  const gridR = new Float32Array(NU * NV);
+  const gridG = new Float32Array(NU * NV);
+  const gridB = new Float32Array(NU * NV);
+  const colVLo = new Float32Array(NU);
+  const colVUp = new Float32Array(NU);
+  const colValid = new Uint8Array(NU);
+
+  let openSum = 0;
+  let openCnt = 0;
+  for (let iu = 0; iu < NU; iu++) {
+    const uFrac = uStartFrac + ((uEndFrac - uStartFrac) * iu) / (NU - 1);
+    const u = uFrac * eyeWidth;
+    const vUp = evalChainV(upChain, u);
+    const vLo = evalChainV(loChain, u);
+    const span = vUp - vLo;
+    colVUp[iu] = vUp;
+    colVLo[iu] = vLo;
+    if (span <= 1.2) {
+      colValid[iu] = 0;
+      continue;
+    }
+    colValid[iu] = 1;
+    if (uFrac >= 0.25 && uFrac <= 0.75) {
+      openSum += span;
+      openCnt++;
+    }
+    for (let iv = 0; iv < NV; iv++) {
+      const vFrac = vStartFrac + ((vEndFrac - vStartFrac) * iv) / (NV - 1);
+      const v = vLo + span * vFrac;
+      const sx = ap.inner.x + ux * u + nx * v;
+      const sy = ap.inner.y + uy * u + ny * v;
+      const [r, g, b] = samplePixelBilinearRgb(pix, sx, sy);
+      const idx = iu * NV + iv;
+      gridR[idx] = r;
+      gridG[idx] = g;
+      gridB[idx] = b;
+    }
+  }
+
+  const meanOpenH = openCnt > 0 ? openSum / openCnt : 0;
+  const meanOpenPx = meanOpenH * (pix.height / 1000);
+  if (meanOpenPx < 3.5) return null;
+
+  const mpU = clamp(projU(ap.center), eyeWidth * 0.14, eyeWidth * 0.86);
+  const mpUFrac = mpU / eyeWidth;
+
+  // Step 1: Estimate eye-white (sclera) color baseline from high-whiteness pockets in the lash-free corridor.
+  interface WhitenessCandidate {
+    whiteness: number;
+    r: number;
+    g: number;
+    b: number;
+    lateral: boolean;
+  }
+  const cands: WhitenessCandidate[] = [];
+  for (let iu = 0; iu < NU; iu++) {
+    if (!colValid[iu]) continue;
+    const uFrac = uStartFrac + ((uEndFrac - uStartFrac) * iu) / (NU - 1);
+    if (uFrac < 0.06 || uFrac > 0.94) continue;
+    const isLateral = Math.abs(uFrac - mpUFrac) > 0.13;
+    for (let iv = 4; iv <= NV - 5; iv++) {
+      // Mid-corridor vFrac ~0.26..0.74 keeps well clear of upper/lower lash lines
+      const idx = iu * NV + iv;
+      const r = gridR[idx];
+      const g = gridG[idx];
+      const b = gridB[idx];
+      const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+      const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+      // Slight caruncle guard near inner corner so pinkish inner-corner skin doesn't bias sclera tone
+      const carunclePen = uFrac < 0.14 ? Math.max(0, r - g - 10) * 1.4 : 0;
+      const whiteness = luma - 0.65 * chroma - carunclePen;
+      cands.push({ whiteness, r, g, b, lateral: isLateral });
+    }
+  }
+  if (cands.length < 16) return null;
+
+  const lateralCands = cands.filter((c) => c.lateral);
+  const pool = (lateralCands.length >= 20 ? lateralCands : cands).sort(
+    (a, b) => a.whiteness - b.whiteness
+  );
+  const sclLo = Math.floor(pool.length * 0.70);
+  const sclHi = Math.max(sclLo + 1, Math.min(pool.length, Math.ceil(pool.length * 0.92)));
+  let sclR = 0;
+  let sclG = 0;
+  let sclB = 0;
+  for (let i = sclLo; i < sclHi; i++) {
+    sclR += pool[i].r;
+    sclG += pool[i].g;
+    sclB += pool[i].b;
+  }
+  const sclCnt = sclHi - sclLo;
+  sclR /= sclCnt;
+  sclG /= sclCnt;
+  sclB /= sclCnt;
+  const sclLuma = 0.299 * sclR + 0.587 * sclG + 0.114 * sclB;
+
+  // Step 2: Score every sample against sclera baseline using luminance drop + pure chroma difference.
+  const scores = new Float32Array(NU * NV);
+  const midAllScores: number[] = [];
+  const coreScores: number[] = [];
+  for (let iu = 0; iu < NU; iu++) {
+    if (!colValid[iu]) continue;
+    const uFrac = uStartFrac + ((uEndFrac - uStartFrac) * iu) / (NU - 1);
+    const inCoreBand = Math.abs(uFrac - mpUFrac) <= 0.15;
+    for (let iv = 0; iv < NV; iv++) {
+      const idx = iu * NV + iv;
+      const r = gridR[idx];
+      const g = gridG[idx];
+      const b = gridB[idx];
+      const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+      const darkDrop = Math.max(0, sclLuma - luma);
+      const dr = r - sclR;
+      const dg = g - sclG;
+      const db = b - sclB;
+      const lumaDiff = 0.299 * dr + 0.587 * dg + 0.114 * db;
+      const chromaShift = Math.hypot(dr - lumaDiff, dg - lumaDiff, db - lumaDiff);
+      const sc = darkDrop + 1.35 * Math.max(0, chromaShift - 7);
+      scores[idx] = sc;
+      if (iv >= 4 && iv <= NV - 5 && uFrac >= 0.08 && uFrac <= 0.92) {
+        midAllScores.push(sc);
+        if (inCoreBand) coreScores.push(sc);
+      }
+    }
+  }
+  if (midAllScores.length < 16) return null;
+
+  midAllScores.sort((a, b) => a - b);
+  coreScores.sort((a, b) => a - b);
+  const scleraNoise = percentile(midAllScores, 0.20);
+  const p85All = percentile(midAllScores, 0.85);
+  const p78Core = coreScores.length >= 6 ? percentile(coreScores, 0.78) : p85All;
+  const effectiveCore = Math.max(p78Core, p85All);
+  const contrast = effectiveCore - scleraNoise;
+  if (contrast < 16) return null;
+
+  // Bias threshold toward the sclera side so EVERY colored/dark region outside eye-white is captured as eyeball.
+  const threshold = clamp(scleraNoise + Math.max(12, contrast * 0.19), 18, 38);
+
+  // Step 3: Horizontal column non-sclera fraction across lash-free middle band (vFrac ~0.26..0.74)
+  const colFrac = new Float32Array(NU);
+  const colActive = new Uint8Array(NU);
+  const midStartIv = 4;
+  const midEndIv = NV - 5;
+  const midRowsCount = midEndIv - midStartIv + 1;
+
+  for (let iu = 0; iu < NU; iu++) {
+    if (!colValid[iu]) continue;
+    const uFrac = uStartFrac + ((uEndFrac - uStartFrac) * iu) / (NU - 1);
+    if (uFrac < 0.06 || uFrac > 0.94) continue;
+    let nonScleraCnt = 0;
+    for (let iv = midStartIv; iv <= midEndIv; iv++) {
+      const idx = iu * NV + iv;
+      let sc = scores[idx];
+      // Trim reddish inner-corner caruncle bleed that isn't dark eyeball
+      if (uFrac < 0.14) {
+        const r = gridR[idx];
+        const g = gridG[idx];
+        const luma = 0.299 * r + 0.587 * g + 0.114 * gridB[idx];
+        if (r - g > 14 && luma > sclLuma * 0.48 && sclLuma - luma < 45) {
+          sc *= 0.45;
+        }
+      }
+      if (sc >= threshold) nonScleraCnt++;
+    }
+    const frac = nonScleraCnt / midRowsCount;
+    colFrac[iu] = frac;
+    colActive[iu] = frac >= 0.42 ? 1 : 0;
+  }
+
+  // Fill 1..2 column specular highlight gaps inside the iris
+  for (let pass = 0; pass < 2; pass++) {
+    for (let iu = 2; iu < NU - 2; iu++) {
+      if (!colActive[iu] && colActive[iu - 1] && (colActive[iu + 1] || colActive[iu + 2])) {
+        colActive[iu] = 1;
+      }
+    }
+  }
+
+  // Pick contiguous run anchored nearest MediaPipe/prior center (or widest central run)
+  interface ColRun {
+    start: number;
+    end: number;
+    centerFrac: number;
+    widthCols: number;
+    distToMp: number;
+    containsMp: boolean;
+  }
+  const runs: ColRun[] = [];
+  let rStart = -1;
+  for (let iu = 0; iu <= NU; iu++) {
+    const on = iu < NU && colActive[iu] === 1;
+    if (on && rStart < 0) {
+      rStart = iu;
+    } else if (!on && rStart >= 0) {
+      const rEnd = iu - 1;
+      const startFrac = uStartFrac + ((uEndFrac - uStartFrac) * rStart) / (NU - 1);
+      const endFrac = uStartFrac + ((uEndFrac - uStartFrac) * rEnd) / (NU - 1);
+      const centerFrac = (startFrac + endFrac) * 0.5;
+      runs.push({
+        start: rStart,
+        end: rEnd,
+        centerFrac,
+        widthCols: rEnd - rStart + 1,
+        distToMp: Math.abs(centerFrac - mpUFrac),
+        containsMp: mpUFrac >= startFrac - 0.04 && mpUFrac <= endFrac + 0.04,
+      });
+      rStart = -1;
+    }
+  }
+  if (runs.length === 0) return null;
+
+  runs.sort((a, b) => {
+    if (a.containsMp !== b.containsMp) return a.containsMp ? -1 : 1;
+    if (a.widthCols !== b.widthCols && (a.distToMp < 0.22) === (b.distToMp < 0.22)) {
+      return b.widthCols - a.widthCols;
+    }
+    return a.distToMp - b.distToMp;
+  });
+  const bestRun = runs[0];
+  if (bestRun.widthCols < 3) return null;
+
+  const colFracStep = (uEndFrac - uStartFrac) / (NU - 1);
+  // Sub-column edge interpolation crossing 0.42
+  let leftUFrac = uStartFrac + colFracStep * bestRun.start;
+  if (bestRun.start > 0 && colValid[bestRun.start - 1]) {
+    const fIn = colFrac[bestRun.start];
+    const fOut = colFrac[bestRun.start - 1];
+    const denom = fIn - fOut;
+    if (denom > 0.05) {
+      const t = clamp((0.42 - fOut) / denom, 0, 1);
+      leftUFrac = uStartFrac + colFracStep * (bestRun.start - 1 + t);
+    }
+  }
+  let rightUFrac = uStartFrac + colFracStep * bestRun.end;
+  if (bestRun.end < NU - 1 && colValid[bestRun.end + 1]) {
+    const fIn = colFrac[bestRun.end];
+    const fOut = colFrac[bestRun.end + 1];
+    const denom = fIn - fOut;
+    if (denom > 0.05) {
+      const t = clamp((0.42 - fOut) / denom, 0, 1);
+      rightUFrac = uStartFrac + colFracStep * (bestRun.end + 1 - t);
+    }
+  }
+
+  const uLeft = leftUFrac * eyeWidth;
+  const uRight = rightUFrac * eyeWidth;
+  const exactU = (uLeft + uRight) * 0.5;
+  const exactRx = clamp((uRight - uLeft) * 0.5, eyeWidth * 0.12, eyeWidth * 0.48);
+
+  // Step 4: Vertical extent & 4-case spherical reconstruction inside the detected eyeball core columns.
+  const cMargin = Math.max(0, Math.floor((bestRun.end - bestRun.start) * 0.2));
+  const cStart = bestRun.start + cMargin;
+  const cEnd = Math.max(cStart, bestRun.end - cMargin);
+  const cCols = cEnd - cStart + 1;
+  const rowFrac = new Float32Array(NV);
+  const rowActive = new Uint8Array(NV);
+
+  for (let iv = 0; iv < NV; iv++) {
+    let cnt = 0;
+    for (let iu = cStart; iu <= cEnd; iu++) {
+      if (scores[iu * NV + iv] >= threshold) cnt++;
+    }
+    rowFrac[iv] = cnt / cCols;
+    rowActive[iv] = rowFrac[iv] >= 0.45 ? 1 : 0;
+  }
+  for (let iv = 1; iv < NV - 1; iv++) {
+    if (!rowActive[iv] && rowActive[iv - 1] && rowActive[iv + 1]) rowActive[iv] = 1;
+  }
+
+  let vRunStart = -1;
+  let vRunEnd = -1;
+  let curVStart = -1;
+  for (let iv = 0; iv <= NV; iv++) {
+    const on = iv < NV && rowActive[iv] === 1;
+    if (on && curVStart < 0) {
+      curVStart = iv;
+    } else if (!on && curVStart >= 0) {
+      const curVEnd = iv - 1;
+      if (curVEnd - curVStart >= vRunEnd - vRunStart) {
+        vRunStart = curVStart;
+        vRunEnd = curVEnd;
+      }
+      curVStart = -1;
+    }
+  }
+
+  const vUpMid = evalChainV(upChain, exactU);
+  const vLoMid = evalChainV(loChain, exactU);
+  const openMid = Math.max(2, vUpMid - vLoMid);
+
+  let exactRy = clamp(exactRx * 0.98, eyeWidth * 0.12, eyeWidth * 0.48);
+  let exactV = (vLoMid + vUpMid) * 0.5;
+
+  if (vRunStart >= 0 && vRunEnd >= vRunStart) {
+    const rowStep = (vEndFrac - vStartFrac) / (NV - 1);
+    let visBotFrac = vStartFrac + rowStep * vRunStart;
+    if (vRunStart > 0) {
+      const d = rowFrac[vRunStart] - rowFrac[vRunStart - 1];
+      if (d > 0.05) {
+        visBotFrac = vStartFrac + rowStep * (vRunStart - 1 + clamp((0.45 - rowFrac[vRunStart - 1]) / d, 0, 1));
+      }
+    }
+    let visTopFrac = vStartFrac + rowStep * vRunEnd;
+    if (vRunEnd < NV - 1) {
+      const d = rowFrac[vRunEnd] - rowFrac[vRunEnd + 1];
+      if (d > 0.05) {
+        visTopFrac = vStartFrac + rowStep * (vRunEnd + 1 - clamp((0.45 - rowFrac[vRunEnd + 1]) / d, 0, 1));
+      }
+    }
+    const vVisBot = vLoMid + openMid * visBotFrac;
+    const vVisTop = vLoMid + openMid * visTopFrac;
+
+    const botClear = visBotFrac > vStartFrac + rowStep * 0.8;
+    const topClear = visTopFrac < vEndFrac - rowStep * 0.8;
+
+    if (botClear && topClear) {
+      exactV = (vVisTop + vVisBot) * 0.5;
+      exactRy = clamp(Math.max((vVisTop - vVisBot) * 0.5, exactRx * 0.92), eyeWidth * 0.12, eyeWidth * 0.48);
+    } else if (botClear && !topClear) {
+      // Bottom rim of the eyeball sits cleanly above lower lid while top arc tucks behind upper eyelid
+      exactV = clamp(vVisBot + exactRy, vLoMid + exactRy * 0.45, vUpMid + exactRy * 0.30);
+    } else if (topClear && !botClear) {
+      // Top rim sits cleanly below upper lid while bottom tucks behind lower eyelid
+      exactV = clamp(vVisTop - exactRy, vLoMid - exactRy * 0.30, vUpMid - exactRy * 0.45);
+    } else {
+      // Both rims touch lids -> compute centroid of all widest eyeball chord rows (weighted slightly toward dark/saturated pupil core)
+      let maxW = -1;
+      const rowWidths = new Float32Array(NV);
+      const rowCoreWeights = new Float32Array(NV);
+      for (let iv = 2; iv <= NV - 3; iv++) {
+        let w = 0;
+        let coreSum = 0;
+        for (let iu = Math.max(0, bestRun.start - 1); iu <= Math.min(NU - 1, bestRun.end + 1); iu++) {
+          const sc = scores[iu * NV + iv];
+          if (sc >= threshold) {
+            w++;
+            coreSum += sc;
+          }
+        }
+        rowWidths[iv] = w;
+        rowCoreWeights[iv] = coreSum;
+        if (w > maxW) maxW = w;
+      }
+      let eqV = (vLoMid + vUpMid) * 0.5;
+      if (maxW > 0) {
+        const minAcceptW = Math.max(1, maxW - 1);
+        let wSum = 0;
+        let vWeighted = 0;
+        for (let iv = 2; iv <= NV - 3; iv++) {
+          const w = rowWidths[iv];
+          if (w >= minAcceptW) {
+            const weight = Math.pow(w / maxW, 2) * (1 + rowCoreWeights[iv] / Math.max(1, maxW * 80));
+            const rv = vLoMid + openMid * (vStartFrac + rowStep * iv);
+            vWeighted += rv * weight;
+            wSum += weight;
+          }
+        }
+        if (wSum > 0) {
+          eqV = vWeighted / wSum;
+        }
+      }
+      exactV = clamp(eqV, vLoMid + openMid * 0.22, vUpMid - openMid * 0.22);
+      exactRy = clamp(Math.max(exactRx, (vVisTop - vVisBot) * 0.5), eyeWidth * 0.12, eyeWidth * 0.48);
+    }
+  }
+
+  const cx = round1(clamp(ap.inner.x + ux * exactU + nx * exactV, 10, 990));
+  const cy = round1(clamp(ap.inner.y + uy * exactU + ny * exactV, 10, 990));
+
+  // Canonicalize viewer-left -> viewer-right tangent so left-eye (ux < 0) never swaps irisLeft and irisRight!
+  const hSign = ux >= 0 ? 1 : -1;
+  const rxUx = ux * hSign;
+  const rxUy = uy * hSign;
+
+  const irisLeft: Point2D = {
+    x: round1(clamp(cx - rxUx * exactRx, 10, 990)),
+    y: round1(clamp(cy - rxUy * exactRx, 10, 990)),
+  };
+  const irisRight: Point2D = {
+    x: round1(clamp(cx + rxUx * exactRx, 10, 990)),
+    y: round1(clamp(cy + rxUy * exactRx, 10, 990)),
+  };
+  const irisTop: Point2D = {
+    x: round1(clamp(cx + nx * exactRy, 10, 990)),
+    y: round1(clamp(cy + ny * exactRy, 10, 990)),
+  };
+  const irisBottom: Point2D = {
+    x: round1(clamp(cx - nx * exactRy, 10, 990)),
+    y: round1(clamp(cy - ny * exactRy, 10, 990)),
+  };
+  const center: Point2D = {
+    x: round1((irisLeft.x + irisRight.x + irisTop.x + irisBottom.x) * 0.25),
+    y: round1((irisLeft.y + irisRight.y + irisTop.y + irisBottom.y) * 0.25),
+  };
+
+  return {
+    center,
+    irisLeft,
+    irisRight,
+    irisTop,
+    irisBottom,
+  };
+}
+
+function refineExtractedEyesFromCanvas(
+  canvas: HTMLCanvasElement,
+  eyes: ExtractedEyesPair
+): boolean {
+  const pix = readCanvasPixels(canvas);
+  if (!pix) return false;
+  let refinedAny = false;
+  for (const side of [eyes.left, eyes.right]) {
+    const res = refineEyeballBoundsFromPixels(pix, side);
+    if (res) {
+      side.center = res.center;
+      side.irisLeft = res.irisLeft;
+      side.irisRight = res.irisRight;
+      side.irisTop = res.irisTop;
+      side.irisBottom = res.irisBottom;
+      refinedAny = true;
+    }
+  }
+  return refinedAny;
+}
+
 function applyExtractedEyesToLandmarks(
   target: FaceLandmarks,
   eyes: ExtractedEyesPair,
@@ -530,11 +1128,15 @@ function applyExtractedEyesToLandmarks(
       ...DEFAULT_EYE_CUSTOM_CONFIG,
       ...(target.leftEyeConfig ?? {}),
       eyeRenderMode: 'native-lid',
+      pupilOffsetX: 0,
+      pupilOffsetY: 0,
     };
     target.rightEyeConfig = {
       ...DEFAULT_EYE_CUSTOM_CONFIG,
       ...(target.rightEyeConfig ?? {}),
       eyeRenderMode: 'native-lid',
+      pupilOffsetX: 0,
+      pupilOffsetY: 0,
     };
   }
 }
@@ -552,7 +1154,7 @@ export async function detectEyeContoursWithMediaPipe(
   const canvas = prepareSourceCanvas(source);
   const faceLandmarker = await getOrCreateFaceLandmarker(onProgress);
 
-  onProgress?.('正在识别双眼 16 点轮廓与上眼睑折痕...');
+  onProgress?.('正在识别双眼 16 点轮廓、上眼睑折痕并分割眼珠边界...');
   const faceRes = withFilteredTfliteInfoSync(() => faceLandmarker.detect(canvas));
   const rawLm = faceRes.faceLandmarks?.[0];
 
@@ -561,6 +1163,7 @@ export async function detectEyeContoursWithMediaPipe(
   }
 
   const eyes = extractPreciseEyeContours(rawLm);
+  refineExtractedEyesFromCanvas(canvas, eyes);
   const updated = cloneLandmarks(baseLandmarks);
   applyExtractedEyesToLandmarks(updated, eyes, true);
 
@@ -576,7 +1179,203 @@ export async function detectEyeContoursWithMediaPipe(
     rightContourCount,
     leftHiddenCount,
     rightHiddenCount,
-    summary: `已识别双眼轮廓（左 ${leftContourCount} 点 / 右 ${rightContourCount} 点 + 上眼睑各 ${leftHiddenCount} 点）· 已切换原眼直驱眨眼`,
+    summary: `已结合像素眼白分割精准锁定双眼轮廓（左 ${leftContourCount} 点 / 右 ${rightContourCount} 点）及眼珠整体边界 · 原眼直驱眨眼与视线已就绪`,
+  };
+}
+
+/**
+ * Whole-eyeball detection: uses eye aperture contours + direct non-sclera pixel
+ * segmentation ("除了眼白之外的，都是眼珠的整体") so colored iris + inner pupil
+ * move rigidly together inside the true eye-white socket.
+ * Falls back cleanly to existing manual eye contours when MediaPipe cannot detect
+ * a stylized/anime face.
+ */
+export async function detectPupilsWithMediaPipe(
+  source: HTMLCanvasElement | HTMLImageElement,
+  baseLandmarks: FaceLandmarks,
+  onProgress?: (msg: string) => void
+): Promise<MediaPipePupilFitResult> {
+  const canvas = prepareSourceCanvas(source);
+  const pix = readCanvasPixels(canvas);
+  const fullBase = resolveFullLandmarks(baseLandmarks);
+
+  let rawLm: NormPt3[] | undefined;
+  try {
+    const faceLandmarker = await getOrCreateFaceLandmarker(onProgress);
+    onProgress?.('正在结合眼白分割识别完整眼珠轮廓（除眼白外的整体）...');
+    const faceRes = withFilteredTfliteInfoSync(() => faceLandmarker.detect(canvas));
+    rawLm = faceRes.faceLandmarks?.[0];
+  } catch {
+    rawLm = undefined;
+  }
+
+  const hasExistingContours = Boolean(
+    baseLandmarks.leftEyeContourActive && baseLandmarks.rightEyeContourActive
+  );
+
+  if ((!rawLm || rawLm.length < 468) && !hasExistingContours) {
+    throw new Error('未检测到清晰的眼珠轮廓（请先用绿线勾勒眼眶，或确保双眼睁开清晰）');
+  }
+
+  const updated = cloneLandmarks(baseLandmarks);
+
+  let leftAp: EyeballApertureContour;
+  let rightAp: EyeballApertureContour;
+
+  if (rawLm && rawLm.length >= 468) {
+    const eyes = extractPreciseEyeContours(rawLm);
+    // If the user already carefully placed/adjusted green eye contours on THIS eye, honor those exact apertures;
+    // otherwise use the freshly detected MediaPipe eye apertures.
+    const reuseLeft =
+      baseLandmarks.leftEyeContourActive &&
+      Math.hypot(
+        (fullBase.leftEyeInner.x + fullBase.leftEyeOuter.x) * 0.5 -
+          (eyes.left.inner.x + eyes.left.outer.x) * 0.5,
+        (fullBase.leftEyeInner.y + fullBase.leftEyeOuter.y) * 0.5 -
+          (eyes.left.inner.y + eyes.left.outer.y) * 0.5
+      ) <
+        eyes.left.eyeWidth * 0.35;
+    const reuseRight =
+      baseLandmarks.rightEyeContourActive &&
+      Math.hypot(
+        (fullBase.rightEyeInner.x + fullBase.rightEyeOuter.x) * 0.5 -
+          (eyes.right.inner.x + eyes.right.outer.x) * 0.5,
+        (fullBase.rightEyeInner.y + fullBase.rightEyeOuter.y) * 0.5 -
+          (eyes.right.inner.y + eyes.right.outer.y) * 0.5
+      ) <
+        eyes.right.eyeWidth * 0.35;
+
+    leftAp = reuseLeft
+      ? {
+          inner: fullBase.leftEyeInner,
+          outer: fullBase.leftEyeOuter,
+          top: fullBase.leftEyeTop,
+          bottom: fullBase.leftEyeBottom,
+          upperQ1: fullBase.leftUpperLidQ1,
+          upperQ2: fullBase.leftUpperLidQ2,
+          lowerQ1: fullBase.leftLowerLidQ1,
+          lowerQ2: fullBase.leftLowerLidQ2,
+          upperExtra: fullBase.leftUpperLidExtra,
+          lowerExtra: fullBase.leftLowerLidExtra,
+          center: eyes.left.center,
+          irisLeft: eyes.left.irisLeft,
+          irisRight: eyes.left.irisRight,
+          irisTop: eyes.left.irisTop,
+          irisBottom: eyes.left.irisBottom,
+        }
+      : eyes.left;
+
+    rightAp = reuseRight
+      ? {
+          inner: fullBase.rightEyeInner,
+          outer: fullBase.rightEyeOuter,
+          top: fullBase.rightEyeTop,
+          bottom: fullBase.rightEyeBottom,
+          upperQ1: fullBase.rightUpperLidQ1,
+          upperQ2: fullBase.rightUpperLidQ2,
+          lowerQ1: fullBase.rightLowerLidQ1,
+          lowerQ2: fullBase.rightLowerLidQ2,
+          upperExtra: fullBase.rightUpperLidExtra,
+          lowerExtra: fullBase.rightLowerLidExtra,
+          center: eyes.right.center,
+          irisLeft: eyes.right.irisLeft,
+          irisRight: eyes.right.irisRight,
+          irisTop: eyes.right.irisTop,
+          irisBottom: eyes.right.irisBottom,
+        }
+      : eyes.right;
+  } else {
+    leftAp = {
+      inner: fullBase.leftEyeInner,
+      outer: fullBase.leftEyeOuter,
+      top: fullBase.leftEyeTop,
+      bottom: fullBase.leftEyeBottom,
+      upperQ1: fullBase.leftUpperLidQ1,
+      upperQ2: fullBase.leftUpperLidQ2,
+      lowerQ1: fullBase.leftLowerLidQ1,
+      lowerQ2: fullBase.leftLowerLidQ2,
+      upperExtra: fullBase.leftUpperLidExtra,
+      lowerExtra: fullBase.leftLowerLidExtra,
+      center: fullBase.leftEye,
+      irisLeft: fullBase.leftIrisLeft,
+      irisRight: fullBase.leftIrisRight,
+      irisTop: fullBase.leftIrisTop,
+      irisBottom: fullBase.leftIrisBottom,
+    };
+    rightAp = {
+      inner: fullBase.rightEyeInner,
+      outer: fullBase.rightEyeOuter,
+      top: fullBase.rightEyeTop,
+      bottom: fullBase.rightEyeBottom,
+      upperQ1: fullBase.rightUpperLidQ1,
+      upperQ2: fullBase.rightUpperLidQ2,
+      lowerQ1: fullBase.rightLowerLidQ1,
+      lowerQ2: fullBase.rightLowerLidQ2,
+      upperExtra: fullBase.rightUpperLidExtra,
+      lowerExtra: fullBase.rightLowerLidExtra,
+      center: fullBase.rightEye,
+      irisLeft: fullBase.rightIrisLeft,
+      irisRight: fullBase.rightIrisRight,
+      irisTop: fullBase.rightIrisTop,
+      irisBottom: fullBase.rightIrisBottom,
+    };
+  }
+
+  const leftRefined = pix ? refineEyeballBoundsFromPixels(pix, leftAp) : null;
+  const rightRefined = pix ? refineEyeballBoundsFromPixels(pix, rightAp) : null;
+
+  const leftRes = leftRefined ?? {
+    center: leftAp.center,
+    irisLeft: leftAp.irisLeft,
+    irisRight: leftAp.irisRight,
+    irisTop: leftAp.irisTop,
+    irisBottom: leftAp.irisBottom,
+  };
+  const rightRes = rightRefined ?? {
+    center: rightAp.center,
+    irisLeft: rightAp.irisLeft,
+    irisRight: rightAp.irisRight,
+    irisTop: rightAp.irisTop,
+    irisBottom: rightAp.irisBottom,
+  };
+
+  updated.leftEye = leftRes.center;
+  updated.leftIrisTop = leftRes.irisTop;
+  updated.leftIrisBottom = leftRes.irisBottom;
+  updated.leftIrisLeft = leftRes.irisLeft;
+  updated.leftIrisRight = leftRes.irisRight;
+  updated.leftIrisContourActive = true;
+  updated.leftEyeConfig = {
+    ...DEFAULT_EYE_CUSTOM_CONFIG,
+    ...(updated.leftEyeConfig ?? {}),
+    pupilOffsetX: 0,
+    pupilOffsetY: 0,
+  };
+
+  updated.rightEye = rightRes.center;
+  updated.rightIrisTop = rightRes.irisTop;
+  updated.rightIrisBottom = rightRes.irisBottom;
+  updated.rightIrisLeft = rightRes.irisLeft;
+  updated.rightIrisRight = rightRes.irisRight;
+  updated.rightIrisContourActive = true;
+  updated.rightEyeConfig = {
+    ...DEFAULT_EYE_CUSTOM_CONFIG,
+    ...(updated.rightEyeConfig ?? {}),
+    pupilOffsetX: 0,
+    pupilOffsetY: 0,
+  };
+
+  const leftRx = Math.hypot(leftRes.irisRight.x - leftRes.irisLeft.x, leftRes.irisRight.y - leftRes.irisLeft.y) * 0.5;
+  const rightRx = Math.hypot(rightRes.irisRight.x - rightRes.irisLeft.x, rightRes.irisRight.y - rightRes.irisLeft.y) * 0.5;
+
+  return {
+    detected: true,
+    landmarks: updated,
+    leftCenter: leftRes.center,
+    rightCenter: rightRes.center,
+    leftRadiusNorm: round2(leftRx / 1000),
+    rightRadiusNorm: round2(rightRx / 1000),
+    summary: `已按眼白边界精准框定整个眼珠（左 (${leftRes.center.x}, ${leftRes.center.y}) · 右 (${rightRes.center.x}, ${rightRes.center.y})），瞳孔会随眼珠整体移动`,
   };
 }
 
@@ -652,8 +1451,9 @@ export async function detectHeadCapsuleWithMediaPipe(
     throw new Error('未检测到清晰的人脸（卡通/动物头像请继续使用手动球体锚点贴合）');
   }
 
-  // Extract viewer-left vs viewer-right 16-pt eye contours, upper lid creases & iris bounds.
+  // Extract viewer-left vs viewer-right 16-pt eye contours, upper lid creases & pixel-refined whole-eyeball bounds.
   const extractedEyes = extractPreciseEyeContours(rawLm);
+  refineExtractedEyesFromCanvas(canvas, extractedEyes);
   const { swapEyes } = extractedEyes;
   const vLeftCenter = extractedEyes.left.center;
   const vRightCenter = extractedEyes.right.center;
@@ -759,9 +1559,9 @@ export async function detectHeadCapsuleWithMediaPipe(
   const faceWidth = Math.max(eyeSpan * 1.4, faceUMax - faceUMin);
 
   // Start capsule bounds with generous anatomical allowance for ears & hair crown.
-  let capUMin = faceUMin - faceWidth * 0.12;
-  let capUMax = faceUMax + faceWidth * 0.12;
-  let capVMin = faceVMin - faceH * 0.36;
+  let capUMin = faceUMin - faceWidth * 0.14;
+  let capUMax = faceUMax + faceWidth * 0.14;
+  let capVMin = faceVMin - faceH * 0.42;
   let capVMax = faceVMax + faceH * 0.04;
 
   // Optional hair anchor coordinates refined from ImageSegmenter.
@@ -791,9 +1591,9 @@ export async function detectHeadCapsuleWithMediaPipe(
         const clothesV: number[] = [];
 
         const stride = mw > 320 ? 2 : 1;
-        const hairFloorV = faceVMax + faceH * 0.11; // strictly exclude chest-draped long hair
-        const hairMaxHalfW = faceWidth * 1.18;
-        const accFloorV = faceVMax + faceH * 0.03;
+        const hairFloorV = faceVMax + faceH * 0.14; // keep side hair/earlobes while excluding chest-draped hair
+        const hairMaxHalfW = faceWidth * 1.38;
+        const accFloorV = faceVMax + faceH * 0.05;
 
         // Build compact 256x256 alpha mask canvas so the 3D Face Mesh hair/back-head
         // layer hugs the exact hair, ears, face & accessories with zero collar/shoulders.
@@ -837,15 +1637,19 @@ export async function detectHeadCapsuleWithMediaPipe(
                 keepInHeadMask = true;
               }
             } else if (cat === SEG_BODY_SKIN) {
-              // Ears/temples sit above the chin; ignore the neck column below the jaw.
-              if (loc.v <= faceVMax - faceH * 0.06 && Math.abs(loc.u) <= faceWidth * 0.85) {
+              // Ears/temples/lower jaw sides sit above the chin bottom; ignore the neck column below.
+              if (loc.v <= faceVMax + faceH * 0.02 && Math.abs(loc.u) <= faceWidth * 0.96) {
                 headU.push(loc.u);
                 headV.push(loc.v);
                 keepInHeadMask = true;
               }
             } else if (cat === SEG_OTHERS) {
-              // Glasses, hats, headphones, headbands adjacent to the head.
-              if (loc.v <= accFloorV && loc.v >= faceVMin - faceH * 0.95) {
+              // Glasses, hats, headphones, headbands adjacent to the head (exclude wide background spheres/frames).
+              if (
+                Math.abs(loc.u) <= faceWidth * 1.15 &&
+                loc.v <= accFloorV &&
+                loc.v >= faceVMin - faceH * 0.95
+              ) {
                 headU.push(loc.u);
                 headV.push(loc.v);
                 keepInHeadMask = true;
@@ -885,18 +1689,18 @@ export async function detectHeadCapsuleWithMediaPipe(
           headU.sort((a, b) => a - b);
           headV.sort((a, b) => a - b);
 
-          const segUMin = percentile(headU, 0.006);
-          const segUMax = percentile(headU, 0.994);
-          const segVMin = percentile(headV, 0.006);
-          const segVMax = percentile(headV, 0.992);
+          const segUMin = percentile(headU, 0.002);
+          const segUMax = percentile(headU, 0.998);
+          const segVMin = percentile(headV, 0.002);
+          const segVMax = percentile(headV, 0.996);
 
-          // Union with MediaPipe face oval so no ear/cheek/chin ever gets clipped.
-          const padSide = faceWidth * 0.04;
-          const padTop = faceH * 0.05;
-          capUMin = Math.min(faceUMin - faceWidth * 0.06, segUMin - padSide);
-          capUMax = Math.max(faceUMax + faceWidth * 0.06, segUMax + padSide);
-          capVMin = Math.min(faceVMin - faceH * 0.14, segVMin - padTop);
-          capVMax = Math.max(faceVMax + faceH * 0.02, Math.min(faceVMax + faceH * 0.10, segVMax + faceH * 0.02));
+          // Union with MediaPipe face oval so no ear/cheek/hair/chin ever gets clipped.
+          const padSide = faceWidth * 0.07;
+          const padTop = faceH * 0.08;
+          capUMin = Math.min(faceUMin - faceWidth * 0.1, segUMin - padSide);
+          capUMax = Math.max(faceUMax + faceWidth * 0.1, segUMax + padSide);
+          capVMin = Math.min(faceVMin - faceH * 0.22, segVMin - padTop);
+          capVMax = Math.max(faceVMax + faceH * 0.04, Math.min(faceVMax + faceH * 0.12, segVMax + faceH * 0.04));
         }
 
         if (hairU.length >= 25) {
@@ -939,14 +1743,17 @@ export async function detectHeadCapsuleWithMediaPipe(
     : faceWidth * 0.45;
   const depthScale = round2(clamp((faceZSpan / Math.max(40, faceWidth)) * 1.55, 0.74, 1.08));
 
-  // Cervical neck pivot: right below chin, strictly above the collar/clothes line.
+  // Anatomical skull-base / C1 upper-cervical rotation center:
+  // seated at earlobe / lower-jaw height (`chinJaw` / ~faceVMax - faceH * 0.10)
+  // rather than down below the chin on the collar so pitch (仰头/低头) tucks cleanly.
   const headYawDeg = estimateHeadYawDeg(
     rawLm,
     faceRes.facialTransformationMatrixes?.[0]?.data
   );
   const yawSin = Math.sin((headYawDeg * Math.PI) / 180);
-  const desiredPivotV = Math.min(collarTopV - faceH * 0.04, faceVMax + faceH * 0.14);
-  const pivotV = Math.max(faceVMax + 6, desiredPivotV);
+  const jawMidLocalV = (toLocal(chinJawLeft.x, chinJawLeft.y).v + toLocal(chinJawRight.x, chinJawRight.y).v) * 0.5;
+  const desiredPivotV = Math.min(collarTopV - faceH * 0.14, faceVMax * 0.45 + jawMidLocalV * 0.55);
+  const pivotV = clamp(desiredPivotV, faceH * 0.42, faceVMax - 4);
   const pivotU = -yawSin * faceWidth * 0.16;
   const pivotPt = fromLocal(pivotU, pivotV);
 

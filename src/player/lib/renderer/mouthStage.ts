@@ -570,8 +570,9 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         const qCavLum = Math.round(lumScale * 50);
         const qCavBal = Math.round(teethBalance * 100);
         const qCavGap = Math.round(teethGap * 100);
-        const qCavTime4 = effIsLive && effectiveOpenness > 0.08 ? Math.floor(timeSec * 3) : 0;
+        const qCavTime4 = effIsLive && effectiveOpenness > 0.08 ? Math.floor(timeSec * 5) : 0;
         const qCavTeethSpread = Math.round(teethSpreadScale * 50);
+        const qCavSpread = Math.round(spread * 24);
         const qCavPuckerHide = Math.round(puckerTeethHide * 40);
         const qCavLaughReveal = Math.round(laughTeethReveal * 30);
         const qCavYaw = Math.abs(perspTeethYaw) < 1 ? 0 : Math.round(perspTeethYaw * 0.5);
@@ -610,6 +611,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           R.cachedCavTime4 === qCavTime4 &&
           R.cachedCavDentalHash === dentalHash &&
           R.cachedCavTeethSpread === qCavTeethSpread &&
+          R.cachedCavSpread === qCavSpread &&
           R.cachedCavPuckerHide === qCavPuckerHide &&
           R.cachedCavLaughReveal === qCavLaughReveal &&
           R.cachedCavYaw === qCavYaw &&
@@ -888,6 +890,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           R.cachedCavTime4 = qCavTime4;
           R.cachedCavDentalHash = dentalHash;
           R.cachedCavTeethSpread = qCavTeethSpread;
+          R.cachedCavSpread = qCavSpread;
           R.cachedCavPuckerHide = qCavPuckerHide;
           R.cachedCavLaughReveal = qCavLaughReveal;
           R.cachedCavYaw = qCavYaw;

@@ -39,7 +39,7 @@ import { resolveBodySway, resolveBodyTransformScalars } from './renderer/bodyPos
 import { resolveMouthGeometry } from './renderer/mouthGeometry';
 import { compositeBackdropBehind, prepareBackdrop } from './renderer/backdrop';
 import { renderBodyComposite } from './renderer/bodyComposite';
-import { resolveHeadPose, renderThroatMicroLayer } from './renderer/headPose';
+import { resolveHeadPose, resolveRestingHeadSphereGeometry, renderThroatMicroLayer } from './renderer/headPose';
 import { getHeadTextureCanvas, renderHeadSphere3D } from './renderer/headSphere3D';
 import { renderHeadFaceMesh3D } from './renderer/headFaceMesh3D';
 import { renderMouthStage } from './renderer/mouthStage';
@@ -207,6 +207,7 @@ export function renderLipSyncFrame({
         outCtx,
         headCanvas: headTexBuf.canvas,
         maskTexCanvas: headPose.layerCache.maskCanvas,
+        maskVersion: headPose.layerCache.maskVersion,
         width,
         height,
         sphere: headPose.sphere,
@@ -234,6 +235,59 @@ export function renderLipSyncFrame({
         effScale,
         showWireframe: showMeshDeformOverlay,
         maskTexCanvas: headPose.layerCache.maskCanvas,
+        maskVersion: headPose.layerCache.maskVersion,
+      });
+    }
+  } else if (showMeshDeformOverlay && landmarks.headSphere?.enabled) {
+    const hs = landmarks.headSphere;
+    const { sphere: restSphere } = resolveRestingHeadSphereGeometry({
+      width,
+      height,
+      landmarks,
+      bodyRig,
+      cg,
+      chin,
+      le,
+      mouthCenterX,
+      perspEnabled,
+      perspYawDeg,
+      re,
+      throat,
+    });
+    if (hs.shape === 'facemesh' && hs.meshData) {
+      renderHeadFaceMesh3D({
+        outCtx,
+        headCanvas: sourceCanvas,
+        maskTexCanvas: sourceCanvas,
+        width,
+        height,
+        sphere: restSphere,
+        headSphere: hs,
+        meshData: hs.meshData,
+        yaw: 0,
+        pitch: 0,
+        roll: 0,
+        timeSec,
+        isMiniature,
+        effScale,
+        showWireframe: true,
+        wireOnly: true,
+      });
+    } else {
+      renderHeadSphere3D({
+        outCtx,
+        headCanvas: sourceCanvas,
+        width,
+        height,
+        sphere: restSphere,
+        yaw: 0,
+        pitch: 0,
+        roll: 0,
+        isMiniature,
+        effScale,
+        showWireframe: true,
+        maskTexCanvas: sourceCanvas,
+        wireOnly: true,
       });
     }
   }

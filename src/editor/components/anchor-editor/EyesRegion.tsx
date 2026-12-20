@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -13,11 +13,15 @@ import {
   Hand,
   Lock,
   Mic,
+  Minus,
   Pause,
   PersonStanding,
+  Pipette,
   Play,
+  Plus,
   Redo2,
   Repeat,
+  RotateCcw,
   Save,
   Shield,
   Smile,
@@ -28,6 +32,7 @@ import {
 } from 'lucide-react';
 import {
   BASE_LIP_CONTOUR_ANCHORS,
+  cloneLandmarks,
   DEFAULT_PERSPECTIVE_OCCLUSION,
   DEFAULT_THROAT_CONFIG,
   DEFAULT_VISEME_TUNING_ENTRY,
@@ -180,6 +185,12 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
     onUpdateEyePerspectiveOcclusion,
     onAutoAdaptEyeOcclusionFromPerspective,
   onAutoDetectEyesMediaPipe,
+  onAutoDetectPupilsMediaPipe,
+  onUpdateSymmetricPupilPosition,
+  pupilSymmetry = 'parallel',
+  onChangePupilSymmetry,
+  onLandmarksChange,
+  onSamplePortraitHexAt,
   mediaPipeEyeFitting = false,
   mediaPipeEyeStatus = null,
     eyebrowRaise,
@@ -259,6 +270,227 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
     leftBrowCnt, rightBrowCnt, eyeSizeSide, eyeRadiusNorm, irisScaleVal,
     eyeEditSide, setEyeEditSide, browEditSide, setBrowEditSide, subAnchorChipsDrag,
   } = props;
+
+  const [pickingScleraFromCanvas, setPickingScleraFromCanvas] = useState(false);
+  const [nudgeTargetGroup, setNudgeTargetGroup] = useState<'leftPupil' | 'rightPupil' | 'leftLid' | 'rightLid'>('leftPupil');
+  const [fineStep, setFineStep] = useState<0.5 | 1.5 | 4>(1.5);
+
+  useEffect(() => {
+    if (!pickingScleraFromCanvas || !onSamplePortraitHexAt) return;
+    const prevCursor = document.body.style.cursor;
+    document.body.style.cursor = 'crosshair';
+    const onWinPointerDown = (ev: PointerEvent) => {
+      const targetEl = ev.target as HTMLElement | null;
+      if (targetEl?.closest('[data-sclera-picker-control]')) return;
+      const sampledHex = onSamplePortraitHexAt(ev.clientX, ev.clientY);
+      if (sampledHex) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        onUpdateEyeCustomConfig((cur) => ({ ...cur, scleraColor: sampledHex }), effectiveEyeSide);
+        setPickingScleraFromCanvas(false);
+      }
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setPickingScleraFromCanvas(false);
+    };
+    window.addEventListener('pointerdown', onWinPointerDown, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.body.style.cursor = prevCursor;
+      window.removeEventListener('pointerdown', onWinPointerDown, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [pickingScleraFromCanvas, onSamplePortraitHexAt, onUpdateEyeCustomConfig, effectiveEyeSide]);
+
+  const handleTriggerEyedropper = useCallback(async () => {
+    if (pickingScleraFromCanvas) {
+      setPickingScleraFromCanvas(false);
+      return;
+    }
+    const win = window as unknown as {
+      EyeDropper?: new () => { open: () => Promise<{ sRGBHex: string }> };
+    };
+    if (win.EyeDropper) {
+      try {
+        const res = await new win.EyeDropper().open();
+        if (res?.sRGBHex && /^#[0-9a-fA-F]{6}$/.test(res.sRGBHex)) {
+          onUpdateEyeCustomConfig((cur) => ({ ...cur, scleraColor: res.sRGBHex }), effectiveEyeSide);
+          return;
+        }
+      } catch (err) {
+        // User canceled via Escape -> stop cleanly; otherwise fall back to canvas sampling
+        if (err && typeof err === 'object' && (err as { name?: string }).name === 'AbortError') {
+          return;
+        }
+      }
+    }
+    if (onSamplePortraitHexAt) {
+      setPickingScleraFromCanvas(true);
+    }
+  }, [pickingScleraFromCanvas, onUpdateEyeCustomConfig, effectiveEyeSide, onSamplePortraitHexAt]);
+
+  const clampPt1000 = (x: number, y: number): Point2D => ({
+    x: Math.max(10, Math.min(990, Math.round(x * 100) / 100)),
+    y: Math.max(10, Math.min(990, Math.round(y * 100) / 100)),
+  });
+
+  const handleFoolproofNudge = useCallback(
+    (dx: number, dy: number) => {
+      if (!onLandmarksChange) {
+        onNudgeSelected(dx, dy);
+        return;
+      }
+      const curFull = resolveFullLandmarks(landmarks);
+      const next = cloneLandmarks(landmarks);
+      const shift = (p: Point2D) => clampPt1000(p.x + dx, p.y + dy);
+
+      if (nudgeTargetGroup === 'leftPupil' || nudgeTargetGroup === 'rightPupil') {
+        const isLeft = nudgeTargetGroup === 'leftPupil';
+        if (isLeft) {
+          next.leftIrisContourActive = true;
+          next.leftEye = shift(curFull.leftEye);
+          next.leftIrisLeft = shift(curFull.leftIrisLeft);
+          next.leftIrisRight = shift(curFull.leftIrisRight);
+          next.leftIrisTop = shift(curFull.leftIrisTop);
+          next.leftIrisBottom = shift(curFull.leftIrisBottom);
+          onSelectAnchorKey('leftEye');
+          onChangeNudgeTarget('leftEye');
+        } else {
+          next.rightIrisContourActive = true;
+          next.rightEye = shift(curFull.rightEye);
+          next.rightIrisLeft = shift(curFull.rightIrisLeft);
+          next.rightIrisRight = shift(curFull.rightIrisRight);
+          next.rightIrisTop = shift(curFull.rightIrisTop);
+          next.rightIrisBottom = shift(curFull.rightIrisBottom);
+          onSelectAnchorKey('rightEye');
+          onChangeNudgeTarget('rightEye');
+        }
+      } else {
+        const isLeft = nudgeTargetGroup === 'leftLid';
+        if (isLeft) {
+          next.leftEyeContourActive = true;
+          next.leftEyeInner = shift(curFull.leftEyeInner);
+          next.leftEyeOuter = shift(curFull.leftEyeOuter);
+          next.leftEyeTop = shift(curFull.leftEyeTop);
+          next.leftEyeBottom = shift(curFull.leftEyeBottom);
+          next.leftUpperLidQ1 = shift(curFull.leftUpperLidQ1);
+          next.leftUpperLidQ2 = shift(curFull.leftUpperLidQ2);
+          next.leftLowerLidQ1 = shift(curFull.leftLowerLidQ1);
+          next.leftLowerLidQ2 = shift(curFull.leftLowerLidQ2);
+          next.leftHiddenLidInner = shift(curFull.leftHiddenLidInner);
+          next.leftHiddenLid = shift(curFull.leftHiddenLid);
+          next.leftHiddenLidOuter = shift(curFull.leftHiddenLidOuter);
+          if (next.leftUpperLidExtra?.length) next.leftUpperLidExtra = next.leftUpperLidExtra.map(shift);
+          if (next.leftLowerLidExtra?.length) next.leftLowerLidExtra = next.leftLowerLidExtra.map(shift);
+          if (next.leftHiddenLidExtra?.length) next.leftHiddenLidExtra = next.leftHiddenLidExtra.map(shift);
+          onChangeNudgeTarget('leftEye');
+        } else {
+          next.rightEyeContourActive = true;
+          next.rightEyeInner = shift(curFull.rightEyeInner);
+          next.rightEyeOuter = shift(curFull.rightEyeOuter);
+          next.rightEyeTop = shift(curFull.rightEyeTop);
+          next.rightEyeBottom = shift(curFull.rightEyeBottom);
+          next.rightUpperLidQ1 = shift(curFull.rightUpperLidQ1);
+          next.rightUpperLidQ2 = shift(curFull.rightUpperLidQ2);
+          next.rightLowerLidQ1 = shift(curFull.rightLowerLidQ1);
+          next.rightLowerLidQ2 = shift(curFull.rightLowerLidQ2);
+          next.rightHiddenLidInner = shift(curFull.rightHiddenLidInner);
+          next.rightHiddenLid = shift(curFull.rightHiddenLid);
+          next.rightHiddenLidOuter = shift(curFull.rightHiddenLidOuter);
+          if (next.rightUpperLidExtra?.length) next.rightUpperLidExtra = next.rightUpperLidExtra.map(shift);
+          if (next.rightLowerLidExtra?.length) next.rightLowerLidExtra = next.rightLowerLidExtra.map(shift);
+          if (next.rightHiddenLidExtra?.length) next.rightHiddenLidExtra = next.rightHiddenLidExtra.map(shift);
+          onChangeNudgeTarget('rightEye');
+        }
+      }
+      onLandmarksChange(next);
+    },
+    [landmarks, nudgeTargetGroup, onLandmarksChange, onNudgeSelected, onSelectAnchorKey, onChangeNudgeTarget]
+  );
+
+  const handleScalePupilSymmetric = useCallback(
+    (factor: number) => {
+      if (!onLandmarksChange) return;
+      const curFull = resolveFullLandmarks(landmarks);
+      const next = cloneLandmarks(landmarks);
+      const isLeft = nudgeTargetGroup === 'leftPupil' || nudgeTargetGroup === 'leftLid';
+      const iL = isLeft ? curFull.leftIrisLeft : curFull.rightIrisLeft;
+      const iR = isLeft ? curFull.leftIrisRight : curFull.rightIrisRight;
+      const iT = isLeft ? curFull.leftIrisTop : curFull.rightIrisTop;
+      const iB = isLeft ? curFull.leftIrisBottom : curFull.rightIrisBottom;
+      const cx = (iL.x + iR.x + iT.x + iB.x) * 0.25;
+      const cy = (iL.y + iR.y + iT.y + iB.y) * 0.25;
+      const scalePt = (p: Point2D) => {
+        const dx = (p.x - cx) * factor;
+        const dy = (p.y - cy) * factor;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 4) {
+          const s = dist > 0.01 ? 4 / dist : 1;
+          return clampPt1000(cx + dx * s, cy + dy * s);
+        }
+        if (dist > 120) {
+          const s = 120 / dist;
+          return clampPt1000(cx + dx * s, cy + dy * s);
+        }
+        return clampPt1000(cx + dx, cy + dy);
+      };
+      if (isLeft) {
+        next.leftIrisContourActive = true;
+        next.leftEye = clampPt1000(cx, cy);
+        next.leftIrisLeft = scalePt(iL);
+        next.leftIrisRight = scalePt(iR);
+        next.leftIrisTop = scalePt(iT);
+        next.leftIrisBottom = scalePt(iB);
+      } else {
+        next.rightIrisContourActive = true;
+        next.rightEye = clampPt1000(cx, cy);
+        next.rightIrisLeft = scalePt(iL);
+        next.rightIrisRight = scalePt(iR);
+        next.rightIrisTop = scalePt(iT);
+        next.rightIrisBottom = scalePt(iB);
+      }
+      onLandmarksChange(next);
+    },
+    [landmarks, nudgeTargetGroup, onLandmarksChange]
+  );
+
+  const handleCenterPupilToSocket = useCallback(() => {
+    if (!onLandmarksChange) return;
+    const curFull = resolveFullLandmarks(landmarks);
+    const next = cloneLandmarks(landmarks);
+    const isLeft = nudgeTargetGroup === 'leftPupil' || nudgeTargetGroup === 'leftLid';
+    const eIn = isLeft ? curFull.leftEyeInner : curFull.rightEyeInner;
+    const eOut = isLeft ? curFull.leftEyeOuter : curFull.rightEyeOuter;
+    const eTop = isLeft ? curFull.leftEyeTop : curFull.rightEyeTop;
+    const eBot = isLeft ? curFull.leftEyeBottom : curFull.rightEyeBottom;
+    const socketCx = (eIn.x + eOut.x + eTop.x + eBot.x) * 0.25;
+    const socketCy = (eIn.y + eOut.y + eTop.y + eBot.y) * 0.25;
+    const iL = isLeft ? curFull.leftIrisLeft : curFull.rightIrisLeft;
+    const iR = isLeft ? curFull.leftIrisRight : curFull.rightIrisRight;
+    const iT = isLeft ? curFull.leftIrisTop : curFull.rightIrisTop;
+    const iB = isLeft ? curFull.leftIrisBottom : curFull.rightIrisBottom;
+    const curCx = (iL.x + iR.x + iT.x + iB.x) * 0.25;
+    const curCy = (iL.y + iR.y + iT.y + iB.y) * 0.25;
+    const dx = socketCx - curCx;
+    const dy = socketCy - curCy;
+    const shift = (p: Point2D) => clampPt1000(p.x + dx, p.y + dy);
+    if (isLeft) {
+      next.leftIrisContourActive = true;
+      next.leftEye = clampPt1000(socketCx, socketCy);
+      next.leftIrisLeft = shift(iL);
+      next.leftIrisRight = shift(iR);
+      next.leftIrisTop = shift(iT);
+      next.leftIrisBottom = shift(iB);
+    } else {
+      next.rightIrisContourActive = true;
+      next.rightEye = clampPt1000(socketCx, socketCy);
+      next.rightIrisLeft = shift(iL);
+      next.rightIrisRight = shift(iR);
+      next.rightIrisTop = shift(iT);
+      next.rightIrisBottom = shift(iB);
+    }
+    onLandmarksChange(next);
+  }, [landmarks, nudgeTargetGroup, onLandmarksChange]);
   return (
     <>
         {(anchorOrganTab === 'eyes' || anchorOrganTab === 'all') && (
@@ -332,7 +564,7 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                     <span className="text-[9px] px-1 py-0.2 rounded bg-emerald-500/20 text-emerald-200">推荐</span>
                   </div>
                   <p className="text-[10px] text-slate-300 leading-tight">
-                    100%保留原图眼睛不遮挡。只在原眼和上眼睑加锚点实现逼真眨眼。
+                    100%保留原图眼睛不遮挡。精准锚定整个眼珠子（含瞳孔），随眼珠整体上下左右转动并支持眨眼。
                   </p>
                 </button>
 
@@ -455,10 +687,442 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                         </button>
                       </div>
                     </div>
+                    {/* Sub-panel 3: 瞳孔精准锚定与上下左右视线控制 */}
+                    {(() => {
+                      const pupilSide: 'left' | 'right' = effectiveEyeSide === 'right' ? 'right' : 'left';
+                      const sideCfg = getEyeCustomConfig(landmarks, pupilSide);
+                      const px = sideCfg.pupilOffsetX ?? 0;
+                      const py = sideCfg.pupilOffsetY ?? 0;
+                      const applyPad = (ev: React.PointerEvent<HTMLDivElement>) => {
+                        if (!onUpdateSymmetricPupilPosition) return;
+                        const rect = ev.currentTarget.getBoundingClientRect();
+                        if (rect.width <= 0 || rect.height <= 0) return;
+                        let nx = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+                        let ny = -(((ev.clientY - rect.top) / rect.height) * 2 - 1);
+                        const mag = Math.hypot(nx, ny);
+                        if (mag > 1) {
+                          nx /= mag;
+                          ny /= mag;
+                        }
+                        if (Math.hypot(nx, ny) < 0.06) {
+                          nx = 0;
+                          ny = 0;
+                        }
+                        onUpdateSymmetricPupilPosition(
+                          pupilSide,
+                          Math.round(nx * 100) / 100,
+                          Math.round(ny * 100) / 100
+                        );
+                      };
+                      const irisAnchored = Boolean(
+                        landmarks.leftIrisContourActive && landmarks.rightIrisContourActive
+                      );
+                      return (
+                        <div className="space-y-2 pt-2 border-t border-cyan-500/25">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10.5px]">
+                            <span className="font-semibold text-cyan-300 flex items-center gap-1">
+                              <Crosshair className="h-3.5 w-3.5 shrink-0" />
+                              3. 眼珠精准锚定与视线控制（瞳孔随眼珠移动）
+                            </span>
+                            <span className={`rounded px-1.5 py-0.5 text-[9.5px] font-semibold ${irisAnchored ? 'bg-cyan-500/20 text-cyan-200' : 'bg-white/10 text-slate-300'}`}>
+                              {irisAnchored ? '已精准锚定' : '待识别锚定'}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {onAutoDetectPupilsMediaPipe && (
+                              <button
+                                type="button"
+                                disabled={mediaPipeEyeFitting}
+                                onClick={() => onAutoDetectPupilsMediaPipe()}
+                                className={`inline-flex flex-1 min-h-[38px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 shadow-sm transition-opacity hover:opacity-95 disabled:opacity-60 cursor-pointer touch-manipulation ${FOCUS_RING}`}
+                              >
+                                <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                                <span className="truncate">
+                                  {mediaPipeEyeFitting ? '正在识别眼珠...' : 'MediaPipe 一键锚定眼珠'}
+                                </span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => onFocusEyesZoom()}
+                              className={`inline-flex min-h-[38px] sm:min-h-[34px] shrink-0 items-center justify-center rounded-lg bg-white/10 px-2.5 py-1 text-[10.5px] font-semibold text-cyan-100 hover:bg-white/15 cursor-pointer touch-manipulation ${FOCUS_RING}`}
+                            >
+                              放大微调
+                            </button>
+                          </div>
+
+                          {onUpdateSymmetricPupilPosition && (
+                            <div className="grid grid-cols-[96px_1fr] gap-2.5 items-center rounded-lg border border-white/10 bg-slate-950/60 p-2">
+                              <div className="flex flex-col items-center gap-1">
+                                <div
+                                  role="slider"
+                                  tabIndex={0}
+                                  aria-label="原眼眼珠视线摇杆"
+                                  aria-valuetext={`水平 ${Math.round(px * 100)}%, 垂直 ${Math.round(py * 100)}%`}
+                                  onPointerDown={(ev) => {
+                                    ev.currentTarget.setPointerCapture(ev.pointerId);
+                                    applyPad(ev);
+                                  }}
+                                  onPointerMove={(ev) => {
+                                    if (ev.buttons !== 1) return;
+                                    applyPad(ev);
+                                  }}
+                                  className="relative h-20 w-20 rounded-full border border-cyan-400/50 bg-slate-900/90 cursor-crosshair touch-none select-none overflow-hidden shadow-inner"
+                                >
+                                  <div className="pointer-events-none absolute inset-x-0 top-1/2 h-px bg-cyan-400/25" />
+                                  <div className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-cyan-400/25" />
+                                  <div
+                                    className="pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-cyan-400 shadow"
+                                    style={{
+                                      left: `${(px * 0.40 + 0.5) * 100}%`,
+                                      top: `${(-py * 0.40 + 0.5) * 100}%`,
+                                    }}
+                                  />
+                                </div>
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => onUpdateSymmetricPupilPosition(pupilSide, 0, 0)}
+                                    className={`rounded px-1.5 py-0.5 text-[9.5px] font-semibold bg-white/10 text-slate-200 hover:bg-white/20 cursor-pointer ${FOCUS_RING}`}
+                                  >
+                                    回中
+                                  </button>
+                                  {onChangePupilSymmetry && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onChangePupilSymmetry(
+                                          pupilSymmetry === 'parallel' ? 'mirror' : 'parallel',
+                                          pupilSide
+                                        )
+                                      }
+                                      className={`rounded px-1.5 py-0.5 text-[9.5px] font-semibold cursor-pointer ${FOCUS_RING} ${
+                                        pupilSymmetry === 'mirror'
+                                          ? 'bg-amber-400/25 text-amber-200'
+                                          : 'bg-cyan-500/20 text-cyan-200'
+                                      }`}
+                                    >
+                                      {pupilSymmetry === 'mirror' ? '镜像' : '平行'}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="space-y-1.5 min-w-0">
+                                {/* Quick directional buttons */}
+                                <div className="grid grid-cols-5 gap-1">
+                                  {(
+                                    [
+                                      { label: '左', x: -0.78, y: 0 },
+                                      { label: '右', x: 0.78, y: 0 },
+                                      { label: '上', x: 0, y: 0.75 },
+                                      { label: '下', x: 0, y: -0.75 },
+                                      { label: '中', x: 0, y: 0 },
+                                    ] as const
+                                  ).map((dir) => (
+                                    <button
+                                      key={dir.label}
+                                      type="button"
+                                      onClick={() => onUpdateSymmetricPupilPosition(pupilSide, dir.x, dir.y)}
+                                      className={`min-h-[30px] rounded bg-white/10 px-1 py-0.5 text-[10px] font-semibold text-slate-100 hover:bg-cyan-500/30 cursor-pointer touch-manipulation ${FOCUS_RING}`}
+                                    >
+                                      {dir.label}
+                                    </button>
+                                  ))}
+                                </div>
+
+                                <div className="space-y-1">
+                                  <div className="flex items-center justify-between text-[10px]">
+                                    <span className="text-slate-300">左右 (X)</span>
+                                    <span className="font-mono tabular-nums text-cyan-200">{Math.round(px * 100)}%</span>
+                                  </div>
+                                  <input
+                                    type="range"
+                                    min={-100}
+                                    max={100}
+                                    step={1}
+                                    value={Math.round(px * 100)}
+                                    onChange={(ev) =>
+                                      onUpdateSymmetricPupilPosition(
+                                        pupilSide,
+                                        Number(ev.target.value) / 100,
+                                        py
+                                      )
+                                    }
+                                    className="h-1.5 w-full cursor-pointer accent-cyan-400"
+                                  />
+                                </div>
+
+                                <div className="space-y-1">
+                                  <div className="flex items-center justify-between text-[10px]">
+                                    <span className="text-slate-300">上下 (Y)</span>
+                                    <span className="font-mono tabular-nums text-cyan-200">{Math.round(py * 100)}%</span>
+                                  </div>
+                                  <input
+                                    type="range"
+                                    min={-100}
+                                    max={100}
+                                    step={1}
+                                    value={Math.round(py * 100)}
+                                    onChange={(ev) =>
+                                      onUpdateSymmetricPupilPosition(
+                                        pupilSide,
+                                        px,
+                                        Number(ev.target.value) / 100
+                                      )
+                                    }
+                                    className="h-1.5 w-full cursor-pointer accent-cyan-400"
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Exposed sclera (eye-white) background color picker & eyedropper */}
+                          <div
+                            data-sclera-picker-control="true"
+                            className="space-y-2 rounded-lg border border-cyan-500/30 bg-slate-950/70 p-2.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <span className="text-[10.5px] font-bold text-cyan-200">
+                                眼底色（挖出眼珠后的底色）
+                              </span>
+                              <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9.5px] text-slate-200">
+                                {scleraHex === 'auto' ? '自动采样' : scleraHex.toUpperCase()}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPickingScleraFromCanvas(false);
+                                  onUpdateEyeCustomConfig(
+                                    (cur) => ({ ...cur, scleraColor: 'auto' }),
+                                    effectiveEyeSide
+                                  );
+                                }}
+                                className={`min-h-[34px] rounded-lg px-2 py-1 text-[10.5px] font-semibold cursor-pointer touch-manipulation ${FOCUS_RING} ${
+                                  scleraHex === 'auto'
+                                    ? 'bg-cyan-500 text-slate-950'
+                                    : 'bg-white/10 text-slate-200 hover:bg-white/15'
+                                }`}
+                              >
+                                自动采样
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleTriggerEyedropper}
+                                className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-semibold cursor-pointer touch-manipulation ${FOCUS_RING} ${
+                                  pickingScleraFromCanvas
+                                    ? 'bg-amber-400 text-slate-950 ring-2 ring-amber-200'
+                                    : 'bg-cyan-500/20 text-cyan-100 hover:bg-cyan-500/30'
+                                }`}
+                              >
+                                <Pipette className="h-3.5 w-3.5 shrink-0" />
+                                <span>{pickingScleraFromCanvas ? '取消取色' : '吸管取色'}</span>
+                              </button>
+                              {onSamplePortraitHexAt && !pickingScleraFromCanvas && (
+                                <button
+                                  type="button"
+                                  onClick={() => setPickingScleraFromCanvas(true)}
+                                  className={`min-h-[34px] rounded-lg bg-white/10 px-2 py-1 text-[10.5px] font-semibold text-slate-200 hover:bg-white/15 cursor-pointer touch-manipulation ${FOCUS_RING}`}
+                                >
+                                  点原图取色
+                                </button>
+                              )}
+                              <input
+                                type="color"
+                                aria-label="选择眼底色"
+                                value={scleraPickerVal}
+                                onChange={(e) =>
+                                  onUpdateEyeCustomConfig(
+                                    (cur) => ({ ...cur, scleraColor: e.target.value }),
+                                    effectiveEyeSide
+                                  )
+                                }
+                                className={`h-[34px] w-11 cursor-pointer touch-manipulation rounded-lg border border-white/25 bg-slate-900 p-0.5 ${FOCUS_RING}`}
+                              />
+                            </div>
+
+                            {pickingScleraFromCanvas && (
+                              <div className="flex items-center justify-between gap-2 rounded-md border border-amber-400/50 bg-amber-500/15 px-2 py-1.5 text-[10px] text-amber-100">
+                                <span>请直接点击原图上的眼白位置完成取色（ESC 取消）</span>
+                              </div>
+                            )}
+
+                            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                              {SCLERA_SWATCHES.map((sw) => (
+                                <button
+                                  key={sw.hex}
+                                  type="button"
+                                  title={sw.label}
+                                  aria-label={sw.label}
+                                  onClick={() =>
+                                    onUpdateEyeCustomConfig(
+                                      (cur) => ({ ...cur, scleraColor: sw.hex }),
+                                      effectiveEyeSide
+                                    )
+                                  }
+                                  className={`h-8 w-8 rounded-full border cursor-pointer touch-manipulation transition-transform hover:scale-110 active:scale-95 ${FOCUS_RING} ${
+                                    scleraHex.toLowerCase() === sw.hex
+                                      ? 'ring-2 ring-cyan-400 ring-offset-2 ring-offset-slate-950 border-white'
+                                      : 'border-white/30'
+                                  }`}
+                                  style={{ backgroundColor: sw.hex }}
+                                />
+                              ))}
+                            </div>
+                          </div>
+
+                          {/* Foolproof one-tap eye/pupil whole-group nudger & symmetric resize */}
+                          <div className="space-y-2 rounded-lg border border-emerald-500/30 bg-slate-950/70 p-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <span className="text-[10.5px] font-bold text-emerald-300">
+                                傻瓜式锚点微调（整组平移不跑偏）
+                              </span>
+                              <div className="flex items-center gap-1">
+                                {(
+                                  [
+                                    { v: 0.5, label: '精细' },
+                                    { v: 1.5, label: '常规' },
+                                    { v: 4, label: '快速' },
+                                  ] as const
+                                ).map((st) => (
+                                  <button
+                                    key={st.v}
+                                    type="button"
+                                    onClick={() => setFineStep(st.v)}
+                                    className={`rounded px-1.5 py-0.5 text-[9.5px] font-semibold cursor-pointer ${FOCUS_RING} ${
+                                      fineStep === st.v
+                                        ? 'bg-emerald-500 text-slate-950'
+                                        : 'bg-white/10 text-slate-300 hover:bg-white/15'
+                                    }`}
+                                  >
+                                    {st.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+
+                            {/* Target group selector */}
+                            <div className="grid grid-cols-4 gap-1">
+                              {(
+                                [
+                                  { id: 'leftPupil', label: '左眼珠' },
+                                  { id: 'rightPupil', label: '右眼珠' },
+                                  { id: 'leftLid', label: '左眼眶' },
+                                  { id: 'rightLid', label: '右眼眶' },
+                                ] as const
+                              ).map((t) => (
+                                <button
+                                  key={t.id}
+                                  type="button"
+                                  onClick={() => setNudgeTargetGroup(t.id)}
+                                  className={`min-h-[34px] rounded-lg px-1 py-1 text-[10.5px] font-bold cursor-pointer touch-manipulation ${FOCUS_RING} ${
+                                    nudgeTargetGroup === t.id
+                                      ? t.id.includes('Pupil')
+                                        ? 'bg-cyan-400 text-slate-950'
+                                        : 'bg-emerald-400 text-slate-950'
+                                      : 'bg-white/10 text-slate-200 hover:bg-white/15'
+                                  }`}
+                                >
+                                  {t.label}
+                                </button>
+                              ))}
+                            </div>
+
+                            {/* Big touch-friendly D-pad + symmetric pupil resize & recenter */}
+                            <div className="grid grid-cols-[118px_1fr] gap-2.5 items-center pt-0.5">
+                              <div className="grid grid-cols-3 grid-rows-3 gap-1 w-[114px] h-[114px] mx-auto">
+                                <div />
+                                <button
+                                  type="button"
+                                  aria-label="向上微调"
+                                  onClick={() => handleFoolproofNudge(0, -fineStep)}
+                                  className={`flex items-center justify-center rounded-lg bg-white/15 text-white hover:bg-emerald-500/40 active:scale-95 cursor-pointer touch-manipulation ${FOCUS_RING}`}
+                                >
+                                  <ArrowUp className="h-4 w-4" />
+                                </button>
+                                <div />
+                                <button
+                                  type="button"
+                                  aria-label="向左微调"
+                                  onClick={() => handleFoolproofNudge(-fineStep, 0)}
+                                  className={`flex items-center justify-center rounded-lg bg-white/15 text-white hover:bg-emerald-500/40 active:scale-95 cursor-pointer touch-manipulation ${FOCUS_RING}`}
+                                >
+                                  <ArrowLeft className="h-4 w-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label="眼珠回眼眶中心"
+                                  title="眼珠回眼眶中心"
+                                  onClick={handleCenterPupilToSocket}
+                                  className={`flex items-center justify-center rounded-lg bg-cyan-500/25 text-[9.5px] font-bold text-cyan-100 hover:bg-cyan-500/40 active:scale-95 cursor-pointer touch-manipulation ${FOCUS_RING}`}
+                                >
+                                  居中
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label="向右微调"
+                                  onClick={() => handleFoolproofNudge(fineStep, 0)}
+                                  className={`flex items-center justify-center rounded-lg bg-white/15 text-white hover:bg-emerald-500/40 active:scale-95 cursor-pointer touch-manipulation ${FOCUS_RING}`}
+                                >
+                                  <ArrowRight className="h-4 w-4" />
+                                </button>
+                                <div />
+                                <button
+                                  type="button"
+                                  aria-label="向下微调"
+                                  onClick={() => handleFoolproofNudge(0, fineStep)}
+                                  className={`flex items-center justify-center rounded-lg bg-white/15 text-white hover:bg-emerald-500/40 active:scale-95 cursor-pointer touch-manipulation ${FOCUS_RING}`}
+                                >
+                                  <ArrowDown className="h-4 w-4" />
+                                </button>
+                                <div />
+                              </div>
+
+                              <div className="space-y-1.5 min-w-0">
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleScalePupilSymmetric(0.92)}
+                                    className={`inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg bg-cyan-500/20 px-2 py-1 text-[10.5px] font-semibold text-cyan-100 hover:bg-cyan-500/35 active:scale-95 cursor-pointer touch-manipulation ${FOCUS_RING}`}
+                                  >
+                                    <Minus className="h-3.5 w-3.5" />
+                                    <span>眼珠缩小</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleScalePupilSymmetric(1.08)}
+                                    className={`inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg bg-cyan-500/20 px-2 py-1 text-[10.5px] font-semibold text-cyan-100 hover:bg-cyan-500/35 active:scale-95 cursor-pointer touch-manipulation ${FOCUS_RING}`}
+                                  >
+                                    <Plus className="h-3.5 w-3.5" />
+                                    <span>眼珠放大</span>
+                                  </button>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={handleCenterPupilToSocket}
+                                  className={`inline-flex min-h-[34px] w-full items-center justify-center gap-1 rounded-lg bg-white/10 px-2 py-1 text-[10.5px] font-semibold text-slate-100 hover:bg-white/20 active:scale-95 cursor-pointer touch-manipulation ${FOCUS_RING}`}
+                                >
+                                  <RotateCcw className="h-3.5 w-3.5" />
+                                  <span>一键把眼珠居中到眼眶</span>
+                                </button>
+                                <p className="text-[9.5px] leading-snug text-slate-400">
+                                  整组同步平移与等比缩放，避免单个锚点拖歪变形。
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   <p className="text-[10px] text-slate-300 leading-relaxed">
-                    提示：绿色线是可见眼眶轮廓，橙色虚线是隐藏上眼睑皮褶基准线。眨眼时，系统提取两线之间的真皮平滑覆盖原眼并闭合。
+                    提示：青虚线圈住的是整个眼珠子（虹膜外圈），黑瞳孔在眼珠内部会跟着眼珠一起整体移动；绿线为眼眶轮廓，橙虚线为上眼睑真皮线。请把四个青点对齐眼珠最外沿而非只圈瞳孔。
                   </p>
                 </div>
               )}
@@ -948,14 +1612,28 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() =>
-                          onUpdateEyeCustomConfig((cur) => ({ ...cur, scleraColor: 'auto' }), effectiveEyeSide)
-                        }
+                        onClick={() => {
+                          setPickingScleraFromCanvas(false);
+                          onUpdateEyeCustomConfig((cur) => ({ ...cur, scleraColor: 'auto' }), effectiveEyeSide);
+                        }}
                         className={`min-h-[44px] sm:min-h-[38px] rounded px-2 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
                           scleraHex === 'auto' ? 'bg-purple-500 text-white' : 'bg-white/10 text-slate-300'
                         }`}
                       >
                         自动自然白
+                      </button>
+                      <button
+                        type="button"
+                        data-sclera-picker-control="true"
+                        onClick={handleTriggerEyedropper}
+                        className={`inline-flex min-h-[44px] sm:min-h-[38px] items-center gap-1 rounded px-2 py-0.5 text-[10.5px] font-semibold cursor-pointer touch-manipulation ${FOCUS_RING} ${
+                          pickingScleraFromCanvas
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'bg-purple-500/20 text-purple-200 hover:bg-purple-500/35'
+                        }`}
+                      >
+                        <Pipette className="h-3.5 w-3.5" />
+                        <span>{pickingScleraFromCanvas ? '取消' : '吸管'}</span>
                       </button>
                       <input
                         type="color"

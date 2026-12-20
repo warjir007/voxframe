@@ -1,31 +1,30 @@
-// True 3D MediaPipe 468-vertex anatomical Face Mesh + layered spring-damped hair renderer.
+// True 3D MediaPipe 468-vertex anatomical Face Mesh + full-head cranium/temple/ear/crown
+// dome extension renderer (single unified WebGL 3D pass — zero duplicate ghost layers).
 //
-// Unlike a smooth sphere/capsule, this renderer drives the face using the real
-// 3D depth relief of the nose bridge, eye sockets, cheekbones, lips, and jawline:
-//   - Layer 1 (Back-head / Hair volume): Masked head+hair silhouette following
-//     the skull with subtle spring-damped lag (`hairSway`) so hair trails naturally
-//     behind turns while the collar and shoulders stay locked.
-//   - Layer 2 (Real 468-pt 3D Face Mesh): WebGL depth-buffered anatomical mesh
-//     rotated around the cervical neck pivot with soft feathered face-oval edge
-//     blending so the protruding nose bridge genuinely occludes the far cheek.
+// Features:
+//   - Seamless 3-ring outer dome wrapping forehead up to crown hair, temples, ears,
+//     and jawline up to the fitted HeadSphere envelope (zero T-junctions against
+//     the subdivided 468-pt facial relief mesh).
+//   - Unified hardware depth-buffered 3D WebGL mesh rotated around a single clear
+//     anatomical pivot (`uPivot`) with perspective centered on the skull (`uProjCenter`),
+//     plus optional subtle 3D inertial flex on the upper crown hair tips (`uHairRot`).
 
 import { DEFAULT_FACEMESH_DEPTH, DEFAULT_HAIR_SWAY } from '../../../core/anchors/headSphere';
 import type { HeadFaceMeshData, HeadSphereConfig } from '../../../core/types';
 import {
-  FACE_MESH_EDGE_ALPHA,
-  FACE_MESH_OVAL_INDICES,
+  FACE_MESH_OVAL_LOOP,
   FACE_MESH_SKIN_TRIANGLE_COUNT,
   FACE_MESH_TRIANGLE_COUNT,
   FACE_MESH_TRIANGLES,
   FACE_MESH_VERTEX_COUNT,
 } from './faceMeshTopology';
-import { smoothstep } from './math';
-import type { HeadSphereGeometry } from './headSphere3D';
+import { drawHeadPivotCrosshair, type HeadSphereGeometry } from './headSphere3D';
 
 export interface HeadFaceMeshRenderParams {
   outCtx: CanvasRenderingContext2D;
   headCanvas: HTMLCanvasElement;
   maskTexCanvas: HTMLCanvasElement;
+  maskVersion?: number;
   width: number;
   height: number;
   sphere: HeadSphereGeometry;
@@ -38,33 +37,48 @@ export interface HeadFaceMeshRenderParams {
   isMiniature: boolean;
   effScale: number;
   showWireframe: boolean;
+  wireOnly?: boolean;
 }
 
 const VERT_SRC = `
 attribute vec3 aRest;
 attribute float aEdgeAlpha;
+attribute float aOuterMix;
 
 uniform vec3 uPivot;
+uniform vec2 uProjCenter;
 uniform vec2 uViewport;
 uniform mat3 uRot;
+uniform mat3 uHairRot;
 uniform float uInvCamDist;
-uniform float uPerspBlend;
 uniform float uMaxDepth;
 uniform float uReliefScale;
+uniform float uPoseMag;
+uniform float uHairSwayWeight;
+uniform float uCrownCutY;
 
 varying vec2 vUv;
 varying float vEdgeAlpha;
+varying float vOuterMix;
 varying float vShade;
 
 void main() {
   vec3 worldRest = vec3(aRest.xy, aRest.z * uReliefScale);
   vec3 rel = worldRest - uPivot;
-  vec3 rotRel = uRot * rel;
+  vec3 rigidRel = uRot * rel;
+  float crownBand = smoothstep(0.82, 1.0, aOuterMix) *
+    smoothstep(uCrownCutY + 18.0, uCrownCutY - 36.0, aRest.y) *
+    uHairSwayWeight;
+  vec3 rotRel = crownBand > 0.001 ? mix(rigidRel, uHairRot * rel, crownBand) : rigidRel;
   vec3 world = uPivot + rotRel;
 
-  float denom = max(0.35, 1.0 - world.z * uInvCamDist * uPerspBlend);
-  float projX = uPivot.x + (world.x - uPivot.x) / denom;
-  float projY = uPivot.y + (world.y - uPivot.y) / denom;
+  // Perspective based purely on rotation-induced depth displacement (dz) around
+  // the skull center (uProjCenter) so pose=0 has zero jump and pitch never stretches
+  // artificially away from the chin/neck.
+  float dz = world.z - worldRest.z;
+  float denom = max(0.45, 1.0 - dz * uInvCamDist);
+  float projX = uProjCenter.x + (world.x - uProjCenter.x) / denom;
+  float projY = uProjCenter.y + (world.y - uProjCenter.y) / denom;
 
   float ndcX = (projX / uViewport.x) * 2.0 - 1.0;
   float ndcY = 1.0 - (projY / uViewport.y) * 2.0;
@@ -73,10 +87,11 @@ void main() {
   gl_Position = vec4(ndcX, ndcY, ndcZ, 1.0);
   vUv = aRest.xy / uViewport;
   vEdgeAlpha = aEdgeAlpha;
+  vOuterMix = aOuterMix;
 
-  // Very gentle depth-aware shading on turned far edges so cheekbones read solidly 3D.
+  float turnWeight = smoothstep(0.0, 0.25, uPoseMag);
   float turnDepth = clamp(rotRel.z / max(40.0, uMaxDepth * 0.28), -1.0, 1.0);
-  vShade = 1.0 - max(0.0, -turnDepth) * 0.08 * uPerspBlend;
+  vShade = 1.0 - max(0.0, -turnDepth) * 0.06 * turnWeight;
 }
 `;
 
@@ -84,20 +99,23 @@ const FRAG_SRC = `
 precision mediump float;
 
 uniform sampler2D uHeadTex;
+uniform sampler2D uMaskTex;
 uniform float uIsWire;
 
 varying vec2 vUv;
 varying float vEdgeAlpha;
+varying float vOuterMix;
 varying float vShade;
 
 void main() {
   if (uIsWire > 0.5) {
-    gl_FragColor = vec4(0.18 * 0.55, 0.92 * 0.55, 0.78 * 0.55, 0.55);
+    gl_FragColor = vec4(0.18 * 0.65, 0.92 * 0.65, 0.80 * 0.65, 0.65);
     return;
   }
   vec2 uv = clamp(vUv, vec2(0.0), vec2(1.0));
   vec4 col = texture2D(uHeadTex, uv);
-  float alpha = col.a * vEdgeAlpha;
+  float maskAlpha = smoothstep(0.04, 0.34, texture2D(uMaskTex, uv).a);
+  float alpha = col.a * mix(1.0, maskAlpha, vOuterMix) * vEdgeAlpha;
   if (alpha < 0.004) discard;
   gl_FragColor = vec4(col.rgb * vShade * alpha, alpha);
 }
@@ -113,44 +131,59 @@ interface FaceMeshGlState {
   triIndexCount: number;
   wireIndexCount: number;
   headTex: WebGLTexture;
+  maskTex: WebGLTexture;
   lastHeadW: number;
   lastHeadH: number;
+  lastMaskCanvas: HTMLCanvasElement | null;
+  lastMaskVersion: number;
+  lastMaskW: number;
+  lastMaskH: number;
   lastMeshRef: number[] | null;
   lastMeshW: number;
   lastMeshH: number;
+  lastSphereKey: string;
   locRest: number;
   locEdgeAlpha: number;
+  locOuterMix: number;
   locPivot: WebGLUniformLocation | null;
+  locProjCenter: WebGLUniformLocation | null;
   locViewport: WebGLUniformLocation | null;
   locRot: WebGLUniformLocation | null;
+  locHairRot: WebGLUniformLocation | null;
   locInvCamDist: WebGLUniformLocation | null;
-  locPerspBlend: WebGLUniformLocation | null;
   locMaxDepth: WebGLUniformLocation | null;
   locReliefScale: WebGLUniformLocation | null;
+  locPoseMag: WebGLUniformLocation | null;
+  locHairSwayWeight: WebGLUniformLocation | null;
+  locCrownCutY: WebGLUniformLocation | null;
   locHeadTex: WebGLUniformLocation | null;
+  locMaskTex: WebGLUniformLocation | null;
   locIsWire: WebGLUniformLocation | null;
 }
 
+const OUTER_RING_FRACS = [0.34, 0.68, 1.0] as const;
+const OUTER_RING_MIX_SEG = [0.55, 0.92, 1.0] as const;
+const OUTER_RING_MIX_ELLIPSE = [0.68, 0.94, 1.0] as const;
+const OUTER_RING_ALPHA_SEG = [1.0, 1.0, 1.0] as const;
+const OUTER_RING_ALPHA_ELLIPSE = [1.0, 0.96, 0.78] as const;
+
 let _glState: FaceMeshGlState | null = null;
 let _glUnavailable = false;
-let _hairScratchCanvas: HTMLCanvasElement | null = null;
-let _hairScratchCtx: CanvasRenderingContext2D | null = null;
-let _faceCutoutRef: number[] | null = null;
-let _faceCutoutW = 0;
-let _faceCutoutH = 0;
-let _faceCutoutPts: Array<{ x: number; y: number }> = [];
-let _faceCutoutBlur = 4;
 const _rotMat3 = new Float32Array(9);
-// One midpoint-subdivision pass: 468 base verts + one vert per unique edge
-// (~1833 total), 4x triangles. Smoother jaw/cheek silhouette and finer depth
-// interpolation when pitching/yawing, at negligible GPU cost.
-const MAX_REFINED_VERTS = 2048;
-const _vertScratch = new Float32Array(MAX_REFINED_VERTS * 4);
-const _triScratch = new Uint16Array(FACE_MESH_TRIANGLE_COUNT * 4 * 3);
+const _hairRotMat3 = new Float32Array(9);
+
+// 468 base verts + ~1365 midpoint verts + (72 * 3) outer skull/crown/ear dome verts = ~2049 verts
+const FLOATS_PER_VERT = 5; // x, y, z, edgeAlpha, outerMix
+const MAX_REFINED_VERTS = 2560;
+const _vertScratch = new Float32Array(MAX_REFINED_VERTS * FLOATS_PER_VERT);
+const _triScratch = new Uint16Array((FACE_MESH_TRIANGLE_COUNT * 4 + 450) * 3);
+const _wireScratch = new Uint16Array(16384);
 const _baseZ = new Float32Array(FACE_MESH_VERTEX_COUNT);
 let _refinedTris: Uint16Array | null = null;
 let _refinedMidpoints: Array<[number, number, number]> | null = null; // [a, b, midId]
 let _adjacency: number[][] | null = null;
+let _innerWirePairs: Uint16Array | null = null;
+let _boundaryLoop72: Uint16Array | null = null;
 
 function buildRefinedTopology(): void {
   if (_refinedTris) return;
@@ -188,71 +221,98 @@ function buildRefinedTopology(): void {
   _refinedTris = new Uint16Array(tris);
   _refinedMidpoints = midpoints;
   _adjacency = adj;
+
+  // Deduplicated inner facial anatomy wireframe segments (0..467).
+  const wireEdgeSet = new Set<number>();
+  const wireList: number[] = [];
+  const wireTriEnd = Math.min(FACE_MESH_TRIANGLES.length, FACE_MESH_SKIN_TRIANGLE_COUNT * 3);
+  for (let i = 0; i < wireTriEnd; i += 3) {
+    const a = FACE_MESH_TRIANGLES[i];
+    const b = FACE_MESH_TRIANGLES[i + 1];
+    const c = FACE_MESH_TRIANGLES[i + 2];
+    const pairs: Array<[number, number]> = [[a, b], [b, c], [c, a]];
+    for (let k = 0; k < 3; k++) {
+      const u = pairs[k][0] < pairs[k][1] ? pairs[k][0] : pairs[k][1];
+      const v = pairs[k][0] < pairs[k][1] ? pairs[k][1] : pairs[k][0];
+      const key = u * 512 + v;
+      if (!wireEdgeSet.has(key)) {
+        wireEdgeSet.add(key);
+        wireList.push(u, v);
+      }
+    }
+  }
+  _innerWirePairs = new Uint16Array(wireList);
+
+  // Exact 72-vertex subdivided boundary loop along FACE_MESH_OVAL_LOOP (zero T-junctions).
+  const bLoop: number[] = [];
+  for (let k = 0; k < FACE_MESH_OVAL_LOOP.length; k++) {
+    const a = FACE_MESH_OVAL_LOOP[k];
+    const b = FACE_MESH_OVAL_LOOP[(k + 1) % FACE_MESH_OVAL_LOOP.length];
+    const u = a < b ? a : b;
+    const v = a < b ? b : a;
+    const m = edgeMid.get(u * 512 + v);
+    bLoop.push(a);
+    if (m !== undefined) bLoop.push(m);
+  }
+  _boundaryLoop72 = new Uint16Array(bLoop);
 }
 
-function getInsetFaceCutoutPolygon(
-  meshData: HeadFaceMeshData,
-  width: number,
-  height: number
-): { pts: Array<{ x: number; y: number }>; blurPx: number } {
-  if (
-    _faceCutoutRef === meshData.verts &&
-    _faceCutoutW === width &&
-    _faceCutoutH === height &&
-    _faceCutoutPts.length >= 3
-  ) {
-    return { pts: _faceCutoutPts, blurPx: _faceCutoutBlur };
+/**
+ * Ray-intersect from interior local point `(ou, ov)` along direction `(du, dv)`
+ * against the outer capsule/ellipse silhouette `(rx, ry, capsuleStraight)`.
+ */
+function rayIntersectCapsuleLocal(
+  ou: number,
+  ov: number,
+  du: number,
+  dv: number,
+  rx: number,
+  ry: number,
+  capsuleStraight: number
+): number {
+  const safeRx = Math.max(12, rx);
+  const safeRy = Math.max(12, ry);
+  const s = Math.max(0, Math.min(0.65, capsuleStraight));
+
+  // First solve exact analytical ray-ellipse intersection as base / starting radius.
+  const invRx2 = 1 / (safeRx * safeRx);
+  const invRy2 = 1 / (safeRy * safeRy);
+  const a = du * du * invRx2 + dv * dv * invRy2;
+  const b = 2 * (ou * du * invRx2 + ov * dv * invRy2);
+  const c = ou * ou * invRx2 + ov * ov * invRy2 - 1;
+  if (a <= 1e-8) return 1.05;
+  const disc = Math.max(0, b * b - 4 * a * c);
+  let tHit = (-b + Math.sqrt(disc)) / (2 * a);
+  if (!Number.isFinite(tHit) || tHit < 1.0) tHit = 1.05;
+
+  if (s <= 0.005) return tHit;
+
+  // Evaluate signed capsule inside/outside metric f(u, v) <= 0 for C1 capsule.
+  const halfShaft = safeRy * s;
+  const capRy = Math.max(4, safeRy * (1 - s));
+  const evalCapF = (u: number, v: number): number => {
+    const av = Math.abs(v);
+    if (av <= halfShaft) {
+      return (u / safeRx) * (u / safeRx) - 1;
+    }
+    const dvCap = (av - halfShaft) / capRy;
+    return (u / safeRx) * (u / safeRx) + dvCap * dvCap - 1;
+  };
+
+  let lo = Math.max(1.0, tHit * 0.72);
+  let hi = Math.max(lo + 0.05, tHit * 1.38);
+  while (evalCapF(ou + hi * du, ov + hi * dv) < 0 && hi < 6.0) {
+    hi *= 1.25;
   }
-  const src = meshData.verts;
-  const sx = width / 1000;
-  const sy = height / 1000;
-  let cx = 0;
-  let cy = 0;
-  const raw: Array<{ x: number; y: number }> = [];
-  for (let i = 0; i < FACE_MESH_OVAL_INDICES.length; i++) {
-    const o = FACE_MESH_OVAL_INDICES[i] * 3;
-    const x = src[o] * sx;
-    const y = src[o + 1] * sy;
-    raw.push({ x, y });
-    cx += x;
-    cy += y;
+  for (let iter = 0; iter < 7; iter++) {
+    const mid = (lo + hi) * 0.5;
+    if (evalCapF(ou + mid * du, ov + mid * dv) <= 0) lo = mid;
+    else hi = mid;
   }
-  if (raw.length >= 3) {
-    cx /= raw.length;
-    cy /= raw.length;
-    let minX = Infinity;
-    let maxX = -Infinity;
-    // Retain a wide annulus of original photo around the cutout so the mesh
-    // rim feather always blends into skin/hair, never into the hollow
-    // interior (which revealed the light background patch as white patches
-    // beside the jaw when pitching). Widest at the jaw, narrower at crown.
-    let ryApprox = 1;
-    for (const p of raw) ryApprox = Math.max(ryApprox, Math.abs(p.y - cy));
-    const sorted = raw
-      .map((p) => {
-        const t = Math.max(-1, Math.min(1, (p.y - cy) / ryApprox));
-        const inset = 0.82 - 0.06 * Math.max(0, t);
-        const ix = cx + (p.x - cx) * inset;
-        const iy = cy + (p.y - cy) * inset;
-        if (ix < minX) minX = ix;
-        if (ix > maxX) maxX = ix;
-        return { x: ix, y: iy, a: Math.atan2(p.y - cy, p.x - cx) };
-      })
-      .sort((u, v) => u.a - v.a)
-      .map(({ x, y }) => ({ x, y }));
-    _faceCutoutPts = sorted;
-    _faceCutoutBlur = Math.max(3, Math.min(10, Math.round((maxX - minX) * 0.045)));
-  } else {
-    _faceCutoutPts = [];
-    _faceCutoutBlur = 4;
-  }
-  _faceCutoutRef = meshData.verts;
-  _faceCutoutW = width;
-  _faceCutoutH = height;
-  return { pts: _faceCutoutPts, blurPx: _faceCutoutBlur };
+  return (lo + hi) * 0.5;
 }
 
-// Spring-damped secondary motion state for the hair/back-head layer.
+// Spring-damped secondary motion state for the outer crown hair tips.
 const _hairLag = {
   yaw: 0,
   pitch: 0,
@@ -339,6 +399,8 @@ function initFaceMeshGl(width: number, height: number): FaceMeshGlState | null {
     return null;
   }
 
+  buildRefinedTopology();
+
   const vbo = gl.createBuffer()!;
   gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
   gl.bufferData(gl.ARRAY_BUFFER, _vertScratch.byteLength, gl.DYNAMIC_DRAW);
@@ -347,36 +409,22 @@ function initFaceMeshGl(width: number, height: number): FaceMeshGlState | null {
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, FACE_MESH_TRIANGLES, gl.STATIC_DRAW);
 
-  // Build deduplicated wireframe edge index buffer once from skin triangles.
-  const edgeSet = new Set<number>();
-  const wireList: number[] = [];
-  const wireTriEnd = Math.min(FACE_MESH_TRIANGLES.length, FACE_MESH_SKIN_TRIANGLE_COUNT * 3);
-  for (let i = 0; i < wireTriEnd; i += 3) {
-    const a = FACE_MESH_TRIANGLES[i];
-    const b = FACE_MESH_TRIANGLES[i + 1];
-    const c = FACE_MESH_TRIANGLES[i + 2];
-    const pairs: Array<[number, number]> = [[a, b], [b, c], [c, a]];
-    for (let k = 0; k < 3; k++) {
-      const u = pairs[k][0] < pairs[k][1] ? pairs[k][0] : pairs[k][1];
-      const v = pairs[k][0] < pairs[k][1] ? pairs[k][1] : pairs[k][0];
-      const key = u * 512 + v;
-      if (!edgeSet.has(key)) {
-        edgeSet.add(key);
-        wireList.push(u, v);
-      }
-    }
-  }
-  const wireIdx = new Uint16Array(wireList);
   const wireIbo = gl.createBuffer()!;
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, wireIbo);
-  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, wireIdx, gl.STATIC_DRAW);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, _innerWirePairs!, gl.STATIC_DRAW);
 
-  const headTex = gl.createTexture()!;
-  gl.bindTexture(gl.TEXTURE_2D, headTex);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  const makeTex = (): WebGLTexture => {
+    const t = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    return t;
+  };
+
+  const headTex = makeTex();
+  const maskTex = makeTex();
 
   gl.useProgram(program);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
@@ -391,23 +439,35 @@ function initFaceMeshGl(width: number, height: number): FaceMeshGlState | null {
     ibo,
     wireIbo,
     triIndexCount: FACE_MESH_TRIANGLES.length,
-    wireIndexCount: wireIdx.length,
+    wireIndexCount: _innerWirePairs!.length,
     headTex,
+    maskTex,
     lastHeadW: 0,
     lastHeadH: 0,
+    lastMaskCanvas: null,
+    lastMaskVersion: -1,
+    lastMaskW: 0,
+    lastMaskH: 0,
     lastMeshRef: null,
     lastMeshW: 0,
     lastMeshH: 0,
+    lastSphereKey: '',
     locRest: gl.getAttribLocation(program, 'aRest'),
     locEdgeAlpha: gl.getAttribLocation(program, 'aEdgeAlpha'),
+    locOuterMix: gl.getAttribLocation(program, 'aOuterMix'),
     locPivot: gl.getUniformLocation(program, 'uPivot'),
+    locProjCenter: gl.getUniformLocation(program, 'uProjCenter'),
     locViewport: gl.getUniformLocation(program, 'uViewport'),
     locRot: gl.getUniformLocation(program, 'uRot'),
+    locHairRot: gl.getUniformLocation(program, 'uHairRot'),
     locInvCamDist: gl.getUniformLocation(program, 'uInvCamDist'),
-    locPerspBlend: gl.getUniformLocation(program, 'uPerspBlend'),
     locMaxDepth: gl.getUniformLocation(program, 'uMaxDepth'),
     locReliefScale: gl.getUniformLocation(program, 'uReliefScale'),
+    locPoseMag: gl.getUniformLocation(program, 'uPoseMag'),
+    locHairSwayWeight: gl.getUniformLocation(program, 'uHairSwayWeight'),
+    locCrownCutY: gl.getUniformLocation(program, 'uCrownCutY'),
     locHeadTex: gl.getUniformLocation(program, 'uHeadTex'),
+    locMaskTex: gl.getUniformLocation(program, 'uMaskTex'),
     locIsWire: gl.getUniformLocation(program, 'uIsWire'),
   };
   return _glState;
@@ -461,285 +521,269 @@ function updateHairLag(
 function uploadMeshGeometry(
   state: FaceMeshGlState,
   meshData: HeadFaceMeshData,
+  sphere: HeadSphereGeometry,
+  headSphere: HeadSphereConfig,
   width: number,
-  height: number
+  height: number,
+  sphereKey: string
 ): void {
   const { gl } = state;
   const src = meshData.verts;
   const sx = width / 1000;
   const sy = height / 1000;
-  const sz = (width + height) * 0.5 / 1000;
+  const sz = ((width + height) * 0.5) / 1000;
   buildRefinedTopology();
 
-  // Rim alpha remap: the authored 0 / 0.72 feather made the whole jaw rim a
-  // wide translucent band; whatever sat underneath showed through (white
-  // patches beside the jaw on light backgrounds when pitching). Keep a
-  // short feather for seam blending, but mostly opaque.
-  const remapAlpha = (a: number) => (a <= 0 ? 0.42 : a < 1 ? 0.9 : 1);
-
+  const innerCount = FACE_MESH_VERTEX_COUNT + _refinedMidpoints!.length;
   for (let i = 0; i < FACE_MESH_VERTEX_COUNT; i++) {
     const o = i * 3;
-    _vertScratch[i * 4] = src[o] * sx;
-    _vertScratch[i * 4 + 1] = src[o + 1] * sy;
+    const v = i * FLOATS_PER_VERT;
+    _vertScratch[v] = src[o] * sx;
+    _vertScratch[v + 1] = src[o + 1] * sy;
     _baseZ[i] = src[o + 2] * sz;
-    _vertScratch[i * 4 + 3] = remapAlpha(FACE_MESH_EDGE_ALPHA[i]);
+    // Inner face oval + skin are 100% solid (outer rings provide seamless skull/hair transition).
+    _vertScratch[v + 3] = 1.0;
+    _vertScratch[v + 4] = 0.0;
   }
-  // Gentle depth Laplacian on interior verts only: removes MediaPipe depth
-  // noise faceting on cheeks/jaw without moving the silhouette or features.
+  // Gentle depth Laplacian on interior verts to reduce MediaPipe Z faceting noise,
+  // plus soft opposing-pair cohesion along the inner mouth slit so closed lips never
+  // fold or self-clip when turning the head.
   const adj = _adjacency!;
   for (let i = 0; i < FACE_MESH_VERTEX_COUNT; i++) {
     let z = _baseZ[i];
-    if (FACE_MESH_EDGE_ALPHA[i] >= 1 && adj[i].length > 0) {
+    if (adj[i].length > 0) {
       let sum = 0;
       for (const j of adj[i]) sum += _baseZ[j];
-      z += 0.18 * (sum / adj[i].length - z);
+      z += 0.16 * (sum / adj[i].length - z);
     }
-    _vertScratch[i * 4 + 2] = z;
+    _vertScratch[i * FLOATS_PER_VERT + 2] = z;
   }
-  // Midpoint verts: position/alpha averaged (UV derives from rest XY in the
-  // shader, so texture mapping stays exact; no swimming).
+  const innerLipPairs: ReadonlyArray<[number, number]> = [
+    [13, 14], [82, 87], [81, 178], [80, 88], [191, 95],
+    [312, 317], [311, 402], [310, 318], [415, 324],
+  ];
+  for (let p = 0; p < innerLipPairs.length; p++) {
+    const a = innerLipPairs[p][0];
+    const b = innerLipPairs[p][1];
+    const ao = a * FLOATS_PER_VERT;
+    const bo = b * FLOATS_PER_VERT;
+    const distSq =
+      (_vertScratch[ao] - _vertScratch[bo]) * (_vertScratch[ao] - _vertScratch[bo]) +
+      (_vertScratch[ao + 1] - _vertScratch[bo + 1]) * (_vertScratch[ao + 1] - _vertScratch[bo + 1]);
+    if (distSq < 25) {
+      const midZ = (_vertScratch[ao + 2] + _vertScratch[bo + 2]) * 0.5;
+      _vertScratch[ao + 2] = _vertScratch[ao + 2] * 0.55 + midZ * 0.45;
+      _vertScratch[bo + 2] = _vertScratch[bo + 2] * 0.55 + midZ * 0.45;
+    }
+  }
   for (const [a, b, id] of _refinedMidpoints!) {
-    _vertScratch[id * 4] = (_vertScratch[a * 4] + _vertScratch[b * 4]) * 0.5;
-    _vertScratch[id * 4 + 1] = (_vertScratch[a * 4 + 1] + _vertScratch[b * 4 + 1]) * 0.5;
-    _vertScratch[id * 4 + 2] = (_vertScratch[a * 4 + 2] + _vertScratch[b * 4 + 2]) * 0.5;
-    _vertScratch[id * 4 + 3] = (_vertScratch[a * 4 + 3] + _vertScratch[b * 4 + 3]) * 0.5;
+    const v = id * FLOATS_PER_VERT;
+    const va = a * FLOATS_PER_VERT;
+    const vb = b * FLOATS_PER_VERT;
+    _vertScratch[v] = (_vertScratch[va] + _vertScratch[vb]) * 0.5;
+    _vertScratch[v + 1] = (_vertScratch[va + 1] + _vertScratch[vb + 1]) * 0.5;
+    _vertScratch[v + 2] = (_vertScratch[va + 2] + _vertScratch[vb + 2]) * 0.5;
+    _vertScratch[v + 3] = 1.0;
+    _vertScratch[v + 4] = 0.0;
   }
-  gl.bindBuffer(gl.ARRAY_BUFFER, state.vbo);
-  gl.bufferSubData(gl.ARRAY_BUFFER, 0, _vertScratch);
 
-  // Normalize triangle winding so every front-facing triangle is CCW in WebGL NDC
-  // (canvas +Y down flips to GL -Y, so CCW in GL corresponds to negative 2D signed area).
-  const refined = _refinedTris!;
-  for (let i = 0; i < refined.length; i += 3) {
-    const a = refined[i];
-    const b = refined[i + 1];
-    const c = refined[i + 2];
-    const ax = _vertScratch[a * 4];
-    const ay = _vertScratch[a * 4 + 1];
-    const bx = _vertScratch[b * 4];
-    const by = _vertScratch[b * 4 + 1];
-    const cx = _vertScratch[c * 4];
-    const cy = _vertScratch[c * 4 + 1];
-    const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
-    _triScratch[i] = a;
-    if (area > 0) {
-      _triScratch[i + 1] = c;
-      _triScratch[i + 2] = b;
-    } else {
-      _triScratch[i + 1] = b;
-      _triScratch[i + 2] = c;
+  // --- Full-Head Cranium / Forehead / Temples / Ears / Jaw Extension Rings ---
+  const bLoop = _boundaryLoop72!;
+  const ringCount = bLoop.length;
+  let ovalCx = 0;
+  let ovalCy = 0;
+  for (let k = 0; k < ringCount; k++) {
+    const vi = bLoop[k] * FLOATS_PER_VERT;
+    ovalCx += _vertScratch[vi];
+    ovalCy += _vertScratch[vi + 1];
+  }
+  ovalCx /= Math.max(1, ringCount);
+  ovalCy /= Math.max(1, ringCount);
+
+  const cosT = Math.cos(sphere.tiltRad);
+  const sinT = Math.sin(sphere.tiltRad);
+  const toLocal = (px: number, py: number) => {
+    const dx = px - sphere.cx;
+    const dy = py - sphere.cy;
+    return {
+      u: dx * cosT + dy * sinT,
+      v: -dx * sinT + dy * cosT,
+    };
+  };
+  const fromLocal = (u: number, v: number) => ({
+    x: sphere.cx + u * cosT - v * sinT,
+    y: sphere.cy + u * sinT + v * cosT,
+  });
+
+  const ovalLocalCenter = toLocal(ovalCx, ovalCy);
+  const hasSegMask = Boolean(headSphere.meshData?.hairMaskDataUrl);
+  const outerScale = hasSegMask ? 1.26 : 1.12;
+  const outerRx = sphere.rx * outerScale;
+  const outerRy = sphere.ry * outerScale;
+  const ringAlphas = hasSegMask ? OUTER_RING_ALPHA_SEG : OUTER_RING_ALPHA_ELLIPSE;
+  const ringMix = hasSegMask ? OUTER_RING_MIX_SEG : OUTER_RING_MIX_ELLIPSE;
+  const chinSafeDrop = Math.max(8, sphere.ry * 0.075);
+
+  const ringBaseIds: number[] = [
+    innerCount,
+    innerCount + ringCount,
+    innerCount + ringCount * 2,
+  ];
+
+  for (let k = 0; k < ringCount; k++) {
+    const bIdx = bLoop[k];
+    const bOff = bIdx * FLOATS_PER_VERT;
+    const bx = _vertScratch[bOff];
+    const by = _vertScratch[bOff + 1];
+    const bz = _vertScratch[bOff + 2];
+
+    const locB = toLocal(bx, by);
+    const du = locB.u - ovalLocalCenter.u;
+    const dv = locB.v - ovalLocalCenter.v;
+    let tHit = rayIntersectCapsuleLocal(
+      ovalLocalCenter.u,
+      ovalLocalCenter.v,
+      du,
+      dv,
+      outerRx,
+      outerRy,
+      sphere.capsuleStraight
+    );
+    tHit = Math.max(1.03, tHit);
+
+    let outU = ovalLocalCenter.u + tHit * du;
+    let outV = ovalLocalCenter.v + tHit * dv;
+
+    // On the lower jawline / chin rim (v below oval center), clamp ONLY vertical
+    // extension onto neck/clothes while preserving full horizontal side reach
+    // so cheekbones, lower hair, chin, and ears never pinch inward.
+    if (dv > sphere.ry * 0.18) {
+      const chinLimitV = locB.v + chinSafeDrop;
+      if (outV > chinLimitV) {
+        outV = chinLimitV;
+      }
+    }
+
+    const outPt = fromLocal(outU, outV);
+    const outX = Math.max(0, Math.min(width, outPt.x));
+    const outY = Math.max(0, Math.min(height, outPt.y));
+    // Cranium/temple spherical curvature: wraps smoothly backward from the face oval
+    // plane to ~ -0.48 * rz at the outer crown/ear/temple boundary so side turns hold full volume.
+    const topWeight = locB.v < ovalLocalCenter.v ? 1.0 : 0.82;
+    const outZ = Math.min(bz - sphere.rz * 0.14 * topWeight, -sphere.rz * 0.48 * topWeight);
+
+    for (let r = 0; r < OUTER_RING_FRACS.length; r++) {
+      const f = OUTER_RING_FRACS[r];
+      const zCurve = Math.pow(f, 1.32);
+      const vid = ringBaseIds[r] + k;
+      const vo = vid * FLOATS_PER_VERT;
+      _vertScratch[vo] = bx + (outX - bx) * f;
+      _vertScratch[vo + 1] = by + (outY - by) * f;
+      _vertScratch[vo + 2] = bz + (outZ - bz) * zCurve;
+      _vertScratch[vo + 3] = ringAlphas[r];
+      _vertScratch[vo + 4] = ringMix[r];
     }
   }
-  state.triIndexCount = refined.length;
+
+  const totalVerts = innerCount + ringCount * OUTER_RING_FRACS.length;
+  gl.bindBuffer(gl.ARRAY_BUFFER, state.vbo);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, _vertScratch.subarray(0, totalVerts * FLOATS_PER_VERT));
+
+  // Inner subdivided triangles + outer skull dome quads (2 tris each), all winding-normalized.
+  const refined = _refinedTris!;
+  let triPtr = 0;
+  const pushTri = (a: number, b: number, c: number) => {
+    const ax = _vertScratch[a * FLOATS_PER_VERT];
+    const ay = _vertScratch[a * FLOATS_PER_VERT + 1];
+    const bx = _vertScratch[b * FLOATS_PER_VERT];
+    const by = _vertScratch[b * FLOATS_PER_VERT + 1];
+    const cx = _vertScratch[c * FLOATS_PER_VERT];
+    const cy = _vertScratch[c * FLOATS_PER_VERT + 1];
+    const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    _triScratch[triPtr++] = a;
+    if (area > 0) {
+      _triScratch[triPtr++] = c;
+      _triScratch[triPtr++] = b;
+    } else {
+      _triScratch[triPtr++] = b;
+      _triScratch[triPtr++] = c;
+    }
+  };
+
+  for (let i = 0; i < refined.length; i += 3) {
+    pushTri(refined[i], refined[i + 1], refined[i + 2]);
+  }
+  for (let k = 0; k < ringCount; k++) {
+    const kNext = (k + 1) % ringCount;
+    // Strip 0: boundary oval loop -> Ring 1
+    const a0 = bLoop[k];
+    const b0 = bLoop[kNext];
+    const a1 = ringBaseIds[0] + k;
+    const b1 = ringBaseIds[0] + kNext;
+    pushTri(a0, a1, b1);
+    pushTri(a0, b1, b0);
+
+    // Strip 1: Ring 1 -> Ring 2; Strip 2: Ring 2 -> Ring 3
+    for (let r = 0; r < OUTER_RING_FRACS.length - 1; r++) {
+      const i0 = ringBaseIds[r] + k;
+      const j0 = ringBaseIds[r] + kNext;
+      const i1 = ringBaseIds[r + 1] + k;
+      const j1 = ringBaseIds[r + 1] + kNext;
+      pushTri(i0, i1, j1);
+      pushTri(i0, j1, j0);
+    }
+  }
+
+  state.triIndexCount = triPtr;
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, state.ibo);
-  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, _triScratch.subarray(0, refined.length), gl.STATIC_DRAW);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, _triScratch.subarray(0, triPtr), gl.STATIC_DRAW);
+
+  // Full-head wireframe buffer: inner facial wireframe + outer skull/crown/temple radial & ring lines.
+  const innerPairs = _innerWirePairs!;
+  let wPtr = 0;
+  for (let i = 0; i < innerPairs.length; i++) {
+    _wireScratch[wPtr++] = innerPairs[i];
+  }
+  for (let k = 0; k < ringCount; k++) {
+    const kNext = (k + 1) % ringCount;
+    const bA = bLoop[k];
+    const bB = bLoop[kNext];
+    _wireScratch[wPtr++] = bA;
+    _wireScratch[wPtr++] = bB;
+    for (let r = 0; r < OUTER_RING_FRACS.length; r++) {
+      const cur = ringBaseIds[r] + k;
+      const nxt = ringBaseIds[r] + kNext;
+      const prev = r === 0 ? bA : ringBaseIds[r - 1] + k;
+      // Circumferential skull ring line
+      _wireScratch[wPtr++] = cur;
+      _wireScratch[wPtr++] = nxt;
+      // Radial meridian spoke every 2 steps (36 spokes across forehead/temples/ears)
+      if ((k & 1) === 0) {
+        _wireScratch[wPtr++] = prev;
+        _wireScratch[wPtr++] = cur;
+      }
+    }
+  }
+  state.wireIndexCount = wPtr;
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, state.wireIbo);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, _wireScratch.subarray(0, wPtr), gl.STATIC_DRAW);
 
   state.lastMeshRef = meshData.verts;
   state.lastMeshW = width;
   state.lastMeshH = height;
-}
-
-// --- Skin underlay -------------------------------------------------------
-// A skin-toned copy of the projected face oval drawn under the hair layer
-// and mesh. Any residual gap at the jaw/forehead rim (feather band, hair
-// annulus mismatch during pitch) then reveals skin/neck tones instead of
-// the light background patch — the white patches beside the jaw.
-let _underlayRef: number[] | null = null;
-let _underlayW = 0;
-let _underlayH = 0;
-let _underlayTop: [number, number, number] = [214, 178, 152];
-let _underlayBottom: [number, number, number] = [196, 156, 128];
-const rgba = (c: [number, number, number], a: number, k = 1) =>
-  `rgba(${Math.round(c[0] * k)},${Math.round(c[1] * k)},${Math.round(c[2] * k)},${a})`;
-let _ovalRest: Array<{ x: number; y: number; z: number }> = [];
-let _ovalCx = 0;
-let _ovalCy = 0;
-
-function refreshUnderlayCache(
-  headCanvas: HTMLCanvasElement,
-  meshData: HeadFaceMeshData,
-  width: number,
-  height: number
-): void {
-  if (_underlayRef === meshData.verts && _underlayW === width && _underlayH === height) return;
-  _underlayRef = meshData.verts;
-  _underlayW = width;
-  _underlayH = height;
-  const src = meshData.verts;
-  const sx = width / 1000;
-  const sy = height / 1000;
-  const sz = (width + height) * 0.5 / 1000;
-  _ovalRest = [];
-  _ovalCx = 0;
-  _ovalCy = 0;
-  for (const idx of FACE_MESH_OVAL_INDICES) {
-    const o = idx * 3;
-    const pt = { x: src[o] * sx, y: src[o + 1] * sy, z: src[o + 2] * sz };
-    _ovalRest.push(pt);
-    _ovalCx += pt.x;
-    _ovalCy += pt.y;
-  }
-  _ovalCx /= _ovalRest.length;
-  _ovalCy /= _ovalRest.length;
-  _ovalRest.sort(
-    (a, b) => Math.atan2(a.y - _ovalCy, a.x - _ovalCx) - Math.atan2(b.y - _ovalCy, b.x - _ovalCx)
-  );
-  // Sample skin tones from just inside the jaw and forehead of the photo.
-  try {
-    const ctx = headCanvas.getContext('2d');
-    if (!ctx) return;
-    const sample = (fx: number, fy: number) => {
-      const x = Math.max(0, Math.min(width - 1, Math.round(fx)));
-      const y = Math.max(0, Math.min(height - 1, Math.round(fy)));
-      const d = ctx.getImageData(x, y, 1, 1).data;
-      return [d[0], d[1], d[2]] as const;
-    };
-    const mix = (pts: Array<readonly [number, number, number]>, k: number) => {
-      const usable = pts.filter(([r, g, b]) => !(r > 242 && g > 242 && b > 242));
-      const list = usable.length ? usable : pts;
-      const r = list.reduce((a, c) => a + c[0], 0) / list.length;
-      const g = list.reduce((a, c) => a + c[1], 0) / list.length;
-      const b = list.reduce((a, c) => a + c[2], 0) / list.length;
-      return [r * k, g * k, b * k] as [number, number, number];
-    };
-    const jawPts = _ovalRest
-      .filter((pt) => pt.y > _ovalCy)
-      .map((pt) => sample(_ovalCx + (pt.x - _ovalCx) * 0.82, _ovalCy + (pt.y - _ovalCy) * 0.82));
-    const browPts = _ovalRest
-      .filter((pt) => pt.y < _ovalCy)
-      .map((pt) => sample(_ovalCx + (pt.x - _ovalCx) * 0.8, _ovalCy + (pt.y - _ovalCy) * 0.8));
-    if (jawPts.length) _underlayBottom = mix(jawPts, 0.94);
-    if (browPts.length) _underlayTop = mix(browPts, 0.97);
-  } catch {
-    // Keep defaults; underlay still prevents white show-through.
-  }
-}
-
-function drawSkinUnderlay(
-  outCtx: CanvasRenderingContext2D,
-  headCanvas: HTMLCanvasElement,
-  meshData: HeadFaceMeshData,
-  sphere: HeadSphereGeometry,
-  yaw: number,
-  pitch: number,
-  roll: number,
-  reliefScale: number,
-  width: number,
-  height: number,
-  isMiniature: boolean,
-  effScale: number
-): void {
-  refreshUnderlayCache(headCanvas, meshData, width, height);
-  if (_ovalRest.length < 3) return;
-  const rot = new Float32Array(9);
-  fillRotMat3(yaw, pitch, roll, rot);
-  const pivotX = sphere.pivotX;
-  const pivotY = sphere.pivotY;
-  const pivotZ = -sphere.rz * 0.42;
-  const invCamDist = 1.0 / (Math.max(width, height) * 2.35);
-  const poseMag = Math.hypot(yaw, pitch);
-  const perspBlend = smoothstep(0.0, 0.045, poseMag);
-  const project = (x: number, y: number, z: number) => {
-    const rx = x - pivotX;
-    const ry = y - pivotY;
-    const rz = z * reliefScale - pivotZ;
-    const wx = pivotX + rot[0] * rx + rot[3] * ry + rot[6] * rz;
-    const wy = pivotY + rot[1] * rx + rot[4] * ry + rot[7] * rz;
-    const wz = pivotZ + rot[2] * rx + rot[5] * ry + rot[8] * rz;
-    const denom = Math.max(0.35, 1.0 - wz * invCamDist * perspBlend);
-    return {
-      x: pivotX + (wx - pivotX) / denom,
-      y: pivotY + (wy - pivotY) / denom,
-    };
-  };
-  const center = project(_ovalCx, _ovalCy, 0);
-  const pts = _ovalRest.map((pt) => {
-    const q = project(pt.x, pt.y, pt.z);
-    // Slight expansion so the underlay always extends past the mesh rim.
-    return {
-      x: center.x + (q.x - center.x) * 1.025,
-      y: center.y + (q.y - center.y) * 1.025 + (q.y > center.y ? 3 : 0),
-    };
-  });
-  let minY = Infinity;
-  let maxY = -Infinity;
-  for (const q of pts) {
-    if (q.y < minY) minY = q.y;
-    if (q.y > maxY) maxY = q.y;
-  }
-  outCtx.save();
-  if (isMiniature) {
-    outCtx.beginPath();
-    outCtx.roundRect(0, 0, width, height, Math.max(16, Math.round(36 * effScale)));
-    outCtx.clip();
-  }
-  outCtx.filter = 'blur(6px)';
-  // Neck skirt: when pitching down (chin rises) the oval underlay rises with
-  // the mesh and would expose the background beside the jaw/neck junction.
-  // Anchor a skin trapezoid from the jaw arc down to a near-stationary neck
-  // base so that junction is always skin-toned.
-  let rxFace = 1;
-  let ryFace = 1;
-  for (const pt of _ovalRest) {
-    rxFace = Math.max(rxFace, Math.abs(pt.x - _ovalCx));
-    ryFace = Math.max(ryFace, Math.abs(pt.y - _ovalCy));
-  }
-  const jawL = project(_ovalCx - rxFace * 0.92, _ovalCy + ryFace * 0.45, 0);
-  const jawR = project(_ovalCx + rxFace * 0.92, _ovalCy + ryFace * 0.45, 0);
-  const neckBaseY = _ovalCy + ryFace * 1.38;
-  const neckL = { x: _ovalCx - rxFace * 0.4 + (center.x - _ovalCx) * 0.2, y: neckBaseY };
-  const neckR = { x: _ovalCx + rxFace * 0.4 + (center.x - _ovalCx) * 0.2, y: neckBaseY };
-  const neckGrad = outCtx.createLinearGradient(0, Math.min(jawL.y, jawR.y), 0, neckBaseY);
-  neckGrad.addColorStop(0, rgba(_underlayBottom, 0.96, 0.9));
-  neckGrad.addColorStop(0.55, rgba(_underlayBottom, 0.85, 0.84));
-  neckGrad.addColorStop(1, rgba(_underlayBottom, 0, 0.8));
-  outCtx.fillStyle = neckGrad;
-  outCtx.beginPath();
-  outCtx.moveTo(jawL.x, jawL.y);
-  outCtx.lineTo(jawR.x, jawR.y);
-  outCtx.lineTo(neckR.x, neckR.y);
-  outCtx.lineTo(neckL.x, neckL.y);
-  outCtx.closePath();
-  outCtx.fill();
-  // Crown skirt: pitching down drops the mesh forehead away from the
-  // hairline; anchor a fading skin trapezoid up to the stationary crown.
-  const browL = project(_ovalCx - rxFace * 0.85, _ovalCy - ryFace * 0.55, 0);
-  const browR = project(_ovalCx + rxFace * 0.85, _ovalCy - ryFace * 0.55, 0);
-  const crownY = _ovalCy - ryFace * 1.3;
-  const crownGrad = outCtx.createLinearGradient(0, crownY, 0, Math.max(browL.y, browR.y));
-  crownGrad.addColorStop(0, rgba(_underlayTop, 0, 0.85));
-  crownGrad.addColorStop(0.5, rgba(_underlayTop, 0.8, 0.92));
-  crownGrad.addColorStop(1, rgba(_underlayTop, 0.96, 0.97));
-  outCtx.fillStyle = crownGrad;
-  outCtx.beginPath();
-  outCtx.moveTo(browL.x, browL.y);
-  outCtx.lineTo(browR.x, browR.y);
-  outCtx.lineTo(_ovalCx + rxFace * 0.55 + (center.x - _ovalCx) * 0.2, crownY);
-  outCtx.lineTo(_ovalCx - rxFace * 0.55 + (center.x - _ovalCx) * 0.2, crownY);
-  outCtx.closePath();
-  outCtx.fill();
-  const grad = outCtx.createLinearGradient(0, minY, 0, maxY);
-  grad.addColorStop(0, rgba(_underlayTop, 1));
-  grad.addColorStop(1, rgba(_underlayBottom, 1, 0.92));
-  outCtx.fillStyle = grad;
-  outCtx.beginPath();
-  outCtx.moveTo(pts[0].x, pts[0].y);
-  for (let i = 1; i < pts.length; i++) outCtx.lineTo(pts[i].x, pts[i].y);
-  outCtx.closePath();
-  outCtx.fill();
-  outCtx.restore();
+  state.lastSphereKey = sphereKey;
 }
 
 /**
- * Render the layered real 3D Face Mesh:
- *   1. Masked back-head & hair layer with damped follow-through sway on `outCtx`,
- *   2. Real 468-vertex WebGL 3D relief Face Mesh with depth occlusion on top.
+ * Render the unified full-head 3D Face Mesh (468-pt face + 3-ring cranium/ear/hair dome)
+ * in a single hardware depth-buffered WebGL pass — zero duplicate 2D ghost layer.
  */
 export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
   const {
     outCtx,
     headCanvas,
     maskTexCanvas,
+    maskVersion = 0,
     width,
     height,
     sphere,
@@ -752,124 +796,102 @@ export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
     isMiniature,
     effScale,
     showWireframe,
+    wireOnly = false,
   } = params;
 
   const hairSway = Math.max(0, Math.min(1.5, headSphere.hairSway ?? DEFAULT_HAIR_SWAY));
   const reliefScale = Math.max(0.3, Math.min(1.8, headSphere.meshDepthScale ?? DEFAULT_FACEMESH_DEPTH));
-  const lag = updateHairLag(yaw, pitch, roll, timeSec, hairSway);
+  const invCamDist = 1.0 / (Math.max(width, height) * 3.0);
 
-  // Layer 0: skin underlay (jaw/forehead gap insurance, see drawSkinUnderlay).
-  drawSkinUnderlay(outCtx, headCanvas, meshData, sphere, yaw, pitch, roll, reliefScale, width, height, isMiniature, effScale);
-
-  // Layer 1: Masked hair & back-head volume layer with subtle parallax & damped lag.
-  if (!_hairScratchCanvas) {
-    _hairScratchCanvas = document.createElement('canvas');
-    _hairScratchCtx = _hairScratchCanvas.getContext('2d');
-  }
-  if (_hairScratchCanvas.width !== width || _hairScratchCanvas.height !== height) {
-    _hairScratchCanvas.width = width;
-    _hairScratchCanvas.height = height;
-    _hairScratchCtx = _hairScratchCanvas.getContext('2d');
-  }
-  if (_hairScratchCtx) {
-    _hairScratchCtx.clearRect(0, 0, width, height);
-    _hairScratchCtx.globalCompositeOperation = 'source-over';
-    _hairScratchCtx.drawImage(headCanvas, 0, 0, width, height);
-    _hairScratchCtx.globalCompositeOperation = 'destination-in';
-    _hairScratchCtx.drawImage(maskTexCanvas, 0, 0, width, height);
-
-    // Erase the interior facial features (eyes/brows/nose/mouth) from the back hair/head
-    // layer so a duplicate 2D face can never peek out behind the turned 3D Face Mesh.
-    const cutout = getInsetFaceCutoutPolygon(meshData, width, height);
-    if (cutout.pts.length >= 3) {
-      _hairScratchCtx.save();
-      _hairScratchCtx.globalCompositeOperation = 'destination-out';
-      _hairScratchCtx.filter = `blur(${cutout.blurPx}px)`;
-      _hairScratchCtx.fillStyle = '#000';
-      _hairScratchCtx.beginPath();
-      _hairScratchCtx.moveTo(cutout.pts[0].x, cutout.pts[0].y);
-      for (let i = 1; i < cutout.pts.length; i++) {
-        _hairScratchCtx.lineTo(cutout.pts[i].x, cutout.pts[i].y);
-      }
-      _hairScratchCtx.closePath();
-      _hairScratchCtx.fill();
-      _hairScratchCtx.restore();
-    }
-    _hairScratchCtx.globalCompositeOperation = 'source-over';
-
-    // Clamp spring-damped hair inertia relative to the 3D skull so it feels organic
-    // without ever splitting away from the Face Mesh seam.
-    const clampLag = (cur: number, target: number, maxDiff: number) =>
-      cur + Math.max(-maxDiff, Math.min(maxDiff, target - cur));
-    const hairYaw = clampLag(yaw, yaw * 0.86 + lag.yaw * 0.14, 0.08);
-    const hairPitch = clampLag(pitch, pitch * 0.92 + lag.pitch * 0.08, 0.07);
-    const hairRoll = clampLag(roll, roll * 0.8 + lag.roll * 0.2, 0.07);
-
-    // True back-of-head parallax matching the WebGL cervical pivot depth (-0.42 * rz).
-    const pivotDepth = Math.abs(sphere.rz * 0.42);
-    const shiftX = Math.sin(hairYaw) * pivotDepth * 0.42;
-    // Same direction as the mesh jaw travel (pitch+ drops the chin);
-    // the previous opposite sign opened the white gap beside the jaw.
-    const shiftY = Math.sin(hairPitch) * pivotDepth * 0.55;
-    const scaleX = Math.max(0.88, Math.cos(hairYaw * 0.58));
-    const scaleY = Math.max(0.9, Math.cos(hairPitch * 0.52));
-
-    outCtx.save();
-    if (isMiniature) {
-      outCtx.beginPath();
-      outCtx.roundRect(0, 0, width, height, Math.max(16, Math.round(36 * effScale)));
-      outCtx.clip();
-    }
-    outCtx.translate(sphere.pivotX + shiftX, sphere.pivotY + shiftY);
-    outCtx.rotate(hairRoll);
-    outCtx.scale(scaleX, scaleY);
-    outCtx.translate(-sphere.pivotX, -sphere.pivotY);
-    outCtx.drawImage(_hairScratchCanvas, 0, 0, width, height);
-    outCtx.restore();
-  }
-
-  // Layer 2: Real WebGL depth-buffered 468-vertex 3D facial relief mesh.
+  // Real WebGL depth-buffered full-head 3D mesh (face + cranium + ears + hair).
   const state = initFaceMeshGl(width, height);
-  if (!state) return;
+  if (!state) {
+    if (showWireframe || wireOnly) {
+      drawHeadPivotCrosshair(outCtx, sphere.pivotX, sphere.pivotY, Math.max(8, sphere.rx * 0.065));
+    }
+    return;
+  }
+
+  const sphereKey = [
+    Math.round(sphere.cx),
+    Math.round(sphere.cy),
+    Math.round(sphere.rx),
+    Math.round(sphere.ry),
+    Math.round(sphere.rz),
+    Math.round(sphere.capsuleStraight * 100),
+    Math.round(sphere.tiltRad * 1000),
+    headSphere.meshData?.hairMaskDataUrl ? 1 : 0,
+  ].join(':');
 
   if (
     state.lastMeshRef !== meshData.verts ||
     state.lastMeshW !== width ||
-    state.lastMeshH !== height
+    state.lastMeshH !== height ||
+    state.lastSphereKey !== sphereKey
   ) {
-    uploadMeshGeometry(state, meshData, width, height);
+    uploadMeshGeometry(state, meshData, sphere, headSphere, width, height, sphereKey);
   }
 
   const { gl } = state;
   gl.useProgram(state.program);
 
-  gl.activeTexture(gl.TEXTURE0);
-  gl.bindTexture(gl.TEXTURE_2D, state.headTex);
-  if (state.lastHeadW !== width || state.lastHeadH !== height) {
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, headCanvas);
-    state.lastHeadW = width;
-    state.lastHeadH = height;
-  } else {
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, headCanvas);
+  if (!wireOnly) {
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, state.headTex);
+    if (state.lastHeadW !== width || state.lastHeadH !== height) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, headCanvas);
+      state.lastHeadW = width;
+      state.lastHeadH = height;
+    } else {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, headCanvas);
+    }
+    gl.uniform1i(state.locHeadTex, 0);
+
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, state.maskTex);
+    if (
+      state.lastMaskCanvas !== maskTexCanvas ||
+      state.lastMaskVersion !== maskVersion ||
+      state.lastMaskW !== width ||
+      state.lastMaskH !== height
+    ) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, maskTexCanvas);
+      state.lastMaskCanvas = maskTexCanvas;
+      state.lastMaskVersion = maskVersion;
+      state.lastMaskW = width;
+      state.lastMaskH = height;
+    }
+    gl.uniform1i(state.locMaskTex, 1);
   }
-  gl.uniform1i(state.locHeadTex, 0);
 
   fillRotMat3(yaw, pitch, roll, _rotMat3);
+  const lag = wireOnly
+    ? { yaw, pitch, roll }
+    : updateHairLag(yaw, pitch, roll, timeSec, hairSway);
+  const clampLag = (cur: number, target: number, maxDiff: number) =>
+    cur + Math.max(-maxDiff, Math.min(maxDiff, target - cur));
+  const hairYaw = clampLag(yaw, yaw * 0.88 + lag.yaw * 0.12, 0.032);
+  const hairPitch = clampLag(pitch, pitch * 0.92 + lag.pitch * 0.08, 0.028);
+  const hairRoll = clampLag(roll, roll * 0.86 + lag.roll * 0.14, 0.032);
+  fillRotMat3(hairYaw, hairPitch, hairRoll, _hairRotMat3);
+
   const poseMag = Math.hypot(yaw, pitch);
-  const perspBlend = smoothstep(0.0, 0.045, poseMag);
-  const invCamDist = 1.0 / (Math.max(width, height) * 2.35);
   const maxDepth = Math.max(sphere.rx, sphere.ry, sphere.rz) * 4.2;
 
-  gl.uniform3f(state.locPivot, sphere.pivotX, sphere.pivotY, -sphere.rz * 0.42);
+  gl.uniform3f(state.locPivot, sphere.pivotX, sphere.pivotY, sphere.pivotZ);
+  gl.uniform2f(state.locProjCenter, sphere.cx, sphere.cy);
   gl.uniform2f(state.locViewport, width, height);
   gl.uniformMatrix3fv(state.locRot, false, _rotMat3);
+  gl.uniformMatrix3fv(state.locHairRot, false, _hairRotMat3);
   gl.uniform1f(state.locInvCamDist, invCamDist);
-  gl.uniform1f(state.locPerspBlend, perspBlend);
   gl.uniform1f(state.locMaxDepth, maxDepth);
   gl.uniform1f(state.locReliefScale, reliefScale);
+  gl.uniform1f(state.locPoseMag, poseMag);
+  gl.uniform1f(state.locHairSwayWeight, wireOnly ? 0 : Math.min(1, hairSway));
+  gl.uniform1f(state.locCrownCutY, sphere.cy - sphere.ry * 0.15);
 
   gl.bindBuffer(gl.ARRAY_BUFFER, state.vbo);
-  const strideBytes = 4 * 4;
+  const strideBytes = FLOATS_PER_VERT * 4;
   if (state.locRest >= 0) {
     gl.enableVertexAttribArray(state.locRest);
     gl.vertexAttribPointer(state.locRest, 3, gl.FLOAT, false, strideBytes, 0);
@@ -878,21 +900,28 @@ export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
     gl.enableVertexAttribArray(state.locEdgeAlpha);
     gl.vertexAttribPointer(state.locEdgeAlpha, 1, gl.FLOAT, false, strideBytes, 3 * 4);
   }
+  if (state.locOuterMix >= 0) {
+    gl.enableVertexAttribArray(state.locOuterMix);
+    gl.vertexAttribPointer(state.locOuterMix, 1, gl.FLOAT, false, strideBytes, 4 * 4);
+  }
 
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.enable(gl.DEPTH_TEST);
   gl.depthFunc(gl.LESS);
-  gl.enable(gl.CULL_FACE);
-  gl.cullFace(gl.BACK);
+  // Open single-shell face mesh relies on DEPTH_TEST rather than CULL_FACE so thin
+  // closed-lip inner mouth triangles and steep turned temple/cheek triangles never vanish.
+  gl.disable(gl.CULL_FACE);
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
-  gl.uniform1f(state.locIsWire, 0.0);
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, state.ibo);
-  gl.drawElements(gl.TRIANGLES, state.triIndexCount, gl.UNSIGNED_SHORT, 0);
+  if (!wireOnly) {
+    gl.uniform1f(state.locIsWire, 0.0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, state.ibo);
+    gl.drawElements(gl.TRIANGLES, state.triIndexCount, gl.UNSIGNED_SHORT, 0);
+  }
 
-  if (showWireframe) {
+  if (showWireframe || wireOnly) {
     gl.depthFunc(gl.LEQUAL);
     gl.uniform1f(state.locIsWire, 1.0);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, state.wireIbo);
@@ -907,5 +936,8 @@ export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
     outCtx.clip();
   }
   outCtx.drawImage(state.canvas, 0, 0, width, height);
+  if (showWireframe || wireOnly) {
+    drawHeadPivotCrosshair(outCtx, sphere.pivotX, sphere.pivotY, Math.max(8, sphere.rx * 0.065));
+  }
   outCtx.restore();
 }

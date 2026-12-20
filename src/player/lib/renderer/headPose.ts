@@ -71,6 +71,109 @@ export interface HeadPoseResolved {
 
 const NOOP_AFFINE: ApplyHeadAffine = () => {};
 
+export function resolveRestingHeadSphereGeometry(
+  frame: Pick<
+    HeadPoseContext,
+    | 'width'
+    | 'height'
+    | 'landmarks'
+    | 'bodyRig'
+    | 'cg'
+    | 'chin'
+    | 'le'
+    | 'mouthCenterX'
+    | 'perspEnabled'
+    | 'perspYawDeg'
+    | 're'
+    | 'throat'
+  >
+): { sphere: HeadSphereGeometry; facePolyXY: Float32Array; facePolyCount: number; faceContourActiveFlag: boolean; faceRigidMarginPx: number; hairPolyXY: Float32Array; hairPolyCount: number; hairContourActiveFlag: boolean; faceHHead: number } {
+  const {
+    width,
+    height,
+    landmarks,
+    bodyRig,
+    cg,
+    chin,
+    le,
+    mouthCenterX,
+    perspEnabled,
+    perspYawDeg,
+    re,
+    throat,
+  } = frame;
+
+  const eyeMidXHead = (le.x + re.x) * 0.5;
+  const eyeMidYHead = (le.y + re.y) * 0.5;
+  const faceHHead = Math.max(36, chin.y - eyeMidYHead, cg.eyeSpan * 0.85);
+  const effHeadProfileYawDeg = perspEnabled
+    ? perspYawDeg
+    : Math.abs(cg.autoEstYawDeg) >= 22
+      ? cg.autoEstYawDeg
+      : 0;
+  const hasProfileYaw = Math.abs(effHeadProfileYawDeg) > 1;
+  const perspHeadSin = hasProfileYaw ? Math.sin((effHeadProfileYawDeg * Math.PI) / 180) : 0;
+  const absHeadSin = Math.abs(perspHeadSin);
+
+  const headCx = (eyeMidXHead + mouthCenterX) * 0.5 - perspHeadSin * faceHHead * 0.14;
+  let neckPivotX = headCx - perspHeadSin * faceHHead * 0.28;
+  // Default C1 / lower-jaw-angle skull-base hinge height (keeps chin from floating during pitch).
+  let neckPivotY = Math.max(
+    eyeMidYHead + faceHHead * 0.45,
+    Math.min(chin.y - 4, chin.y - faceHHead * 0.10)
+  );
+  if (bodyRig?.anchors.neck) {
+    const rigNx = (bodyRig.anchors.neck.x / 1000) * width;
+    neckPivotX = neckPivotX * (0.48 + 0.22 * absHeadSin) + rigNx * (0.52 - 0.22 * absHeadSin);
+  } else if (throat) {
+    neckPivotX = neckPivotX * (0.65 + 0.15 * absHeadSin) + throat.x * (0.35 - 0.15 * absHeadSin);
+  }
+
+  const {
+    facePolyXY,
+    facePolyCount,
+    faceContourActiveFlag,
+    faceRigidMarginPx,
+    hairPolyXY,
+    hairPolyCount,
+    hairContourActiveFlag,
+  } = buildHeadContourPolygons({ cg, landmarks, width, height });
+
+  const sphere = computeHeadSphereGeometry({
+    width,
+    height,
+    headCx,
+    eyeMidY: eyeMidYHead,
+    chinY: chin.y,
+    faceH: faceHHead,
+    eyeSpan: cg.eyeSpan,
+    mouthCenterX,
+    perspSin: perspHeadSin,
+    neckPivotX,
+    neckPivotY,
+    facePolyXY,
+    facePolyCount,
+    faceContourActive: faceContourActiveFlag,
+    faceRigidMarginPx,
+    hairPolyXY,
+    hairPolyCount,
+    hairContourActive: hairContourActiveFlag,
+    headSphere: landmarks.headSphere,
+  });
+
+  return {
+    sphere,
+    facePolyXY,
+    facePolyCount,
+    faceContourActiveFlag,
+    faceRigidMarginPx,
+    hairPolyXY,
+    hairPolyCount,
+    hairContourActiveFlag,
+    faceHHead,
+  };
+}
+
 /**
  * Resolve the smoothed 3D rigid head rotation & sphere geometry for this frame.
  * When active (`hasHeadPose === true`), also clears/inpaints the static rest-pose
@@ -84,9 +187,6 @@ export function resolveHeadPose(frame: HeadPoseContext): HeadPoseResolved {
     height,
     landmarks,
     timeSec,
-    bodyRig,
-    externalMotionDrive,
-    evaluatedAnimation,
     editingAnchors,
     headTurnDebug,
     activeOcular,
@@ -95,12 +195,8 @@ export function resolveHeadPose(frame: HeadPoseContext): HeadPoseResolved {
     chin,
     ctx,
     effIsLive,
-    le,
-    mouthCenterX,
-    perspEnabled,
-    perspYawDeg,
-    re,
-    throat,
+    externalMotionDrive,
+    evaluatedAnimation,
   } = frame;
 
   const animHeadPitch = evaluatedAnimation?.active ? evaluatedAnimation.headPitch : 0;
@@ -161,35 +257,8 @@ export function resolveHeadPose(frame: HeadPoseContext): HeadPoseResolved {
     };
   }
 
-  const eyeMidXHead = (le.x + re.x) * 0.5;
-  const eyeMidYHead = (le.y + re.y) * 0.5;
-  const faceHHead = Math.max(36, chin.y - eyeMidYHead, cg.eyeSpan * 0.85);
-  const effHeadProfileYawDeg = perspEnabled
-    ? perspYawDeg
-    : Math.abs(cg.autoEstYawDeg) >= 22
-      ? cg.autoEstYawDeg
-      : 0;
-  const hasProfileYaw = Math.abs(effHeadProfileYawDeg) > 1;
-  const perspHeadSin = hasProfileYaw ? Math.sin((effHeadProfileYawDeg * Math.PI) / 180) : 0;
-  const absHeadSin = Math.abs(perspHeadSin);
-
-  const headCx = (eyeMidXHead + mouthCenterX) * 0.5 - perspHeadSin * faceHHead * 0.14;
-  const maxNeckPivotDrop = Math.max(8, faceHHead * (0.12 + 0.10 * absHeadSin));
-  let neckPivotX = headCx - perspHeadSin * faceHHead * 0.36;
-  let neckPivotY = Math.min(height * 0.94, chin.y + maxNeckPivotDrop * 0.72);
-  if (bodyRig?.anchors.neck) {
-    const rigNx = (bodyRig.anchors.neck.x / 1000) * width;
-    const rigNy = (bodyRig.anchors.neck.y / 1000) * height;
-    if (rigNy >= eyeMidYHead - faceHHead * 0.15 && rigNy <= chin.y + faceHHead * 1.15) {
-      neckPivotX = neckPivotX * (0.42 + 0.22 * absHeadSin) + rigNx * (0.58 - 0.22 * absHeadSin);
-      neckPivotY = Math.max(chin.y + 4, Math.min(chin.y + maxNeckPivotDrop, rigNy));
-    }
-  } else if (throat) {
-    neckPivotX = neckPivotX * (0.65 + 0.15 * absHeadSin) + throat.x * (0.35 - 0.15 * absHeadSin);
-    neckPivotY = Math.max(chin.y + 4, Math.min(chin.y + maxNeckPivotDrop, throat.y * 0.55 + chin.y * 0.45));
-  }
-
   const {
+    sphere,
     facePolyXY,
     facePolyCount,
     faceContourActiveFlag,
@@ -197,29 +266,8 @@ export function resolveHeadPose(frame: HeadPoseContext): HeadPoseResolved {
     hairPolyXY,
     hairPolyCount,
     hairContourActiveFlag,
-  } = buildHeadContourPolygons({ cg, landmarks, width, height });
-
-  const sphere = computeHeadSphereGeometry({
-    width,
-    height,
-    headCx,
-    eyeMidY: eyeMidYHead,
-    chinY: chin.y,
-    faceH: faceHHead,
-    eyeSpan: cg.eyeSpan,
-    mouthCenterX,
-    perspSin: perspHeadSin,
-    neckPivotX,
-    neckPivotY,
-    facePolyXY,
-    facePolyCount,
-    faceContourActive: faceContourActiveFlag,
-    faceRigidMarginPx,
-    hairPolyXY,
-    hairPolyCount,
-    hairContourActive: hairContourActiveFlag,
-    headSphere: landmarks.headSphere,
-  });
+    faceHHead,
+  } = resolveRestingHeadSphereGeometry(frame);
 
   const layerCache = getHeadLayerCache(
     sourceCanvas,

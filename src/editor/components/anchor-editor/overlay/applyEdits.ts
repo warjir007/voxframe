@@ -1,6 +1,7 @@
 import {
   cloneLandmarks,
   clearDerivedInnerLipAnchors,
+  getEyeCustomConfig,
   type LipAnchorRef,
   resolveFullLandmarks,
   setLipAnchorPointInPlace,
@@ -146,6 +147,13 @@ export function applySingleLandmarkEdit(
       next.leftIrisLeft = next.leftIrisLeft ?? { ...curFull.leftIrisLeft };
       next.leftIrisRight = next.leftIrisRight ?? { ...curFull.leftIrisRight };
       next[key] = pt;
+      if (getEyeCustomConfig(next, 'left').eyeRenderMode === 'native-lid') {
+        const round1 = (v: number) => Math.max(10, Math.min(990, Math.round(v * 10) / 10));
+        next.leftEye = {
+          x: round1((next.leftIrisLeft.x + next.leftIrisRight.x + next.leftIrisTop.x + next.leftIrisBottom.x) * 0.25),
+          y: round1((next.leftIrisLeft.y + next.leftIrisRight.y + next.leftIrisTop.y + next.leftIrisBottom.y) * 0.25),
+        };
+      }
     } else if (isRightIrisContourKey) {
       next.rightIrisContourActive = true;
       next.rightIrisTop = next.rightIrisTop ?? { ...curFull.rightIrisTop };
@@ -153,6 +161,43 @@ export function applySingleLandmarkEdit(
       next.rightIrisLeft = next.rightIrisLeft ?? { ...curFull.rightIrisLeft };
       next.rightIrisRight = next.rightIrisRight ?? { ...curFull.rightIrisRight };
       next[key] = pt;
+      if (getEyeCustomConfig(next, 'right').eyeRenderMode === 'native-lid') {
+        const round1 = (v: number) => Math.max(10, Math.min(990, Math.round(v * 10) / 10));
+        next.rightEye = {
+          x: round1((next.rightIrisLeft.x + next.rightIrisRight.x + next.rightIrisTop.x + next.rightIrisBottom.x) * 0.25),
+          y: round1((next.rightIrisLeft.y + next.rightIrisRight.y + next.rightIrisTop.y + next.rightIrisBottom.y) * 0.25),
+        };
+      }
+    } else if (
+      key === 'leftEye' &&
+      (curLm.leftIrisContourActive ||
+        Boolean(curLm.leftIrisTop || curLm.leftIrisBottom || curLm.leftIrisLeft || curLm.leftIrisRight))
+    ) {
+      const dx = pt.x - curFull.leftEye.x;
+      const dy = pt.y - curFull.leftEye.y;
+      const shiftClamped = (p: Point2D): Point2D => ({
+        x: Math.max(10, Math.min(990, Math.round((p.x + dx) * 10) / 10)),
+        y: Math.max(10, Math.min(990, Math.round((p.y + dy) * 10) / 10)),
+      });
+      next.leftIrisTop = shiftClamped(curFull.leftIrisTop);
+      next.leftIrisBottom = shiftClamped(curFull.leftIrisBottom);
+      next.leftIrisLeft = shiftClamped(curFull.leftIrisLeft);
+      next.leftIrisRight = shiftClamped(curFull.leftIrisRight);
+    } else if (
+      key === 'rightEye' &&
+      (curLm.rightIrisContourActive ||
+        Boolean(curLm.rightIrisTop || curLm.rightIrisBottom || curLm.rightIrisLeft || curLm.rightIrisRight))
+    ) {
+      const dx = pt.x - curFull.rightEye.x;
+      const dy = pt.y - curFull.rightEye.y;
+      const shiftClamped = (p: Point2D): Point2D => ({
+        x: Math.max(10, Math.min(990, Math.round((p.x + dx) * 10) / 10)),
+        y: Math.max(10, Math.min(990, Math.round((p.y + dy) * 10) / 10)),
+      });
+      next.rightIrisTop = shiftClamped(curFull.rightIrisTop);
+      next.rightIrisBottom = shiftClamped(curFull.rightIrisBottom);
+      next.rightIrisLeft = shiftClamped(curFull.rightIrisLeft);
+      next.rightIrisRight = shiftClamped(curFull.rightIrisRight);
     } else if (key === 'leftBrow' || key === 'rightBrow') {
       next[key] = pt;
     } else if (key === 'leftBrowInner' || key === 'leftBrowPeak' || key === 'leftBrowTail') {

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  computeAnatomicalPivotFromLandmarks,
   DEFAULT_CAPSULE_STRAIGHT,
   DEFAULT_HEAD_SPHERE_DEPTH,
   DEFAULT_HEAD_SPHERE_FEATHER,
@@ -162,8 +163,9 @@ export function HeadSphereOverlay({
   const cosT = Math.cos(tiltRad);
   const sinT = Math.sin(tiltRad);
   const depthScale = hs.depthScale ?? DEFAULT_HEAD_SPHERE_DEPTH;
-  const pivotX = typeof hs.pivotX === 'number' ? hs.pivotX : cx;
-  const pivotY = typeof hs.pivotY === 'number' ? hs.pivotY : clamp(cy + ry + 18, 0, 990);
+  const fallbackPivot = computeAnatomicalPivotFromLandmarks(landmarks);
+  const pivotX = typeof hs.pivotX === 'number' ? hs.pivotX : fallbackPivot.x;
+  const pivotY = typeof hs.pivotY === 'number' ? hs.pivotY : fallbackPivot.y;
 
   const toWorld = (u: number, v: number): Point2D => ({
     x: clamp(cx + u * cosT - v * sinT, 0, 1000),
@@ -234,9 +236,7 @@ export function HeadSphereOverlay({
   const strokeColor = isCapsule
     ? isActive ? '#67e8f9' : 'rgba(34, 211, 238, 0.92)'
     : isActive ? '#c4b5fd' : 'rgba(167, 139, 250, 0.92)';
-  const fillTint = isCapsule
-    ? isActive ? 'rgba(6, 182, 212, 0.10)' : 'rgba(6, 182, 212, 0.035)'
-    : isActive ? 'rgba(139, 92, 246, 0.09)' : 'rgba(139, 92, 246, 0.035)';
+  const fillTint = 'none';
   const capsulePathD = isCapsule ? buildCapsuleSvgPath(rx, ry, capsuleStraight) : '';
 
   return (
@@ -463,7 +463,7 @@ export function HeadSphereOverlay({
         );
       })}
 
-      {/* Neck rotation pivot handle (emerald diamond) */}
+      {/* 3D head rotation pivot handle (emerald crosshair + diamond) */}
       <g
         pointerEvents={suppressDrag ? 'none' : 'all'}
         className="cursor-grab"
@@ -472,26 +472,54 @@ export function HeadSphereOverlay({
         onPointerLeave={() => setHovered((curr) => (curr === 'pivot' ? null : curr))}
       >
         <circle cx={pivotX} cy={pivotY} r={hitR} fill="transparent" />
+        <circle
+          cx={pivotX}
+          cy={pivotY}
+          r={15 * invScale}
+          fill="rgba(16, 185, 129, 0.14)"
+          stroke={dragging === 'pivot' || hovered === 'pivot' ? '#6ee7b7' : 'rgba(52, 211, 153, 0.85)'}
+          strokeWidth={1.6 * invScale}
+          strokeDasharray={`${3 * invScale} ${2.5 * invScale}`}
+          pointerEvents="none"
+        />
+        <line
+          x1={pivotX - 18 * invScale}
+          y1={pivotY}
+          x2={pivotX + 18 * invScale}
+          y2={pivotY}
+          stroke="rgba(110, 231, 183, 0.85)"
+          strokeWidth={1.4 * invScale}
+          pointerEvents="none"
+        />
+        <line
+          x1={pivotX}
+          y1={pivotY - 18 * invScale}
+          x2={pivotX}
+          y2={pivotY + 18 * invScale}
+          stroke="rgba(110, 231, 183, 0.85)"
+          strokeWidth={1.4 * invScale}
+          pointerEvents="none"
+        />
         <polygon
-          points={`${pivotX},${pivotY - 10 * invScale} ${pivotX + 10 * invScale},${pivotY} ${pivotX},${pivotY + 10 * invScale} ${pivotX - 10 * invScale},${pivotY}`}
+          points={`${pivotX},${pivotY - 9.5 * invScale} ${pivotX + 9.5 * invScale},${pivotY} ${pivotX},${pivotY + 9.5 * invScale} ${pivotX - 9.5 * invScale},${pivotY}`}
           fill={dragging === 'pivot' || hovered === 'pivot' ? '#6ee7b7' : '#10b981'}
           stroke="#064e3b"
           strokeWidth={2 * invScale}
         />
         <text
           x={pivotX}
-          y={pivotY + 20 * invScale}
+          y={pivotY + 23 * invScale}
           textAnchor="middle"
           dominantBaseline="middle"
           fill="#a7f3d0"
-          stroke="rgba(15,23,42,0.9)"
-          strokeWidth={3 * invScale}
+          stroke="rgba(15,23,42,0.92)"
+          strokeWidth={3.2 * invScale}
           paintOrder="stroke"
           fontSize={10.5 * invScale}
           fontWeight="700"
           pointerEvents="none"
         >
-          颈轴
+          旋转中心
         </text>
       </g>
     </g>

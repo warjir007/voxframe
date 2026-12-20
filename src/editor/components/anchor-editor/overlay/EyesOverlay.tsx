@@ -946,10 +946,18 @@ export function EyesOverlay({ ctx }: EyesOverlayProps) {
             const hidPtsAsc = [e.hInner, e.hLid, e.hOuter, ...e.hExtra].sort((a, b) => proj(a) - proj(b));
             const hidPathD = buildSmoothOpenPath(hidPtsAsc);
             const ribbonPathD = buildSmoothClosedPath([e.inner, ...upperPts, e.outer, ...hidPtsAsc.slice().reverse()]);
-            const irisCx = (e.irisL.x + e.irisR.x) * 0.5;
-            const irisCy = (e.irisT.y + e.irisB.y) * 0.5;
-            const irisRx = Math.max(3, Math.hypot(e.irisR.x - e.irisL.x, e.irisR.y - e.irisL.y) * 0.5);
+            const irisCx = (e.irisL.x + e.irisR.x + e.irisT.x + e.irisB.x) * 0.25;
+            const irisCy = (e.irisL.y + e.irisR.y + e.irisT.y + e.irisB.y) * 0.25;
+            const iDx = e.irisR.x - e.irisL.x;
+            const iDy = e.irisR.y - e.irisL.y;
+            const irisRx = Math.max(3, Math.hypot(iDx, iDy) * 0.5);
             const irisRy = Math.max(3, Math.hypot(e.irisB.x - e.irisT.x, e.irisB.y - e.irisT.y) * 0.5);
+            const irisAngleDeg =
+              (iDx < 0 ? Math.atan2(-iDy, -iDx) : Math.atan2(iDy, iDx)) * (180 / Math.PI);
+            const irisRot =
+              Math.abs(irisAngleDeg) > 0.2
+                ? `rotate(${irisAngleDeg.toFixed(2)}, ${irisCx}, ${irisCy})`
+                : undefined;
             return (
               <g key={`fine-eye-${e.side}`} opacity={partOpacity(e.activeTab) * eyeFadeMult} style={{display:e.activeTab?undefined:'none'}} pointerEvents={e.activeTab?undefined:'none'}>
                 {/* Hidden Eyelid Skin Band & Guideline (active in native-lid mode or when hidden lid anchors exist) */}
@@ -1019,19 +1027,90 @@ export function EyesOverlay({ ctx }: EyesOverlayProps) {
                     )}
                   </>
                 )}
-                {!e.isNative && (eyeRigAnchors || e.irisActive) && (
-                  <ellipse
-                    cx={irisCx}
-                    cy={irisCy}
-                    rx={irisRx}
-                    ry={irisRy}
-                    fill="none"
-                    stroke={e.irisActive ? 'rgba(6, 182, 212, 0.9)' : 'rgba(56, 189, 248, 0.65)'}
-                    strokeWidth={(e.irisActive ? 1.8 : 1.3) * invScale}
-                    strokeDasharray={e.irisActive ? `${3.5 * invScale} ${2.5 * invScale}` : undefined}
-                    pointerEvents="none"
-                  />
-                )}
+                {(eyeRigAnchors || e.irisActive || e.isNative) && (() => {
+                  const sideCfg = getEyeCustomConfig(landmarks, e.side);
+                  const eyeOpenH = Math.max(4, Math.abs(e.bot.y - e.top.y));
+                  const maxShiftX = e.isNative
+                    ? Math.max(2.2, Math.min(span * 0.25, Math.max(span * 0.46 - irisRx * 0.62, span * 0.16)))
+                    : Math.max(2, e.side === 'left' ? leftOrbitR - leftIrisPreviewR : rightOrbitR - rightIrisPreviewR);
+                  const maxShiftY = e.isNative
+                    ? Math.max(1.8, Math.min(eyeOpenH * 0.30, Math.max(eyeOpenH * 0.44 - irisRy * 0.40, eyeOpenH * 0.16)))
+                    : maxShiftX;
+                  const vecX = sideCfg.pupilOffsetX * maxShiftX;
+                  const vecY = -sideCfg.pupilOffsetY * maxShiftY;
+                  const hasVec = Math.abs(sideCfg.pupilOffsetX) > 0.02 || Math.abs(sideCfg.pupilOffsetY) > 0.02;
+                  const shiftedIrisRot =
+                    Math.abs(irisAngleDeg) > 0.2
+                      ? `rotate(${irisAngleDeg.toFixed(2)}, ${irisCx + vecX}, ${irisCy + vecY})`
+                      : undefined;
+                  return (
+                    <g pointerEvents="none">
+                      <ellipse
+                        cx={irisCx}
+                        cy={irisCy}
+                        rx={irisRx}
+                        ry={irisRy}
+                        transform={irisRot}
+                        fill={e.isNative && !isPartFaded ? 'rgba(6, 182, 212, 0.06)' : 'none'}
+                        stroke={e.irisActive || e.isNative ? 'rgba(34, 211, 238, 0.92)' : 'rgba(56, 189, 248, 0.65)'}
+                        strokeWidth={(e.irisActive || e.isNative ? 1.8 : 1.3) * invScale}
+                        strokeDasharray={e.irisActive || e.isNative ? `${3.5 * invScale} ${2.5 * invScale}` : undefined}
+                      />
+                      {e.isNative && (
+                        <>
+                          <line
+                            x1={irisCx - 3.6 * invScale}
+                            y1={irisCy}
+                            x2={irisCx + 3.6 * invScale}
+                            y2={irisCy}
+                            stroke="rgba(34, 211, 238, 0.85)"
+                            strokeWidth={1.2 * invScale}
+                          />
+                          <line
+                            x1={irisCx}
+                            y1={irisCy - 3.6 * invScale}
+                            x2={irisCx}
+                            y2={irisCy + 3.6 * invScale}
+                            stroke="rgba(34, 211, 238, 0.85)"
+                            strokeWidth={1.2 * invScale}
+                          />
+                          {hasVec && (
+                            <>
+                              <ellipse
+                                cx={irisCx + vecX}
+                                cy={irisCy + vecY}
+                                rx={irisRx}
+                                ry={irisRy}
+                                transform={shiftedIrisRot}
+                                fill="none"
+                                stroke="rgba(16, 185, 129, 0.85)"
+                                strokeWidth={1.5 * invScale}
+                                strokeDasharray={`${3 * invScale} ${2.5 * invScale}`}
+                              />
+                              <line
+                                x1={irisCx}
+                                y1={irisCy}
+                                x2={irisCx + vecX}
+                                y2={irisCy + vecY}
+                                stroke="rgba(16, 185, 129, 0.92)"
+                                strokeWidth={1.8 * invScale}
+                                strokeLinecap="round"
+                              />
+                              <circle
+                                cx={irisCx + vecX}
+                                cy={irisCy + vecY}
+                                r={2.8 * invScale}
+                                fill="#10b981"
+                                stroke="#ffffff"
+                                strokeWidth={1.1 * invScale}
+                              />
+                            </>
+                          )}
+                        </>
+                      )}
+                    </g>
+                  );
+                })()}
               </g>
             );
           })}

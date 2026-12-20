@@ -245,6 +245,12 @@ export const FACE_MESH_OVAL_INDICES: readonly number[] = [
   10, 21, 54, 58, 67, 93, 103, 109, 127, 132, 136, 148, 149, 150, 152, 162, 172, 176, 234, 251, 284, 288, 297, 323, 332, 338, 356, 361, 365, 377, 378, 379, 389, 397, 400, 454,
 ];
 
+/** Exact cyclic boundary edge walk around FACE_MESH_TRIANGLES (36 degree-2 boundary vertices). */
+export const FACE_MESH_OVAL_LOOP: readonly number[] = [
+  10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377,
+  152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109,
+];
+
 /** Per-vertex edge feather alpha from FACE_OVAL boundary inward (0 = rim, 0.72 = ring 1, 1 = interior). */
 export const FACE_MESH_EDGE_ALPHA = new Float32Array([
   1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1,

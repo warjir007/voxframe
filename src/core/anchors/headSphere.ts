@@ -100,6 +100,36 @@ export function clampHeadSphereConfig(raw: unknown): HeadSphereConfig | undefine
 }
 
 /**
+ * Compute the anatomically natural 3D rotation center in 0..1000 space:
+ * aligned horizontally with the head/cervical axis and vertically at the
+ * skull-base / C1 / lower-jaw junction (`chinBottom.y - faceH * 0.10`),
+ * so nodding (仰头/低头) tucks the chin naturally instead of swinging from the collar.
+ */
+export function computeAnatomicalPivotFromLandmarks(lm: FaceLandmarks): Point2D {
+  const eyeMidX = (lm.leftEye.x + lm.rightEye.x) * 0.5;
+  const eyeMidY = (lm.leftEye.y + lm.rightEye.y) * 0.5;
+  const mouthMidX = (lm.mouthLeft.x + lm.mouthRight.x) * 0.5;
+  const eyeSpan = Math.max(
+    40,
+    Math.hypot(lm.rightEye.x - lm.leftEye.x, lm.rightEye.y - lm.leftEye.y)
+  );
+  const faceH = Math.max(50, lm.chinBottom.y - eyeMidY, eyeSpan * 0.85);
+  const perspYaw = lm.mouthPerspective?.enabled ? lm.mouthPerspective.yawDeg ?? 0 : 0;
+  const yawSin = Math.abs(perspYaw) >= 6 ? Math.sin((perspYaw * Math.PI) / 180) : 0;
+  const rawPivotX = (eyeMidX + mouthMidX) * 0.5 - yawSin * eyeSpan * 0.24;
+  const jawAngleY =
+    lm.chinJawLeft && lm.chinJawRight
+      ? (lm.chinJawLeft.y + lm.chinJawRight.y) * 0.5
+      : lm.chinBottom.y - faceH * 0.14;
+  const desiredY = lm.chinBottom.y * 0.45 + jawAngleY * 0.55;
+  const rawPivotY = clamp(desiredY, eyeMidY + faceH * 0.45, lm.chinBottom.y - 4);
+  return {
+    x: round1(clamp(rawPivotX, 0, 1000)),
+    y: round1(clamp(rawPivotY, 0, 980)),
+  };
+}
+
+/**
  * Derive a generous default 3D head sphere (0..1000 coords) covering the full
  * face, ears, crown, and hair anchors so nothing clips when the user activates
  * manual 3D sphere fitting.
@@ -107,13 +137,12 @@ export function clampHeadSphereConfig(raw: unknown): HeadSphereConfig | undefine
 export function autoFitHeadSphereFromLandmarks(lm: FaceLandmarks): HeadSphereConfig {
   const eyeMidX = (lm.leftEye.x + lm.rightEye.x) * 0.5;
   const eyeMidY = (lm.leftEye.y + lm.rightEye.y) * 0.5;
-  const mouthMidX = (lm.mouthLeft.x + lm.mouthRight.x) * 0.5;
   const eyeSpan = Math.max(40, Math.hypot(lm.rightEye.x - lm.leftEye.x, lm.rightEye.y - lm.leftEye.y));
   const faceH = Math.max(50, lm.chinBottom.y - eyeMidY, eyeSpan * 0.85);
 
-  let minX = Math.min(lm.leftEye.x, lm.rightEye.x, lm.mouthLeft.x, lm.mouthRight.x) - eyeSpan * 0.95;
-  let maxX = Math.max(lm.leftEye.x, lm.rightEye.x, lm.mouthLeft.x, lm.mouthRight.x) + eyeSpan * 0.95;
-  let minY = eyeMidY - faceH * 1.28;
+  let minX = Math.min(lm.leftEye.x, lm.rightEye.x, lm.mouthLeft.x, lm.mouthRight.x) - eyeSpan * 0.98;
+  let maxX = Math.max(lm.leftEye.x, lm.rightEye.x, lm.mouthLeft.x, lm.mouthRight.x) + eyeSpan * 0.98;
+  let minY = eyeMidY - faceH * 1.32;
   let maxY = lm.chinBottom.y + faceH * 0.08;
 
   const includePt = (p?: Point2D | null, padX = 0, padTop = 0, padBot = 0) => {
@@ -125,7 +154,7 @@ export function autoFitHeadSphereFromLandmarks(lm: FaceLandmarks): HeadSphereCon
   };
 
   // Expand to wrap any placed face/hair contour points.
-  const margin = Math.max(12, lm.faceRigidMargin ?? 12);
+  const margin = Math.max(14, lm.faceRigidMargin ?? 14);
   includePt(lm.faceTop, margin, margin * 1.2, 0);
   includePt(lm.faceTempleLeft, margin * 1.2, 0, 0);
   includePt(lm.faceTempleRight, margin * 1.2, 0, 0);
@@ -156,8 +185,7 @@ export function autoFitHeadSphereFromLandmarks(lm: FaceLandmarks): HeadSphereCon
   const rx = round1(clamp((maxX - minX) * 0.5, 36, 495));
   const ry = round1(clamp((maxY - minY) * 0.5, 42, 495));
 
-  const pivotX = round1(clamp((eyeMidX + mouthMidX) * 0.5, 0, 1000));
-  const pivotY = round1(clamp(lm.chinBottom.y + faceH * 0.14, 0, 980));
+  const pivot = computeAnatomicalPivotFromLandmarks(lm);
 
   return {
     enabled: true,
@@ -166,8 +194,8 @@ export function autoFitHeadSphereFromLandmarks(lm: FaceLandmarks): HeadSphereCon
     rx,
     ry,
     depthScale: DEFAULT_HEAD_SPHERE_DEPTH,
-    pivotX,
-    pivotY,
+    pivotX: pivot.x,
+    pivotY: pivot.y,
     featherPx: DEFAULT_HEAD_SPHERE_FEATHER,
     maskMode: 'sphere',
   };

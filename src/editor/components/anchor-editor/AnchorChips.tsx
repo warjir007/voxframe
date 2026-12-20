@@ -361,9 +361,29 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
       ];
     }
     if (anchorOrganTab === 'eyes') {
+      const lNative = getEyeCustomConfig(landmarks, 'left').eyeRenderMode === 'native-lid';
+      const rNative = getEyeCustomConfig(landmarks, 'right').eyeRenderMode === 'native-lid';
+      const showIrisChips =
+        showFineEyeContour ||
+        lNative ||
+        rNative ||
+        Boolean(landmarks.leftIrisContourActive) ||
+        Boolean(landmarks.rightIrisContourActive);
       const eyeItems = [
-        { key: 'leftEye', label: '左眼球中心' },
-        { key: 'rightEye', label: '右眼球中心' },
+        { key: 'leftEye', label: '左眼珠中心' },
+        { key: 'rightEye', label: '右眼珠中心' },
+        ...(showIrisChips && !showFineEyeContour
+          ? [
+              { key: 'leftIrisTop', label: 'L眼珠上' },
+              { key: 'leftIrisBottom', label: 'L眼珠下' },
+              { key: 'leftIrisLeft', label: 'L眼珠左' },
+              { key: 'leftIrisRight', label: 'L眼珠右' },
+              { key: 'rightIrisTop', label: 'R眼珠上' },
+              { key: 'rightIrisBottom', label: 'R眼珠下' },
+              { key: 'rightIrisLeft', label: 'R眼珠左' },
+              { key: 'rightIrisRight', label: 'R眼珠右' },
+            ]
+          : []),
         ...(showFineEyeContour
           ? [
               { key: 'leftEyeOuter', label: '左眼外角' },
@@ -374,10 +394,10 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
               { key: 'leftUpperLidQ2', label: 'L上Q2' },
               { key: 'leftLowerLidQ1', label: 'L下Q1' },
               { key: 'leftLowerLidQ2', label: 'L下Q2' },
-              { key: 'leftIrisTop', label: 'L虹膜上' },
-              { key: 'leftIrisBottom', label: 'L虹膜下' },
-              { key: 'leftIrisLeft', label: 'L虹膜左' },
-              { key: 'leftIrisRight', label: 'L虹膜右' },
+              { key: 'leftIrisTop', label: 'L眼珠上' },
+              { key: 'leftIrisBottom', label: 'L眼珠下' },
+              { key: 'leftIrisLeft', label: 'L眼珠左' },
+              { key: 'leftIrisRight', label: 'L眼珠右' },
               ...(landmarks.leftUpperLidExtra ?? []).map((_, idx) => ({
                 key: `leftUpperLidExtra:${idx}`,
                 label: `L上+${idx + 1}`,
@@ -401,10 +421,10 @@ export const AnchorChips: React.FC<AnchorEditorRegionProps> = (props) => {
               { key: 'rightUpperLidQ2', label: 'R上Q2' },
               { key: 'rightLowerLidQ1', label: 'R下Q1' },
               { key: 'rightLowerLidQ2', label: 'R下Q2' },
-              { key: 'rightIrisTop', label: 'R虹膜上' },
-              { key: 'rightIrisBottom', label: 'R虹膜下' },
-              { key: 'rightIrisLeft', label: 'R虹膜左' },
-              { key: 'rightIrisRight', label: 'R虹膜右' },
+              { key: 'rightIrisTop', label: 'R眼珠上' },
+              { key: 'rightIrisBottom', label: 'R眼珠下' },
+              { key: 'rightIrisLeft', label: 'R眼珠左' },
+              { key: 'rightIrisRight', label: 'R眼珠右' },
               ...(landmarks.rightUpperLidExtra ?? []).map((_, idx) => ({
                 key: `rightUpperLidExtra:${idx}`,
                 label: `R上+${idx + 1}`,

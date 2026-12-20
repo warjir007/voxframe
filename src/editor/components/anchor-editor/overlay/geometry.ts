@@ -109,7 +109,12 @@ export function deriveFaceGeometry(args: DeriveFaceGeometryArgs) {
   const anyNativeEye = isLeftNative || isRightNative;
 
   const showFineEyeNodes = Boolean(fineEyeContour || anyNativeEye);
-  const showFineIrisNodes = Boolean(fineEyeContour && !anyNativeEye);
+  const showFineIrisNodes = Boolean(
+    fineEyeContour ||
+      anyNativeEye ||
+      landmarks.leftIrisContourActive ||
+      landmarks.rightIrisContourActive
+  );
   const showFineBrowNodes = Boolean(fineBrowContour || (landmarks.leftBrowExtra?.length ?? 0) > 0 || (landmarks.rightBrowExtra?.length ?? 0) > 0);
   const showHiddenLidNodes = Boolean(anyNativeEye || fineEyeContour);
 
@@ -118,7 +123,7 @@ export function deriveFaceGeometry(args: DeriveFaceGeometryArgs) {
     const isSideNative = a.key.startsWith('left') ? isLeftNative : a.key.startsWith('right') ? isRightNative : anyNativeEye;
     if (a.group === 'eyeRig') return isSideNative ? false : eyeRigAnchors;
     if (a.group === 'fineEye') return isSideNative ? true : showFineEyeNodes;
-    if (a.group === 'fineIris') return isSideNative ? false : showFineIrisNodes;
+    if (a.group === 'fineIris') return showFineIrisNodes;
     if (a.group === 'fineBrow') return showFineBrowNodes;
     if (a.group === 'hiddenLid') return isSideNative ? true : showHiddenLidNodes;
     return true;

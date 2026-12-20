@@ -41,7 +41,9 @@ export interface HeadSphereRenderParams {
   effScale: number;
   showWireframe: boolean;
   maskTexCanvas: HTMLCanvasElement;
+  maskVersion?: number;
   headMaskPixels?: Uint8Array | null;
+  wireOnly?: boolean;
 }
 
 export interface HeadLayerCache {
@@ -49,6 +51,8 @@ export interface HeadLayerCache {
   eraseCanvas: HTMLCanvasElement;
   bgPatchCanvas: HTMLCanvasElement;
   hasTransparentBg: boolean;
+  hasSemiTransparentBg: boolean;
+  maskVersion: number;
   minY: number;
   maxY: number;
   key: string;
@@ -90,10 +94,10 @@ attribute vec2 aUvBase;
 uniform vec3 uCenter;
 uniform vec3 uRadii;
 uniform vec3 uPivot;
+uniform vec2 uProjCenter;
 uniform vec2 uViewport;
 uniform mat3 uRot;
 uniform float uInvCamDist;
-uniform float uPerspBlend;
 uniform float uMaxDepth;
 uniform float uCapsuleStraight;
 uniform float uTiltCos;
@@ -146,9 +150,12 @@ void main() {
   vec3 rotRel = uRot * rel;
   vec3 world = uPivot + rotRel;
 
-  float denom = max(0.35, 1.0 - world.z * uInvCamDist * uPerspBlend);
-  float projX = uPivot.x + (world.x - uPivot.x) / denom;
-  float projY = uPivot.y + (world.y - uPivot.y) / denom;
+  // Measure perspective depth shift relative to rest pose so pose=0 has denom=1.0
+  // (zero pop at small angles) and project toward the skull center rather than chin/neck.
+  float dz = world.z - worldRest.z;
+  float denom = max(0.45, 1.0 - dz * uInvCamDist);
+  float projX = uProjCenter.x + (world.x - uProjCenter.x) / denom;
+  float projY = uProjCenter.y + (world.y - uProjCenter.y) / denom;
 
   float ndcX = (projX / uViewport.x) * 2.0 - 1.0;
   float ndcY = 1.0 - (projY / uViewport.y) * 2.0;
@@ -172,14 +179,14 @@ varying float vRim;
 
 void main() {
   if (uIsWire > 0.5) {
-    gl_FragColor = vec4(0.18 * 0.52, 0.85 * 0.52, 0.98 * 0.52, 0.52);
+    gl_FragColor = vec4(0.18 * 0.62, 0.88 * 0.62, 0.98 * 0.62, 0.62);
     return;
   }
   vec2 uv = clamp(vUv, vec2(0.0), vec2(1.0));
   vec4 col = texture2D(uHeadTex, uv);
-  // Crisp mask edge: removes the light halo left by the feathered 2D mask when
-  // the head rotates, while keeping a smooth, non-aliased transition.
-  float m = smoothstep(0.02, 0.45, texture2D(uMaskTex, uv).a);
+  // Crisp mask edge: removes the blurry/frosted halo tail left by the feathered 2D mask
+  // when the head rotates, while keeping a smooth anti-aliased edge.
+  float m = smoothstep(0.12, 0.54, texture2D(uMaskTex, uv).a);
   float alpha = col.a * m;
   if (alpha < 0.004) discard;
   gl_FragColor = vec4(col.rgb * vRim * alpha, alpha);
@@ -198,6 +205,7 @@ interface GlState {
   headTex: WebGLTexture;
   maskTex: WebGLTexture;
   lastMaskCanvas: HTMLCanvasElement | null;
+  lastMaskVersion: number;
   lastMaskW: number;
   lastMaskH: number;
   lastHeadW: number;
@@ -208,10 +216,10 @@ interface GlState {
   locCenter: WebGLUniformLocation | null;
   locRadii: WebGLUniformLocation | null;
   locPivot: WebGLUniformLocation | null;
+  locProjCenter: WebGLUniformLocation | null;
   locViewport: WebGLUniformLocation | null;
   locRot: WebGLUniformLocation | null;
   locInvCamDist: WebGLUniformLocation | null;
-  locPerspBlend: WebGLUniformLocation | null;
   locMaxDepth: WebGLUniformLocation | null;
   locCapsuleStraight: WebGLUniformLocation | null;
   locTiltCos: WebGLUniformLocation | null;
@@ -233,6 +241,7 @@ let _segMaskUrl = '';
 let _segMaskImg: HTMLImageElement | null = null;
 let _segMaskReady = false;
 let _segMaskVersion = 0;
+let _maskRebuildSeq = 0;
 
 function getDecodedHairMaskImage(url?: string): { img: HTMLImageElement | null; version: number } {
   if (!url) {
@@ -249,13 +258,17 @@ function getDecodedHairMaskImage(url?: string): { img: HTMLImageElement | null; 
     _segMaskReady = false;
     const img = new Image();
     img.onload = () => {
-      if (_segMaskUrl === url) {
+      if (_segMaskUrl === url && !_segMaskReady) {
         _segMaskReady = true;
         _segMaskVersion++;
       }
     };
     img.src = url;
     _segMaskImg = img;
+    if (img.complete && img.naturalWidth > 0) {
+      _segMaskReady = true;
+      _segMaskVersion++;
+    }
   }
   return {
     img: _segMaskReady && _segMaskImg && _segMaskImg.naturalWidth > 0 ? _segMaskImg : null,
@@ -340,7 +353,7 @@ export function computeHeadSphereGeometry(i: ComputeHeadSphereInput): HeadSphere
       rz,
       pivotX,
       pivotY,
-      pivotZ: -rz * 0.28,
+      pivotZ: -rz * 0.42,
       capsuleStraight,
       tiltRad,
       jawStrength,
@@ -415,7 +428,7 @@ export function computeHeadSphereGeometry(i: ComputeHeadSphereInput): HeadSphere
     rz,
     pivotX: neckPivotX,
     pivotY: neckPivotY,
-    pivotZ: -rz * 0.28,
+    pivotZ: -rz * 0.42,
     capsuleStraight: 0,
     tiltRad: 0,
     jawStrength: 0,
@@ -674,6 +687,8 @@ export function getHeadLayerCache(
       eraseCanvas,
       bgPatchCanvas,
       hasTransparentBg: false,
+      hasSemiTransparentBg: false,
+      maskVersion: _maskRebuildSeq,
       minY: 0,
       maxY: height,
       key,
@@ -682,15 +697,30 @@ export function getHeadLayerCache(
     };
   }
 
-  // Detect transparent/cutout portrait quickly along upper border.
+  // Detect transparent or semi-transparent cutout portrait across upper/side borders & corners.
   let transpCount = 0;
+  let semiTranspCount = 0;
+  let borderSamples = 0;
   const sampleStep = 8;
   for (let x = 0; x < width; x += sampleStep) {
-    if (sourcePixels[(2 * width + x) * 4 + 3] < 64) transpCount++;
+    const a = sourcePixels[(2 * width + x) * 4 + 3];
+    if (a < 64) transpCount++;
+    if (a < 245) semiTranspCount++;
+    borderSamples++;
   }
-  const hasTransparentBg = transpCount > (width / sampleStep) * 0.35;
+  for (let y = 0; y < Math.round(height * 0.6); y += sampleStep) {
+    const aL = sourcePixels[(y * width + 2) * 4 + 3];
+    const aR = sourcePixels[(y * width + Math.max(0, width - 3)) * 4 + 3];
+    if (aL < 64) transpCount++;
+    if (aR < 64) transpCount++;
+    if (aL < 245) semiTranspCount++;
+    if (aR < 245) semiTranspCount++;
+    borderSamples += 2;
+  }
+  const hasTransparentBg = transpCount > borderSamples * 0.25;
+  const hasSemiTransparentBg = !hasTransparentBg && semiTranspCount > borderSamples * 0.2;
 
-  // 1. Crisp soft-edged head mask (uses MediaPipe hair/head PNG mask when present!).
+  // 1. Crisp head mask (uses MediaPipe hair/head PNG mask when present!).
   const hs = landmarks.headSphere;
   const useWholeSphereMask = Boolean(hs?.enabled && (hs.maskMode ?? 'sphere') === 'sphere');
   const segMaskImg = hs?.enabled ? getDecodedHairMaskImage(hs.meshData?.hairMaskDataUrl).img : null;
@@ -698,19 +728,61 @@ export function getHeadLayerCache(
   const featherPx = hs?.enabled && typeof hs.featherPx === 'number'
     ? Math.max(0, Math.min(18, Math.round(hs.featherPx)))
     : Math.max(3, Math.min(8, Math.round(sphere.rx * 0.045)));
+  // Keep segmentation mask edge crisp (segMaskImg at 256px already has 1.4px smoothing) so no frosted halo bleeds onto Layer 1/2.
+  const maskBlurPx = useSegMask && segMaskImg ? 0 : featherPx;
   mCtx.clearRect(0, 0, width, height);
   mCtx.save();
-  if (featherPx > 0) mCtx.filter = `blur(${featherPx}px)`;
+  if (maskBlurPx > 0) mCtx.filter = `blur(${maskBlurPx}px)`;
   mCtx.fillStyle = '#fff';
   if (useSegMask && segMaskImg) {
     mCtx.drawImage(segMaskImg, 0, 0, width, height);
+    if (faceContourActive && facePolyCount >= 3) {
+      const maxJawY = chinY + Math.max(5, faceH * 0.055);
+      mCtx.beginPath();
+      const fxLast = facePolyXY[(facePolyCount - 1) * 2];
+      const fyLast = Math.min(maxJawY, facePolyXY[(facePolyCount - 1) * 2 + 1]);
+      const fxFirst = facePolyXY[0];
+      const fyFirst = Math.min(maxJawY, facePolyXY[1]);
+      mCtx.moveTo((fxLast + fxFirst) * 0.5, (fyLast + fyFirst) * 0.5);
+      for (let i = 0; i < facePolyCount; i++) {
+        const cxP = facePolyXY[i * 2];
+        const cyP = Math.min(maxJawY, facePolyXY[i * 2 + 1]);
+        const nxt = (i + 1) % facePolyCount;
+        const nxP = facePolyXY[nxt * 2];
+        const nyP = Math.min(maxJawY, facePolyXY[nxt * 2 + 1]);
+        mCtx.quadraticCurveTo(cxP, cyP, (cxP + nxP) * 0.5, (cyP + nyP) * 0.5);
+      }
+      mCtx.closePath();
+      mCtx.fill();
+      mCtx.strokeStyle = '#fff';
+      mCtx.lineWidth = 3;
+      mCtx.lineJoin = 'round';
+      mCtx.stroke();
+    }
+    if (hairContourActive && landmarks.hairExtra && landmarks.hairExtra.length > 0 && facePolyCount >= 3) {
+      traceContourHull(
+        mCtx,
+        sphere,
+        facePolyXY,
+        facePolyCount,
+        true,
+        faceRigidMarginPx,
+        hairPolyXY,
+        hairPolyCount,
+        true,
+        chinY,
+        faceH,
+        0
+      );
+      mCtx.fill();
+    }
   } else if (useWholeSphereMask) {
     traceCapsuleOrEllipse(
       mCtx,
       sphere.cx,
       sphere.cy,
-      Math.max(12, sphere.rx - featherPx * 0.6),
-      Math.max(12, sphere.ry - featherPx * 0.6),
+      Math.max(12, sphere.rx - maskBlurPx * 0.6),
+      Math.max(12, sphere.ry - maskBlurPx * 0.6),
       sphere.capsuleStraight,
       sphere.tiltRad
     );
@@ -728,24 +800,24 @@ export function getHeadLayerCache(
       hairContourActive,
       chinY,
       faceH,
-      featherPx * 0.6
+      maskBlurPx * 0.6
     );
     mCtx.fill();
   }
   mCtx.restore();
 
-  // Respect existing transparent cutout alpha outside hair/ears.
-  if (hasTransparentBg) {
+  // Respect existing transparent/semi-transparent cutout alpha outside hair/ears.
+  if (hasTransparentBg || hasSemiTransparentBg) {
     mCtx.save();
     mCtx.globalCompositeOperation = 'destination-in';
     mCtx.drawImage(sourceCanvas, 0, 0, width, height);
     mCtx.restore();
   }
 
-  // 2. Base-layer erase mask: slightly dilated around crown/ears/hair so NO original
-  //    static head rim, stray hair wisps, or shadow ghosts linger behind the 3D head,
-  //    while keeping the stationary neck/collar strictly protected below the chin.
-  const eraseDilate = Math.max(5, Math.round(Math.max(featherPx * 1.1, sphere.rx * 0.048)));
+  // 2. Base-layer erase mask: dilated around maskCanvas & anatomical face contour so NO original
+  //    static head rim, stray hair wisps, chin shadow, or ghost outlines linger behind the 3D head,
+  //    while keeping stationary behind-head glass orbs & collar untouched.
+  const eraseDilate = Math.max(3, Math.round(Math.max(maskBlurPx * 1.15, sphere.rx * 0.025)));
   eCtx.clearRect(0, 0, width, height);
   eCtx.save();
   eCtx.fillStyle = '#fff';
@@ -762,19 +834,35 @@ export function getHeadLayerCache(
       );
     }
     eCtx.drawImage(segMaskImg, 0, 0, width, height);
-    // Union with the user-fitted capsule/ellipse so missed hair/ears/hats are also cleared.
-    traceCapsuleOrEllipse(
-      eCtx,
-      sphere.cx,
-      sphere.cy,
-      Math.max(12, sphere.rx + 2),
-      Math.max(12, sphere.ry + 2),
-      sphere.capsuleStraight,
-      sphere.tiltRad
-    );
-    eCtx.fill();
+    // Union only with the tight anatomical face/head hull (not an oversized sphere)
+    // so transparent glass orbs or background shapes behind the head remain untouched.
+    if (faceContourActive && facePolyCount >= 3) {
+      traceContourHull(
+        eCtx,
+        sphere,
+        facePolyXY,
+        facePolyCount,
+        true,
+        faceRigidMarginPx,
+        hairPolyXY,
+        hairPolyCount,
+        hairContourActive,
+        chinY,
+        faceH,
+        -4
+      );
+      eCtx.fill();
+    } else {
+      const eyeMidX = (landmarks.leftEye.x + landmarks.rightEye.x) * 0.5 * (width / 1000);
+      const eyeMidY = (landmarks.leftEye.y + landmarks.rightEye.y) * 0.5 * (height / 1000);
+      const faceRx = Math.max(22, Math.min(sphere.rx * 0.9, faceH * 0.74));
+      const faceRy = Math.max(26, Math.min(sphere.ry * 0.92, faceH * 0.9));
+      eCtx.beginPath();
+      eCtx.ellipse(eyeMidX, (eyeMidY + chinY) * 0.5, faceRx, faceRy, sphere.tiltRad, 0, Math.PI * 2);
+      eCtx.fill();
+    }
   } else if (useWholeSphereMask) {
-    const eraseOut = Math.max(2, Math.round(featherPx * 0.6));
+    const eraseOut = Math.max(5, Math.round(maskBlurPx * 1.25));
     traceCapsuleOrEllipse(
       eCtx,
       sphere.cx,
@@ -798,15 +886,22 @@ export function getHeadLayerCache(
       hairContourActive,
       chinY,
       faceH,
-      -Math.max(2, featherPx * 0.5)
+      -Math.max(4, maskBlurPx * 1.1)
     );
     eCtx.fill();
   }
+  // Guarantee every pixel present on the moving 3D head mask (+2px cardinal pad) is erased on base layer.
+  eCtx.drawImage(maskCanvas, 0, 0, width, height);
+  eCtx.drawImage(maskCanvas, 2, 0, width, height);
+  eCtx.drawImage(maskCanvas, -2, 0, width, height);
+  eCtx.drawImage(maskCanvas, 0, 2, width, height);
+  eCtx.drawImage(maskCanvas, 0, -2, width, height);
   eCtx.restore();
 
-  // Protect stationary neck/collar zone right below chin from being erased.
-  const neckGuardTop = Math.max(0, chinY - Math.max(2, faceH * 0.03));
-  const neckGuardBot = Math.min(height, chinY + Math.max(10, faceH * 0.14));
+  // Protect stationary neck/collar zone tightly below chin line so original portrait
+  // neck & collar pixels remain preserved intact while chin never leaves a static ghost.
+  const neckGuardTop = Math.min(height - 1, Math.max(0, chinY + 1));
+  const neckGuardBot = Math.min(height, chinY + Math.max(8, faceH * 0.075));
   if (neckGuardBot > neckGuardTop) {
     eCtx.save();
     eCtx.globalCompositeOperation = 'destination-out';
@@ -818,8 +913,8 @@ export function getHeadLayerCache(
     eCtx.restore();
   }
 
-  // Softly feather the erase edge after dilation (kept solid inside the core).
-  const eraseBlur = Math.max(2, Math.min(6, Math.round(featherPx * 0.75)));
+  // Lightly feather only the dilated exterior rim (core stays 100% opaque).
+  const eraseBlur = Math.max(1, Math.min(2.5, Math.round(maskBlurPx * 0.45)));
   const eScratch = bCtx; // reuse bgPatchCanvas temporarily to blur without shrinking core
   eScratch.clearRect(0, 0, width, height);
   eScratch.save();
@@ -829,21 +924,32 @@ export function getHeadLayerCache(
   eCtx.clearRect(0, 0, width, height);
   eCtx.drawImage(bgPatchCanvas, 0, 0, width, height);
 
-  // 3. Build seamless opaque background patch behind the head so turning reveals
-  //    clean background pixels instead of a static ghost face.
+  // 3. Build seamless background patch behind the head so turning reveals
+  //    clean background pixels without projecting frosted/skin colors or leaving static ghosts.
   const eData = eCtx.getImageData(0, 0, width, height).data;
   let minY = height;
   let maxY = 0;
+  let semiInsideCount = 0;
+  let clearInsideCount = 0;
+  let totalInsideCount = 0;
   for (let y = 0; y < height; y++) {
     const rowOff = y * width;
     for (let x = 0; x < width; x += 2) {
       if (eData[(rowOff + x) * 4 + 3] > 12) {
         if (y < minY) minY = y;
         if (y > maxY) maxY = y;
-        break;
+        totalInsideCount++;
+        const sa = sourcePixels[(rowOff + x) * 4 + 3];
+        if (sa < 245) semiInsideCount++;
+        if (sa < 64) clearInsideCount++;
       }
     }
   }
+  const effTransparentBg =
+    hasTransparentBg || (totalInsideCount > 20 && clearInsideCount > totalInsideCount * 0.35);
+  let hasSemiOrTranspPerimeter =
+    !effTransparentBg &&
+    (hasSemiTransparentBg || (totalInsideCount > 20 && semiInsideCount > totalInsideCount * 0.12));
   if (minY > maxY) {
     const vertHalfExt =
       Math.abs(sphere.ry * Math.cos(sphere.tiltRad)) +
@@ -853,11 +959,189 @@ export function getHeadLayerCache(
   }
 
   bCtx.clearRect(0, 0, width, height);
-  if (!hasTransparentBg) {
+
+  // Detect stationary neck column directly below the erased chin contour so the
+  // submental region uses real nearby neck/collar pixels from just below the neck
+  // while leaving intact pixels below `neckGuardBot` untouched.
+  const neckCx =
+    typeof landmarks.throat?.x === 'number'
+      ? (landmarks.chinBottom.x * 0.45 + landmarks.throat.x * 0.55) * (width / 1000)
+      : landmarks.chinBottom.x * (width / 1000);
+  const mouthW = Math.max(
+    20,
+    Math.hypot(landmarks.mouthRight.x - landmarks.mouthLeft.x, landmarks.mouthRight.y - landmarks.mouthLeft.y) *
+      (width / 1000)
+  );
+  const maxNeckHalfW = Math.min(sphere.rx * 0.56, Math.max(24, faceH * 0.44, mouthW * 0.92));
+  const nx0 = Math.max(0, Math.floor(neckCx - maxNeckHalfW));
+  const nx1 = Math.min(width - 1, Math.ceil(neckCx + maxNeckHalfW));
+  const yBelowCol = new Int16Array(width);
+  yBelowCol.fill(-1);
+  const neckScanStart = Math.max(minY, Math.round(chinY - faceH * 0.12));
+  const neckScanEnd = Math.min(height - 2, Math.ceil(maxY + 12));
+  for (let x = nx0; x <= nx1; x++) {
+    for (let y = neckScanStart; y <= neckScanEnd; y++) {
+      if (eData[(y * width + x) * 4 + 3] <= 12) {
+        yBelowCol[x] = y;
+        break;
+      }
+    }
+  }
+
+  const probeCleanExteriorAtY = (yRow: number, startX: number, dir: -1 | 1) => {
+    const sy = Math.max(0, Math.min(height - 1, Math.round(yRow)));
+    const rowOff = sy * width;
+    for (let step = 0; step < Math.round(sphere.rx * 0.8); step += 2) {
+      const x = Math.max(0, Math.min(width - 1, Math.round(startX + dir * step)));
+      if (eData[(rowOff + x) * 4 + 3] <= 16) {
+        const p = (rowOff + x) * 4;
+        return { r: sourcePixels[p], g: sourcePixels[p + 1], b: sourcePixels[p + 2], a: sourcePixels[p + 3] };
+      }
+    }
+    return { r: 0, g: 0, b: 0, a: 0 };
+  };
+  const chinRefY = Math.min(height - 2, Math.round(chinY + Math.max(4, faceH * 0.04)));
+  const chinBgL = probeCleanExteriorAtY(chinRefY, neckCx - sphere.rx * 0.72, -1);
+  const chinBgR = probeCleanExteriorAtY(chinRefY, neckCx + sphere.rx * 0.72, 1);
+
+  const cxInt = Math.max(nx0, Math.min(nx1, Math.round(neckCx)));
+  let neckEdgeL = cxInt;
+  let neckEdgeR = cxInt;
+  let coreNeckR = 0, coreNeckG = 0, coreNeckB = 0, coreNeckA = 0, coreNeckC = 0;
+  for (let dx = -3; dx <= 3; dx++) {
+    const x = Math.max(nx0, Math.min(nx1, cxInt + dx));
+    const yb = yBelowCol[x];
+    if (yb >= 0) {
+      const yp = Math.min(height - 1, yb + 2);
+      const p = (yp * width + x) * 4;
+      if (sourcePixels[p + 3] >= 150) {
+        coreNeckR += sourcePixels[p];
+        coreNeckG += sourcePixels[p + 1];
+        coreNeckB += sourcePixels[p + 2];
+        coreNeckA += sourcePixels[p + 3];
+        coreNeckC++;
+      }
+    }
+  }
+  if (coreNeckC > 0) {
+    coreNeckR /= coreNeckC;
+    coreNeckG /= coreNeckC;
+    coreNeckB /= coreNeckC;
+    coreNeckA /= coreNeckC;
+    for (let x = cxInt; x >= nx0; x--) {
+      const yb = yBelowCol[x];
+      if (yb < 0) break;
+      const yp = Math.min(height - 1, yb + 2);
+      const p = (yp * width + x) * 4;
+      const a = sourcePixels[p + 3];
+      if (a < 150) break;
+      if (Math.abs(x - neckCx) > mouthW * 0.45 && chinBgL.a >= 150) {
+        const dBg = Math.hypot(sourcePixels[p] - chinBgL.r, sourcePixels[p + 1] - chinBgL.g, sourcePixels[p + 2] - chinBgL.b);
+        const dCore = Math.hypot(sourcePixels[p] - coreNeckR, sourcePixels[p + 1] - coreNeckG, sourcePixels[p + 2] - coreNeckB);
+        if (dBg < 24 && dCore > 24) break;
+      }
+      neckEdgeL = x;
+    }
+    for (let x = cxInt; x <= nx1; x++) {
+      const yb = yBelowCol[x];
+      if (yb < 0) break;
+      const yp = Math.min(height - 1, yb + 2);
+      const p = (yp * width + x) * 4;
+      const a = sourcePixels[p + 3];
+      if (a < 150) break;
+      if (Math.abs(x - neckCx) > mouthW * 0.45 && chinBgR.a >= 150) {
+        const dBg = Math.hypot(sourcePixels[p] - chinBgR.r, sourcePixels[p + 1] - chinBgR.g, sourcePixels[p + 2] - chinBgR.b);
+        const dCore = Math.hypot(sourcePixels[p] - coreNeckR, sourcePixels[p + 1] - coreNeckG, sourcePixels[p + 2] - coreNeckB);
+        if (dBg < 24 && dCore > 24) break;
+      }
+      neckEdgeR = x;
+    }
+  }
+  const hasValidNeck = coreNeckC > 0 && neckEdgeR - neckEdgeL >= 8;
+  const neckFillTopY = Math.max(minY, Math.round(chinY - faceH * 0.28));
+  const neckFullBlendY = Math.max(neckFillTopY + 4, Math.round(chinY - faceH * 0.12));
+
+  const sampleNeckBelowAt = (x: number, y: number): [number, number, number, number] | null => {
+    const cxS = Math.max(neckEdgeL, Math.min(neckEdgeR, x));
+    let yb = yBelowCol[cxS];
+    if (yb < 0) yb = yBelowCol[cxInt];
+    if (yb < 0) return null;
+    const yAnchor = Math.min(height - 1, yb + 2);
+    const refP = (yAnchor * width + cxS) * 4;
+    const refR = sourcePixels[refP];
+    const refG = sourcePixels[refP + 1];
+    const refB = sourcePixels[refP + 2];
+    const refA = sourcePixels[refP + 3];
+    if (refA < 120) return null;
+    const yTap = Math.min(height - 1, yAnchor + Math.min(7, Math.round(Math.max(0, yb - y) * 0.14)));
+    let sR = 0, sG = 0, sB = 0, sA = 0, sC = 0;
+    for (let dx = -1; dx <= 1; dx++) {
+      const sx = Math.max(nx0, Math.min(nx1, cxS + dx));
+      for (const sy of yTap > yAnchor ? [yAnchor, yTap] : [yAnchor]) {
+        const sp = (sy * width + sx) * 4;
+        const sa = sourcePixels[sp + 3];
+        if (sa < 150) continue;
+        const dRef = Math.hypot(sourcePixels[sp] - refR, sourcePixels[sp + 1] - refG, sourcePixels[sp + 2] - refB);
+        if (dRef <= 48) {
+          sR += sourcePixels[sp];
+          sG += sourcePixels[sp + 1];
+          sB += sourcePixels[sp + 2];
+          sA += sa;
+          sC++;
+        }
+      }
+    }
+    if (sC === 0) return [refR, refG, refB, refA];
+    const midShadow =
+      1 -
+      0.06 *
+        smoothstep(neckFillTopY, Math.max(neckFillTopY + 2, yb - 4), y) *
+        (1 - smoothstep(Math.max(neckFillTopY + 2, yb - 8), yb, y));
+    return [
+      (sR / sC) * midShadow,
+      (sG / sC) * midShadow,
+      (sB / sC) * midShadow,
+      sA / sC,
+    ];
+  };
+
+  if (!effTransparentBg) {
+    // Estimate central face skin RGB so jaw/ear/neck samples can never smear skin across background.
+    const faceSampleX = Math.max(4, Math.min(width - 5, Math.round((landmarks.leftEye.x + landmarks.rightEye.x) * 0.5 * (width / 1000))));
+    const faceSampleY = Math.max(4, Math.min(height - 5, Math.round(((landmarks.leftEye.y + landmarks.rightEye.y) * 0.5 * 0.45 + landmarks.upperLip.y * 0.55) * (height / 1000))));
+    let skinR = 0, skinG = 0, skinB = 0, skinC = 0;
+    for (let dy = -4; dy <= 4; dy += 2) {
+      for (let dx = -4; dx <= 4; dx += 2) {
+        const sp = ((faceSampleY + dy) * width + (faceSampleX + dx)) * 4;
+        if (sourcePixels[sp + 3] > 200) {
+          skinR += sourcePixels[sp];
+          skinG += sourcePixels[sp + 1];
+          skinB += sourcePixels[sp + 2];
+          skinC++;
+        }
+      }
+    }
+    if (skinC > 0) {
+      skinR /= skinC;
+      skinG /= skinC;
+      skinB /= skinC;
+    }
+
+    const cornerSampleY = Math.max(2, minY - Math.max(10, Math.round(eraseBlur * 2)));
+    const cornerL = (cornerSampleY * width + Math.max(4, Math.round(sphere.cx - sphere.rx * 1.25))) * 4;
+    const cornerR = (cornerSampleY * width + Math.min(width - 5, Math.round(sphere.cx + sphere.rx * 1.25))) * 4;
+    const extBgDiffersFromSkin =
+      skinC > 0 &&
+      Math.hypot((sourcePixels[cornerL] + sourcePixels[cornerR]) * 0.5 - skinR, (sourcePixels[cornerL + 1] + sourcePixels[cornerR + 1]) * 0.5 - skinG, (sourcePixels[cornerL + 2] + sourcePixels[cornerR + 2]) * 0.5 - skinB) > 42;
+
     const outImg = bCtx.createImageData(width, height);
     const out = outImg.data;
-    const padSample = Math.max(12, Math.round(sphere.rx * 0.1));
-    const topY = Math.max(0, minY - Math.max(4, Math.round(eraseBlur * 1.2)));
+    const padSample = Math.max(6, Math.round(sphere.rx * 0.065));
+    const topY = Math.max(0, minY - Math.max(8, Math.round(eraseBlur * 2.0)));
+
+    let cleanPrevL: [number, number, number, number] | null = null;
+    let cleanPrevR: [number, number, number, number] | null = null;
+    let hasTranslucentPatchRow = false;
 
     for (let y = minY; y <= maxY; y++) {
       let xL = -1;
@@ -878,25 +1162,60 @@ export function getHeadLayerCache(
       }
       const sLx = Math.max(0, xL - padSample);
       const sRx = Math.min(width - 1, xR + padSample);
-      // Sample small 3-row x 4-col clean strip outside left & right edges.
-      let lR = 0, lG = 0, lB = 0, lC = 0;
-      let rR = 0, rG = 0, rB = 0, rC = 0;
+      // Sample clean 3-row x 5-col exterior strips outside erased silhouette (including alpha).
+      let lR = 0, lG = 0, lB = 0, lA = 0, lC = 0;
+      let rR = 0, rG = 0, rB = 0, rA = 0, rC = 0;
       for (let dy = -2; dy <= 2; dy += 2) {
         const sy = Math.max(0, Math.min(height - 1, y + dy));
         const sRow = sy * width;
-        for (let k = 0; k < 4; k++) {
+        for (let k = 0; k < 5; k++) {
           const lx = Math.max(0, sLx - k);
           const rx = Math.min(width - 1, sRx + k);
-          const lp = (sRow + lx) * 4;
-          const rp = (sRow + rx) * 4;
-          lR += sourcePixels[lp]; lG += sourcePixels[lp + 1]; lB += sourcePixels[lp + 2]; lC++;
-          rR += sourcePixels[rp]; rG += sourcePixels[rp + 1]; rB += sourcePixels[rp + 2]; rC++;
+          if (eData[(sRow + lx) * 4 + 3] <= 20) {
+            const lp = (sRow + lx) * 4;
+            lR += sourcePixels[lp]; lG += sourcePixels[lp + 1]; lB += sourcePixels[lp + 2]; lA += sourcePixels[lp + 3]; lC++;
+          }
+          if (eData[(sRow + rx) * 4 + 3] <= 20) {
+            const rp = (sRow + rx) * 4;
+            rR += sourcePixels[rp]; rG += sourcePixels[rp + 1]; rB += sourcePixels[rp + 2]; rA += sourcePixels[rp + 3]; rC++;
+          }
         }
       }
-      lR /= lC; lG /= lC; lB /= lC;
-      rR /= rC; rG /= rC; rB /= rC;
+      if (lC > 0) {
+        lR /= lC; lG /= lC; lB /= lC; lA /= lC;
+        if (extBgDiffersFromSkin && cleanPrevL && Math.hypot(lR - skinR, lG - skinG, lB - skinB) < 28 && y > sphere.cy) {
+          lR = cleanPrevL[0]; lG = cleanPrevL[1]; lB = cleanPrevL[2]; lA = cleanPrevL[3];
+        } else {
+          cleanPrevL = [lR, lG, lB, lA];
+        }
+      } else if (cleanPrevL) {
+        [lR, lG, lB, lA] = cleanPrevL;
+      } else {
+        const lp = (rowOff + sLx) * 4;
+        lR = sourcePixels[lp]; lG = sourcePixels[lp + 1]; lB = sourcePixels[lp + 2]; lA = sourcePixels[lp + 3];
+      }
+
+      if (rC > 0) {
+        rR /= rC; rG /= rC; rB /= rC; rA /= rC;
+        if (extBgDiffersFromSkin && cleanPrevR && Math.hypot(rR - skinR, rG - skinG, rB - skinB) < 28 && y > sphere.cy) {
+          rR = cleanPrevR[0]; rG = cleanPrevR[1]; rB = cleanPrevR[2]; rA = cleanPrevR[3];
+        } else {
+          cleanPrevR = [rR, rG, rB, rA];
+        }
+      } else if (cleanPrevR) {
+        [rR, rG, rB, rA] = cleanPrevR;
+      } else {
+        const rp = (rowOff + sRx) * 4;
+        rR = sourcePixels[rp]; rG = sourcePixels[rp + 1]; rB = sourcePixels[rp + 2]; rA = sourcePixels[rp + 3];
+      }
+
+      if (lA < 250 || rA < 250) {
+        hasTranslucentPatchRow = true;
+      }
+
       const span = Math.max(1, xR - xL);
       const crownT = y < sphere.cy ? smoothstep(minY, Math.max(minY + 14, sphere.cy - sphere.ry * 0.42), y) : 1;
+      const vNeckW = hasValidNeck && y >= neckFillTopY ? smoothstep(neckFillTopY, neckFullBlendY, y) : 0;
 
       for (let x = xL; x <= xR; x++) {
         const p = (rowOff + x) * 4;
@@ -906,28 +1225,93 @@ export function getHeadLayerCache(
         let rr = lR + (rR - lR) * t;
         let gg = lG + (rG - lG) * t;
         let bb = lB + (rB - lB) * t;
+        let aa = lA + (rA - lA) * t;
         if (crownT < 1) {
-          const tp = (topY * width + x) * 4;
-          rr = sourcePixels[tp] * (1 - crownT) + rr * crownT;
-          gg = sourcePixels[tp + 1] * (1 - crownT) + gg * crownT;
-          bb = sourcePixels[tp + 2] * (1 - crownT) + bb * crownT;
+          let tR = 0, tG = 0, tB = 0, tA = 0, tC = 0;
+          for (let dx = -2; dx <= 2; dx += 2) {
+            const tx = Math.max(0, Math.min(width - 1, x + dx));
+            const tp = (topY * width + tx) * 4;
+            tR += sourcePixels[tp]; tG += sourcePixels[tp + 1]; tB += sourcePixels[tp + 2]; tA += sourcePixels[tp + 3]; tC++;
+          }
+          tR /= tC; tG /= tC; tB /= tC; tA /= tC;
+          if (tA < 250) hasTranslucentPatchRow = true;
+          rr = tR * (1 - crownT) + rr * crownT;
+          gg = tG * (1 - crownT) + gg * crownT;
+          bb = tB * (1 - crownT) + bb * crownT;
+          aa = tA * (1 - crownT) + aa * crownT;
         }
-        // Solidify the core so blurred mask fringes never leak old head pixels.
-        const outA = rawA >= 160 ? 255 : Math.min(255, Math.round(rawA * 1.55));
+        if (vNeckW > 0.001 && x >= neckEdgeL - 3 && x <= neckEdgeR + 3) {
+          const hNeckW = Math.min(
+            smoothstep(neckEdgeL - 3, neckEdgeL + 4, x),
+            1 - smoothstep(neckEdgeR - 4, neckEdgeR + 3, x)
+          );
+          const neckMix = hNeckW * vNeckW;
+          if (neckMix > 0.001) {
+            const nCol = sampleNeckBelowAt(x, y);
+            if (nCol) {
+              rr = rr * (1 - neckMix) + nCol[0] * neckMix;
+              gg = gg * (1 - neckMix) + nCol[1] * neckMix;
+              bb = bb * (1 - neckMix) + nCol[2] * neckMix;
+              aa = aa * (1 - neckMix) + nCol[3] * neckMix;
+            }
+          }
+        }
+        // Keep original neck & lower portrait pixels intact proportionally below neckGuardTop.
+        const eraseWeight =
+          y >= neckGuardTop
+            ? rawA / 255
+            : rawA >= 96
+              ? 1
+              : Math.min(1, (rawA / 96) * 1.15);
+        const outA = Math.round(aa * eraseWeight);
         out[p] = rr | 0;
         out[p + 1] = gg | 0;
         out[p + 2] = bb | 0;
         out[p + 3] = outA;
       }
     }
+    if (hasTranslucentPatchRow) {
+      hasSemiOrTranspPerimeter = true;
+    }
+    bCtx.putImageData(outImg, 0, 0);
+  } else if (hasValidNeck) {
+    // Transparent-background portraits still fill strictly behind the chin inside the neck column
+    // using real nearby neck pixels from right below, keeping all background/collar intact.
+    const outImg = bCtx.createImageData(width, height);
+    const out = outImg.data;
+    for (let y = Math.max(minY, neckFillTopY); y <= maxY; y++) {
+      const vNeckW = smoothstep(neckFillTopY, neckFullBlendY, y);
+      if (vNeckW <= 0.001) continue;
+      const rowOff = y * width;
+      for (let x = Math.max(0, neckEdgeL - 2); x <= Math.min(width - 1, neckEdgeR + 2); x++) {
+        const p = (rowOff + x) * 4;
+        const rawA = eData[p + 3];
+        if (rawA <= 4) continue;
+        const hNeckW = Math.min(
+          smoothstep(neckEdgeL - 2, neckEdgeL + 4, x),
+          1 - smoothstep(neckEdgeR - 4, neckEdgeR + 2, x)
+        );
+        const neckMix = hNeckW * vNeckW * (rawA / 255);
+        if (neckMix <= 0.01) continue;
+        const nCol = sampleNeckBelowAt(x, y);
+        if (!nCol) continue;
+        out[p] = nCol[0] | 0;
+        out[p + 1] = nCol[1] | 0;
+        out[p + 2] = nCol[2] | 0;
+        out[p + 3] = Math.round(nCol[3] * neckMix);
+      }
+    }
     bCtx.putImageData(outImg, 0, 0);
   }
 
+  _maskRebuildSeq++;
   _layerCache = {
     maskCanvas,
     eraseCanvas,
     bgPatchCanvas,
-    hasTransparentBg,
+    hasTransparentBg: effTransparentBg,
+    hasSemiTransparentBg: hasSemiOrTranspPerimeter,
+    maskVersion: _maskRebuildSeq,
     minY,
     maxY,
     key,
@@ -948,6 +1332,15 @@ export function clearBaseHeadRegion(
     outCtx.save();
     outCtx.globalCompositeOperation = 'destination-out';
     outCtx.drawImage(cache.eraseCanvas, 0, 0, width, height);
+    outCtx.globalCompositeOperation = 'source-over';
+    outCtx.drawImage(cache.bgPatchCanvas, 0, 0, width, height);
+    outCtx.restore();
+  } else if (cache.hasSemiTransparentBg) {
+    outCtx.save();
+    outCtx.globalCompositeOperation = 'destination-out';
+    outCtx.drawImage(cache.eraseCanvas, 0, 0, width, height);
+    outCtx.globalCompositeOperation = 'source-over';
+    outCtx.drawImage(cache.bgPatchCanvas, 0, 0, width, height);
     outCtx.restore();
   } else {
     outCtx.drawImage(cache.bgPatchCanvas, 0, 0, width, height);
@@ -1141,6 +1534,7 @@ function initWebGL(width: number, height: number): GlState | null {
     headTex,
     maskTex,
     lastMaskCanvas: null,
+    lastMaskVersion: -1,
     lastMaskW: 0,
     lastMaskH: 0,
     lastHeadW: 0,
@@ -1151,10 +1545,10 @@ function initWebGL(width: number, height: number): GlState | null {
     locCenter: gl.getUniformLocation(program, 'uCenter'),
     locRadii: gl.getUniformLocation(program, 'uRadii'),
     locPivot: gl.getUniformLocation(program, 'uPivot'),
+    locProjCenter: gl.getUniformLocation(program, 'uProjCenter'),
     locViewport: gl.getUniformLocation(program, 'uViewport'),
     locRot: gl.getUniformLocation(program, 'uRot'),
     locInvCamDist: gl.getUniformLocation(program, 'uInvCamDist'),
-    locPerspBlend: gl.getUniformLocation(program, 'uPerspBlend'),
     locMaxDepth: gl.getUniformLocation(program, 'uMaxDepth'),
     locCapsuleStraight: gl.getUniformLocation(program, 'uCapsuleStraight'),
     locTiltCos: gl.getUniformLocation(program, 'uTiltCos'),
@@ -1194,9 +1588,48 @@ function fillHeadRotMat3(yaw: number, pitch: number, roll: number, out: Float32A
   out[8] = cp * cy;
 }
 
+/** Draw a crisp on-canvas crosshair reticle marking the live 3D head rotation center. */
+export function drawHeadPivotCrosshair(
+  outCtx: CanvasRenderingContext2D,
+  pivotX: number,
+  pivotY: number,
+  sizePx: number
+): void {
+  const r = Math.max(7, Math.min(18, sizePx));
+  outCtx.save();
+  outCtx.strokeStyle = 'rgba(16, 185, 129, 0.95)';
+  outCtx.fillStyle = 'rgba(6, 78, 59, 0.85)';
+  outCtx.lineWidth = 1.8;
+  outCtx.beginPath();
+  outCtx.arc(pivotX, pivotY, r * 0.55, 0, Math.PI * 2);
+  outCtx.fill();
+  outCtx.stroke();
+
+  outCtx.beginPath();
+  outCtx.moveTo(pivotX - r, pivotY);
+  outCtx.lineTo(pivotX + r, pivotY);
+  outCtx.moveTo(pivotX, pivotY - r);
+  outCtx.lineTo(pivotX, pivotY + r);
+  outCtx.stroke();
+
+  outCtx.fillStyle = '#a7f3d0';
+  outCtx.beginPath();
+  outCtx.arc(pivotX, pivotY, 2.2, 0, Math.PI * 2);
+  outCtx.fill();
+
+  outCtx.font = 'bold 10px system-ui, sans-serif';
+  outCtx.textAlign = 'center';
+  outCtx.textBaseline = 'top';
+  outCtx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
+  outCtx.lineWidth = 3;
+  outCtx.strokeText('旋转中心', pivotX, pivotY + r + 3);
+  outCtx.fillText('旋转中心', pivotX, pivotY + r + 3);
+  outCtx.restore();
+}
+
 /**
  * Render the animated head canvas texture onto the true 3D rigid sphere rotated
- * around the cervical neck pivot, then composite onto `outCtx`.
+ * around the anatomical rotation pivot, then composite onto `outCtx`.
  */
 export function renderHeadSphere3D(params: HeadSphereRenderParams): void {
   const {
@@ -1212,10 +1645,16 @@ export function renderHeadSphere3D(params: HeadSphereRenderParams): void {
     effScale,
     showWireframe,
     maskTexCanvas,
+    maskVersion = 0,
+    wireOnly = false,
   } = params;
 
   const state = initWebGL(width, height);
   if (!state) {
+    if (wireOnly) {
+      if (showWireframe) drawHeadPivotCrosshair(outCtx, sphere.pivotX, sphere.pivotY, sphere.rx * 0.06);
+      return;
+    }
     // Rare WebGL-unavailable fallback: rigid affine rotation of the masked head layer (no 2D warp).
     if (!_fallbackCanvas) {
       _fallbackCanvas = document.createElement('canvas');
@@ -1239,9 +1678,10 @@ export function renderHeadSphere3D(params: HeadSphereRenderParams): void {
         outCtx.roundRect(0, 0, width, height, Math.max(16, Math.round(36 * effScale)));
         outCtx.clip();
       }
+      const pivotDepth = Math.abs(sphere.pivotZ);
       outCtx.translate(
-        sphere.pivotX + Math.sin(yaw) * sphere.rz * 0.45,
-        sphere.pivotY - Math.sin(pitch) * sphere.rz * 0.45
+        sphere.pivotX + Math.sin(yaw) * pivotDepth,
+        sphere.pivotY - Math.sin(pitch) * pivotDepth
       );
       outCtx.rotate(roll);
       outCtx.translate(-sphere.pivotX, -sphere.pivotY);
@@ -1254,46 +1694,48 @@ export function renderHeadSphere3D(params: HeadSphereRenderParams): void {
   const { gl } = state;
   gl.useProgram(state.program);
 
-  // Upload animated head texture (fast sub-image update after first frame).
-  gl.activeTexture(gl.TEXTURE0);
-  gl.bindTexture(gl.TEXTURE_2D, state.headTex);
-  if (state.lastHeadW !== width || state.lastHeadH !== height) {
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, headCanvas);
-    state.lastHeadW = width;
-    state.lastHeadH = height;
-  } else {
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, headCanvas);
-  }
-  gl.uniform1i(state.locHeadTex, 0);
+  if (!wireOnly) {
+    // Upload animated head texture (fast sub-image update after first frame).
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, state.headTex);
+    if (state.lastHeadW !== width || state.lastHeadH !== height) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, headCanvas);
+      state.lastHeadW = width;
+      state.lastHeadH = height;
+    } else {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, headCanvas);
+    }
+    gl.uniform1i(state.locHeadTex, 0);
 
-  // Upload cached head mask texture only when mask changes.
-  gl.activeTexture(gl.TEXTURE1);
-  gl.bindTexture(gl.TEXTURE_2D, state.maskTex);
-  if (
-    state.lastMaskCanvas !== maskTexCanvas ||
-    state.lastMaskW !== width ||
-    state.lastMaskH !== height
-  ) {
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, maskTexCanvas);
-    state.lastMaskCanvas = maskTexCanvas;
-    state.lastMaskW = width;
-    state.lastMaskH = height;
+    // Upload cached head mask texture whenever mask canvas or version changes.
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, state.maskTex);
+    if (
+      state.lastMaskCanvas !== maskTexCanvas ||
+      state.lastMaskVersion !== maskVersion ||
+      state.lastMaskW !== width ||
+      state.lastMaskH !== height
+    ) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, maskTexCanvas);
+      state.lastMaskCanvas = maskTexCanvas;
+      state.lastMaskVersion = maskVersion;
+      state.lastMaskW = width;
+      state.lastMaskH = height;
+    }
+    gl.uniform1i(state.locMaskTex, 1);
   }
-  gl.uniform1i(state.locMaskTex, 1);
 
   fillHeadRotMat3(yaw, pitch, roll, _rotMat3);
-  const poseMag = Math.hypot(yaw, pitch);
-  const perspBlend = Math.min(1.0, poseMag / 0.045);
-  const invCamDist = 1.0 / (Math.max(width, height) * 2.4);
-  const maxDepth = Math.max(sphere.rx, sphere.ry, sphere.rz) * 4.0;
+  const invCamDist = 1.0 / (Math.max(width, height) * 3.0);
+  const maxDepth = Math.max(sphere.rx, sphere.ry, sphere.rz) * 4.2;
 
   gl.uniform3f(state.locCenter, sphere.cx, sphere.cy, 0);
   gl.uniform3f(state.locRadii, sphere.rx, sphere.ry, sphere.rz);
   gl.uniform3f(state.locPivot, sphere.pivotX, sphere.pivotY, sphere.pivotZ);
+  gl.uniform2f(state.locProjCenter, sphere.cx, sphere.cy);
   gl.uniform2f(state.locViewport, width, height);
   gl.uniformMatrix3fv(state.locRot, false, _rotMat3);
   gl.uniform1f(state.locInvCamDist, invCamDist);
-  gl.uniform1f(state.locPerspBlend, perspBlend);
   gl.uniform1f(state.locMaxDepth, maxDepth);
   gl.uniform1f(state.locCapsuleStraight, sphere.capsuleStraight);
   gl.uniform1f(state.locTiltCos, Math.cos(sphere.tiltRad));
@@ -1324,11 +1766,13 @@ export function renderHeadSphere3D(params: HeadSphereRenderParams): void {
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
-  gl.uniform1f(state.locIsWire, 0.0);
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, state.ibo);
-  gl.drawElements(gl.TRIANGLES, state.triIndexCount, gl.UNSIGNED_SHORT, 0);
+  if (!wireOnly) {
+    gl.uniform1f(state.locIsWire, 0.0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, state.ibo);
+    gl.drawElements(gl.TRIANGLES, state.triIndexCount, gl.UNSIGNED_SHORT, 0);
+  }
 
-  if (showWireframe) {
+  if (showWireframe || wireOnly) {
     gl.depthFunc(gl.LEQUAL);
     gl.uniform1f(state.locIsWire, 1.0);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, state.wireIbo);
@@ -1343,5 +1787,8 @@ export function renderHeadSphere3D(params: HeadSphereRenderParams): void {
     outCtx.clip();
   }
   outCtx.drawImage(state.canvas, 0, 0, width, height);
+  if (showWireframe || wireOnly) {
+    drawHeadPivotCrosshair(outCtx, sphere.pivotX, sphere.pivotY, Math.max(8, sphere.rx * 0.065));
+  }
   outCtx.restore();
 }

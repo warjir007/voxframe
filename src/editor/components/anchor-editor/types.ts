@@ -238,6 +238,12 @@ export interface AnchorEditorPanelProps {
   mediaPipeFitting?: boolean;
   mediaPipeStatus?: string | null;
   onAutoDetectEyesMediaPipe?: () => void;
+  onAutoDetectPupilsMediaPipe?: () => void;
+  onUpdateSymmetricPupilPosition?: (sourceSide: 'left' | 'right', offsetX: number, offsetY: number) => void;
+  pupilSymmetry?: 'parallel' | 'mirror';
+  onChangePupilSymmetry?: (nextMode: 'parallel' | 'mirror', referenceSide?: 'left' | 'right') => void;
+  onLandmarksChange?: (next: FaceLandmarks) => void;
+  onSamplePortraitHexAt?: (clientX: number, clientY: number) => string | null;
   mediaPipeEyeFitting?: boolean;
   mediaPipeEyeStatus?: string | null;
   headTurnDebug?: { enabled: boolean; yaw: number; pitch: number; rollDeg: number; autoSweep: boolean; hideOverlayOnSweep: boolean };

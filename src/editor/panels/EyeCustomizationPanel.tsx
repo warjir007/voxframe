@@ -190,7 +190,7 @@ const syncBothEyes = landmarks.syncBothEyes !== false;
             <span className="text-xs font-semibold text-slate-800">眼睛渲染模式</span>
             <p className="text-[10.5px] text-slate-500">
               {activeCfg.eyeRenderMode === 'native-lid'
-                ? '当前：原眼直驱眨眼（完全保留原图眼睛，不加任何假眼球）'
+                ? '当前：原眼直驱（保留原图眼睛，支持精准瞳孔锚定与上下左右视线移动）'
                 : '当前：覆盖重绘眼球（合成虚拟巩膜与虹膜）'}
             </p>
           </div>

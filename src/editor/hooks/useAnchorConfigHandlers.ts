@@ -854,6 +854,12 @@ export function useAnchorConfigHandlers(deps: UseAnchorConfigHandlersDeps) {
             next.leftIrisRight = next.leftIrisRight ?? { ...fullCur.leftIrisRight };
             next.leftIrisTop = next.leftIrisTop ?? { ...fullCur.leftIrisTop };
             next.leftIrisBottom = next.leftIrisBottom ?? { ...fullCur.leftIrisBottom };
+            if (getEyeCustomConfig(next, 'left').eyeRenderMode === 'native-lid') {
+              next.leftEye = {
+                x: clampCoord((next.leftIrisLeft.x + next.leftIrisRight.x + next.leftIrisTop.x + next.leftIrisBottom.x) * 0.25),
+                y: clampCoord((next.leftIrisLeft.y + next.leftIrisRight.y + next.leftIrisTop.y + next.leftIrisBottom.y) * 0.25),
+              };
+            }
           } else if (
             ['rightIrisLeft', 'rightIrisRight', 'rightIrisTop', 'rightIrisBottom'].includes(selectedAnchorKey)
           ) {
@@ -862,6 +868,30 @@ export function useAnchorConfigHandlers(deps: UseAnchorConfigHandlersDeps) {
             next.rightIrisRight = next.rightIrisRight ?? { ...fullCur.rightIrisRight };
             next.rightIrisTop = next.rightIrisTop ?? { ...fullCur.rightIrisTop };
             next.rightIrisBottom = next.rightIrisBottom ?? { ...fullCur.rightIrisBottom };
+            if (getEyeCustomConfig(next, 'right').eyeRenderMode === 'native-lid') {
+              next.rightEye = {
+                x: clampCoord((next.rightIrisLeft.x + next.rightIrisRight.x + next.rightIrisTop.x + next.rightIrisBottom.x) * 0.25),
+                y: clampCoord((next.rightIrisLeft.y + next.rightIrisRight.y + next.rightIrisTop.y + next.rightIrisBottom.y) * 0.25),
+              };
+            }
+          } else if (
+            selectedAnchorKey === 'leftEye' &&
+            (prev.leftIrisContourActive ||
+              Boolean(prev.leftIrisLeft || prev.leftIrisRight || prev.leftIrisTop || prev.leftIrisBottom))
+          ) {
+            next.leftIrisLeft = shiftPt(fullCur.leftIrisLeft);
+            next.leftIrisRight = shiftPt(fullCur.leftIrisRight);
+            next.leftIrisTop = shiftPt(fullCur.leftIrisTop);
+            next.leftIrisBottom = shiftPt(fullCur.leftIrisBottom);
+          } else if (
+            selectedAnchorKey === 'rightEye' &&
+            (prev.rightIrisContourActive ||
+              Boolean(prev.rightIrisLeft || prev.rightIrisRight || prev.rightIrisTop || prev.rightIrisBottom))
+          ) {
+            next.rightIrisLeft = shiftPt(fullCur.rightIrisLeft);
+            next.rightIrisRight = shiftPt(fullCur.rightIrisRight);
+            next.rightIrisTop = shiftPt(fullCur.rightIrisTop);
+            next.rightIrisBottom = shiftPt(fullCur.rightIrisBottom);
           } else if (selectedAnchorKey.startsWith('hair')) {
             next.hairContourActive = true;
           } else if (selectedAnchorKey.startsWith('face')) {
