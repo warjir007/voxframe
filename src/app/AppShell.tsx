@@ -1113,10 +1113,8 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
                 bodyRigNotice={bodyRigNotice}
                 browLidCoupling={browLidCoupling}
                 characterAnimations={characterAnimations}
-                chatVoiceMode={chatVoiceMode}
                 configEmotionId={configEmotionId}
                 copiedRules={copiedRules}
-                customStageBgUrl={customStageBgUrl}
                 editingAnchors={editingAnchors}
                 emotionAiContext={emotionAiContext}
                 emotionAiRule={emotionAiRule}
@@ -1150,15 +1148,12 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
                 isDetectingBodyRig={isDetectingBodyRig}
                 isGeneratingEmotionJson={isGeneratingEmotionJson}
                 isLive={isLive}
-                isPlayingGeneratedAudio={isPlayingGeneratedAudio}
                 landmarks={landmarks}
                 lastEmotionUpdateTimeRef={lastEmotionUpdateTimeRef}
                 liveBpmTextRef={liveBpmTextRef}
                 manualGestureOverride={manualGestureOverride}
-                modalBorderTransparency={modalBorderTransparency}
                 previewEmotionMappingOnStage={previewEmotionMappingOnStage}
                 setActiveAnimationId={setActiveAnimationId}
-                setAnalyzeError={setAnalyzeError}
                 setAnchorEditTarget={setAnchorEditTarget}
                 setAnchorOrganTab={setAnchorOrganTab}
                 setAnimationLoopMode={setAnimationLoopMode}
@@ -1173,7 +1168,6 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
                 setBodyRig={setBodyRig}
                 setBrowLidCoupling={setBrowLidCoupling}
                 setConfigEmotionId={setConfigEmotionId}
-                setCustomStageBgUrl={setCustomStageBgUrl}
                 setEditingAnchors={setEditingAnchors}
                 setEmotionAiContext={setEmotionAiContext}
                 setEmotionAiRule={setEmotionAiRule}
@@ -1192,7 +1186,6 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
                 setHeartbeatBpm={setHeartbeatBpm}
                 setHeartbeatEnabled={setHeartbeatEnabled}
                 setManualGestureOverride={setManualGestureOverride}
-                setModalBorderTransparency={setModalBorderTransparency}
                 setPreviewEmotionMappingOnStage={setPreviewEmotionMappingOnStage}
                 setSelectedAnchorKey={setSelectedAnchorKey}
                 setShowBodySkeleton={setShowBodySkeleton}
@@ -1208,11 +1201,8 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
                 showEmotionRealismAdvanced={showEmotionRealismAdvanced}
                 showExternalDrivePanel={showExternalDrivePanel}
                 showPromptPreview={showPromptPreview}
-                speakTextWithAvatar={speakTextWithAvatar}
                 standbyOcularVersionRef={standbyOcularVersionRef}
-                stopGeneratedAudioPlayback={stopGeneratedAudioPlayback}
                 targetEmotionIntensityRef={targetEmotionIntensityRef}
-                ttsText={ttsText}
                 vfxMode={vfxMode}
               />
               )}
