@@ -13,7 +13,7 @@ import {
   type ElevenLabsSettings as ElevenLabsSettingsValue,
   type ElevenLabsVoice,
   type VoiceProvider,
-} from '../lib/elevenlabs';
+} from '../../core/elevenlabs';
 import { SliderRow } from '../ui/primitives';
 
 export interface ElevenLabsSettingsProps {

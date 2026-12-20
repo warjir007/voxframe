@@ -54,7 +54,7 @@ import { ElevenLabsSettings } from './ElevenLabsSettings';
 import type {
   ElevenLabsSettings as ElevenLabsSettingsValue,
   VoiceProvider,
-} from '../lib/elevenlabs';
+} from '../../core/elevenlabs';
 
 export interface VoiceTabProps {
   analysis: FaceAnalysisResult;

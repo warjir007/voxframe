@@ -1,0 +1,1718 @@
+// useStageRenderLoop: the stage render loop (lip-sync frame driver)
+// Split from App.tsx (behaviour-preserving modularization). Statements moved
+// verbatim in original relative order; former App locals arrive via the typed
+// AppContext (ctx). Forward references to later logic modules read ctx.* at
+// call time, matching the original closure over later declarations.
+
+import { CANVAS_SIZE } from '../../core/options';
+import { sampleNaturalOralAutoCycleInto } from '../../core/oralPresets';
+import { type AvatarExpression, type AvatarVfxMode, type GesturePoseState, type BodyMotionConfig, type EvaluatedRigAnimation } from '../../core/types';
+import { createEmptyVisemeState, sampleTimelineAtInto, applyDynamicSensitivityCurve } from '../api/audioFeatures';
+import { sampleRigAnimationClip } from '../api/bodyRigEngine';
+import { sampleExpressionFromSchedule, inferAcousticExpression } from '../api/expressionDetector';
+import { sampleLiveGesturePose, sampleGesturePoseFromSchedule } from '../api/gestureEngine';
+import { type PreparedPortrait, renderLipSyncFrame } from '../api/lipSyncRenderer';
+import { createEmptyOcularFrameState, computeOcularTargetsInto } from '../api/ocularExpression';
+import { sampleSpeechScheduleInto } from '../api/phonemeVisemes';
+import { computeHeartbeatState } from '../api/physiologyMotion';
+import { sampleSubtitleAt, drawCanvasSubtitles } from '../api/subtitleEngine';
+import { useEffect } from 'react';
+import type { AfterPortraitBufferAudioLogic } from './usePortraitBufferAudioLogic';
+
+export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
+  const { closedEyeCanvasRef, faceRigWireRef, previewSpeakingDeformRef, showAnchorMeshOverlayRef, setAvatarExpression, setAvatarEmotionIntensity, setActiveSubtitle, customBgImgRef, telemetryDbRef, telemetryHzRef, telemetryOpenPctRef, telemetryBarRef, stageMicMeterBarRef, stageMicDbRef, liveBpmTextRef, activeGestureLabelRef, liveUiCacheRef, headTurnDebugRef, setActiveAnimationId, animationLoopModeRef, characterAnimationsRef, activeAnimationIdRef, animationStartTimeRef, evaluatedAnimationRef, canvasRef, pipVideoTrackRef, pipMirrorCtxRef, forceTickRef, isPipActiveRef, syncBackgroundLoopRef, bufferRef, audioCtxRef, analyserRef, micActiveRef, micNoiseFloorRef, micVoicedHoldUntilRef, micVocalGateRef, activeBufferSourceRef, playbackTimelineRef, speechSynthRef, speechGestureScheduleRef, speechExpressionScheduleRef, speechSubtitleScheduleRef, subtitlesEnabledRef, subtitleStyleRef, activeSubtitleRef, audioModeRef, liveCallStatusRef, liveCallLastAudioEndTimeRef, liveCallChunksRef, liveCallTurnJustEndedRef, isLiveRef, editingAnchorsRef, freezeAnchorSwayRef, placingEyeStepRef, previewEyeInEditorRef, landmarksRef, mouthStyleRef, sensitivityRef, verticalSensitivityRef, horizontalSensitivityRef, teethBalanceRef, teethGapRef, smoothingRef, mouthResponseRef, mouthDampingRef, visualLeadFramesRef, heartbeatEnabledRef, heartbeatBpmRef, gesturesEnabledRef, gestureIntensityRef, bodyMotionEnabledRef, bodyMotionModeRef, bodyMotionIntensityRef, vfxModeRef, bodyRigRef, bodySegCacheRef, showBodySkeletonRef, manualGestureOverrideRef, externalDriveFrameRef, avatarExpressionRef, avatarEmotionIntensityRef, targetEmotionIntensityRef, lastEmotionUpdateTimeRef, liveCallToolEmotionTurnRef, prevOpennessForEmphasisRef, vocalEmphasisUntilMsRef, autoExpressionRef, eyebrowRaiseRef, browLidCouplingRef, emotionTransitionMsRef, standbyOcularVersionRef, dentalConfigRef, mouthExpressiveConfigRef, oralDebugActiveRef, oralDebugAutoCycleRef, oralDebugParamsRef, oralDebugVersionRef, avatarScaleRef, avatarOffsetYRef, backdropModeRef, isolateSubjectCutoutRef, smoothOpenRef, smoothOpenOutRef, smoothSpreadRef, smoothRoundRef, smoothTongueLiftRef, smoothTongueCurlRef, smoothTongueBladeRef, smoothTongueProtrusionRef, smoothLipPressRef, smoothLabiodentalRef, oralAutoCycleScratchRef, smoothVelRef, smoothPrevTargetRef, micStopHoldRef, micPrevOpenRef, micPrevRmsRef, micOpenEnvRef, micRateRef, lastVocalActivityMsRef, breathStateRef, lastAcousticExprChangeMsRef, cachedCanvasCtxRef, bodyMotionObjRef, liveOcularSmootherRef, smoothGestureRef } = appCtx;
+
+  // 60fps Animation & Sample-Accurate Audio-Viseme Loop (with 30fps background Web Worker fallback for PiP)
+  useEffect(() => {
+    let rafId = 0;
+    let lastTickMs = performance.now();
+    let lastRenderedMs = 0;
+    let lastRafMs = 0;
+    let lastTelemetryPush = 0;
+    let lastMicTelemetryPush = 0;
+    const freqData = new Uint8Array(512);
+    const timeData = new Float32Array(1024);
+    const visemeScratch = createEmptyVisemeState();
+    const ocularScratch = createEmptyOcularFrameState();
+    let wasLiveInTick = false;
+    let lastStandbyPrepared: PreparedPortrait | null = null;
+    let lastStandbyExpr: AvatarExpression = avatarExpressionRef.current;
+    let lastStandbyVfx: AvatarVfxMode = vfxModeRef.current;
+    let lastStandbyMouthStyle = mouthStyleRef.current;
+    let lastStandbyOcularVer = standbyOcularVersionRef.current;
+    let lastStandbyOralVer = oralDebugVersionRef.current;
+    let lastStandbyEditingAnchors = editingAnchorsRef.current;
+    let cachedFftSr = 0;
+    let cachedFftBins = 0;
+    let bSpeechLo = 0, bSpeechHi = -1, cSpeech = 0;
+    let bNonLoA = 0, bNonHiA = -1, bNonLoB = 0, bNonHiB = -1, cNon = 0;
+    let bLowLo = 0, bLowHi = -1, cLow = 0;
+    let bMidLo = 0, bMidHi = -1, cMid = 0;
+    let bHighLo = 0, bHighHi = -1, cHigh = 0;
+    let bF1Lo = 0, bF1Hi = -1, cF1 = 0;
+    let bF2bLo = 0, bF2bHi = -1, cF2b = 0;
+    let bF2fLo = 0, bF2fHi = -1, cF2f = 0;
+    let cachedBinHz = 0;
+
+    const runTick = (nowMs: number, _fromBackground = false) => {
+      // Guard against 120Hz/144Hz saturation without ever dropping 60Hz frames from rAF jitter
+      const isLiveNow = isLiveRef.current;
+      const isEditingAnchorsNow = editingAnchorsRef.current;
+      const minFrameIntervalMs = isLiveNow || isPipActiveRef.current ? 10.5 : 27;
+      if (nowMs - lastRenderedMs < minFrameIntervalMs) return;
+
+      const prepared = bufferRef.current;
+      const curExpr = avatarExpressionRef.current;
+      const curVfx = vfxModeRef.current;
+      const curMouthStyle = mouthStyleRef.current;
+      const curOcularVer = standbyOcularVersionRef.current;
+      const curOralVer = oralDebugVersionRef.current;
+      const isOcularSettling = liveOcularSmootherRef.current.isSettling();
+      const isOralAutoCycling =
+        oralDebugActiveRef.current &&
+        oralDebugAutoCycleRef.current;
+      const freezeSwayNow = isEditingAnchorsNow && freezeAnchorSwayRef.current;
+      // Treat manual head-turn (enabled, even without autoSweep) as active standby
+      // animation so the loop keeps redrawing while the yaw/pitch/roll sliders move.
+      const isHeadSweeping =
+        !freezeSwayNow && headTurnDebugRef.current.enabled;
+      const hasStandbyAnim =
+        prepared !== null &&
+        (!isEditingAnchorsNow ||
+          isOralAutoCycling ||
+          isHeadSweeping ||
+          (!freezeSwayNow && Boolean(activeAnimationIdRef.current)) ||
+          isOcularSettling);
+
+      if (
+        !isLiveNow &&
+        !hasStandbyAnim &&
+        !wasLiveInTick &&
+        lastStandbyEditingAnchors === isEditingAnchorsNow &&
+        lastStandbyPrepared === prepared &&
+        lastStandbyExpr === curExpr &&
+        lastStandbyVfx === curVfx &&
+        lastStandbyMouthStyle === curMouthStyle &&
+        lastStandbyOcularVer === curOcularVer &&
+        lastStandbyOralVer === curOralVer
+      ) {
+        lastTickMs = nowMs;
+        return;
+      }
+
+      lastRenderedMs = nowMs;
+      wasLiveInTick = isLiveNow;
+      lastStandbyEditingAnchors = isEditingAnchorsNow;
+      lastStandbyPrepared = prepared;
+      lastStandbyExpr = curExpr;
+      lastStandbyVfx = curVfx;
+      lastStandbyMouthStyle = curMouthStyle;
+      lastStandbyOcularVer = curOcularVer;
+      lastStandbyOralVer = curOralVer;
+
+      const dtMs = Math.min(100, Math.max(4, nowMs - lastTickMs));
+      lastTickMs = nowMs;
+      const dtFrames = dtMs / 16.667;
+
+      const canvas = canvasRef.current;
+
+      if (canvas && prepared) {
+        let ctx: CanvasRenderingContext2D | null = null;
+        if (cachedCanvasCtxRef.current && cachedCanvasCtxRef.current.canvas === canvas) {
+          ctx = cachedCanvasCtxRef.current.ctx;
+        } else {
+          ctx = canvas.getContext('2d');
+          if (ctx) {
+            cachedCanvasCtxRef.current = { canvas, ctx };
+          }
+        }
+        if (ctx) {
+          let targetOpen = 0;
+          let targetSpread = 0;
+          let targetRound = 0;
+          let targetTongueLift = 0.04;
+          let targetTongueCurl = 0;
+          let targetTongueBlade = 0;
+          let targetTongueProtrusion = 0;
+          let targetLipPress = 0;
+          let targetLabiodental = 0;
+          let targetSpeechRate = 1.0;
+          let volumeDb = -60;
+          let peakHz = 0;
+          let f0Hz = 0;
+          let micRawRms = -1;
+          let isPrecomputedSource = false;
+
+          const analyser = analyserRef.current;
+          const audioCtx = audioCtxRef.current;
+          const activePlayback = playbackTimelineRef.current;
+          const visualLeadSec = Math.max(
+            -0.4,
+            Math.min(0.6, visualLeadFramesRef.current / 25)
+          );
+
+          if (isLiveRef.current && activePlayback && audioCtx) {
+            isPrecomputedSource = true;
+            // Compensate hardware speaker buffer latency + natural anticipatory articulation lead
+            const ctxLatency =
+              (audioCtx as AudioContext & { outputLatency?: number }).outputLatency ||
+              audioCtx.baseLatency ||
+              0.015;
+            const speakerLatency = Math.min(0.12, Math.max(0, ctxLatency));
+            const rawElapsed =
+              (audioCtx.currentTime - activePlayback.anchorAudioTime - speakerLatency) *
+                (activePlayback.playbackSpeed ?? 1) +
+              (activePlayback.anchorTimelineTime ?? 0) +
+              visualLeadSec;
+            const dur = activePlayback.timeline.duration;
+            const isCurrentlyLooping = Boolean(
+              activeBufferSourceRef.current?.loop || activePlayback.wasLooped
+            );
+            const elapsed =
+              isCurrentlyLooping && dur > 0 && rawElapsed >= 0
+                ? rawElapsed % dur
+                : rawElapsed;
+            if (elapsed >= 0 && elapsed <= dur) {
+              const viseme = sampleTimelineAtInto(
+                activePlayback.timeline,
+                elapsed,
+                sensitivityRef.current,
+                visemeScratch,
+                verticalSensitivityRef.current,
+                horizontalSensitivityRef.current
+              );
+              targetOpen = viseme.openness;
+              targetSpread = viseme.spread;
+              targetRound = viseme.roundness;
+              targetTongueLift = viseme.tongueLift;
+              targetTongueCurl = viseme.tongueCurl;
+              targetTongueBlade = viseme.tongueBlade;
+              targetTongueProtrusion = viseme.tongueProtrusion;
+              targetLipPress = viseme.lipPress;
+              targetLabiodental = viseme.labiodental;
+              targetSpeechRate = viseme.speechRate;
+              volumeDb = viseme.volumeDb;
+              peakHz = viseme.peakHz;
+              f0Hz = viseme.f0Hz ?? 0;
+            }
+          } else if (isLiveRef.current && liveCallChunksRef.current.length > 0 && audioCtx) {
+            isPrecomputedSource = true;
+            const ctxLatency =
+              (audioCtx as AudioContext & { outputLatency?: number }).outputLatency ||
+              audioCtx.baseLatency ||
+              0.015;
+            const speakerLatency = Math.min(0.12, Math.max(0, ctxLatency));
+            const nowT = audioCtx.currentTime - speakerLatency + visualLeadSec;
+            while (
+              liveCallChunksRef.current.length > 0 &&
+              liveCallChunksRef.current[0].endTime < nowT - 0.1
+            ) {
+              liveCallChunksRef.current.shift();
+            }
+            const chunk = liveCallChunksRef.current.find(
+              (c) => nowT >= c.startTime && nowT <= c.endTime + 0.008
+            );
+            if (chunk) {
+              const viseme = sampleTimelineAtInto(
+                chunk.timeline,
+                Math.min(chunk.timeline.duration - 0.0001, Math.max(0, nowT - chunk.startTime)),
+                sensitivityRef.current,
+                visemeScratch,
+                verticalSensitivityRef.current,
+                horizontalSensitivityRef.current
+              );
+              targetOpen = viseme.openness;
+              targetSpread = viseme.spread;
+              targetRound = viseme.roundness;
+              targetTongueLift = viseme.tongueLift;
+              targetTongueCurl = viseme.tongueCurl;
+              targetTongueBlade = viseme.tongueBlade;
+              targetTongueProtrusion = viseme.tongueProtrusion;
+              targetLipPress = viseme.lipPress;
+              targetLabiodental = viseme.labiodental;
+              targetSpeechRate = viseme.speechRate;
+              volumeDb = viseme.volumeDb;
+              peakHz = viseme.peakHz;
+              f0Hz = viseme.f0Hz ?? 0;
+            }
+          } else if (isLiveRef.current && speechSynthRef.current.active) {
+            isPrecomputedSource = true;
+            // Word-boundary + phoneme-schedule synchronized lip & tongue animation with visual lead
+            const vis = sampleSpeechScheduleInto(
+              speechSynthRef.current,
+              performance.now(),
+              sensitivityRef.current,
+              visemeScratch,
+              visualLeadSec,
+              verticalSensitivityRef.current,
+              horizontalSensitivityRef.current
+            );
+            targetOpen = vis.openness;
+            targetSpread = vis.spread;
+            targetRound = vis.roundness;
+            targetTongueLift = vis.tongueLift;
+            targetTongueCurl = vis.tongueCurl;
+            targetTongueBlade = vis.tongueBlade;
+            targetTongueProtrusion = vis.tongueProtrusion;
+            targetLipPress = vis.lipPress;
+            targetLabiodental = vis.labiodental;
+            targetSpeechRate = vis.speechRate;
+            volumeDb = vis.volumeDb;
+            peakHz = vis.peakHz;
+            f0Hz = vis.f0Hz ?? 0;
+          } else if (
+            isLiveRef.current &&
+            audioModeRef.current === 'microphone' &&
+            analyser &&
+            audioCtx
+          ) {
+            // Live microphone (145-3800Hz speech-filtered): strict vocal-only pitch VAD + adaptive noise floor
+            analyser.getFloatTimeDomainData(timeData);
+            analyser.getByteFrequencyData(freqData);
+
+            let sumSq = 0;
+            let zcr = 0;
+            let prev = timeData[0] || 0;
+            for (let i = 0; i < timeData.length; i++) {
+              const s = timeData[i];
+              sumSq += s * s;
+              if ((s >= 0 && prev < 0) || (s < 0 && prev >= 0)) {
+                zcr++;
+              }
+              prev = s;
+            }
+            const rms = Math.sqrt(sumSq / timeData.length);
+            micRawRms = rms;
+            const zcrHz = ((zcr / timeData.length) * audioCtx.sampleRate) / 2;
+
+            if (cachedFftSr !== audioCtx.sampleRate || cachedFftBins !== freqData.length) {
+              cachedFftSr = audioCtx.sampleRate;
+              cachedFftBins = freqData.length;
+              cachedBinHz = cachedFftSr / 2 / cachedFftBins;
+              const maxBin = cachedFftBins - 1;
+              const range = (hzLo: number, hzHi: number, strictLo = false) => {
+                const i0 = Math.max(0, strictLo ? Math.floor(hzLo / cachedBinHz) + 1 : Math.ceil(hzLo / cachedBinHz));
+                const i1 = Math.min(maxBin, Math.floor(hzHi / cachedBinHz));
+                return i1 >= i0 ? [i0, i1, i1 - i0 + 1] as const : [0, -1, 0] as const;
+              };
+              [bSpeechLo, bSpeechHi, cSpeech] = range(140, 3600);
+              const [nA0, nA1, nAc] = range(40, 140);
+              const [nB0, nB1, nBc] = range(4800, 8000, true);
+              // Note: nA1 is strictly < 140Hz and nB0 > 4800Hz so they don't intersect speech band
+              bNonLoA = nA0; bNonHiA = Math.min(nA1, bSpeechLo - 1);
+              bNonLoB = Math.max(nB0, bSpeechHi + 1); bNonHiB = nB1;
+              cNon = Math.max(0, bNonHiA - bNonLoA + 1) + Math.max(0, bNonHiB - bNonLoB + 1);
+              void nAc; void nBc;
+              [bLowLo, bLowHi, cLow] = range(190, 540);
+              [bMidLo, bMidHi, cMid] = range(540, 1800, true);
+              [bHighLo, bHighHi, cHigh] = range(1800, 4400, true);
+              [bF1Lo, bF1Hi, cF1] = range(520, 1020);
+              [bF2bLo, bF2bHi, cF2b] = range(620, 1320);
+              [bF2fLo, bF2fHi, cF2f] = range(1650, 2850);
+            }
+
+            const binHz = cachedBinHz;
+            let maxVal = 0;
+            let maxIdx = 0;
+            for (let i = 0; i < freqData.length; i++) {
+              const val = freqData[i];
+              if (val > maxVal) {
+                maxVal = val;
+                maxIdx = i;
+              }
+            }
+
+            let speechBandSum = 0;
+            let speechMaxVal = 0;
+            for (let i = bSpeechLo; i <= bSpeechHi; i++) {
+              const val = freqData[i];
+              speechBandSum += val;
+              if (val > speechMaxVal) speechMaxVal = val;
+            }
+            const speechBandCount = cSpeech;
+
+            let nonSpeechSum = 0;
+            for (let i = bNonLoA; i <= bNonHiA; i++) nonSpeechSum += freqData[i];
+            for (let i = bNonLoB; i <= bNonHiB; i++) nonSpeechSum += freqData[i];
+            const nonSpeechCount = cNon;
+
+            let lowSum = 0;
+            for (let i = bLowLo; i <= bLowHi; i++) lowSum += freqData[i];
+            const lowCount = cLow;
+
+            let midSum = 0;
+            for (let i = bMidLo; i <= bMidHi; i++) midSum += freqData[i];
+            const midCount = cMid;
+
+            let highSum = 0;
+            for (let i = bHighLo; i <= bHighHi; i++) highSum += freqData[i];
+            const highCount = cHigh;
+
+            let f1OpenSum = 0;
+            for (let i = bF1Lo; i <= bF1Hi; i++) f1OpenSum += freqData[i];
+            const f1OpenCount = cF1;
+
+            let f2BackSum = 0;
+            for (let i = bF2bLo; i <= bF2bHi; i++) f2BackSum += freqData[i];
+            const f2BackCount = cF2b;
+
+            let f2FrontSum = 0;
+            for (let i = bF2fLo; i <= bF2fHi; i++) f2FrontSum += freqData[i];
+            const f2FrontCount = cF2f;
+
+            const lowNorm = lowCount > 0 ? lowSum / lowCount / 255 : 0;
+            const midNorm = midCount > 0 ? midSum / midCount / 255 : 0;
+            const highNorm = highCount > 0 ? highSum / highCount / 255 : 0;
+            const f1OpenNorm = f1OpenCount > 0 ? f1OpenSum / f1OpenCount / 255 : 0;
+            const f2BackNorm = f2BackCount > 0 ? f2BackSum / f2BackCount / 255 : 0;
+            const f2FrontNorm = f2FrontCount > 0 ? f2FrontSum / f2FrontCount / 255 : 0;
+            const speechMean = speechBandCount > 0 ? speechBandSum / speechBandCount : 0;
+            const nonSpeechMean = nonSpeechCount > 0 ? nonSpeechSum / nonSpeechCount : 0;
+
+            // Pitch periodicity in human vocal range (85Hz..340Hz) + formant crest prominence
+            let pitchCorr = 0;
+            if (rms > 0.0022) {
+              const minLag = Math.max(4, Math.floor(audioCtx.sampleRate / 340));
+              const maxLag = Math.min(timeData.length - 16, Math.floor(audioCtx.sampleRate / 85));
+              const lagStep = Math.max(1, Math.floor((maxLag - minLag) / 48));
+              for (let lag = minLag; lag <= maxLag; lag += lagStep) {
+                let dot = 0;
+                let e0 = 0;
+                let e1 = 0;
+                const lim = timeData.length - lag;
+                for (let j = 0; j < lim; j += 3) {
+                  const a = timeData[j];
+                  const b = timeData[j + lag];
+                  dot += a * b;
+                  e0 += a * a;
+                  e1 += b * b;
+                }
+                const denom = Math.sqrt(e0 * e1);
+                if (denom > 1e-7) {
+                  const c = dot / denom;
+                  if (c > pitchCorr) pitchCorr = c;
+                }
+              }
+            }
+
+            const formantCrest = speechMean > 1 ? speechMaxVal / speechMean : 0;
+            const speechConcentration = speechMean / Math.max(2, speechMean + nonSpeechMean * 1.4);
+            const pitchScore = Math.max(0, Math.min(1, (pitchCorr - 0.24) / 0.28));
+            const crestScore = Math.max(0, Math.min(1, (formantCrest - 1.75) / 1.8));
+            const bandScore = Math.max(0, Math.min(1, (speechConcentration - 0.38) / 0.34));
+            const vocalConfidence = pitchScore * 0.56 + crestScore * 0.24 + bandScore * 0.20;
+
+            // Adaptive background floor: slowly learns ambient noise/steady BGM when not speaking
+            if (vocalConfidence < 0.30 || rms < micNoiseFloorRef.current * 1.25) {
+              const alphaFloor = rms < micNoiseFloorRef.current ? 0.16 : 0.03;
+              micNoiseFloorRef.current = Math.max(
+                0.0025,
+                Math.min(0.09, micNoiseFloorRef.current + (rms - micNoiseFloorRef.current) * alphaFloor)
+              );
+            }
+
+            const effectiveMicFloor = Math.max(0.0032, micNoiseFloorRef.current * 1.30);
+            const cleanVocalRms = Math.max(0, rms - effectiveMicFloor);
+
+            if ((vocalConfidence >= 0.18 && cleanVocalRms > 0.0008) || cleanVocalRms > 0.006) {
+              micVoicedHoldUntilRef.current = nowMs + 180;
+            }
+            const isVocalActive =
+              (vocalConfidence >= 0.16 || nowMs <= micVoicedHoldUntilRef.current || cleanVocalRms > 0.006) &&
+              cleanVocalRms > 0.0006;
+            const micGateRate = isVocalActive ? 0.98 : 0.45;
+            const micGateAlpha = 1 - Math.pow(1 - micGateRate, dtFrames);
+            micVocalGateRef.current +=
+              ((isVocalActive ? 1 : 0) - micVocalGateRef.current) * micGateAlpha;
+
+            const micOnsetFlux = Math.max(0, cleanVocalRms - micPrevRmsRef.current);
+            micPrevRmsRef.current = cleanVocalRms;
+            const onsetPunch = Math.min(0.14, micOnsetFlux * 3.4);
+            const f1OpenBoost = Math.max(0, Math.min(0.22, (f1OpenNorm - lowNorm * 0.45) * 0.38));
+            const instMicOpen =
+              Math.min(1, (Math.pow(cleanVocalRms * 7.2, 0.72) + onsetPunch) * (0.94 + f1OpenBoost)) *
+              micVocalGateRef.current;
+            const micEnvDamp = Math.max(
+              0,
+              Math.min(1, mouthDampingRef.current * 0.32 + smoothingRef.current * 0.14)
+            );
+            const micEnvDiff = instMicOpen - micOpenEnvRef.current;
+            if (micEnvDamp <= 0.04) {
+              micOpenEnvRef.current = instMicOpen;
+            } else if (Math.abs(micEnvDiff) > 0.002 * micEnvDamp) {
+              const micEnvRate =
+                micEnvDiff > 0
+                  ? 0.97 - micEnvDamp * 0.14
+                  : 0.93 - micEnvDamp * 0.18;
+              const micEnvAlpha = 1 - Math.pow(1 - micEnvRate, dtFrames);
+              micOpenEnvRef.current += micEnvDiff * micEnvAlpha;
+            }
+            const baseMicOpen = micOpenEnvRef.current;
+            const spreadMask =
+              baseMicOpen <= 0.025
+                ? 0
+                : baseMicOpen >= 0.11
+                  ? 1
+                  : (() => {
+                      const t = (baseMicOpen - 0.025) / 0.085;
+                      return t * t * (3 - 2 * t);
+                    })();
+            const micFormantDenom = Math.max(0.05, lowNorm + f1OpenNorm + f2BackNorm + f2FrontNorm);
+            const rawSpreadEst =
+              spreadMask > 0
+                ? Math.max(
+                    -0.32,
+                    Math.min(
+                      0.42,
+                      ((f2FrontNorm - f2BackNorm * 0.65) / micFormantDenom) * 1.25 +
+                        (highNorm - lowNorm * 0.45) * 0.65 +
+                        (zcrHz - 1400) / 4800
+                    )
+                  ) * spreadMask
+                : 0;
+            const rawRoundEst =
+              spreadMask > 0
+                ? Math.max(
+                    0,
+                    Math.min(
+                      1,
+                      (((f2BackNorm * 0.96 + lowNorm * 0.52 - f2FrontNorm * 0.88 - f1OpenNorm * 0.26) /
+                        micFormantDenom) -
+                        0.10) *
+                        2.42 *
+                        (1 - Math.max(0, rawSpreadEst) * 1.35)
+                    )
+                  ) * spreadMask
+                : 0;
+            targetOpen = Math.max(
+              0,
+              Math.min(
+                1,
+                applyDynamicSensitivityCurve(baseMicOpen, sensitivityRef.current) *
+                  Math.max(0, verticalSensitivityRef.current)
+              )
+            );
+            const shapeOpen = Math.max(targetOpen, baseMicOpen * 0.72);
+            const shapeFade =
+              shapeOpen <= 0.025
+                ? 0
+                : shapeOpen >= 0.12
+                  ? 1
+                  : (() => {
+                      const t = (shapeOpen - 0.025) / 0.095;
+                      return t * t * (3 - 2 * t);
+                    })();
+            const hMicSens = Math.max(0, horizontalSensitivityRef.current);
+            targetSpread = Math.max(-1.25, Math.min(1.25, rawSpreadEst * shapeFade * hMicSens));
+            targetRound = Math.max(0, Math.min(1.25, rawRoundEst * shapeFade * hMicSens));
+            const micActiveFade = Math.min(1, Math.max(0, (targetOpen - 0.04) / 0.08));
+            const micOpenAtten =
+              targetOpen > 0.62 ? Math.max(0.22, 1 - (targetOpen - 0.62) * 1.65) : 1;
+            const micVowelFloorSupp = Math.max(
+              0.15,
+              Math.min(1, 1 - Math.max(0, lowNorm - highNorm * 0.85 - 0.36) * 1.9)
+            );
+            const rawMicRetroflex =
+              micActiveFade > 0
+                ? Math.max(
+                    0,
+                    Math.min(
+                      0.94,
+                      (midNorm - lowNorm * 0.4 - 0.06) *
+                        2.15 *
+                        (1 - Math.max(0, targetSpread) * 1.5) *
+                        (1 - targetRound * 0.5) *
+                        micOpenAtten *
+                        micActiveFade
+                    )
+                  )
+                : 0;
+            const rawMicPalatal =
+              micActiveFade > 0
+                ? Math.max(
+                    0,
+                    Math.min(
+                      0.9,
+                      (Math.max(0, highNorm - lowNorm * 0.28) * 1.05 +
+                        Math.max(0, targetSpread) * 1.15) *
+                        (1 - targetRound * 0.82) *
+                        micOpenAtten *
+                        micActiveFade
+                    )
+                  )
+                : 0;
+            const rawMicAlveolar =
+              micActiveFade > 0
+                ? Math.max(
+                    0,
+                    Math.min(
+                      0.95,
+                      (((zcrHz - 1020) / 1700) * (1 - targetRound * 0.78) +
+                        highNorm * 0.45 +
+                        midNorm * 0.25) *
+                        micOpenAtten *
+                        micVowelFloorSupp *
+                        micActiveFade
+                    )
+                  )
+                : 0;
+            const micRetroWin = rawMicRetroflex > rawMicPalatal * 0.92 ? 1 : 0.38;
+            const micPalWin = rawMicPalatal > rawMicRetroflex * 1.08 ? 1 : 0.42;
+            const rawMicLift = Math.max(rawMicAlveolar, rawMicRetroflex * micRetroWin * 0.92);
+            targetTongueCurl = Math.max(
+              0,
+              Math.min(1, (rawMicRetroflex * micRetroWin - 0.08) / 0.64)
+            );
+            targetTongueBlade = rawMicPalatal * micPalWin;
+            targetTongueLift = Math.max(
+              0,
+              Math.min(1, (rawMicLift - 0.10) / 0.62)
+            );
+            targetTongueProtrusion = 0; // Never protrude tongue unprompted in raw mic mode
+            if (sensitivityRef.current > 0.05 && targetOpen < 0.085 && smoothOpenRef.current > 0.13) {
+              micStopHoldRef.current = Math.min(2, micStopHoldRef.current + 1);
+            } else {
+              micStopHoldRef.current = 0;
+            }
+            const stopDropSlope = Math.max(0, Math.min(1, (micPrevOpenRef.current - targetOpen - 0.015) / 0.065));
+            const stopLowGate = Math.max(0, Math.min(1, (0.115 - targetOpen) / 0.075));
+            const stopHoldGate = micStopHoldRef.current > 0 ? Math.min(1, micStopHoldRef.current * 0.55) : 0;
+            targetLipPress =
+              sensitivityRef.current > 0.05 && smoothOpenRef.current > 0.12
+                ? 0.74 * stopLowGate * Math.max(stopDropSlope, stopHoldGate)
+                : 0;
+            const labioOpenGate =
+              Math.max(0, Math.min(1, (targetOpen - 0.03) / 0.04)) *
+              Math.max(0, Math.min(1, (0.28 - targetOpen) / 0.10));
+            const labioHighGate = Math.max(0, Math.min(1, (highNorm - 0.39) / 0.14));
+            targetLabiodental = sensitivityRef.current > 0.05 ? 0.72 * labioOpenGate * labioHighGate : 0;
+            const micFlux = Math.abs(targetOpen - micPrevOpenRef.current) / Math.max(0.01, dtMs / 1000);
+            micPrevOpenRef.current = targetOpen;
+            if (targetOpen > 0.05) {
+              const instRate = Math.max(0.7, Math.min(1.75, micFlux / 3.4));
+              const micRateAlpha = 1 - Math.pow(1 - 0.22, dtFrames);
+              micRateRef.current += (instRate - micRateRef.current) * micRateAlpha;
+            }
+            targetSpeechRate = micRateRef.current;
+
+            volumeDb =
+              rms > 0.001 ? Math.max(-60, Math.round(20 * Math.log10(rms))) : -60;
+            peakHz = maxVal > 18 ? Math.round(maxIdx * binHz) : 0;
+          } else if (
+            micActiveRef.current &&
+            analyser &&
+            audioCtx &&
+            audioModeRef.current !== 'livecall' &&
+            !document.hidden &&
+            nowMs - lastMicTelemetryPush >= 42
+          ) {
+            analyser.getFloatTimeDomainData(timeData);
+            let sumSq = 0;
+            let count = 0;
+            for (let i = 0; i < timeData.length; i += 4) {
+              const s = timeData[i];
+              sumSq += s * s;
+              count++;
+            }
+            micRawRms = Math.sqrt(sumSq / Math.max(1, count));
+          }
+
+          // Velocity-adaptive One-Euro + slew-limited mouth smoothing:
+          // - Tunable via Smoothing, Jaw Response (mouthResponse), and Anti-Jitter Damping (mouthDamping)
+          // - Eliminates excess lag by default while preserving anti-ghosting protections
+          const s = smoothingRef.current;
+          const resp = Math.max(0.5, Math.min(2.5, mouthResponseRef.current));
+          const damp = Math.max(0, Math.min(1, mouthDampingRef.current));
+          const rateGain = Math.max(0.65, Math.min(1.85, targetSpeechRate));
+          const dtSec = dtMs / 1000;
+          const baseEffS = isPrecomputedSource ? s * 0.32 : s * 0.78;
+          const effS = Math.max(0, baseEffS / Math.pow(rateGain, 0.85));
+          const dtAlpha = (alpha60: number) =>
+            1 - Math.pow(1 - Math.min(0.995, Math.max(0.02, alpha60)), dtFrames);
+          const oneEuroAlpha = (cutoffHz: number) => {
+            const r = 2 * Math.PI * cutoffHz * dtSec;
+            return r / (r + 1);
+          };
+
+          // Coarticulatory lateral damping at very fast speeds prevents violent left-right corner whipping
+          // while preserving full vertical mouth openness and bilabial closures.
+          const fastShapeDamp =
+            1 - Math.min(0.2, Math.max(0, rateGain - 1.2) * 0.28) * (0.4 + 0.6 * damp);
+          const adjTargetSpread = targetSpread * fastShapeDamp;
+          const adjTargetRound = targetRound * fastShapeDamp;
+
+          const dAlpha = oneEuroAlpha(
+            (isPrecomputedSource ? 18 : 17) * Math.max(0.8, Math.min(1.5, resp))
+          );
+          const velState = smoothVelRef.current;
+          const prevTgt = smoothPrevTargetRef.current;
+          const reversalVelScale = isPrecomputedSource
+            ? 1 - damp * 0.36
+            : 1 - damp * 0.44;
+
+          const stepOneEuro = (
+            cur: number,
+            target: number,
+            prevTarget: number,
+            prevVel: number,
+            minCutoff: number,
+            beta: number,
+            maxStepPerFrame: number
+          ): { next: number; vel: number } => {
+            const rawVel = (target - prevTarget) / dtSec;
+            const isReversing = rawVel * prevVel < -0.15;
+            const filtVel = prevVel + dAlpha * (rawVel - prevVel);
+            const effectiveVelMag = isReversing
+              ? Math.abs(filtVel) * reversalVelScale
+              : Math.abs(filtVel);
+            const cutoff = minCutoff + beta * effectiveVelMag;
+            const alpha = oneEuroAlpha(cutoff);
+            let step = (target - cur) * alpha;
+            const maxStep = maxStepPerFrame * dtFrames;
+            if (Math.abs(step) > maxStep) {
+              step = Math.sign(step) * maxStep;
+            }
+            return { next: cur + step, vel: filtVel };
+          };
+
+          const smoothGain = Math.max(
+            0.48,
+            (1.08 + (resp - 1.0) * 0.62) * (1 - effS * 0.64) * (1 - damp * 0.2)
+          );
+          const precompCutoffBoost = isPrecomputedSource ? 0.96 : 1.0;
+          const isBilabialClose = targetLipPress > 0.45 && targetOpen < smoothOpenRef.current;
+          const isSoftClosing =
+            !isBilabialClose && targetOpen < smoothOpenRef.current && targetLipPress < 0.38;
+          const openClosingCutoffScale = isSoftClosing ? 0.68 : 1.0;
+          const openMinCut =
+            ((isPrecomputedSource ? 13.5 : 12.5) + Math.max(0, rateGain - 1.0) * 3.8) *
+            smoothGain *
+            precompCutoffBoost;
+          const openBeta = (isBilabialClose ? 4.2 : isSoftClosing ? 2.2 : 2.9) * resp;
+          const openMaxStep =
+            ((isBilabialClose
+              ? 0.30
+              : isSoftClosing
+                ? 0.16
+                : isPrecomputedSource
+                  ? 0.22
+                  : 0.23) +
+              0.055 * Math.min(1.5, rateGain)) *
+            (0.65 + 0.46 * resp) *
+            (1.08 - 0.22 * damp);
+          const shapeMinCut =
+            ((isPrecomputedSource ? 10.5 : 9.5) + Math.max(0, rateGain - 1.0) * 2.8) *
+            smoothGain *
+            precompCutoffBoost *
+            (isSoftClosing ? 0.76 : 1.0);
+          const shapeMaxStep =
+            ((isPrecomputedSource ? 0.17 : 0.16) + 0.055 * rateGain) * (0.65 + 0.42 * resp);
+          const spreadMaxStep =
+            ((isPrecomputedSource ? 0.24 : 0.22) + 0.075 * rateGain) * (0.65 + 0.42 * resp);
+
+          const tongueAlpha = dtAlpha(
+            targetTongueLift > smoothTongueLiftRef.current
+              ? Math.max(0.42, Math.min(0.9, (0.76 - effS * 0.24) * (0.88 + 0.12 * resp)))
+              : Math.max(0.32, Math.min(0.84, (0.64 - effS * 0.24) * (0.88 + 0.12 * resp)))
+          );
+          const tongueShapeAlpha = dtAlpha(
+            Math.max(0.34, Math.min(0.84, (0.68 - effS * 0.22) * (0.88 + 0.12 * resp)))
+          );
+          const maxTongueStep = Math.min(0.4, 0.21 * rateGain * (0.65 + 0.38 * resp) * dtFrames);
+          const dampLimited = (cur: number, target: number, alpha: number) => {
+            const step = (target - cur) * alpha;
+            if (Math.abs(step) > maxTongueStep) {
+              return cur + Math.sign(step) * maxTongueStep;
+            }
+            return cur + step;
+          };
+
+          if (isLiveRef.current) {
+            // Only bypass muscular C1 smoothing when explicitly set to raw 0-smoothing / 0-damping / ultra-response;
+            // otherwise keep a high-cutoff C1 filter so chunk/phoneme/word transitions stay fluid and unhurried.
+            if (s <= 0.005 && damp <= 0.02 && resp >= 2.3) {
+              smoothOpenRef.current = targetOpen;
+              smoothOpenOutRef.current = targetOpen;
+              smoothSpreadRef.current = adjTargetSpread;
+              smoothRoundRef.current = adjTargetRound;
+              smoothTongueLiftRef.current = targetTongueLift;
+              smoothTongueCurlRef.current = targetTongueCurl;
+              smoothTongueBladeRef.current = targetTongueBlade;
+              smoothTongueProtrusionRef.current = targetTongueProtrusion;
+              smoothLipPressRef.current = targetLipPress;
+              smoothLabiodentalRef.current = targetLabiodental;
+              velState.open = 0;
+              velState.spread = 0;
+              velState.round = 0;
+              velState.lipPress = 0;
+              velState.labiodental = 0;
+              prevTgt.open = targetOpen;
+              prevTgt.spread = adjTargetSpread;
+              prevTgt.round = adjTargetRound;
+              prevTgt.lipPress = targetLipPress;
+              prevTgt.labiodental = targetLabiodental;
+            } else {
+              const openRes = stepOneEuro(
+                smoothOpenRef.current,
+                targetOpen,
+                prevTgt.open,
+                velState.open,
+                openMinCut * openClosingCutoffScale,
+                openBeta,
+                openMaxStep
+              );
+              smoothOpenRef.current = openRes.next;
+              velState.open = openRes.vel;
+              prevTgt.open = targetOpen;
+              // Critically-damped stage-2 polish with gentle soft fade when closing toward pauses
+              const openStage2Alpha = dtAlpha(
+                Math.max(
+                  0.48,
+                  Math.min(
+                    0.94,
+                    isBilabialClose
+                      ? 0.92 - damp * 0.14
+                      : isSoftClosing
+                        ? 0.72 - damp * 0.2
+                        : (isPrecomputedSource ? 0.86 : 0.84) - damp * 0.2
+                  )
+                )
+              );
+              smoothOpenOutRef.current +=
+                (smoothOpenRef.current - smoothOpenOutRef.current) * openStage2Alpha;
+
+              const cornerCutoffMul = isPrecomputedSource ? 1.0 : 0.82;
+              const cornerBeta = isPrecomputedSource ? 1.75 : 1.15;
+              const spreadRes = stepOneEuro(
+                smoothSpreadRef.current,
+                adjTargetSpread,
+                prevTgt.spread,
+                velState.spread,
+                shapeMinCut * (isBilabialClose ? 1.15 : 0.9) * cornerCutoffMul,
+                cornerBeta,
+                spreadMaxStep
+              );
+              smoothSpreadRef.current = spreadRes.next;
+              velState.spread = spreadRes.vel;
+              prevTgt.spread = adjTargetSpread;
+
+              const roundRes = stepOneEuro(
+                smoothRoundRef.current,
+                adjTargetRound,
+                prevTgt.round,
+                velState.round,
+                shapeMinCut * cornerCutoffMul,
+                cornerBeta,
+                shapeMaxStep
+              );
+              smoothRoundRef.current = roundRes.next;
+              velState.round = roundRes.vel;
+              prevTgt.round = adjTargetRound;
+
+              smoothTongueLiftRef.current = dampLimited(
+                smoothTongueLiftRef.current,
+                targetTongueLift,
+                tongueAlpha
+              );
+              smoothTongueCurlRef.current = dampLimited(
+                smoothTongueCurlRef.current,
+                targetTongueCurl,
+                tongueShapeAlpha
+              );
+              smoothTongueBladeRef.current = dampLimited(
+                smoothTongueBladeRef.current,
+                targetTongueBlade,
+                tongueShapeAlpha
+              );
+              smoothTongueProtrusionRef.current = dampLimited(
+                smoothTongueProtrusionRef.current,
+                targetTongueProtrusion,
+                tongueShapeAlpha
+              );
+
+              const lpRes = stepOneEuro(
+                smoothLipPressRef.current,
+                targetLipPress,
+                prevTgt.lipPress,
+                velState.lipPress,
+                openMinCut * 1.15,
+                3.0,
+                0.44 + 0.1 * rateGain
+              );
+              smoothLipPressRef.current = lpRes.next;
+              velState.lipPress = lpRes.vel;
+              prevTgt.lipPress = targetLipPress;
+
+              const labioRes = stepOneEuro(
+                smoothLabiodentalRef.current,
+                targetLabiodental,
+                prevTgt.labiodental,
+                velState.labiodental,
+                openMinCut * 1.1,
+                2.6,
+                0.4 + 0.1 * rateGain
+              );
+              smoothLabiodentalRef.current = labioRes.next;
+              velState.labiodental = labioRes.vel;
+              prevTgt.labiodental = targetLabiodental;
+            }
+          } else if (oralDebugActiveRef.current) {
+            if (oralDebugAutoCycleRef.current) {
+              const p = sampleNaturalOralAutoCycleInto(
+                nowMs,
+                oralAutoCycleScratchRef.current
+              );
+              smoothOpenRef.current = p.openness;
+              smoothOpenOutRef.current = p.openness;
+              smoothSpreadRef.current = p.spread;
+              smoothRoundRef.current = p.roundness;
+              smoothTongueLiftRef.current = p.tongueLift;
+              smoothTongueCurlRef.current = p.tongueCurl;
+              smoothTongueBladeRef.current = p.tongueBlade;
+              smoothTongueProtrusionRef.current = p.tongueProtrusion;
+              smoothLipPressRef.current = p.lipPress;
+              smoothLabiodentalRef.current = p.labiodental;
+            } else {
+              const p = oralDebugParamsRef.current;
+              smoothOpenRef.current = p.openness;
+              smoothOpenOutRef.current = p.openness;
+              smoothSpreadRef.current = p.spread;
+              smoothRoundRef.current = p.roundness;
+              smoothTongueLiftRef.current = p.tongueLift;
+              smoothTongueCurlRef.current = p.tongueCurl;
+              smoothTongueBladeRef.current = p.tongueBlade;
+              smoothTongueProtrusionRef.current = p.tongueProtrusion;
+              smoothLipPressRef.current = p.lipPress;
+              smoothLabiodentalRef.current = p.labiodental;
+            }
+          } else {
+            smoothOpenRef.current = 0;
+            smoothOpenOutRef.current = 0;
+            micOpenEnvRef.current = 0;
+            micPrevRmsRef.current = 0;
+            smoothSpreadRef.current = 0;
+            smoothRoundRef.current = 0;
+            smoothTongueLiftRef.current = 0.04;
+            smoothTongueCurlRef.current = 0;
+            smoothTongueBladeRef.current = 0;
+            smoothTongueProtrusionRef.current = 0;
+            smoothLipPressRef.current = 0;
+            smoothLabiodentalRef.current = 0;
+            velState.open = 0;
+            velState.spread = 0;
+            velState.round = 0;
+            velState.lipPress = 0;
+            velState.labiodental = 0;
+            prevTgt.open = 0;
+            prevTgt.spread = 0;
+            prevTgt.round = 0;
+            prevTgt.lipPress = 0;
+            prevTgt.labiodental = 0;
+          }
+
+          const openness = smoothOpenOutRef.current;
+          const spread = smoothSpreadRef.current;
+          const roundness = smoothRoundRef.current;
+          const tongueLift = smoothTongueLiftRef.current;
+          const tongueCurl = smoothTongueCurlRef.current;
+          const tongueBlade = smoothTongueBladeRef.current;
+          const tongueProtrusion = smoothTongueProtrusionRef.current;
+          const lipPress = smoothLipPressRef.current;
+          const labiodental = smoothLabiodentalRef.current;
+          const timeSec = nowMs / 1000;
+
+          // Physiological heartbeat simulation (S1 lub + S2 dub + speech arousal)
+          const liveBreathPauseMs = Math.max(0, nowMs - lastVocalActivityMsRef.current);
+          const heartbeat =
+            isLiveRef.current && heartbeatEnabledRef.current
+              ? computeHeartbeatState(
+                  timeSec,
+                  heartbeatBpmRef.current,
+                  openness,
+                  liveBreathPauseMs,
+                  breathStateRef.current
+                )
+              : null;
+
+          if (openness >= 0.06 || volumeDb >= -44) {
+            lastVocalActivityMsRef.current = nowMs;
+          }
+
+          // Contextual expression tracking across scripted TTS, audio file, live call, and live mic
+          if (isLiveRef.current && autoExpressionRef.current) {
+            if (
+              activePlayback &&
+              activePlayback.expressionSchedule &&
+              activePlayback.expressionSchedule.cues.length > 0 &&
+              activePlayback.timeline.duration > 0 &&
+              audioCtx
+            ) {
+              const ctxLatency =
+                (audioCtx as AudioContext & { outputLatency?: number }).outputLatency ||
+                audioCtx.baseLatency ||
+                0.015;
+              const speakerLatency = Math.min(0.18, Math.max(0, ctxLatency));
+              const rawPlayElapsed = Math.max(
+                0,
+                (audioCtx.currentTime - activePlayback.anchorAudioTime - speakerLatency) *
+                  (activePlayback.playbackSpeed ?? 1) +
+                  (activePlayback.anchorTimelineTime ?? 0) +
+                  0.014
+              );
+              const dur = activePlayback.timeline.duration;
+              const isCurrentlyLooping = Boolean(
+                activeBufferSourceRef.current?.loop || activePlayback.wasLooped
+              );
+              const playElapsed =
+                isCurrentlyLooping && dur > 0 ? rawPlayElapsed % dur : rawPlayElapsed;
+              const progress01 = Math.min(0.9999, playElapsed / dur);
+              avatarExpressionRef.current = sampleExpressionFromSchedule(
+                activePlayback.expressionSchedule,
+                progress01
+              );
+            } else if (
+              speechSynthRef.current.active &&
+              speechExpressionScheduleRef.current &&
+              speechExpressionScheduleRef.current.cues.length > 0 &&
+              speechSynthRef.current.schedule
+            ) {
+              const synth = speechSynthRef.current;
+              const synthSchedule = synth.schedule!;
+              const totalWords = Math.max(1, synthSchedule.words.length);
+              const curWord = synthSchedule.words[synth.currentWordIdx];
+              const wordProg = curWord
+                ? Math.min(
+                    1,
+                    Math.max(
+                      0,
+                      (nowMs - synth.wordStartMs) /
+                        1000 /
+                        Math.max(0.08, curWord.estDurationSec / synth.observedSpeedScale)
+                    )
+                  )
+                : 0;
+              const progress01 = synth.hasReceivedBoundary
+                ? Math.min(0.9999, (synth.currentWordIdx + wordProg) / totalWords)
+                : Math.min(
+                    0.9999,
+                    (((nowMs - synth.startMs) / 1000) * synth.observedSpeedScale) /
+                      Math.max(0.5, synthSchedule.totalDurationSec)
+                  );
+              avatarExpressionRef.current = sampleExpressionFromSchedule(
+                speechExpressionScheduleRef.current,
+                progress01
+              );
+            } else if (liveCallChunksRef.current.length === 0) {
+              const silenceDurationSec = (nowMs - lastVocalActivityMsRef.current) / 1000;
+              if (
+                activePlayback ||
+                audioModeRef.current === 'microphone'
+              ) {
+                const acousticExpr = inferAcousticExpression({
+                  openness,
+                  volumeDb,
+                  peakHz,
+                  speechRate: targetSpeechRate,
+                  silenceDurationSec,
+                });
+                const minHoldMs = acousticExpr === 'neutral' ? 220 : 480;
+                if (
+                  acousticExpr !== avatarExpressionRef.current &&
+                  nowMs - lastAcousticExprChangeMsRef.current > minHoldMs
+                ) {
+                  avatarExpressionRef.current = acousticExpr;
+                  lastAcousticExprChangeMsRef.current = nowMs;
+                }
+              } else if (
+                audioModeRef.current !== 'livecall' &&
+                silenceDurationSec > 1.35 &&
+                avatarExpressionRef.current !== 'neutral'
+              ) {
+                avatarExpressionRef.current = 'neutral';
+                lastAcousticExprChangeMsRef.current = nowMs;
+              }
+            }
+          }
+
+          // Sentence-synced, manual pose-library, or live-acoustic posture & gesture pose
+          let gestureState: GesturePoseState | null = null;
+          if (isLiveRef.current && gesturesEnabledRef.current) {
+            let targetGesture: GesturePoseState;
+            if (manualGestureOverrideRef.current) {
+              targetGesture = sampleLiveGesturePose(
+                openness,
+                spread,
+                roundness,
+                peakHz,
+                timeSec,
+                gestureIntensityRef.current,
+                manualGestureOverrideRef.current
+              );
+            } else if (
+              activePlayback &&
+              activePlayback.gestureSchedule &&
+              activePlayback.timeline.duration > 0 &&
+              audioCtx
+            ) {
+              const ctxLatency =
+                (audioCtx as AudioContext & { outputLatency?: number }).outputLatency ||
+                audioCtx.baseLatency ||
+                0.015;
+              const speakerLatency = Math.min(0.18, Math.max(0, ctxLatency));
+              const rawPlayElapsed = Math.max(
+                0,
+                (audioCtx.currentTime - activePlayback.anchorAudioTime - speakerLatency) *
+                  (activePlayback.playbackSpeed ?? 1) +
+                  (activePlayback.anchorTimelineTime ?? 0) +
+                  0.014
+              );
+              const dur = activePlayback.timeline.duration;
+              const isCurrentlyLooping = Boolean(
+                activeBufferSourceRef.current?.loop || activePlayback.wasLooped
+              );
+              const playElapsed =
+                isCurrentlyLooping && dur > 0 ? rawPlayElapsed % dur : rawPlayElapsed;
+              const progress01 = Math.min(0.9999, playElapsed / dur);
+              targetGesture = sampleGesturePoseFromSchedule(
+                activePlayback.gestureSchedule,
+                progress01,
+                openness,
+                timeSec,
+                gestureIntensityRef.current
+              );
+            } else if (
+              speechSynthRef.current.active &&
+              speechGestureScheduleRef.current &&
+              speechSynthRef.current.schedule
+            ) {
+              const synth = speechSynthRef.current;
+              const synthSchedule = synth.schedule!;
+              const totalWords = Math.max(1, synthSchedule.words.length);
+              const curWord = synthSchedule.words[synth.currentWordIdx];
+              const wordProg = curWord
+                ? Math.min(
+                    1,
+                    Math.max(
+                      0,
+                      (nowMs - synth.wordStartMs) /
+                        1000 /
+                        Math.max(0.08, curWord.estDurationSec / synth.observedSpeedScale)
+                    )
+                  )
+                : 0;
+              const progress01 = synth.hasReceivedBoundary
+                ? Math.min(0.9999, (synth.currentWordIdx + wordProg) / totalWords)
+                : Math.min(
+                    0.9999,
+                    (((nowMs - synth.startMs) / 1000) * synth.observedSpeedScale) /
+                      Math.max(0.5, synthSchedule.totalDurationSec)
+                  );
+              targetGesture = sampleGesturePoseFromSchedule(
+                speechGestureScheduleRef.current,
+                progress01,
+                openness,
+                timeSec,
+                gestureIntensityRef.current
+              );
+            } else {
+              targetGesture = sampleLiveGesturePose(
+                openness,
+                spread,
+                roundness,
+                peakHz,
+                timeSec,
+                gestureIntensityRef.current
+              );
+            }
+
+            const gAlpha = dtAlpha(0.16);
+            const gWaveAlpha = dtAlpha(0.38);
+            const sg = smoothGestureRef.current;
+            sg.intent = targetGesture.intent;
+            sg.label = targetGesture.label;
+
+            sg.leanX += (targetGesture.leanX - sg.leanX) * gAlpha;
+            sg.leanY += (targetGesture.leanY - sg.leanY) * gAlpha;
+            sg.tiltRad += (targetGesture.tiltRad - sg.tiltRad) * gAlpha;
+            sg.poseScale += (targetGesture.poseScale - sg.poseScale) * gAlpha;
+            sg.leftShoulderLift +=
+              (targetGesture.leftShoulderLift - sg.leftShoulderLift) * gAlpha;
+            sg.rightShoulderLift +=
+              (targetGesture.rightShoulderLift - sg.rightShoulderLift) * gAlpha;
+            sg.leftArmAngle += (targetGesture.leftArmAngle - sg.leftArmAngle) * gAlpha;
+            sg.rightArmAngle += (targetGesture.rightArmAngle - sg.rightArmAngle) * gAlpha;
+            sg.handWavePhase +=
+              (targetGesture.handWavePhase - sg.handWavePhase) * gWaveAlpha;
+            sg.browLift += (targetGesture.browLift - sg.browLift) * gAlpha;
+
+            const tLwX = targetGesture.leftWristDelta?.x ?? 0;
+            const tLwY = targetGesture.leftWristDelta?.y ?? 0;
+            const tRwX = targetGesture.rightWristDelta?.x ?? 0;
+            const tRwY = targetGesture.rightWristDelta?.y ?? 0;
+            if (!sg.leftWristDelta) sg.leftWristDelta = { x: 0, y: 0 };
+            if (!sg.rightWristDelta) sg.rightWristDelta = { x: 0, y: 0 };
+            sg.leftWristDelta.x += (tLwX - sg.leftWristDelta.x) * gAlpha;
+            sg.leftWristDelta.y += (tLwY - sg.leftWristDelta.y) * gAlpha;
+            sg.rightWristDelta.x += (tRwX - sg.rightWristDelta.x) * gAlpha;
+            sg.rightWristDelta.y += (tRwY - sg.rightWristDelta.y) * gAlpha;
+
+            if (targetGesture.leftFingerCurls) {
+              if (!sg.leftFingerCurls) {
+                sg.leftFingerCurls = { ...targetGesture.leftFingerCurls };
+              } else {
+                sg.leftFingerCurls.thumb += (targetGesture.leftFingerCurls.thumb - sg.leftFingerCurls.thumb) * gAlpha;
+                sg.leftFingerCurls.index += (targetGesture.leftFingerCurls.index - sg.leftFingerCurls.index) * gAlpha;
+                sg.leftFingerCurls.middle += (targetGesture.leftFingerCurls.middle - sg.leftFingerCurls.middle) * gAlpha;
+                sg.leftFingerCurls.ring += (targetGesture.leftFingerCurls.ring - sg.leftFingerCurls.ring) * gAlpha;
+                sg.leftFingerCurls.pinky += (targetGesture.leftFingerCurls.pinky - sg.leftFingerCurls.pinky) * gAlpha;
+              }
+            }
+            if (targetGesture.rightFingerCurls) {
+              if (!sg.rightFingerCurls) {
+                sg.rightFingerCurls = { ...targetGesture.rightFingerCurls };
+              } else {
+                sg.rightFingerCurls.thumb += (targetGesture.rightFingerCurls.thumb - sg.rightFingerCurls.thumb) * gAlpha;
+                sg.rightFingerCurls.index += (targetGesture.rightFingerCurls.index - sg.rightFingerCurls.index) * gAlpha;
+                sg.rightFingerCurls.middle += (targetGesture.rightFingerCurls.middle - sg.rightFingerCurls.middle) * gAlpha;
+                sg.rightFingerCurls.ring += (targetGesture.rightFingerCurls.ring - sg.rightFingerCurls.ring) * gAlpha;
+                sg.rightFingerCurls.pinky += (targetGesture.rightFingerCurls.pinky - sg.rightFingerCurls.pinky) * gAlpha;
+              }
+            }
+            sg.leftHandPose = targetGesture.leftHandPose;
+            sg.rightHandPose = targetGesture.rightHandPose;
+            sg.leftHandInFront = targetGesture.leftHandInFront;
+            sg.rightHandInFront = targetGesture.rightHandInFront;
+            sg.countDigit = targetGesture.countDigit;
+
+            gestureState = sg;
+          }
+
+          // Resolve exact frame-synced subtitle cue across all voice modes before ocular computation
+          let frameSubtitleText = '';
+          if (isLiveRef.current) {
+            if (activePlayback && activePlayback.subtitleSchedule && audioCtx) {
+              const ctxLatency =
+                (audioCtx as AudioContext & { outputLatency?: number }).outputLatency ||
+                audioCtx.baseLatency ||
+                0.015;
+              const speakerLatency = Math.min(0.18, Math.max(0, ctxLatency));
+              const rawPlayElapsed = Math.max(
+                0,
+                (audioCtx.currentTime - activePlayback.anchorAudioTime - speakerLatency) *
+                  (activePlayback.playbackSpeed ?? 1) +
+                  (activePlayback.anchorTimelineTime ?? 0) +
+                  0.014
+              );
+              const dur = activePlayback.timeline.duration;
+              const isCurrentlyLooping = Boolean(
+                activeBufferSourceRef.current?.loop || activePlayback.wasLooped
+              );
+              const playElapsed =
+                isCurrentlyLooping && dur > 0 ? rawPlayElapsed % dur : rawPlayElapsed;
+              frameSubtitleText = sampleSubtitleAt(
+                activePlayback.subtitleSchedule,
+                playElapsed
+              );
+            } else if (
+              speechSynthRef.current.active &&
+              speechSubtitleScheduleRef.current &&
+              speechSynthRef.current.schedule
+            ) {
+              const synth = speechSynthRef.current;
+              const synthSchedule = speechSynthRef.current.schedule;
+              const speechSubSchedule = speechSubtitleScheduleRef.current;
+              const totalWords = Math.max(1, synthSchedule.words.length);
+              const curWord = synthSchedule.words[synth.currentWordIdx];
+              const wordProg = curWord
+                ? Math.min(
+                    1,
+                    Math.max(
+                      0,
+                      (nowMs - synth.wordStartMs) /
+                        1000 /
+                        Math.max(0.08, curWord.estDurationSec / synth.observedSpeedScale)
+                    )
+                  )
+                : 0;
+              const progress01 = synth.hasReceivedBoundary
+                ? Math.min(0.9999, (synth.currentWordIdx + wordProg) / totalWords)
+                : Math.min(
+                    0.9999,
+                    (((nowMs - synth.startMs) / 1000) * synth.observedSpeedScale) /
+                      Math.max(0.5, synthSchedule.totalDurationSec)
+                  );
+              frameSubtitleText = sampleSubtitleAt(
+                speechSubSchedule,
+                progress01 * speechSubSchedule.durationSec
+              );
+            } else {
+              if (
+                audioModeRef.current === 'livecall' &&
+                liveCallChunksRef.current.length === 0 &&
+                liveCallTurnJustEndedRef.current &&
+                audioCtx &&
+                liveCallLastAudioEndTimeRef.current > 0 &&
+                audioCtx.currentTime > liveCallLastAudioEndTimeRef.current + 1.8 &&
+                activeSubtitleRef.current
+              ) {
+                activeSubtitleRef.current = '';
+                setActiveSubtitle('');
+              }
+              frameSubtitleText = activeSubtitleRef.current;
+            }
+          }
+
+          // Detect vocal stress/emphasis peaks for subtle brow-flick micro-move
+          const openJump = openness - prevOpennessForEmphasisRef.current;
+          prevOpennessForEmphasisRef.current = openness;
+          if (
+            isLiveRef.current &&
+            ((openness > 0.38 && volumeDb > -22) ||
+              (openJump > 0.085 && volumeDb > -28 && openness > 0.22))
+          ) {
+            vocalEmphasisUntilMsRef.current = Math.max(
+              vocalEmphasisUntilMsRef.current,
+              nowMs + 165
+            );
+          }
+          const isVocalEmphasis = isLiveRef.current && nowMs <= vocalEmphasisUntilMsRef.current;
+
+          // Blend LLM emotion label & base intensity with live voice prosody (inferAcousticExpression + energy)
+          const livePauseMs = isLiveRef.current
+            ? Math.max(0, nowMs - lastVocalActivityMsRef.current)
+            : 0;
+          const silenceDurationSec = livePauseMs / 1000;
+          const liveAcousticExpr =
+            isLiveRef.current && openness > 0.045
+              ? inferAcousticExpression({
+                  openness,
+                  volumeDb,
+                  peakHz,
+                  speechRate: targetSpeechRate,
+                  silenceDurationSec,
+                })
+              : 'neutral';
+          const vocalEnergy01 = Math.max(0, Math.min(1, (volumeDb + 42) / 28));
+          const isHighEnergyVoice =
+            liveAcousticExpr === 'excited' ||
+            liveAcousticExpr === 'angry' ||
+            liveAcousticExpr === 'surprise' ||
+            liveAcousticExpr === 'shocked' ||
+            liveAcousticExpr === 'joy' ||
+            vocalEnergy01 > 0.65;
+          const isLowEnergyVoice =
+            openness > 0.05 &&
+            (liveAcousticExpr === 'sad' ||
+              liveAcousticExpr === 'bored' ||
+              liveAcousticExpr === 'fatigued' ||
+              vocalEnergy01 < 0.28);
+
+          const baseTargetInt = targetEmotionIntensityRef.current;
+          const voiceModulatedTargetInt =
+            isLiveRef.current && openness > 0.05
+              ? isHighEnergyVoice
+                ? Math.min(1.0, baseTargetInt + 0.14 + (vocalEnergy01 - 0.5) * 0.22)
+                : isLowEnergyVoice
+                  ? Math.max(0.15, baseTargetInt * (0.72 + vocalEnergy01 * 0.35))
+                  : baseTargetInt
+              : baseTargetInt;
+
+          // Asymmetric timing envelope: fast onset (190 ms) and slow decay (760 ms)
+          const currentInt = avatarEmotionIntensityRef.current;
+          const isIntensityRising = voiceModulatedTargetInt > currentInt + 0.02;
+          const envTauMs = isIntensityRising ? 190 : 760;
+          const envAlpha = 1 - Math.exp(-Math.max(1, dtMs) / envTauMs);
+          const smoothedInt = Math.min(
+            1.0,
+            Math.max(0.12, currentInt + (voiceModulatedTargetInt - currentInt) * envAlpha)
+          );
+          avatarEmotionIntensityRef.current = smoothedInt;
+
+          // Auto-return to neutral after 3.0s (within 2-4s window) so expressions never get stuck
+          if (
+            isLiveRef.current &&
+            autoExpressionRef.current &&
+            avatarExpressionRef.current !== 'neutral' &&
+            nowMs - lastEmotionUpdateTimeRef.current > 3000
+          ) {
+            avatarExpressionRef.current = 'neutral';
+            setAvatarExpression('neutral');
+            targetEmotionIntensityRef.current = 0.55;
+            setAvatarEmotionIntensity(0.55);
+            liveCallToolEmotionTurnRef.current = false;
+          }
+
+          const effectiveOcularTransitionMs =
+            emotionTransitionMsRef.current <= 5
+              ? emotionTransitionMsRef.current
+              : avatarExpressionRef.current === 'neutral' || !isIntensityRising
+                ? 760
+                : 190;
+
+          const liveOcular = liveOcularSmootherRef.current.update(
+            computeOcularTargetsInto(
+              {
+                timeSec,
+                expression: avatarExpressionRef.current,
+                gesture: gestureState,
+                openness,
+                spread,
+                roundness,
+                volumeDb,
+                peakHz,
+                f0Hz,
+                speechRate: targetSpeechRate,
+                spokenText: frameSubtitleText,
+                pauseMs: livePauseMs,
+                emphasis: isVocalEmphasis,
+                isLive: isLiveRef.current,
+                previewEmotionOnly: !isLiveRef.current,
+                eyebrowRaise: eyebrowRaiseRef.current,
+                browLidCoupling: browLidCouplingRef.current,
+                browSensitivity:
+                  landmarksRef.current.eyebrowConfig?.deformationSensitivity ?? 1.0,
+                speechProsodyMotion:
+                  Boolean(landmarksRef.current.eyebrowConfig?.speechProsodyMotion),
+                emotionIntensity: avatarEmotionIntensityRef.current,
+                mouseTargetPx: null,
+                eyeMotionConfig: landmarksRef.current.eyeMotionConfig,
+              },
+              ocularScratch
+            ),
+            dtFrames,
+            false,
+            effectiveOcularTransitionMs
+          );
+
+          let activeBodyMotion: BodyMotionConfig | null = null;
+          if (bodyMotionEnabledRef.current) {
+            bodyMotionObjRef.current.enabled = true;
+            bodyMotionObjRef.current.mode = bodyMotionModeRef.current;
+            bodyMotionObjRef.current.intensity =
+              bodyMotionIntensityRef.current *
+              (0.35 + 0.85 * avatarEmotionIntensityRef.current);
+            activeBodyMotion = bodyMotionObjRef.current;
+          }
+
+          let evaluatedAnim: EvaluatedRigAnimation | null = null;
+          if (activeAnimationIdRef.current) {
+            const clip = characterAnimationsRef.current.find(
+              (c) => c.id === activeAnimationIdRef.current
+            );
+            if (clip) {
+              const elapsed = Math.max(0, timeSec - animationStartTimeRef.current);
+              if (!clip.loop && !animationLoopModeRef.current && elapsed > clip.durationSec) {
+                activeAnimationIdRef.current = null;
+                setActiveAnimationId(null);
+              } else {
+                evaluatedAnim = sampleRigAnimationClip(clip, elapsed, 1.0);
+              }
+            }
+          }
+          evaluatedAnimationRef.current = evaluatedAnim;
+
+          const freezeSwayNow = isEditingAnchorsNow && freezeAnchorSwayRef.current;
+
+          // Photo blink replaces the synthetic eyelid blink: zero the blink in
+          // the ocular state handed to the renderer (restoring eye openness) and
+          // drive the closed-eye photo crossfade with the original blink amount,
+          // so the two closures do not stack into a double blink.
+          const photoBlinkActive = !!closedEyeCanvasRef.current;
+          const renderOcular = photoBlinkActive && liveOcular
+            ? {
+                ...liveOcular,
+                blinkLeft: 0,
+                blinkRight: 0,
+                eyeLOpen: Math.min(1.35, liveOcular.eyeLOpen / Math.max(0.08, 1 - (liveOcular.blinkLeft ?? 0))),
+                eyeROpen: Math.min(1.35, liveOcular.eyeROpen / Math.max(0.08, 1 - (liveOcular.blinkRight ?? 0))),
+              }
+            : liveOcular;
+
+          // Render directly onto primary canvas context (zero offscreen-buffer double copy overhead)
+          renderLipSyncFrame({
+            ctx,
+            sourceCanvas: prepared.buffer,
+            sourcePixels: prepared.pixels,
+            width: CANVAS_SIZE,
+            height: CANVAS_SIZE,
+            landmarks: landmarksRef.current,
+            mouthStyle: mouthStyleRef.current,
+            openness,
+            spread,
+            roundness,
+            tongueLift,
+            tongueCurl,
+            tongueBlade,
+            tongueProtrusion,
+            lipPress,
+            labiodental,
+            speechRate: targetSpeechRate,
+            peakHz,
+            timeSec,
+            isLive: isLiveRef.current,
+            eyelidColorLeft: prepared.eyelidColorLeft,
+            eyelidColorRight: prepared.eyelidColorRight,
+            skinLuminance: prepared.skinLuminance,
+            heartbeat: freezeSwayNow ? null : heartbeat,
+            heartbeatIntensity: freezeSwayNow ? 0 : heartbeatEnabledRef.current ? 1 : 0,
+            gesture: freezeSwayNow ? null : gestureState,
+            armRig: prepared.armRig,
+            expression: avatarExpressionRef.current,
+            ocular: renderOcular,
+            closedEyeCanvas: closedEyeCanvasRef.current,
+            photoBlinkLeft: liveOcular?.blinkLeft ?? 0,
+            photoBlinkRight: liveOcular?.blinkRight ?? 0,
+            eyebrowRaise: eyebrowRaiseRef.current,
+            browLidCoupling: browLidCouplingRef.current,
+            avatarScale: avatarScaleRef.current,
+            avatarOffsetY: avatarOffsetYRef.current,
+            backdropMode: backdropModeRef.current,
+            teethBalance: teethBalanceRef.current,
+            teethGap: teethGapRef.current,
+            dentalConfig: dentalConfigRef.current,
+            mouthExpressiveConfig: mouthExpressiveConfigRef.current,
+            mouthResponse: mouthResponseRef.current,
+            mouthDamping: mouthDampingRef.current,
+            vfxMode: vfxModeRef.current,
+            bodyRig: bodyRigRef.current,
+            bodySegCache: bodySegCacheRef.current,
+            externalMotionDrive: freezeSwayNow ? null : externalDriveFrameRef.current,
+            evaluatedAnimation: freezeSwayNow ? null : evaluatedAnim,
+            showBodySkeletonOverlay: showBodySkeletonRef.current,
+            bodyMotion: freezeSwayNow ? null : activeBodyMotion,
+            isPrecomputedTimeline: isPrecomputedSource,
+            temporalFilterApplied: true,
+            mouseTargetPx: null,
+            editingAnchors: editingAnchorsRef.current,
+            previewSpeakingDeform: previewSpeakingDeformRef.current,
+            previewEyeCustomization:
+              previewEyeInEditorRef.current && placingEyeStepRef.current === 'idle',
+            emotionIntensity: avatarEmotionIntensityRef.current,
+            customBgImage: customBgImgRef.current,
+            isolateSubjectCutout: isolateSubjectCutoutRef.current,
+            showMeshDeformOverlay: isEditingAnchorsNow && showAnchorMeshOverlayRef.current,
+            faceRigWire: isEditingAnchorsNow && showAnchorMeshOverlayRef.current ? faceRigWireRef.current : null,
+            headTurnDebug:
+              !freezeSwayNow &&
+              (headTurnDebugRef.current.enabled || headTurnDebugRef.current.autoSweep)
+                ? {
+                    yaw: headTurnDebugRef.current.autoSweep
+                      ? Math.sin(timeSec * 1.25 * 0.9) * 0.75
+                      : headTurnDebugRef.current.yaw,
+                    pitch: headTurnDebugRef.current.autoSweep
+                      ? Math.sin(timeSec * 1.25 * 0.6) * 0.35
+                      : headTurnDebugRef.current.pitch,
+                    rollRad:
+                      ((headTurnDebugRef.current.autoSweep
+                        ? Math.sin(timeSec * 1.25 * 0.75) * 5
+                        : headTurnDebugRef.current.rollDeg) *
+                        Math.PI) /
+                      180,
+                  }
+                : null,
+          });
+
+
+          if (
+            isLiveRef.current &&
+            subtitlesEnabledRef.current &&
+            frameSubtitleText.trim()
+          ) {
+            drawCanvasSubtitles(
+              ctx,
+              CANVAS_SIZE,
+              CANVAS_SIZE,
+              frameSubtitleText,
+              subtitleStyleRef.current,
+              50
+            );
+          }
+
+          if (isPipActiveRef.current) {
+            const mirrorCtx = pipMirrorCtxRef.current;
+            if (mirrorCtx) {
+              mirrorCtx.drawImage(canvas, 0, 0, CANVAS_SIZE, CANVAS_SIZE);
+            }
+            if (pipVideoTrackRef.current?.readyState === 'live') {
+              try {
+                pipVideoTrackRef.current.requestFrame?.();
+              } catch {
+                // Ignore if browser manages captureStream cadence automatically
+              }
+            }
+          }
+
+          if (
+            micRawRms >= 0 &&
+            !document.hidden &&
+            nowMs - lastMicTelemetryPush >= 42
+          ) {
+            lastMicTelemetryPush = nowMs;
+            const uiCache = liveUiCacheRef.current;
+            const rMicDb =
+              micRawRms > 0.0008
+                ? Math.max(-60, Math.round(20 * Math.log10(micRawRms)))
+                : -60;
+            const rMicPct =
+              micRawRms > 0.001
+                ? Math.min(100, Math.round(Math.pow(micRawRms * 14, 0.7) * 100))
+                : 0;
+            if (uiCache.micPct !== rMicPct) {
+              uiCache.micPct = rMicPct;
+              if (stageMicMeterBarRef.current) {
+                stageMicMeterBarRef.current.style.width = `${rMicPct}%`;
+              }
+            }
+            if (uiCache.micDb !== rMicDb) {
+              uiCache.micDb = rMicDb;
+              if (stageMicDbRef.current) {
+                stageMicDbRef.current.textContent = `${rMicDb} dB`;
+              }
+            }
+          }
+
+          if (!document.hidden && nowMs - lastTelemetryPush > 100) {
+            lastTelemetryPush = nowMs;
+            const uiCache = liveUiCacheRef.current;
+            const rDb = Math.round(volumeDb);
+            const rHz = Math.round(peakHz);
+            const rPct = Math.round(openness * 100);
+            if (uiCache.db !== rDb) {
+              uiCache.db = rDb;
+              if (telemetryDbRef.current) telemetryDbRef.current.textContent = `${rDb} dB`;
+            }
+            if (uiCache.hz !== rHz) {
+              uiCache.hz = rHz;
+              if (telemetryHzRef.current) telemetryHzRef.current.textContent = `${rHz} Hz`;
+            }
+            if (uiCache.pct !== rPct) {
+              uiCache.pct = rPct;
+              const pctStr = `${rPct}%`;
+              if (telemetryOpenPctRef.current) telemetryOpenPctRef.current.textContent = pctStr;
+              if (telemetryBarRef.current) telemetryBarRef.current.style.width = pctStr;
+            }
+            if (heartbeat && heartbeat.bpm !== uiCache.bpm) {
+              uiCache.bpm = heartbeat.bpm;
+              if (liveBpmTextRef.current && heartbeatEnabledRef.current) {
+                liveBpmTextRef.current.textContent = `${heartbeat.bpm} BPM`;
+              }
+            }
+            if (autoExpressionRef.current) {
+              const currAutoExpr = avatarExpressionRef.current;
+              setAvatarExpression((prev) => (prev === currAutoExpr ? prev : currAutoExpr));
+            }
+            const nextGestureText = gesturesEnabledRef.current
+              ? isLiveRef.current
+                ? gestureState?.label || 'Conversational · Natural Sway'
+                : 'Sentence-synced'
+              : 'Static';
+            if (uiCache.gestureText !== nextGestureText) {
+              uiCache.gestureText = nextGestureText;
+              if (activeGestureLabelRef.current) {
+                activeGestureLabelRef.current.textContent = nextGestureText;
+              }
+            }
+          }
+        }
+      }
+    };
+
+    const tick = (nowMs: number) => {
+      lastRafMs = nowMs;
+      runTick(nowMs, false);
+      rafId = requestAnimationFrame(tick);
+    };
+
+    let bgWorker: Worker | null = null;
+    let bgWorkerUrl: string | null = null;
+    let fallbackIntervalId: number | null = null;
+    let workerRunning = false;
+
+    const onBackgroundTick = () => {
+      if (
+        audioCtxRef.current?.state === 'suspended' &&
+        (isLiveRef.current || isPipActiveRef.current || liveCallStatusRef.current !== 'idle')
+      ) {
+        void audioCtxRef.current.resume().catch(() => {});
+      }
+      const nowMs = performance.now();
+      // Drive at 60Hz when tab is hidden or rAF is throttled/stalled (>24ms), avoiding rAF collision in foreground
+      if ((document.hidden || nowMs - lastRafMs > 24) && nowMs - lastRenderedMs >= 11) {
+        runTick(nowMs, true);
+      }
+    };
+
+    const startBgTicker = () => {
+      if (workerRunning) return;
+      workerRunning = true;
+      if (!bgWorker && typeof Worker !== 'undefined') {
+        try {
+          const code =
+            'let t=0;self.onmessage=e=>{if(e.data==="start"&&!t){t=setInterval(()=>self.postMessage(1),14)}else if(e.data==="stop"&&t){clearInterval(t);t=0}};';
+          bgWorkerUrl = URL.createObjectURL(
+            new Blob([code], { type: 'application/javascript' })
+          );
+          bgWorker = new Worker(bgWorkerUrl);
+          bgWorker.onmessage = onBackgroundTick;
+        } catch {
+          bgWorker = null;
+        }
+      }
+      if (bgWorker) {
+        bgWorker.postMessage('start');
+      } else if (fallbackIntervalId === null) {
+        fallbackIntervalId = window.setInterval(onBackgroundTick, 14);
+      }
+    };
+
+    const stopBgTicker = () => {
+      if (!workerRunning) return;
+      workerRunning = false;
+      if (bgWorker) {
+        bgWorker.postMessage('stop');
+      }
+      if (fallbackIntervalId !== null) {
+        window.clearInterval(fallbackIntervalId);
+        fallbackIntervalId = null;
+      }
+    };
+
+    const syncBgLoop = () => {
+      if (
+        audioCtxRef.current?.state === 'suspended' &&
+        (isLiveRef.current || isPipActiveRef.current || liveCallStatusRef.current !== 'idle')
+      ) {
+        void audioCtxRef.current.resume().catch(() => {});
+      }
+      if (isPipActiveRef.current || document.hidden) {
+        startBgTicker();
+      } else {
+        stopBgTicker();
+      }
+    };
+    forceTickRef.current = runTick;
+    syncBackgroundLoopRef.current = syncBgLoop;
+    document.addEventListener('visibilitychange', syncBgLoop);
+    syncBgLoop();
+
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', syncBgLoop);
+      forceTickRef.current = null;
+      syncBackgroundLoopRef.current = null;
+      stopBgTicker();
+      if (bgWorker) {
+        bgWorker.terminate();
+        bgWorker = null;
+      }
+      if (bgWorkerUrl) {
+        URL.revokeObjectURL(bgWorkerUrl);
+        bgWorkerUrl = null;
+      }
+    };
+  }, []);
+  return {  };
+}
+
+export type AfterStageRenderLoop = AfterPortraitBufferAudioLogic & ReturnType<typeof useStageRenderLoop>;
