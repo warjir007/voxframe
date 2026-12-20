@@ -90,7 +90,7 @@ export function useMotionStageActions(input: Pick<
     a.href = url;
     a.download = `${currentClip.id}.motion.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }, [currentClip]);
 
   const handleCopyClipJson = useCallback(async () => {

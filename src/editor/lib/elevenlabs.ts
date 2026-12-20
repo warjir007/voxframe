@@ -1,7 +1,5 @@
-// ElevenLabs voice provider: settings (user API key kept in localStorage
-// only), voice listing and TTS synthesis via the app server proxy
-// (/api/elevenlabs/*). The key is sent per-request to our own server,
-// which forwards it to api.elevenlabs.io and never stores or logs it.
+// ElevenLabs voice provider: settings, curated default voices, status check,
+// voice listing and TTS synthesis via the app server proxy (/api/elevenlabs/*).
 export type VoiceProvider = 'gemini' | 'elevenlabs';
 
 export interface ElevenLabsSettings {
@@ -23,6 +21,81 @@ export interface ElevenLabsVoice {
   labels?: Record<string, string>;
 }
 
+export const DEFAULT_ELEVENLABS_VOICES: ElevenLabsVoice[] = [
+  {
+    voiceId: '21m00Tcm4TlvDq8ikWAM',
+    name: 'Rachel (Calm & Natural)',
+    category: 'premade',
+    labels: { accent: 'American', gender: 'female', age: 'young', description: 'calm' },
+  },
+  {
+    voiceId: 'pNInz6obpgDQGcFmaJgB',
+    name: 'Adam (Deep & Narrator)',
+    category: 'premade',
+    labels: { accent: 'American', gender: 'male', age: 'middle-aged', description: 'deep' },
+  },
+  {
+    voiceId: 'EXAVITQu4vr4xnSDxMaL',
+    name: 'Bella (Soft & Gentle)',
+    category: 'premade',
+    labels: { accent: 'American', gender: 'female', age: 'young', description: 'soft' },
+  },
+  {
+    voiceId: 'ErXwobaYiN019PkySvjV',
+    name: 'Antoni (Warm & Well-rounded)',
+    category: 'premade',
+    labels: { accent: 'American', gender: 'male', age: 'young', description: 'warm' },
+  },
+  {
+    voiceId: 'MF3mGyEYCl7XYWbV9V6O',
+    name: 'Elli (Emotional & Clear)',
+    category: 'premade',
+    labels: { accent: 'American', gender: 'female', age: 'young', description: 'emotional' },
+  },
+  {
+    voiceId: 'TxGEqnHWrfWFTfGW9XjX',
+    name: 'Josh (Young & Expressive)',
+    category: 'premade',
+    labels: { accent: 'American', gender: 'male', age: 'young', description: 'casual' },
+  },
+  {
+    voiceId: 'VR6AewLTigWG4xSOukaG',
+    name: 'Arnold (Crisp & Authoritative)',
+    category: 'premade',
+    labels: { accent: 'American', gender: 'male', age: 'middle-aged', description: 'crisp' },
+  },
+  {
+    voiceId: 'yoZ06aMxZJJ28mfd3POQ',
+    name: 'Sam (Dynamic & Confident)',
+    category: 'premade',
+    labels: { accent: 'American', gender: 'male', age: 'young', description: 'dynamic' },
+  },
+  {
+    voiceId: 'XB0fDUnXU5powFXDhCwa',
+    name: 'Charlotte (English & Seductive)',
+    category: 'premade',
+    labels: { accent: 'English', gender: 'female', age: 'young', description: 'clear' },
+  },
+  {
+    voiceId: 'JBFqnCBsd6RMkjVDRZzb',
+    name: 'George (British & Warm)',
+    category: 'premade',
+    labels: { accent: 'British', gender: 'male', age: 'middle-aged', description: 'warm' },
+  },
+  {
+    voiceId: 'bIHbv24MWmeRgasZH58o',
+    name: 'Will (Friendly & Relaxed)',
+    category: 'premade',
+    labels: { accent: 'American', gender: 'male', age: 'young', description: 'friendly' },
+  },
+  {
+    voiceId: 'cgSgspJ2msm6clMCkdW9',
+    name: 'Jessica (Playful & Upbeat)',
+    category: 'premade',
+    labels: { accent: 'American', gender: 'female', age: 'young', description: 'bright' },
+  },
+];
+
 export const ELEVENLABS_MODELS: Array<{ id: string; label: string }> = [
   { id: 'eleven_flash_v2_5', label: 'Flash v2.5 · 低延迟（实时对话推荐）' },
   { id: 'eleven_multilingual_v2', label: 'Multilingual v2 · 高质量多语言' },
@@ -32,8 +105,8 @@ export const ELEVENLABS_MODELS: Array<{ id: string; label: string }> = [
 
 export const DEFAULT_ELEVENLABS_SETTINGS: ElevenLabsSettings = {
   apiKey: '',
-  voiceId: '',
-  voiceName: '',
+  voiceId: '21m00Tcm4TlvDq8ikWAM',
+  voiceName: 'Rachel (Calm & Natural)',
   modelId: 'eleven_flash_v2_5',
   stability: 0.5,
   similarityBoost: 0.75,
@@ -73,8 +146,14 @@ export function loadElevenLabsSettings(): ElevenLabsSettings {
           : fallback;
       return {
         apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
-        voiceId: typeof parsed.voiceId === 'string' ? parsed.voiceId : '',
-        voiceName: typeof parsed.voiceName === 'string' ? parsed.voiceName : '',
+        voiceId:
+          typeof parsed.voiceId === 'string' && parsed.voiceId
+            ? parsed.voiceId
+            : DEFAULT_ELEVENLABS_SETTINGS.voiceId,
+        voiceName:
+          typeof parsed.voiceName === 'string' && parsed.voiceName
+            ? parsed.voiceName
+            : DEFAULT_ELEVENLABS_SETTINGS.voiceName,
         modelId:
           typeof parsed.modelId === 'string' && parsed.modelId
             ? parsed.modelId
@@ -94,22 +173,48 @@ export function loadElevenLabsSettings(): ElevenLabsSettings {
   return { ...DEFAULT_ELEVENLABS_SETTINGS };
 }
 
+let _elevenLabsSaveTimer: number | null = null;
+
 export function saveElevenLabsSettings(settings: ElevenLabsSettings): void {
-  try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-  } catch {
-    // Ignore storage errors
+  if (_elevenLabsSaveTimer !== null) {
+    window.clearTimeout(_elevenLabsSaveTimer);
   }
+  const snapshot = { ...settings };
+  _elevenLabsSaveTimer = window.setTimeout(() => {
+    _elevenLabsSaveTimer = null;
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(snapshot));
+    } catch {
+      // Ignore storage errors
+    }
+  }, 250);
 }
 
-export function isElevenLabsReady(settings: ElevenLabsSettings): boolean {
-  return Boolean(settings.apiKey.trim() && settings.voiceId.trim());
+export function isElevenLabsReady(
+  settings: ElevenLabsSettings,
+  hasServerKey: boolean = false
+): boolean {
+  return Boolean((hasServerKey || settings.apiKey.trim()) && settings.voiceId.trim());
+}
+
+/** Check if the backend server has an ELEVENLABS_API_KEY environment variable. */
+export async function fetchElevenLabsStatus(): Promise<{ hasServerKey: boolean }> {
+  try {
+    const res = await fetch('/api/elevenlabs/status');
+    if (res.ok) {
+      const data = (await res.json()) as { hasServerKey?: boolean };
+      return { hasServerKey: Boolean(data.hasServerKey) };
+    }
+  } catch {
+    // Non-fatal
+  }
+  return { hasServerKey: false };
 }
 
 /** Chinese, user-facing message for an ElevenLabs failure. */
 export function elevenLabsErrorMessage(status: number, detail?: string): string {
   if (status === 401 || status === 403) {
-    return 'ElevenLabs API Key 无效或无权限，请在声音设置里检查 Key。';
+    return `ElevenLabs API Key 无效或无权限${detail ? `（${detail}）` : ''}，请在设置中检查 Key。`;
   }
   if (status === 402 || status === 429) {
     return 'ElevenLabs 额度不足或请求过于频繁，请检查账户额度后重试。';
@@ -123,7 +228,7 @@ export function elevenLabsErrorMessage(status: number, detail?: string): string 
   if (status === 0) {
     return '无法连接 ElevenLabs（网络错误），请检查网络后重试。';
   }
-  return `ElevenLabs 合成失败（${status}）${detail ? `：${detail}` : ''}。`;
+  return `ElevenLabs 请求失败（${status}）${detail ? `：${detail}` : ''}。`;
 }
 
 async function readError(res: Response): Promise<Error> {
@@ -138,7 +243,7 @@ async function readError(res: Response): Promise<Error> {
 }
 
 export async function fetchElevenLabsVoices(
-  apiKey: string,
+  apiKey?: string,
   signal?: AbortSignal
 ): Promise<ElevenLabsVoice[]> {
   let res: Response;
@@ -146,16 +251,29 @@ export async function fetchElevenLabsVoices(
     res = await fetch('/api/elevenlabs/voices', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ apiKey: apiKey.trim() }),
+      body: JSON.stringify({ apiKey: (apiKey ?? '').trim() }),
       signal,
     });
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') throw err;
-    throw new Error(elevenLabsErrorMessage(0));
+    // Fall back to curated voices if network is down
+    return DEFAULT_ELEVENLABS_VOICES;
   }
-  if (!res.ok) throw await readError(res);
-  const data = (await res.json()) as { voices?: ElevenLabsVoice[] };
-  return Array.isArray(data.voices) ? data.voices : [];
+
+  if (!res.ok) {
+    // If upstream errored, throw user-friendly error
+    throw await readError(res);
+  }
+
+  const data = (await res.json()) as {
+    voices?: ElevenLabsVoice[];
+    warning?: string;
+  };
+
+  if (Array.isArray(data.voices) && data.voices.length > 0) {
+    return data.voices;
+  }
+  return DEFAULT_ELEVENLABS_VOICES;
 }
 
 export interface ElevenLabsTtsResult {

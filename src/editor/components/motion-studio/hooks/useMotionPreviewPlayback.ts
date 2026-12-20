@@ -133,6 +133,13 @@ export function useMotionPreviewPlayback(input: Pick<
     const dur = Math.max(0.2, currentClip.durationSec);
 
     const tick = (now: number) => {
+      if (document.hidden) {
+        lastTs = now;
+        if (isPlayingRef.current) {
+          rafId = requestAnimationFrame(tick);
+        }
+        return;
+      }
       const dt = Math.min(0.1, Math.max(0, (now - lastTs) / 1000));
       lastTs = now;
       let next = playheadRef.current + dt * playbackSpeedRef.current;

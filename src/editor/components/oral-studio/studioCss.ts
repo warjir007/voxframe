@@ -17,11 +17,11 @@ export const VF_STUDIO_CSS = `/* Mobile-first studio touch layer (duplicated in 
 .vf-studio .vf-chiprow{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 30px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 30px),transparent)}
 }
 @media (max-width:767px),(pointer:coarse){
-.vf-studio button,.vf-studio select{min-height:44px;min-width:44px}
-.vf-studio input[type=number],.vf-studio input[type=text]{min-height:44px;font-size:16px}
-.vf-studio select{font-size:16px}
-.vf-studio input[type=color]{min-height:44px;min-width:44px}
-.vf-studio input[type=range]{height:44px;touch-action:pan-y;-webkit-appearance:none;appearance:none;background:transparent}
+.vf-studio button,.vf-studio select{min-height:38px}
+.vf-studio input[type=number],.vf-studio input[type=text]{min-height:40px;font-size:16px}
+.vf-studio select{font-size:15px}
+.vf-studio input[type=color]{min-height:40px;min-width:40px}
+.vf-studio input[type=range]{height:38px;touch-action:pan-y;-webkit-appearance:none;appearance:none;background:transparent}
 .vf-studio input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:999px;background:rgba(100,116,139,.4)}
 .vf-studio input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;margin-top:-11px;border-radius:50%;background:#fff;border:2px solid #2563eb;box-shadow:0 1px 4px rgba(15,23,42,.35)}
 .vf-studio input[type=range]::-moz-range-track{height:6px;border-radius:999px;background:rgba(100,116,139,.4)}

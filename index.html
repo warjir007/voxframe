@@ -13,6 +13,32 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link rel="preload" as="image" href="/assets/aistudio/1793702122383_53901e8f.png" fetchpriority="high" />
+    <script>
+      (function() {
+        function isViteWsError(msg) {
+          if (!msg) return false;
+          var s = String(msg);
+          return s.indexOf('WebSocket closed without opened') !== -1 ||
+                 s.indexOf('failed to connect to websocket') !== -1 ||
+                 (s.indexOf('WebSocket') !== -1 && s.indexOf('@vite/client') !== -1);
+        }
+        window.addEventListener('unhandledrejection', function(e) {
+          var reason = e && e.reason;
+          var msg = (reason && (reason.message || reason.stack || String(reason))) || '';
+          if (isViteWsError(msg)) {
+            e.preventDefault();
+            if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+          }
+        });
+        window.addEventListener('error', function(e) {
+          var msg = (e && (e.message || (e.error && e.error.message))) || '';
+          if (isViteWsError(msg)) {
+            e.preventDefault();
+            if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+          }
+        });
+      })();
+    </script>
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased selection:bg-blue-600 selection:text-white">
     <div id="root"></div>

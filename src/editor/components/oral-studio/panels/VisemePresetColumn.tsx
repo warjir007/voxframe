@@ -24,12 +24,12 @@ export const VisemePresetColumn: React.FC<Pick<
 }) => {
   return (
     <>
-          <div className="space-y-2">
+          <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-slate-800">快速音素与口型预设</span>
-              <span className="text-[11px] text-slate-400">点击实时预览到数字人</span>
+              <span className="font-semibold text-slate-800">快速口型预设</span>
+              <span className="text-[10.5px] text-slate-400">点选同步到真人预览</span>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
               {ORAL_VISEME_PRESETS.map((vp) => {
                 const isMatch =
                   Math.abs(oralParams.openness - vp.pose.openness) < 0.03 &&
@@ -51,10 +51,10 @@ export const VisemePresetColumn: React.FC<Pick<
                         setSelectedVisemeTune(vp.id as VisemeTuningId);
                       }
                     }}
-                    className={`rounded-md border px-2 py-1.5 text-left transition-colors cursor-pointer ${
+                    className={`rounded-lg border px-2 py-1.5 text-left transition-colors cursor-pointer ${
                       isMatch
                         ? 'border-blue-600 bg-blue-50 text-blue-800'
-                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                        : 'border-slate-200 bg-slate-50/50 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
                     <div className="text-[11px] font-semibold leading-tight whitespace-nowrap truncate">

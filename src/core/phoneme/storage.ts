@@ -1,0 +1,276 @@
+/**
+ * Validation, localStorage persistence, CRUD, preset import (merge/replace),
+ * and JSON import/export helpers for per-language phoneme libraries.
+ */
+import { clonePhonemes, getDefaultPresetForLanguage } from './presets';
+import {
+  PRESTON_BLAIR_ORDER,
+  type LanguagePhonemeLibrary,
+  type PhonemeCategory,
+  type PhonemeEntry,
+  type PhonemeLanguageCode,
+  type PhonemeLibraryStore,
+  type PhonemePresetPack,
+  type PrestonBlairShape,
+} from './types';
+
+export const PHONEME_LIBRARY_STORAGE_KEY = 'voxframe-phoneme-profiles-v1';
+
+const VALID_CATEGORIES = new Set<PhonemeCategory>([
+  'vowel',
+  'diphthong',
+  'consonant',
+  'silence',
+]);
+
+const VALID_BLAIR = new Set<PrestonBlairShape>(PRESTON_BLAIR_ORDER);
+
+function clamp(v: unknown, lo: number, hi: number, fallback: number): number {
+  const n = typeof v === 'number' && Number.isFinite(v) ? v : Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return n < lo ? lo : n > hi ? hi : Math.round(n * 1000) / 1000;
+}
+
+function cleanStringArray(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const t = item.trim();
+    if (!t || seen.has(t)) continue;
+    seen.add(t);
+    out.push(t.slice(0, 32));
+  }
+  return out;
+}
+
+export function clampPhonemeEntry(raw: unknown, fallbackId = 'custom'): PhonemeEntry {
+  const src = (raw && typeof raw === 'object' ? raw : {}) as Partial<PhonemeEntry>;
+  const rawId = typeof src.id === 'string' && src.id.trim() ? src.id.trim() : fallbackId;
+  const symbol =
+    typeof src.symbol === 'string' && src.symbol.trim()
+      ? src.symbol.trim().slice(0, 24)
+      : rawId.slice(0, 24);
+  const ipa =
+    typeof src.ipa === 'string' ? src.ipa.trim().slice(0, 24) : '';
+  const label =
+    typeof src.label === 'string' ? src.label.trim().slice(0, 48) : symbol;
+  const category: PhonemeCategory =
+    src.category && VALID_CATEGORIES.has(src.category) ? src.category : 'vowel';
+  const prestonBlair: PrestonBlairShape =
+    src.prestonBlair && VALID_BLAIR.has(src.prestonBlair) ? src.prestonBlair : 'C';
+
+  const soundSensitivity =
+    typeof src.soundSensitivity === 'number' && Number.isFinite(src.soundSensitivity)
+      ? clamp(src.soundSensitivity, 0.12, 1.45, 1.0)
+      : undefined;
+
+  return {
+    id: rawId.slice(0, 40),
+    symbol,
+    ipa,
+    label,
+    category,
+    prestonBlair,
+    examples: cleanStringArray(src.examples),
+    aliases: cleanStringArray(src.aliases),
+    openness: clamp(src.openness, 0, 1, 0.3),
+    spread: clamp(src.spread, -1, 1, 0),
+    roundness: clamp(src.roundness, 0, 1, 0),
+    lipPress: clamp(src.lipPress, 0, 1, 0),
+    labiodental: clamp(src.labiodental, 0, 1, 0),
+    weight: clamp(src.weight, 0.1, 2.0, 1.0),
+    ...(soundSensitivity !== undefined ? { soundSensitivity } : {}),
+    tongueLift: clamp(src.tongueLift, 0, 1, 0.04),
+    tongueCurl: clamp(src.tongueCurl, -1, 1, 0),
+    tongueBlade: clamp(src.tongueBlade, 0, 1, 0),
+    tongueProtrusion: clamp(src.tongueProtrusion, 0, 1, 0),
+    sourcePreset:
+      typeof src.sourcePreset === 'string' ? src.sourcePreset.slice(0, 40) : 'custom',
+  };
+}
+
+export function createDefaultLanguageLibrary(
+  language: PhonemeLanguageCode
+): LanguagePhonemeLibrary {
+  const preset = getDefaultPresetForLanguage(language);
+  return {
+    language,
+    updatedAt: new Date().toISOString(),
+    activePresetId: preset.id,
+    phonemes: clonePhonemes(preset.phonemes),
+  };
+}
+
+export function createDefaultPhonemeStore(): PhonemeLibraryStore {
+  return {
+    version: 1,
+    activeLanguage: 'zh-CN',
+    languages: {
+      'zh-CN': createDefaultLanguageLibrary('zh-CN'),
+      'en-US': createDefaultLanguageLibrary('en-US'),
+    },
+  };
+}
+
+export function loadPhonemeLibraryStore(): PhonemeLibraryStore {
+  try {
+    const raw = localStorage.getItem(PHONEME_LIBRARY_STORAGE_KEY);
+    if (!raw) return createDefaultPhonemeStore();
+    const parsed = JSON.parse(raw) as Partial<PhonemeLibraryStore>;
+    if (!parsed || typeof parsed !== 'object') return createDefaultPhonemeStore();
+    const languages: Partial<Record<PhonemeLanguageCode, LanguagePhonemeLibrary>> = {};
+    if (parsed.languages && typeof parsed.languages === 'object') {
+      for (const [k, v] of Object.entries(parsed.languages)) {
+        if (!v || typeof v !== 'object') continue;
+        const lang = k as PhonemeLanguageCode;
+        const rawList = Array.isArray((v as LanguagePhonemeLibrary).phonemes)
+          ? (v as LanguagePhonemeLibrary).phonemes
+          : [];
+        const seen = new Set<string>();
+        const cleanList: PhonemeEntry[] = [];
+        for (let i = 0; i < rawList.length; i++) {
+          const item = clampPhonemeEntry(rawList[i], `p_${i}`);
+          if (seen.has(item.id)) continue;
+          seen.add(item.id);
+          cleanList.push(item);
+        }
+        languages[lang] = {
+          language: lang,
+          updatedAt:
+            typeof (v as LanguagePhonemeLibrary).updatedAt === 'string'
+              ? (v as LanguagePhonemeLibrary).updatedAt
+              : new Date().toISOString(),
+          activePresetId:
+            typeof (v as LanguagePhonemeLibrary).activePresetId === 'string'
+              ? (v as LanguagePhonemeLibrary).activePresetId
+              : undefined,
+          phonemes: cleanList,
+        };
+      }
+    }
+    const activeLanguage = (parsed.activeLanguage as PhonemeLanguageCode) || 'zh-CN';
+    if (!languages[activeLanguage]) {
+      languages[activeLanguage] = createDefaultLanguageLibrary(activeLanguage);
+    }
+    return {
+      version: 1,
+      activeLanguage,
+      languages,
+    };
+  } catch {
+    return createDefaultPhonemeStore();
+  }
+}
+
+export function savePhonemeLibraryStore(store: PhonemeLibraryStore): void {
+  try {
+    localStorage.setItem(PHONEME_LIBRARY_STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // Ignore quota/storage errors
+  }
+}
+
+export function getOrCreateLanguageLibrary(
+  store: PhonemeLibraryStore,
+  language: PhonemeLanguageCode
+): LanguagePhonemeLibrary {
+  return store.languages[language] ?? createDefaultLanguageLibrary(language);
+}
+
+export function importPresetIntoLibrary(
+  library: LanguagePhonemeLibrary,
+  preset: PhonemePresetPack,
+  mode: 'merge' | 'replace'
+): LanguagePhonemeLibrary {
+  const incoming = clonePhonemes(preset.phonemes);
+  if (mode === 'replace') {
+    return {
+      ...library,
+      activePresetId: preset.id,
+      updatedAt: new Date().toISOString(),
+      phonemes: incoming,
+    };
+  }
+  // Merge: overwrite entries matching id, preserve user custom entries
+  const nextMap = new Map<string, PhonemeEntry>();
+  for (const existing of library.phonemes) {
+    nextMap.set(existing.id, existing);
+  }
+  for (const item of incoming) {
+    nextMap.set(item.id, item);
+  }
+  return {
+    ...library,
+    activePresetId: preset.id,
+    updatedAt: new Date().toISOString(),
+    phonemes: Array.from(nextMap.values()),
+  };
+}
+
+export function serializePhonemeLibrary(library: LanguagePhonemeLibrary): string {
+  return JSON.stringify(
+    {
+      $schema: 'voxframe.phoneme_library.v1',
+      language: library.language,
+      activePresetId: library.activePresetId,
+      updatedAt: library.updatedAt,
+      phonemes: library.phonemes,
+    },
+    null,
+    2
+  );
+}
+
+export function parsePhonemeLibraryJson(
+  raw: string
+): { ok: true; phonemes: PhonemeEntry[]; language?: PhonemeLanguageCode } | { ok: false; error: string } {
+  let obj: unknown;
+  try {
+    obj = JSON.parse(raw);
+  } catch {
+    return { ok: false, error: 'JSON 格式错误，请检查括号与逗号。' };
+  }
+  if (!obj || typeof obj !== 'object') {
+    return { ok: false, error: 'JSON 顶层必须是对象或音素数组。' };
+  }
+  const list = Array.isArray(obj)
+    ? obj
+    : Array.isArray((obj as { phonemes?: unknown }).phonemes)
+      ? ((obj as { phonemes: unknown[] }).phonemes)
+      : null;
+  if (!list || list.length === 0) {
+    return { ok: false, error: '未找到有效的 phonemes 数组。' };
+  }
+  const seen = new Set<string>();
+  const clean: PhonemeEntry[] = [];
+  for (let i = 0; i < list.length; i++) {
+    const item = clampPhonemeEntry(list[i], `imp_${i}`);
+    let id = item.id;
+    let suffix = 1;
+    while (seen.has(id)) {
+      id = `${item.id}_${suffix++}`;
+    }
+    seen.add(id);
+    clean.push({ ...item, id });
+  }
+  const lang =
+    !Array.isArray(obj) && typeof (obj as { language?: unknown }).language === 'string'
+      ? ((obj as { language: PhonemeLanguageCode }).language)
+      : undefined;
+  return { ok: true, phonemes: clean, language: lang };
+}
+
+/** Suggest a unique phoneme ID when the user clicks "+ 新增音素". */
+export function suggestUniquePhonemeId(
+  existing: readonly PhonemeEntry[],
+  base: string
+): string {
+  const clean = base.trim().replace(/[^A-Za-z0-9_\-\u00c0-\u024f\u0250-\u02af]/g, '') || 'PH';
+  const ids = new Set(existing.map((p) => p.id));
+  if (!ids.has(clean)) return clean;
+  let i = 2;
+  while (ids.has(`${clean}_${i}`)) i++;
+  return `${clean}_${i}`;
+}

@@ -2,6 +2,7 @@
 import { PhonemeViseme } from './types';
 import { CJK_PINYIN_CACHE, NEUTRAL_SCHWA_CHARS, ensureCjkPinyinCache, isCjkChar } from './mandarin';
 import { consolidateKeyVisemes } from './timeline';
+import { resolveEnglishPhoneme } from './customLibrary';
 
 export const DIGRAPH_RULES: Array<[string, PhonemeViseme]> = [
   ['th', { openness: 0.28, spread: 0.20, roundness: 0.0, tongueLift: 0.54, tongueCurl: 0, tongueBlade: 0.14, tongueProtrusion: 0.82, lipPress: 0.0, weight: 0.44 }],
@@ -127,7 +128,10 @@ export function wordToVisemes(rawWord: string): PhonemeViseme[] {
 
   const dictMatch = ENGLISH_PRONUNCIATION_DICT.get(lower);
   if (dictMatch) {
-    return dictMatch.map((v) => ({ ...v }));
+    return dictMatch.map((v) => {
+      const key = DICT_RULE_KEY_MAP.get(v);
+      return key ? { ...resolveEnglishPhoneme(key, v) } : { ...v };
+    });
   }
 
   const out: PhonemeViseme[] = [];
@@ -267,7 +271,7 @@ export function wordToVisemes(rawWord: string): PhonemeViseme[] {
       }
       const match = DIGRAPH_RULES.find(([key]) => key === pair);
       if (match) {
-        out.push({ ...match[1] });
+        out.push({ ...resolveEnglishPhoneme(pair, match[1]) });
         i += 2;
         continue;
       }
@@ -294,7 +298,7 @@ export function wordToVisemes(rawWord: string): PhonemeViseme[] {
 
     const single = SINGLE_RULES[ch];
     if (single) {
-      out.push({ ...single });
+      out.push({ ...resolveEnglishPhoneme(ch, single) });
     } else if (/\d/.test(ch)) {
       out.push({
         openness: 0.5,
@@ -323,6 +327,14 @@ export function wordToVisemes(rawWord: string): PhonemeViseme[] {
 }
 
 export const DIGRAPH_RULE_MAP = new Map<string, PhonemeViseme>(DIGRAPH_RULES);
+
+export const DICT_RULE_KEY_MAP = new WeakMap<PhonemeViseme, string>();
+for (const [k, v] of DIGRAPH_RULES) {
+  DICT_RULE_KEY_MAP.set(v, k);
+}
+for (const [k, v] of Object.entries(SINGLE_RULES)) {
+  DICT_RULE_KEY_MAP.set(v, k);
+}
 
 export const R_TH = DIGRAPH_RULE_MAP.get('th')!;
 

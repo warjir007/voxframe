@@ -151,12 +151,43 @@ export default function StickyPreview({ sourceCanvasRef, landmarks, hidden }: St
   regionRef.current = prefs.region;
   zoomRef.current = prefs.zoomIdx;
 
+  const persistTimerRef = useRef<number | null>(null);
+  const pendingPrefsRef = useRef<Prefs | null>(null);
+
   const persist = useCallback((next: Prefs) => {
-    try {
-      localStorage.setItem('voxframe-sticky-preview', JSON.stringify(next));
-    } catch {
-      // Ignore storage errors
+    pendingPrefsRef.current = next;
+    if (persistTimerRef.current !== null) {
+      window.clearTimeout(persistTimerRef.current);
     }
+    persistTimerRef.current = window.setTimeout(() => {
+      persistTimerRef.current = null;
+      const toSave = pendingPrefsRef.current;
+      pendingPrefsRef.current = null;
+      if (!toSave) return;
+      try {
+        localStorage.setItem('voxframe-sticky-preview', JSON.stringify(toSave));
+      } catch {
+        // Ignore storage errors
+      }
+    }, 180);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (persistTimerRef.current !== null) {
+        window.clearTimeout(persistTimerRef.current);
+        persistTimerRef.current = null;
+      }
+      if (pendingPrefsRef.current) {
+        const toSave = pendingPrefsRef.current;
+        pendingPrefsRef.current = null;
+        try {
+          localStorage.setItem('voxframe-sticky-preview', JSON.stringify(toSave));
+        } catch {
+          // Ignore storage errors
+        }
+      }
+    };
   }, []);
 
   const update = useCallback((patch: Partial<Prefs>) => {
@@ -175,23 +206,31 @@ export default function StickyPreview({ sourceCanvasRef, landmarks, hidden }: St
   useEffect(() => {
     if (hidden || prefs.minimized) return;
     let raf = 0;
+    let cachedDst: HTMLCanvasElement | null = null;
+    let cachedCtx: CanvasRenderingContext2D | null = null;
     const draw = () => {
-      const src = sourceCanvasRef.current;
-      const dst = canvasRef.current;
-      if (src && dst && src.width > 0 && src.height > 0) {
-        const ctx = dst.getContext('2d');
-        if (ctx) {
-          const rect = getRegionRect(
-            regionRef.current,
-            landmarksRef.current,
-            src.width,
-            src.height,
-            ZOOM_STEPS[zoomRef.current]
-          );
-          ctx.clearRect(0, 0, dst.width, dst.height);
-          ctx.imageSmoothingEnabled = true;
-          ctx.imageSmoothingQuality = 'high';
-          ctx.drawImage(src, rect.x, rect.y, rect.w, rect.h, 0, 0, dst.width, dst.height);
+      if (!document.hidden) {
+        const src = sourceCanvasRef.current;
+        const dst = canvasRef.current;
+        if (src && dst && src.width > 0 && src.height > 0) {
+          if (cachedDst !== dst) {
+            cachedDst = dst;
+            cachedCtx = dst.getContext('2d');
+          }
+          const ctx = cachedCtx;
+          if (ctx) {
+            const rect = getRegionRect(
+              regionRef.current,
+              landmarksRef.current,
+              src.width,
+              src.height,
+              ZOOM_STEPS[zoomRef.current]
+            );
+            ctx.clearRect(0, 0, dst.width, dst.height);
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(src, rect.x, rect.y, rect.w, rect.h, 0, 0, dst.width, dst.height);
+          }
         }
       }
       raf = requestAnimationFrame(draw);

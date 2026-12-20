@@ -4,6 +4,32 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>VoxFrame Player</title>
+    <script>
+      (function() {
+        function isViteWsError(msg) {
+          if (!msg) return false;
+          var s = String(msg);
+          return s.indexOf('WebSocket closed without opened') !== -1 ||
+                 s.indexOf('failed to connect to websocket') !== -1 ||
+                 (s.indexOf('WebSocket') !== -1 && s.indexOf('@vite/client') !== -1);
+        }
+        window.addEventListener('unhandledrejection', function(e) {
+          var reason = e && e.reason;
+          var msg = (reason && (reason.message || reason.stack || String(reason))) || '';
+          if (isViteWsError(msg)) {
+            e.preventDefault();
+            if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+          }
+        });
+        window.addEventListener('error', function(e) {
+          var msg = (e && (e.message || (e.error && e.error.message))) || '';
+          if (isViteWsError(msg)) {
+            e.preventDefault();
+            if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+          }
+        });
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -54,8 +54,10 @@ import {
   applyPhonemesToAudioTimeline,
   buildSpeechVisemeSchedule,
   sampleSpeechScheduleInto,
+  setRuntimePhonemeLibraryStore,
   type SpeechPlaybackTracker,
 } from './player/api/phonemeVisemes';
+import { loadPhonemeLibraryStore } from './core/phoneme';
 import {
   computeSquareCoverCrop,
   preparePortraitBuffer,
@@ -235,6 +237,7 @@ import { WorkbenchSwitcher } from './editor/panels/WorkbenchSwitcher';
 import { CastTab } from './editor/panels/CastTab';
 import { VoiceTab } from './editor/panels/VoiceTab';
 import {
+  fetchElevenLabsStatus,
   isElevenLabsReady,
   loadElevenLabsSettings,
   loadVoiceProvider,
@@ -348,6 +351,10 @@ export default function App() {
     let rafId = 0;
     const loop = () => {
       if (!editingAnchorsRef.current || !previewSpeakingDeformRef.current || isLiveRef.current) return;
+      if (document.hidden) {
+        rafId = requestAnimationFrame(loop);
+        return;
+      }
       const prepared = bufferRef.current;
       if (prepared) {
         const canvas = canvasRef.current;
@@ -626,13 +633,24 @@ export default function App() {
   );
   const [ttsStyle, setTtsStyle] = useState('Friendly, articulate, conversational');
   // Voice provider: Gemini built-in TTS/live voice, or ElevenLabs with the
-  // user's own API key (localStorage only, see editor/lib/elevenlabs.ts).
+  // user's own API key (localStorage only, see editor/lib/elevenlabs.ts) or server key.
   const [voiceProvider, setVoiceProvider] = useState<VoiceProvider>(loadVoiceProvider);
   const [elevenLabsSettings, setElevenLabsSettings] = useState<ElevenLabsSettings>(
     loadElevenLabsSettings
   );
   const voiceProviderRef = useRef(voiceProvider);
   const elevenLabsSettingsRef = useRef(elevenLabsSettings);
+  const elevenHasServerKeyRef = useRef(false);
+
+  useEffect(() => {
+    setRuntimePhonemeLibraryStore(loadPhonemeLibraryStore());
+    void fetchElevenLabsStatus().then((status) => {
+      if (status.hasServerKey) {
+        elevenHasServerKeyRef.current = true;
+      }
+    });
+  }, []);
+
   const handleVoiceProviderChange = (provider: VoiceProvider) => {
     voiceProviderRef.current = provider;
     setVoiceProvider(provider);
@@ -645,7 +663,7 @@ export default function App() {
   };
   const useElevenLabsVoice = () =>
     voiceProviderRef.current === 'elevenlabs' &&
-    isElevenLabsReady(elevenLabsSettingsRef.current);
+    isElevenLabsReady(elevenLabsSettingsRef.current, elevenHasServerKeyRef.current);
   const [isGeneratingTts, setIsGeneratingTts] = useState(false);
   const [ttsError, setTtsError] = useState<string | null>(null);
   const [isPlayingGeneratedAudio, setIsPlayingGeneratedAudio] = useState(false);
@@ -977,9 +995,12 @@ export default function App() {
     return 0.15;
   });
   useEffect(() => {
-    try {
-      localStorage.setItem('voxframe-modal-border-transparency', String(modalBorderTransparency));
-    } catch {}
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem('voxframe-modal-border-transparency', String(modalBorderTransparency));
+      } catch {}
+    }, 200);
+    return () => window.clearTimeout(timer);
   }, [modalBorderTransparency]);
 
   // Direct DOM refs for 10Hz live telemetry/BPM/gesture readouts (zero React tree re-renders during live lip sync)
@@ -1900,21 +1921,27 @@ export default function App() {
   useEffect(() => {
     setCustomEmotionOcularMap(emotionOcularMap);
     standbyOcularVersionRef.current += 1;
-    try {
-      localStorage.setItem(EMOTION_OCULAR_STORAGE_KEY, JSON.stringify(emotionOcularMap));
-    } catch {
-      // Ignore storage quota errors
-    }
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem(EMOTION_OCULAR_STORAGE_KEY, JSON.stringify(emotionOcularMap));
+      } catch {
+        // Ignore storage quota errors
+      }
+    }, 200);
+    return () => window.clearTimeout(timer);
   }, [emotionOcularMap]);
 
   useEffect(() => {
     emotionTransitionMsRef.current = emotionTransitionMs;
     standbyOcularVersionRef.current += 1;
-    try {
-      localStorage.setItem(EMOTION_TRANSITION_STORAGE_KEY, String(emotionTransitionMs));
-    } catch {
-      // Ignore storage errors
-    }
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem(EMOTION_TRANSITION_STORAGE_KEY, String(emotionTransitionMs));
+      } catch {
+        // Ignore storage errors
+      }
+    }, 200);
+    return () => window.clearTimeout(timer);
   }, [emotionTransitionMs]);
 
   useEffect(() => {
@@ -2064,11 +2091,14 @@ export default function App() {
   useEffect(() => {
     voiceTimbreRef.current = voiceTimbre;
     timbreChainRef.current?.update(voiceTimbre);
-    try {
-      localStorage.setItem('voxframe-voice-timbre', JSON.stringify(voiceTimbre));
-    } catch {
-      // Ignore storage errors
-    }
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem('voxframe-voice-timbre', JSON.stringify(voiceTimbre));
+      } catch {
+        // Ignore storage errors
+      }
+    }, 200);
+    return () => window.clearTimeout(timer);
   }, [voiceTimbre]);
 
   useEffect(() => {
@@ -5418,7 +5448,7 @@ export default function App() {
     a.href = url;
     a.download = `${(analysis.speciesOrLabel || 'avatar').replace(/[^a-zA-Z0-9_-]+/g, '_')}-2d-rig.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     setBodyRigNotice('Exported 2D Rig JSON');
   };
 
@@ -6245,7 +6275,7 @@ export default function App() {
     a.href = url;
     a.download = 'avatar.json';
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const applyParsedAvatarProfile = (
@@ -6578,7 +6608,7 @@ export default function App() {
     a.href = url;
     a.download = LIPSYNC_SHAPE_FILENAME;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     saveCachedLipSyncShape(payload);
     const notice = `已导出并保存 ${LIPSYNC_SHAPE_FILENAME}`;
     setAnchorSaveNotice(notice);
@@ -6821,7 +6851,7 @@ export default function App() {
     a.href = url;
     a.download = 'voxframe-emotion-ocular-mapping.json';
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleGenerateEmotionOcularWithAi = async () => {

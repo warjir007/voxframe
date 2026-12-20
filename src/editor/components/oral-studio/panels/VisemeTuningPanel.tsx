@@ -5,10 +5,9 @@ import {
   VISEME_TUNING_IDS,
 } from '../../../../core/anchorStorage';
 import { ORAL_VISEME_PRESETS, type OralDebugPoseParams } from '../../../../core/oralPresets';
-import type { VisemeEdgeAnchors, VisemeTuningEntry, VisemeTuningId } from '../../../../core/types';
-import { Eye, Volume2 } from 'lucide-react';
+import type { VisemeTuningEntry, VisemeTuningId } from '../../../../core/types';
+import { Eye, RotateCcw, Volume2 } from 'lucide-react';
 import type { OralStudioViewModel } from '../types';
-import { RealMouthPreview } from './RealMouthPreview';
 
 const VISEME_SAMPLE_PHRASES: Record<VisemeTuningId, string> = {
   aa: '啊啊，打开嘴巴发啊音。Ah, father, calm.',
@@ -52,8 +51,6 @@ export const VisemeTuningPanel: React.FC<
     | 'selectedVisemeTune'
     | 'setSelectedVisemeTune'
     | 'isLive'
-    | 'sourceCanvasRef'
-    | 'landmarks'
     | 'onSpeakSampleText'
   >
 > = ({
@@ -68,8 +65,6 @@ export const VisemeTuningPanel: React.FC<
   selectedVisemeTune,
   setSelectedVisemeTune,
   isLive,
-  sourceCanvasRef,
-  landmarks,
   onSpeakSampleText,
 }) => {
   const curEntry: VisemeTuningEntry = {
@@ -131,56 +126,59 @@ export const VisemeTuningPanel: React.FC<
   );
 
   return (
-    <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-3.5 space-y-3">
+    <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/35 p-3.5 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <div className="text-xs font-semibold text-slate-900">
-            各音素口型微调（Per-Viseme Fine-Tuning）
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-slate-900">
+            <span>各音素口型微调</span>
             {tunedCount > 0 && (
-              <span className="ml-1.5 font-mono text-[10px] font-semibold text-indigo-700">
-                · {tunedCount} 个已调整
+              <span className="rounded bg-indigo-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-700">
+                {tunedCount} 项已调
               </span>
             )}
           </div>
           <p className="text-[11px] text-slate-500">
-            拖动滑块或直接拖拽右侧真人口型边缘线锚点即可实时塑形，并在朗读说话时同步生效
+            调整在说话时同步生效；也可直接在真人预览中拖拽边缘锚点
           </p>
         </div>
+
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={previewThisViseme}
-            className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[10.5px] font-medium cursor-pointer whitespace-nowrap transition-colors ${
+            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium cursor-pointer whitespace-nowrap transition-colors ${
               isPreviewingSelected
                 ? 'border-emerald-600 bg-emerald-600 text-white'
-                : 'border-indigo-300 bg-white text-indigo-700 hover:bg-indigo-50'
+                : 'border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50'
             }`}
           >
             <Eye className="h-3 w-3" />
-            {isPreviewingSelected ? '正在数字人预览' : '数字人口型预览'}
+            {isPreviewingSelected ? '预览中' : '预览'}
           </button>
           {onSpeakSampleText && (
             <button
               type="button"
               onClick={() => onSpeakSampleText(VISEME_SAMPLE_PHRASES[selectedVisemeTune])}
               title={`朗读包含此音素的例句：${VISEME_SAMPLE_PHRASES[selectedVisemeTune]}`}
-              className="inline-flex items-center gap-1 rounded border border-sky-300 bg-white px-2 py-1 text-[10.5px] font-medium text-sky-700 hover:bg-sky-50 cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-white px-2.5 py-1 text-[11px] font-medium text-sky-700 hover:bg-sky-50 cursor-pointer whitespace-nowrap"
             >
               <Volume2 className="h-3 w-3" />
-              试听朗读此音素
+              试听
             </button>
           )}
           <button
             type="button"
             onClick={resetVisemeEntry}
-            className="rounded border border-slate-200 bg-white px-2 py-1 text-[10.5px] font-medium text-slate-600 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
           >
-            重置此音素
+            <RotateCcw className="h-3 w-3" />
+            重置
           </button>
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-1.5">
+      {/* Horizontal scrollable chip row on mobile, neat wrap on desktop */}
+      <div className="vf-chiprow flex flex-nowrap sm:flex-wrap gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
         {VISEME_TUNING_IDS.map((vid) => {
           const presetMeta = ORAL_VISEME_PRESETS.find((p) => p.id === vid);
           const isDirty = isVisemeTuningEntryDirty(mouthExpressiveConfig.visemeTuning?.[vid]);
@@ -193,11 +191,11 @@ export const VisemeTuningPanel: React.FC<
                 setSelectedVisemeTune(vid);
                 activateVisemePreview(vid);
               }}
-              className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              className={`shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                 isSel
-                  ? 'border-indigo-600 bg-indigo-600 text-white'
+                  ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
                   : isDirty
-                    ? 'border-indigo-300 bg-indigo-100/70 text-indigo-900 hover:bg-indigo-100'
+                    ? 'border-indigo-300 bg-indigo-100/80 text-indigo-900 hover:bg-indigo-100'
                     : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
               }`}
             >
@@ -208,182 +206,159 @@ export const VisemeTuningPanel: React.FC<
         })}
       </div>
 
-      <div
-        className={
-          sourceCanvasRef && landmarks
-            ? 'grid grid-cols-1 lg:grid-cols-[276px_1fr] gap-3.5 items-start pt-1'
-            : 'pt-1'
-        }
-      >
-        {sourceCanvasRef && landmarks && (
-          <RealMouthPreview
-            compact
-            sourceCanvasRef={sourceCanvasRef}
-            landmarks={landmarks}
-            oralParams={oralParams}
-            oralDebugActive={oralDebugActive}
-            visemeLabel={activePresetMeta?.label ?? selectedVisemeTune.toUpperCase()}
-            edgeAnchors={curEntry.edgeAnchors}
-            onChangeEdgeAnchors={(next: VisemeEdgeAnchors | undefined) =>
-              updateVisemeEntry({ edgeAnchors: next })
-            }
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2.5 pt-1">
+        <div>
+          <div className="flex items-center justify-between text-[11.5px]">
+            <label htmlFor="vt-open-scale" className="font-medium text-slate-700">
+              张口幅度 Openness
+            </label>
+            <span className="font-mono tabular-nums text-slate-900">
+              {Math.round(curEntry.opennessScale * 100)}%
+            </span>
+          </div>
+          <input
+            id="vt-open-scale"
+            type="range"
+            min={0.5}
+            max={1.75}
+            step={0.02}
+            value={curEntry.opennessScale}
+            onChange={(e) => updateVisemeEntry({ opennessScale: Number(e.target.value) })}
+            className="mt-1 h-1.5 w-full accent-indigo-600 cursor-pointer"
           />
-        )}
+        </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-          <div>
-            <div className="flex items-center justify-between text-[11.5px]">
-              <label htmlFor="vt-open-scale" className="font-medium text-slate-700">
-                张口幅度 Openness
-              </label>
-              <span className="font-mono tabular-nums text-slate-900">
-                {Math.round(curEntry.opennessScale * 100)}%
-              </span>
-            </div>
-            <input
-              id="vt-open-scale"
-              type="range"
-              min={0.5}
-              max={1.75}
-              step={0.02}
-              value={curEntry.opennessScale}
-              onChange={(e) => updateVisemeEntry({ opennessScale: Number(e.target.value) })}
-              className="mt-1 h-1.5 w-full accent-indigo-600 cursor-pointer"
-            />
+        <div>
+          <div className="flex items-center justify-between text-[11.5px]">
+            <label htmlFor="vt-width-scale" className="font-medium text-slate-700">
+              唇宽展合 Width
+            </label>
+            <span className="font-mono tabular-nums text-slate-900">
+              {Math.round(curEntry.widthScale * 100)}%
+            </span>
           </div>
+          <input
+            id="vt-width-scale"
+            type="range"
+            min={0.55}
+            max={1.65}
+            step={0.02}
+            value={curEntry.widthScale}
+            onChange={(e) => updateVisemeEntry({ widthScale: Number(e.target.value) })}
+            className="mt-1 h-1.5 w-full accent-indigo-600 cursor-pointer"
+          />
+        </div>
 
-          <div>
-            <div className="flex items-center justify-between text-[11.5px]">
-              <label htmlFor="vt-width-scale" className="font-medium text-slate-700">
-                唇宽展合 Width
-              </label>
-              <span className="font-mono tabular-nums text-slate-900">
-                {Math.round(curEntry.widthScale * 100)}%
-              </span>
-            </div>
-            <input
-              id="vt-width-scale"
-              type="range"
-              min={0.55}
-              max={1.65}
-              step={0.02}
-              value={curEntry.widthScale}
-              onChange={(e) => updateVisemeEntry({ widthScale: Number(e.target.value) })}
-              className="mt-1 h-1.5 w-full accent-indigo-600 cursor-pointer"
-            />
+        <div>
+          <div className="flex items-center justify-between text-[11.5px]">
+            <label htmlFor="vt-round-offset" className="font-medium text-slate-700">
+              圆拢偏移 Roundness
+            </label>
+            <span className="font-mono tabular-nums text-slate-900">
+              {curEntry.roundnessOffset >= 0 ? '+' : ''}
+              {Math.round(curEntry.roundnessOffset * 100)}%
+            </span>
           </div>
+          <input
+            id="vt-round-offset"
+            type="range"
+            min={-0.45}
+            max={0.55}
+            step={0.02}
+            value={curEntry.roundnessOffset}
+            onChange={(e) => updateVisemeEntry({ roundnessOffset: Number(e.target.value) })}
+            className="mt-1 h-1.5 w-full accent-indigo-600 cursor-pointer"
+          />
+        </div>
 
-          <div>
-            <div className="flex items-center justify-between text-[11.5px]">
-              <label htmlFor="vt-round-offset" className="font-medium text-slate-700">
-                圆拢偏移 Roundness
-              </label>
-              <span className="font-mono tabular-nums text-slate-900">
-                {curEntry.roundnessOffset >= 0 ? '+' : ''}
-                {Math.round(curEntry.roundnessOffset * 100)}%
-              </span>
-            </div>
-            <input
-              id="vt-round-offset"
-              type="range"
-              min={-0.45}
-              max={0.55}
-              step={0.02}
-              value={curEntry.roundnessOffset}
-              onChange={(e) => updateVisemeEntry({ roundnessOffset: Number(e.target.value) })}
-              className="mt-1 h-1.5 w-full accent-indigo-600 cursor-pointer"
-            />
+        <div>
+          <div className="flex items-center justify-between text-[11.5px]">
+            <label htmlFor="vt-tongue-offset" className="font-medium text-slate-700">
+              舌尖抬升 Tongue Lift
+            </label>
+            <span className="font-mono tabular-nums text-slate-900">
+              {curEntry.tongueLiftOffset >= 0 ? '+' : ''}
+              {Math.round(curEntry.tongueLiftOffset * 100)}%
+            </span>
           </div>
+          <input
+            id="vt-tongue-offset"
+            type="range"
+            min={-0.6}
+            max={0.75}
+            step={0.02}
+            value={curEntry.tongueLiftOffset}
+            onChange={(e) => updateVisemeEntry({ tongueLiftOffset: Number(e.target.value) })}
+            className="mt-1 h-1.5 w-full accent-indigo-600 cursor-pointer"
+          />
+        </div>
 
-          <div>
-            <div className="flex items-center justify-between text-[11.5px]">
-              <label htmlFor="vt-tongue-offset" className="font-medium text-slate-700">
-                舌尖抬升 Tongue Lift
-              </label>
-              <span className="font-mono tabular-nums text-slate-900">
-                {curEntry.tongueLiftOffset >= 0 ? '+' : ''}
-                {Math.round(curEntry.tongueLiftOffset * 100)}%
-              </span>
-            </div>
-            <input
-              id="vt-tongue-offset"
-              type="range"
-              min={-0.6}
-              max={0.75}
-              step={0.02}
-              value={curEntry.tongueLiftOffset}
-              onChange={(e) => updateVisemeEntry({ tongueLiftOffset: Number(e.target.value) })}
-              className="mt-1 h-1.5 w-full accent-indigo-600 cursor-pointer"
-            />
+        <div>
+          <div className="flex items-center justify-between text-[11.5px]">
+            <label htmlFor="vt-tongue-curl" className="font-medium text-slate-700">
+              卷舌曲度 Tongue Curl
+            </label>
+            <span className="font-mono tabular-nums text-slate-900">
+              {(curEntry.tongueCurlOffset ?? 0) >= 0 ? '+' : ''}
+              {Math.round((curEntry.tongueCurlOffset ?? 0) * 100)}%
+            </span>
           </div>
+          <input
+            id="vt-tongue-curl"
+            type="range"
+            min={-0.6}
+            max={0.75}
+            step={0.02}
+            value={curEntry.tongueCurlOffset ?? 0}
+            onChange={(e) => updateVisemeEntry({ tongueCurlOffset: Number(e.target.value) })}
+            className="mt-1 h-1.5 w-full accent-indigo-600 cursor-pointer"
+          />
+        </div>
 
-          <div>
-            <div className="flex items-center justify-between text-[11.5px]">
-              <label htmlFor="vt-tongue-curl" className="font-medium text-slate-700">
-                卷舌曲度 Tongue Curl
-              </label>
-              <span className="font-mono tabular-nums text-slate-900">
-                {(curEntry.tongueCurlOffset ?? 0) >= 0 ? '+' : ''}
-                {Math.round((curEntry.tongueCurlOffset ?? 0) * 100)}%
-              </span>
-            </div>
-            <input
-              id="vt-tongue-curl"
-              type="range"
-              min={-0.6}
-              max={0.75}
-              step={0.02}
-              value={curEntry.tongueCurlOffset ?? 0}
-              onChange={(e) => updateVisemeEntry({ tongueCurlOffset: Number(e.target.value) })}
-              className="mt-1 h-1.5 w-full accent-indigo-600 cursor-pointer"
-            />
+        <div>
+          <div className="flex items-center justify-between text-[11.5px]">
+            <label htmlFor="vt-tongue-blade" className="font-medium text-slate-700">
+              舌面贴腭 Tongue Blade
+            </label>
+            <span className="font-mono tabular-nums text-slate-900">
+              {(curEntry.tongueBladeOffset ?? 0) >= 0 ? '+' : ''}
+              {Math.round((curEntry.tongueBladeOffset ?? 0) * 100)}%
+            </span>
           </div>
+          <input
+            id="vt-tongue-blade"
+            type="range"
+            min={-0.6}
+            max={0.75}
+            step={0.02}
+            value={curEntry.tongueBladeOffset ?? 0}
+            onChange={(e) => updateVisemeEntry({ tongueBladeOffset: Number(e.target.value) })}
+            className="mt-1 h-1.5 w-full accent-indigo-600 cursor-pointer"
+          />
+        </div>
 
-          <div>
-            <div className="flex items-center justify-between text-[11.5px]">
-              <label htmlFor="vt-tongue-blade" className="font-medium text-slate-700">
-                舌面贴腭 Tongue Blade
-              </label>
-              <span className="font-mono tabular-nums text-slate-900">
-                {(curEntry.tongueBladeOffset ?? 0) >= 0 ? '+' : ''}
-                {Math.round((curEntry.tongueBladeOffset ?? 0) * 100)}%
-              </span>
-            </div>
-            <input
-              id="vt-tongue-blade"
-              type="range"
-              min={-0.6}
-              max={0.75}
-              step={0.02}
-              value={curEntry.tongueBladeOffset ?? 0}
-              onChange={(e) => updateVisemeEntry({ tongueBladeOffset: Number(e.target.value) })}
-              className="mt-1 h-1.5 w-full accent-indigo-600 cursor-pointer"
-            />
+        <div>
+          <div className="flex items-center justify-between text-[11.5px]">
+            <label htmlFor="vt-tongue-protrusion" className="font-medium text-slate-700">
+              吐舌伸出 Protrusion
+            </label>
+            <span className="font-mono tabular-nums text-slate-900">
+              {(curEntry.tongueProtrusionOffset ?? 0) >= 0 ? '+' : ''}
+              {Math.round((curEntry.tongueProtrusionOffset ?? 0) * 100)}%
+            </span>
           </div>
-
-          <div>
-            <div className="flex items-center justify-between text-[11.5px]">
-              <label htmlFor="vt-tongue-protrusion" className="font-medium text-slate-700">
-                吐舌伸出 Protrusion
-              </label>
-              <span className="font-mono tabular-nums text-slate-900">
-                {(curEntry.tongueProtrusionOffset ?? 0) >= 0 ? '+' : ''}
-                {Math.round((curEntry.tongueProtrusionOffset ?? 0) * 100)}%
-              </span>
-            </div>
-            <input
-              id="vt-tongue-protrusion"
-              type="range"
-              min={-0.6}
-              max={0.75}
-              step={0.02}
-              value={curEntry.tongueProtrusionOffset ?? 0}
-              onChange={(e) =>
-                updateVisemeEntry({ tongueProtrusionOffset: Number(e.target.value) })
-              }
-              className="mt-1 h-1.5 w-full accent-indigo-600 cursor-pointer"
-            />
-          </div>
+          <input
+            id="vt-tongue-protrusion"
+            type="range"
+            min={-0.6}
+            max={0.75}
+            step={0.02}
+            value={curEntry.tongueProtrusionOffset ?? 0}
+            onChange={(e) =>
+              updateVisemeEntry({ tongueProtrusionOffset: Number(e.target.value) })
+            }
+            className="mt-1 h-1.5 w-full accent-indigo-600 cursor-pointer"
+          />
         </div>
       </div>
     </div>

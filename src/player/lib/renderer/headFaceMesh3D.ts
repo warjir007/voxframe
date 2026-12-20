@@ -304,6 +304,14 @@ function initFaceMeshGl(width: number, height: number): FaceMeshGlState | null {
     return null;
   }
 
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    _glState = null;
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    _glState = null;
+  });
+
   const vs = compileShader(gl, gl.VERTEX_SHADER, VERT_SRC);
   const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAG_SRC);
   if (!vs || !fs) {

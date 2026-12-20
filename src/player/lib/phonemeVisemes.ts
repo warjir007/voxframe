@@ -4,3 +4,5 @@ export * from './phoneme/mandarin';
 export * from './phoneme/timeline';
 export * from './phoneme/english';
 export * from './phoneme/core';
+export * from './phoneme/customLibrary';
+export * from './phoneme/sentenceAnalyzer';

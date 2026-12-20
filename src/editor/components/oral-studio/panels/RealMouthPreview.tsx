@@ -212,14 +212,24 @@ export const RealMouthPreview: React.FC<RealMouthPreviewProps> = ({
   useEffect(() => {
     if (!sourceCanvasRef) return;
     let raf = 0;
+    let cachedDst: HTMLCanvasElement | null = null;
+    let cachedCtx: CanvasRenderingContext2D | null = null;
 
     const draw = () => {
+      if (document.hidden) {
+        raf = requestAnimationFrame(draw);
+        return;
+      }
       const src = sourceCanvasRef.current;
       const dst = previewCanvasRef.current;
       const lm = landmarksRef.current;
 
       if (src && dst && src.width > 0 && src.height > 0 && lm) {
-        const ctx = dst.getContext('2d');
+        if (cachedDst !== dst) {
+          cachedDst = dst;
+          cachedCtx = dst.getContext('2d');
+        }
+        const ctx = cachedCtx;
         if (ctx) {
           const scaleX = src.width / 1000;
           const scaleY = src.height / 1000;
@@ -677,10 +687,10 @@ export const RealMouthPreview: React.FC<RealMouthPreviewProps> = ({
             }`}
           />
           <span className="truncate font-semibold text-slate-100">
-            {compact ? '数字人真人口型' : '数字人真人口型实时预览'}
+            {compact ? '数字人真人预览' : '数字人真人口型实时预览'}
           </span>
-          {visemeLabel && edgeInteractive && (
-            <span className="shrink-0 rounded bg-indigo-500/30 border border-indigo-400/30 px-1.5 py-0.5 text-[9.5px] font-semibold text-indigo-200">
+          {visemeLabel && (
+            <span className="shrink-0 rounded bg-indigo-500/35 border border-indigo-400/40 px-1.5 py-0.5 text-[9.5px] font-semibold text-indigo-100 font-mono max-w-[140px] truncate">
               {visemeLabel}
             </span>
           )}

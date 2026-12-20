@@ -1,11 +1,13 @@
-// Voice provider settings: Gemini (built-in) vs ElevenLabs (user API key).
+// Voice provider settings: Gemini (built-in) vs ElevenLabs (user API key or server key).
 // Applies to AI Script TTS, Type-to-Talk replies and Live Call re-voicing.
 // The ElevenLabs key is stored only in this browser's localStorage and sent
 // per-request through the app server proxy to ElevenLabs.
 import { useEffect, useRef, useState } from 'react';
-import { Eye, EyeOff, KeyRound, Loader2, Play, RefreshCw, Trash2 } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, KeyRound, Loader2, Play, RefreshCw, Trash2 } from 'lucide-react';
 import {
+  DEFAULT_ELEVENLABS_VOICES,
   ELEVENLABS_MODELS,
+  fetchElevenLabsStatus,
   fetchElevenLabsVoices,
   isElevenLabsReady,
   type ElevenLabsSettings as ElevenLabsSettingsValue,
@@ -37,7 +39,8 @@ export function ElevenLabsSettings({
   onTestSpeak,
 }: ElevenLabsSettingsProps) {
   const [showKey, setShowKey] = useState(false);
-  const [voices, setVoices] = useState<ElevenLabsVoice[]>([]);
+  const [hasServerKey, setHasServerKey] = useState(false);
+  const [voices, setVoices] = useState<ElevenLabsVoice[]>(DEFAULT_ELEVENLABS_VOICES);
   const [voicesState, setVoicesState] = useState<'idle' | 'loading' | 'error'>('idle');
   const [voicesError, setVoicesError] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
@@ -55,12 +58,32 @@ export function ElevenLabsSettings({
     []
   );
 
+  // Check server-side key and fetch custom voices if key exists
+  useEffect(() => {
+    let cancelled = false;
+    void fetchElevenLabsStatus().then((status) => {
+      if (cancelled) return;
+      if (status.hasServerKey) {
+        setHasServerKey(true);
+      }
+      if (settings.apiKey.trim() || status.hasServerKey) {
+        void fetchElevenLabsVoices(settings.apiKey)
+          .then((list) => {
+            if (!cancelled && list.length > 0) {
+              setVoices(list);
+            }
+          })
+          .catch(() => {
+            // Keep default curated voices
+          });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [settings.apiKey]);
+
   const loadVoices = async () => {
-    if (!settings.apiKey.trim()) {
-      setVoicesState('error');
-      setVoicesError('请先填写 ElevenLabs API Key，再加载音色。');
-      return;
-    }
     setVoicesState('loading');
     setVoicesError(null);
     try {
@@ -68,18 +91,24 @@ export function ElevenLabsSettings({
       setVoices(list);
       setVoicesState('idle');
       if (list.length === 0) {
-        setVoicesError('该 Key 下没有可用音色，可在下方手动填写 Voice ID。');
+        setVoices(DEFAULT_ELEVENLABS_VOICES);
+        setVoicesError('该 Key 下暂无音色，已载入推荐音色库。');
       } else if (!settings.voiceId) {
         patch({ voiceId: list[0].voiceId, voiceName: list[0].name });
       }
     } catch (err) {
       setVoicesState('error');
-      setVoicesError(err instanceof Error ? err.message : '加载音色失败。');
+      setVoices((prev) => (prev.length > 0 ? prev : DEFAULT_ELEVENLABS_VOICES));
+      setVoicesError(
+        err instanceof Error
+          ? err.message
+          : '加载音色失败，已保留官方精选音色。'
+      );
     }
   };
 
   const selectedVoice = voices.find((v) => v.voiceId === settings.voiceId);
-  const ready = isElevenLabsReady(settings);
+  const ready = isElevenLabsReady(settings, hasServerKey);
 
   const handleTest = async () => {
     setTesting(true);
@@ -144,9 +173,17 @@ export function ElevenLabsSettings({
           </p>
 
           <div>
-            <label htmlFor="elevenlabs-api-key" className={labelClass}>
-              ElevenLabs API Key
-            </label>
+            <div className="flex items-center justify-between mb-1">
+              <label htmlFor="elevenlabs-api-key" className="text-xs font-medium text-slate-700">
+                ElevenLabs API Key
+              </label>
+              {hasServerKey && (
+                <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 font-medium">
+                  <CheckCircle2 className="h-3 w-3" />
+                  已检测到服务器端 API Key
+                </span>
+              )}
+            </div>
             <div className="flex items-center gap-1.5">
               <div className="relative min-w-0 flex-1">
                 <KeyRound className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -155,7 +192,7 @@ export function ElevenLabsSettings({
                   type={showKey ? 'text' : 'password'}
                   autoComplete="off"
                   spellCheck={false}
-                  placeholder="sk_…"
+                  placeholder={hasServerKey ? '使用服务器配置的 Key（亦可填写个人 Key 覆盖）' : 'sk_…'}
                   value={settings.apiKey}
                   onChange={(e) => patch({ apiKey: e.target.value })}
                   className={`${inputClass} pl-7`}
@@ -175,7 +212,7 @@ export function ElevenLabsSettings({
                   aria-label="清除 API Key"
                   onClick={() => {
                     patch({ apiKey: '' });
-                    setVoices([]);
+                    setVoices(DEFAULT_ELEVENLABS_VOICES);
                   }}
                   className={smallButtonClass}
                 >
@@ -193,7 +230,7 @@ export function ElevenLabsSettings({
               <div className="flex items-center gap-1.5">
                 <select
                   id="elevenlabs-voice"
-                  value={settings.voiceId}
+                  value={settings.voiceId || DEFAULT_ELEVENLABS_VOICES[0].voiceId}
                   onChange={(e) => {
                     const voice = voices.find((v) => v.voiceId === e.target.value);
                     patch({
@@ -203,25 +240,23 @@ export function ElevenLabsSettings({
                   }}
                   className={`${inputClass} min-w-0 flex-1`}
                 >
-                  <option value="">
-                    {voices.length > 0 ? '请选择音色' : '先加载音色或手填 ID'}
-                  </option>
-                  {settings.voiceId && !selectedVoice && (
-                    <option value={settings.voiceId}>
-                      {settings.voiceName || settings.voiceId}
-                    </option>
-                  )}
                   {voices.map((voice) => (
                     <option key={voice.voiceId} value={voice.voiceId}>
                       {voice.name}
                       {voice.category ? ` · ${voice.category}` : ''}
                     </option>
                   ))}
+                  {settings.voiceId && !voices.some((v) => v.voiceId === settings.voiceId) && (
+                    <option value={settings.voiceId}>
+                      {settings.voiceName || settings.voiceId}
+                    </option>
+                  )}
                 </select>
                 <button
                   type="button"
                   onClick={() => void loadVoices()}
                   disabled={voicesState === 'loading'}
+                  title="刷新/同步 ElevenLabs 账户音色"
                   className={smallButtonClass}
                 >
                   {voicesState === 'loading' ? (
@@ -243,7 +278,7 @@ export function ElevenLabsSettings({
                 )}
               </div>
               {voicesError && (
-                <p className="mt-1 text-[11px] font-medium text-red-600">{voicesError}</p>
+                <p className="mt-1 text-[11px] font-medium text-amber-600">{voicesError}</p>
               )}
             </div>
 

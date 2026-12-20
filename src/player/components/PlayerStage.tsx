@@ -28,25 +28,33 @@ export function PlayerStage({
       if (cancelled) return;
       const prepared = preparePortraitBuffer(img, size);
       const start = performance.now();
+      let cachedCanvas: HTMLCanvasElement | null = null;
+      let cachedCtx: CanvasRenderingContext2D | null = null;
       const loop = (now: number) => {
         if (cancelled) return;
-        const ctx = canvasRef.current?.getContext('2d');
-        if (ctx) {
-          const t = (now - start) / 1000;
-          renderLipSyncFrame({
-            ctx,
-            sourceCanvas: prepared.buffer,
-            width: size,
-            height: size,
-            landmarks: preset.analysis.landmarks,
-            mouthStyle: preset.analysis.mouthStyle,
-            openness: opennessRef ? opennessRef.current : 0.04 + 0.03 * Math.sin(t * 1.6),
-            spread: 0.08,
-            timeSec: t,
-            isLive: true,
-            eyelidColorLeft: '#e8b48f',
-            eyelidColorRight: '#e8b48f',
-          });
+        if (!document.hidden) {
+          const canvas = canvasRef.current;
+          if (canvas && cachedCanvas !== canvas) {
+            cachedCanvas = canvas;
+            cachedCtx = canvas.getContext('2d');
+          }
+          if (cachedCtx) {
+            const t = (now - start) / 1000;
+            renderLipSyncFrame({
+              ctx: cachedCtx,
+              sourceCanvas: prepared.buffer,
+              width: size,
+              height: size,
+              landmarks: preset.analysis.landmarks,
+              mouthStyle: preset.analysis.mouthStyle,
+              openness: opennessRef ? opennessRef.current : 0.04 + 0.03 * Math.sin(t * 1.6),
+              spread: 0.08,
+              timeSec: t,
+              isLive: true,
+              eyelidColorLeft: '#e8b48f',
+              eyelidColorRight: '#e8b48f',
+            });
+          }
         }
         raf = requestAnimationFrame(loop);
       };

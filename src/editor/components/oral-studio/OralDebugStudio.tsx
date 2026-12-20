@@ -1,10 +1,16 @@
 /**
- * 口齿舌头 composition root, ordered by tuning workflow:
- * 1 嘴型与预览 -> 2 音素微调 -> 3 牙齿 -> 4 口腔外观与舌头 ->
- * 5 表达专项 -> 6 调试姿态 (temporary pose, not saved).
- * Sensitivity lives only in 校准 · 口型动力学 (duplicate removed here).
+ * 口齿与舌位调试台 composition root.
+ * Reorganized from a single crowded vertical wall into:
+ * - One shared sticky real digital-human mouth preview (desktop left column /
+ *   mobile collapsible sticky top card — zero duplicate 60fps RAF loops)
+ * - 4 focused workbench tabs:
+ *   1. 口型与音素 (MouthStyle + VisemeTuning + QuickPresets + collapsible pose debugger)
+ *   2. 音素库 (Custom per-language Phoneme & Tongue Library with live real-avatar preview)
+ *   3. 牙齿 (Arch arrangement, per-tooth inspector & enamel balance)
+ *   4. 外观与表情 (Cavity/Gums/Tongue + Tongue shape/motion + collapsible BigLaugh/O-Pucker/Skin)
  */
 import React, { useMemo, useState } from 'react';
+import { ChevronDown, ChevronUp, Eye, Layers, Languages, Smile, SlidersHorizontal } from 'lucide-react';
 import { DEFAULT_VISEME_TUNING_ENTRY } from '../../../core/anchorStorage';
 import { resolveOralPaletteFast } from '../../../core/dentalConfig';
 import { ORAL_VISEME_PRESETS } from '../../../core/oralPresets';
@@ -33,8 +39,11 @@ import { BigLaughCard } from './panels/BigLaughCard';
 import { OPuckerCard } from './panels/OPuckerCard';
 import { SpeechSkinCard } from './panels/SpeechSkinCard';
 import { VisemeTuningPanel } from './panels/VisemeTuningPanel';
+import { PhonemeLibraryPanel } from './panels/PhonemeLibraryPanel';
 import { EnamelBalanceSection } from './panels/EnamelBalanceSection';
 import { LipSyncShapeModal } from './panels/LipSyncShapeModal';
+
+type OralWorkbenchTab = 'visemes' | 'phonemes' | 'teeth' | 'appearance';
 
 export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
   mouthStyle,
@@ -63,13 +72,20 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
   onApplyLipSyncShape,
   onResetLipSyncShapeToDefault,
 }) => {
+  const canRealPreview = Boolean(sourceCanvasRef && landmarks);
+  const [activeTab, setActiveTab] = useState<OralWorkbenchTab>('visemes');
   const [previewMode, setPreviewMode] = useState<'real' | 'schematic'>(
-    sourceCanvasRef && landmarks ? 'real' : 'schematic'
+    canRealPreview ? 'real' : 'schematic'
   );
+  const [mobilePreviewCollapsed, setMobilePreviewCollapsed] = useState(false);
+  const [phonemePreviewLabel, setPhonemePreviewLabel] = useState<string | null>(null);
+  const [showPoseDebugger, setShowPoseDebugger] = useState(false);
+  const [showExpressionCards, setShowExpressionCards] = useState(false);
   const [shapeModalState, setShapeModalState] = useState<{
     open: boolean;
     tab: 'overview' | 'prompt' | 'import';
   }>({ open: false, tab: 'overview' });
+
   const {
     activeArch,
     setActiveArch,
@@ -94,19 +110,30 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
 
   const oralPal = useMemo(() => resolveOralPaletteFast(dentalConfig), [dentalConfig]);
 
-  // Precompute interactive schematic SVG geometry
+  // Only compute schematic SVG geometry when user actually switches to schematic mode
   const schematic = useMemo(
     () =>
-      buildOralSchematic({
-        dentalConfig,
-        mouthExpressiveConfig,
-        mouthStyle,
-        oralPal,
-        oralParams,
-        teethBalance,
-        teethGap,
-      }),
-    [dentalConfig, mouthExpressiveConfig, mouthStyle, oralPal, oralParams, teethBalance, teethGap]
+      previewMode === 'schematic'
+        ? buildOralSchematic({
+            dentalConfig,
+            mouthExpressiveConfig,
+            mouthStyle,
+            oralPal,
+            oralParams,
+            teethBalance,
+            teethGap,
+          })
+        : null,
+    [
+      previewMode,
+      dentalConfig,
+      mouthExpressiveConfig,
+      mouthStyle,
+      oralPal,
+      oralParams,
+      teethBalance,
+      teethGap,
+    ]
   );
 
   const enamelHex = useMemo(() => {
@@ -150,268 +177,395 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
     }
   };
 
+  const handleSwitchTab = (tab: OralWorkbenchTab) => {
+    setActiveTab(tab);
+    // Keep custom phoneme & viseme editing focused on the real digital-human preview
+    if ((tab === 'phonemes' || tab === 'visemes') && canRealPreview) {
+      setPreviewMode('real');
+    }
+    if (tab !== 'phonemes') {
+      setPhonemePreviewLabel(null);
+    }
+  };
+
+  const activePreviewLabel =
+    activeTab === 'phonemes' && phonemePreviewLabel
+      ? phonemePreviewLabel
+      : selectedVisemeMeta?.label ?? selectedVisemeTune.toUpperCase();
+
+  const workbenchTabs: Array<{
+    id: OralWorkbenchTab;
+    label: string;
+    icon: React.ReactNode;
+  }> = [
+    { id: 'visemes', label: '口型与音素', icon: <SlidersHorizontal className="h-3.5 w-3.5" /> },
+    { id: 'phonemes', label: '音素库', icon: <Languages className="h-3.5 w-3.5" /> },
+    { id: 'teeth', label: '牙齿', icon: <Layers className="h-3.5 w-3.5" /> },
+    { id: 'appearance', label: '外观与表情', icon: <Smile className="h-3.5 w-3.5" /> },
+  ];
+
+  const isEdgeInteractive = activeTab === 'visemes' && previewMode === 'real';
 
   return (
-    <div className="vf-studio vf-safe-b divide-y divide-slate-100 p-3.5 sm:p-5 space-y-5">
+    <div className="vf-studio vf-safe-b p-3 sm:p-4 space-y-3.5">
       <style>{VF_STUDIO_CSS}</style>
-      {/* 1. 嘴型与预览 */}
-      <div className="space-y-3">
-        <OralHeader
-          oralDebugActive={oralDebugActive}
-          onToggleOralDebugActive={onToggleOralDebugActive}
-          oralDebugAutoCycle={oralDebugAutoCycle}
-          onToggleOralDebugAutoCycle={onToggleOralDebugAutoCycle}
-          onChangeOralParams={onChangeOralParams}
-          isLive={isLive}
-          onDownloadLipSyncShapeJson={onDownloadLipSyncShapeJson}
-          onOpenLipSyncShapeModal={
-            buildCurrentLipSyncShape && onApplyLipSyncShape
-              ? (tab) => setShapeModalState({ open: true, tab })
-              : undefined
-          }
-        />
 
-        {/* Prominent Mouth Shape / Species Selector (Human, Cat :3, Muzzle, Bunny, Beak, Anime) */}
-        <MouthStyleSelector
-          mouthStyle={mouthStyle}
-          onChangeMouthStyle={onChangeMouthStyle}
-        />
+      {/* Top Header */}
+      <OralHeader
+        oralDebugActive={oralDebugActive}
+        onToggleOralDebugActive={onToggleOralDebugActive}
+        oralDebugAutoCycle={oralDebugAutoCycle}
+        onToggleOralDebugAutoCycle={onToggleOralDebugAutoCycle}
+        onChangeOralParams={onChangeOralParams}
+        isLive={isLive}
+        onDownloadLipSyncShapeJson={onDownloadLipSyncShapeJson}
+        onOpenLipSyncShapeModal={
+          buildCurrentLipSyncShape && onApplyLipSyncShape
+            ? (tab) => setShapeModalState({ open: true, tab })
+            : undefined
+        }
+      />
 
-        {/* Real Digital Human Mouth Preview (default) + Optional Tooth-Picker Schematic */}
-        <div className="grid min-w-0 gap-3 md:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] items-start [&>*]:min-w-0">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100/80 p-0.5 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => setPreviewMode('real')}
-                  className={`rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer ${
-                    previewMode === 'real'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  真人口型预览
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPreviewMode('schematic')}
-                  className={`rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer ${
-                    previewMode === 'schematic'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  齿舌结构选牙
-                </button>
-              </div>
-              {previewMode === 'schematic' && (
-                <span className="text-[10.5px] text-slate-500">点击牙齿可逐颗微调</span>
-              )}
+      {/* 4-Tab Workbench Switcher */}
+      <div
+        role="tablist"
+        aria-label="口齿调试分区"
+        className="grid grid-cols-4 gap-1 rounded-xl border border-slate-200 bg-slate-100/90 p-1"
+      >
+        {workbenchTabs.map((tab) => {
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              role="tab"
+              type="button"
+              aria-selected={active}
+              onClick={() => handleSwitchTab(tab.id)}
+              className={`inline-flex min-h-[38px] items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[11px] sm:text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
+                active
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+              }`}
+            >
+              <span className="hidden sm:inline-flex shrink-0">{tab.icon}</span>
+              <span className="truncate">{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Main Split: ONE shared sticky real digital-human preview + Active Tab Content */}
+      <div className="grid min-w-0 gap-3.5 lg:grid-cols-[minmax(280px,330px)_minmax(0,1fr)] items-start [&>*]:min-w-0">
+        {/* Shared Live Preview Column (sticky on both mobile & desktop) */}
+        <div className="sticky top-0 z-20 lg:top-3 rounded-xl border border-slate-200/90 bg-white/95 backdrop-blur-xs p-2 shadow-sm lg:shadow-none lg:bg-transparent lg:border-0 lg:p-0 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100/90 p-0.5 text-[11px]">
+              <button
+                type="button"
+                disabled={!canRealPreview}
+                onClick={() => setPreviewMode('real')}
+                className={`rounded-md px-2 py-1 font-medium transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap ${
+                  previewMode === 'real'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                真人预览
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewMode('schematic')}
+                className={`rounded-md px-2 py-1 font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  previewMode === 'schematic'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                结构选牙
+              </button>
             </div>
 
+            <div className="flex items-center gap-1.5 min-w-0">
+              {mobilePreviewCollapsed && (
+                <span className="lg:hidden truncate rounded bg-indigo-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-700">
+                  {activePreviewLabel}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setMobilePreviewCollapsed((v) => !v)}
+                className="lg:hidden inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10.5px] font-medium text-slate-600 cursor-pointer whitespace-nowrap"
+              >
+                {mobilePreviewCollapsed ? (
+                  <>
+                    <Eye className="h-3 w-3" />
+                    展开
+                  </>
+                ) : (
+                  <>
+                    <ChevronUp className="h-3 w-3" />
+                    收起
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div className={mobilePreviewCollapsed ? 'hidden lg:block' : 'block'}>
             {previewMode === 'real' && sourceCanvasRef && landmarks ? (
               <RealMouthPreview
+                compact
                 sourceCanvasRef={sourceCanvasRef}
                 landmarks={landmarks}
                 oralParams={oralParams}
                 oralDebugActive={oralDebugActive}
-                visemeLabel={selectedVisemeMeta?.label ?? selectedVisemeTune.toUpperCase()}
-                edgeAnchors={selectedVisemeEntry.edgeAnchors}
-                onChangeEdgeAnchors={handleChangeSelectedEdgeAnchors}
+                visemeLabel={activePreviewLabel}
+                edgeAnchors={isEdgeInteractive ? selectedVisemeEntry.edgeAnchors : undefined}
+                onChangeEdgeAnchors={
+                  isEdgeInteractive ? handleChangeSelectedEdgeAnchors : undefined
+                }
               />
             ) : (
-              <SchematicPreview
-                dentalConfig={dentalConfig}
+              schematic && (
+                <SchematicPreview
+                  dentalConfig={dentalConfig}
+                  oralParams={oralParams}
+                  activeArch={activeArch}
+                  setActiveArch={setActiveArch}
+                  setSelectedIndex={setSelectedIndex}
+                  safeIndex={safeIndex}
+                  oralPal={oralPal}
+                  schematic={schematic}
+                  enamelHex={enamelHex}
+                />
+              )
+            )}
+          </div>
+        </div>
+
+        {/* Active Tab Workspace */}
+        <div className="min-w-0 space-y-3.5">
+          {activeTab === 'visemes' && (
+            <>
+              <MouthStyleSelector
+                mouthStyle={mouthStyle}
+                onChangeMouthStyle={onChangeMouthStyle}
+              />
+
+              <VisemeTuningPanel
+                mouthExpressiveConfig={mouthExpressiveConfig}
+                onChangeMouthExpressiveConfig={onChangeMouthExpressiveConfig}
+                oralDebugActive={oralDebugActive}
+                onToggleOralDebugActive={onToggleOralDebugActive}
+                oralDebugAutoCycle={oralDebugAutoCycle}
+                onToggleOralDebugAutoCycle={onToggleOralDebugAutoCycle}
                 oralParams={oralParams}
+                onChangeOralParams={onChangeOralParams}
+                selectedVisemeTune={selectedVisemeTune}
+                setSelectedVisemeTune={setSelectedVisemeTune}
+                isLive={isLive}
+                onSpeakSampleText={onSpeakSampleText}
+              />
+
+              <VisemePresetColumn
+                oralDebugActive={oralDebugActive}
+                onToggleOralDebugActive={onToggleOralDebugActive}
+                oralDebugAutoCycle={oralDebugAutoCycle}
+                onToggleOralDebugAutoCycle={onToggleOralDebugAutoCycle}
+                oralParams={oralParams}
+                onChangeOralParams={onChangeOralParams}
+                setSelectedVisemeTune={setSelectedVisemeTune}
+              />
+
+              {/* Collapsible Temporary Pose Debugger (decluttered by default) */}
+              <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowPoseDebugger((v) => !v)}
+                  className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left hover:bg-slate-50 cursor-pointer"
+                >
+                  <div>
+                    <span className="text-xs font-semibold text-slate-800">
+                      临时姿态滑块（不保存）
+                    </span>
+                    <span className="ml-2 text-[10.5px] text-slate-400">
+                      仅用于自由摆姿势测试
+                    </span>
+                  </div>
+                  {showPoseDebugger ? (
+                    <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+                  )}
+                </button>
+                {showPoseDebugger && (
+                  <div className="border-t border-slate-100 p-3.5 space-y-3">
+                    <MouthPoseControls
+                      oralDebugActive={oralDebugActive}
+                      onToggleOralDebugActive={onToggleOralDebugActive}
+                      oralDebugAutoCycle={oralDebugAutoCycle}
+                      onToggleOralDebugAutoCycle={onToggleOralDebugAutoCycle}
+                      oralParams={oralParams}
+                      onChangeOralParams={onChangeOralParams}
+                    />
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+
+          {activeTab === 'phonemes' && (
+            <PhonemeLibraryPanel
+              oralDebugActive={oralDebugActive}
+              onToggleOralDebugActive={onToggleOralDebugActive}
+              oralDebugAutoCycle={oralDebugAutoCycle}
+              onToggleOralDebugAutoCycle={onToggleOralDebugAutoCycle}
+              onChangeOralParams={onChangeOralParams}
+              isLive={isLive}
+              onSpeakSampleText={onSpeakSampleText}
+              onActivePhonemePreviewChange={setPhonemePreviewLabel}
+            />
+          )}
+
+          {activeTab === 'teeth' && (
+            <div className="space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-100 bg-blue-50/50 px-3 py-2 text-[11px] text-blue-800">
+                <span>提示：切换「结构选牙」可直接点击上下排单颗牙齿进行编辑</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPreviewMode((m) => (m === 'schematic' ? 'real' : 'schematic'))
+                  }
+                  className="shrink-0 rounded-md border border-blue-200 bg-white px-2.5 py-1 text-[10.5px] font-medium text-blue-700 hover:bg-blue-50 cursor-pointer"
+                >
+                  {previewMode === 'schematic' ? '切回真人预览' : '打开结构选牙'}
+                </button>
+              </div>
+
+              <ToothArchHeader
+                mouthStyle={mouthStyle}
+                dentalConfig={dentalConfig}
+                onChangeDentalConfig={onChangeDentalConfig}
+              />
+
+              <ArchSwitcherControls
+                dentalConfig={dentalConfig}
                 activeArch={activeArch}
                 setActiveArch={setActiveArch}
                 setSelectedIndex={setSelectedIndex}
+                activeRow={activeRow}
                 safeIndex={safeIndex}
-                oralPal={oralPal}
-                schematic={schematic}
-                enamelHex={enamelHex}
+                handleMoveTooth={handleMoveTooth}
+                handleAddTooth={handleAddTooth}
+                handleRemoveTooth={handleRemoveTooth}
               />
-            )}
-          </div>
 
-          {/* Right column: 12 Viseme Quick Presets */}
-          <VisemePresetColumn
-            oralDebugActive={oralDebugActive}
-            onToggleOralDebugActive={onToggleOralDebugActive}
-            oralDebugAutoCycle={oralDebugAutoCycle}
-            onToggleOralDebugAutoCycle={onToggleOralDebugAutoCycle}
-            oralParams={oralParams}
-            onChangeOralParams={onChangeOralParams}
-            setSelectedVisemeTune={setSelectedVisemeTune}
-          />
+              <ToothRowStrip
+                activeArch={activeArch}
+                setSelectedIndex={setSelectedIndex}
+                activeRow={activeRow}
+                safeIndex={safeIndex}
+              />
+
+              <SelectedToothInspector
+                mouthStyle={mouthStyle}
+                activeArch={activeArch}
+                activeRow={activeRow}
+                safeIndex={safeIndex}
+                selectedTooth={selectedTooth}
+                updateSelectedTooth={updateSelectedTooth}
+                handleSelectToothType={handleSelectToothType}
+                handleMirrorToPair={handleMirrorToPair}
+                handleApplyTypeToArch={handleApplyTypeToArch}
+              />
+
+              <EnamelBalanceSection
+                teethBalance={teethBalance}
+                onChangeTeethBalance={onChangeTeethBalance}
+                teethGap={teethGap}
+                onChangeTeethGap={onChangeTeethGap}
+                dentalConfig={dentalConfig}
+                onChangeDentalConfig={onChangeDentalConfig}
+              />
+            </div>
+          )}
+
+          {activeTab === 'appearance' && (
+            <div className="space-y-3.5">
+              <AppearanceHeader
+                dentalConfig={dentalConfig}
+                onChangeDentalConfig={onChangeDentalConfig}
+              />
+
+              <div className="grid min-w-0 grid-cols-1 xl:grid-cols-3 gap-3 [&>*]:min-w-0">
+                <GumsCard
+                  dentalConfig={dentalConfig}
+                  onChangeDentalConfig={onChangeDentalConfig}
+                />
+                <OralCavityCard
+                  dentalConfig={dentalConfig}
+                  onChangeDentalConfig={onChangeDentalConfig}
+                />
+                <TongueCard
+                  dentalConfig={dentalConfig}
+                  onChangeDentalConfig={onChangeDentalConfig}
+                />
+              </div>
+
+              <TongueShapeMotionPanel
+                dentalConfig={dentalConfig}
+                onChangeDentalConfig={onChangeDentalConfig}
+              />
+
+              {/* Collapsible Expressive Modifiers (Big Laugh / O-Pucker / Speech Skin) */}
+              <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowExpressionCards((v) => !v)}
+                  className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left hover:bg-slate-50 cursor-pointer"
+                >
+                  <div>
+                    <span className="text-xs font-semibold text-slate-800">
+                      表达专项与唇周皮肤联动
+                    </span>
+                    <span className="ml-2 text-[10.5px] text-slate-400">
+                      大笑、O 型嘟嘴、唇周牵动细节
+                    </span>
+                  </div>
+                  {showExpressionCards ? (
+                    <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+                  )}
+                </button>
+                {showExpressionCards && (
+                  <div className="border-t border-slate-100 p-3.5 space-y-3.5">
+                    <div className="grid min-w-0 grid-cols-1 xl:grid-cols-2 gap-3.5 [&>*]:min-w-0">
+                      <BigLaughCard
+                        mouthExpressiveConfig={mouthExpressiveConfig}
+                        onChangeMouthExpressiveConfig={onChangeMouthExpressiveConfig}
+                        onToggleOralDebugActive={onToggleOralDebugActive}
+                        onToggleOralDebugAutoCycle={onToggleOralDebugAutoCycle}
+                        onChangeOralParams={onChangeOralParams}
+                      />
+                      <OPuckerCard
+                        mouthExpressiveConfig={mouthExpressiveConfig}
+                        onChangeMouthExpressiveConfig={onChangeMouthExpressiveConfig}
+                        onToggleOralDebugActive={onToggleOralDebugActive}
+                        onToggleOralDebugAutoCycle={onToggleOralDebugAutoCycle}
+                        onChangeOralParams={onChangeOralParams}
+                      />
+                    </div>
+                    <SpeechSkinCard
+                      mouthExpressiveConfig={mouthExpressiveConfig}
+                      onChangeMouthExpressiveConfig={onChangeMouthExpressiveConfig}
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
-      </div>
-
-      {/* 2. 音素微调: per-viseme offsets next to the preview they affect */}
-      <div className="pt-5 space-y-3.5">
-        {/* 3b. Per-Viseme Fine-Tuning (各音素口型微调) */}
-        <VisemeTuningPanel
-          mouthExpressiveConfig={mouthExpressiveConfig}
-          onChangeMouthExpressiveConfig={onChangeMouthExpressiveConfig}
-          oralDebugActive={oralDebugActive}
-          onToggleOralDebugActive={onToggleOralDebugActive}
-          oralDebugAutoCycle={oralDebugAutoCycle}
-          onToggleOralDebugAutoCycle={onToggleOralDebugAutoCycle}
-          oralParams={oralParams}
-          onChangeOralParams={onChangeOralParams}
-          selectedVisemeTune={selectedVisemeTune}
-          setSelectedVisemeTune={setSelectedVisemeTune}
-          isLive={isLive}
-          sourceCanvasRef={sourceCanvasRef}
-          landmarks={landmarks}
-          onSpeakSampleText={onSpeakSampleText}
-        />
-      </div>
-
-      {/* 3. 牙齿: per-tooth arch arranger, type editor, enamel/balance */}
-      <div className="pt-5 space-y-4">
-        <ToothArchHeader
-          mouthStyle={mouthStyle}
-          dentalConfig={dentalConfig}
-          onChangeDentalConfig={onChangeDentalConfig}
-        />
-
-        {/* Arch Switcher + Row Controls */}
-        <ArchSwitcherControls
-          dentalConfig={dentalConfig}
-          activeArch={activeArch}
-          setActiveArch={setActiveArch}
-          setSelectedIndex={setSelectedIndex}
-          activeRow={activeRow}
-          safeIndex={safeIndex}
-          handleMoveTooth={handleMoveTooth}
-          handleAddTooth={handleAddTooth}
-          handleRemoveTooth={handleRemoveTooth}
-        />
-
-        {/* Clickable Tooth Row Strip */}
-        <ToothRowStrip
-          activeArch={activeArch}
-          setSelectedIndex={setSelectedIndex}
-          activeRow={activeRow}
-          safeIndex={safeIndex}
-        />
-
-        {/* Selected Tooth Detailed Inspector */}
-        <SelectedToothInspector
-          mouthStyle={mouthStyle}
-          activeArch={activeArch}
-          activeRow={activeRow}
-          safeIndex={safeIndex}
-          selectedTooth={selectedTooth}
-          updateSelectedTooth={updateSelectedTooth}
-          handleSelectToothType={handleSelectToothType}
-          handleMirrorToPair={handleMirrorToPair}
-          handleApplyTypeToArch={handleApplyTypeToArch}
-        />
-      {/* 4. Global Oral Rig & Enamel Mechanics */}
-      <EnamelBalanceSection
-        teethBalance={teethBalance}
-        onChangeTeethBalance={onChangeTeethBalance}
-        teethGap={teethGap}
-        onChangeTeethGap={onChangeTeethGap}
-        dentalConfig={dentalConfig}
-        onChangeDentalConfig={onChangeDentalConfig}
-      />
-      </div>
-
-      {/* 4. 口腔外观与舌头 */}
-      <div className="pt-5 space-y-3.5">
-        <AppearanceHeader
-          dentalConfig={dentalConfig}
-          onChangeDentalConfig={onChangeDentalConfig}
-        />
-
-        <div className="grid min-w-0 grid-cols-1 lg:grid-cols-3 gap-3 [&>*]:min-w-0">
-          {/* Gums Card */}
-          <GumsCard
-            dentalConfig={dentalConfig}
-            onChangeDentalConfig={onChangeDentalConfig}
-          />
-
-          {/* Oral Cavity Card */}
-          <OralCavityCard
-            dentalConfig={dentalConfig}
-            onChangeDentalConfig={onChangeDentalConfig}
-          />
-
-          {/* Tongue Card */}
-          <TongueCard
-            dentalConfig={dentalConfig}
-            onChangeDentalConfig={onChangeDentalConfig}
-          />
-        </div>
-
-        {/* Dedicated Tongue Size, Shape & Phoneme-Coupled Motion Config */}
-        <TongueShapeMotionPanel
-          dentalConfig={dentalConfig}
-          onChangeDentalConfig={onChangeDentalConfig}
-        />
-      </div>
-
-      {/* 5. 表达专项: Big Laugh & O-Pucker */}
-      <div className="pt-5 space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-xs font-semibold text-slate-900">
-              大笑与 O 型嘟嘴
-            </h3>
-            <p className="text-[11px] text-slate-500">
-              强化大笑时的横向拉伸、上扬嘴角、上排亮齿与提肌笑纹，以及 O 型嘟嘴时的紧缩圆孔、唇缘前凸高光与牙齿内隐
-            </p>
-          </div>
-        </div>
-
-        <div className="grid min-w-0 grid-cols-1 lg:grid-cols-2 gap-4 [&>*]:min-w-0">
-          {/* Big Laugh Card */}
-          <BigLaughCard
-            mouthExpressiveConfig={mouthExpressiveConfig}
-            onChangeMouthExpressiveConfig={onChangeMouthExpressiveConfig}
-            onToggleOralDebugActive={onToggleOralDebugActive}
-            onToggleOralDebugAutoCycle={onToggleOralDebugAutoCycle}
-            onChangeOralParams={onChangeOralParams}
-          />
-
-          {/* O-Pucker Card */}
-          <OPuckerCard
-            mouthExpressiveConfig={mouthExpressiveConfig}
-            onChangeMouthExpressiveConfig={onChangeMouthExpressiveConfig}
-            onToggleOralDebugActive={onToggleOralDebugActive}
-            onToggleOralDebugAutoCycle={onToggleOralDebugAutoCycle}
-            onChangeOralParams={onChangeOralParams}
-          />
-        </div>
-
-        {/* Speech-driven lip-corner / cheek linkage + opt-in micro-creases */}
-        <SpeechSkinCard
-          mouthExpressiveConfig={mouthExpressiveConfig}
-          onChangeMouthExpressiveConfig={onChangeMouthExpressiveConfig}
-        />
-
-      </div>
-
-      {/* 6. 调试姿态: temporary pose preview only, never saved (distinct
-          from 音素微调 offsets above, which do affect speech) */}
-      <div className="pt-5 space-y-4">
-        <div>
-          <h3 className="text-xs font-semibold text-slate-900">调试姿态（临时预览，不保存）</h3>
-          <p className="text-[11px] text-slate-500">摆姿势看效果用；要改说话时的口型请用上方「音素微调」</p>
-        </div>
-        <MouthPoseControls
-          oralDebugActive={oralDebugActive}
-          onToggleOralDebugActive={onToggleOralDebugActive}
-          oralDebugAutoCycle={oralDebugAutoCycle}
-          onToggleOralDebugAutoCycle={onToggleOralDebugAutoCycle}
-          oralParams={oralParams}
-          onChangeOralParams={onChangeOralParams}
-        />
-
       </div>
 
       {shapeModalState.open && buildCurrentLipSyncShape && onApplyLipSyncShape && (

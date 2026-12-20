@@ -1,6 +1,7 @@
 // Split from phonemeVisemes.ts (behaviour-preserving modularization): mandarin responsibility.
 import { PhonemeViseme } from './types';
 import { pinyinToVisemes } from './timeline';
+import { getRuntimePhonemeLibraryVersion } from './customLibrary';
 
 export const MANDARIN_INITIAL_RULES: Record<string, PhonemeViseme> = {
   // M B P: 0 / 0, lips pressed tight, crisp bilabial hold
@@ -919,10 +920,14 @@ export function buildCjkPinyinOverrides(text: string): Map<number, PhonemeViseme
 
 export const CJK_PINYIN_CACHE = new Map<string, PhonemeViseme[]>();
 let cjkPinyinCacheReady = false;
+let cjkPinyinCacheVersion = -1;
 
 export function ensureCjkPinyinCache(): void {
-  if (cjkPinyinCacheReady) return;
+  const curVersion = getRuntimePhonemeLibraryVersion();
+  if (cjkPinyinCacheReady && cjkPinyinCacheVersion === curVersion) return;
+  CJK_PINYIN_CACHE.clear();
   cjkPinyinCacheReady = true;
+  cjkPinyinCacheVersion = curVersion;
   for (const [rawPinyin, chars] of PINYIN_SYLLABLE_GROUPS) {
     // Normalize lv -> l + v, nv -> n + v
     const normalized = rawPinyin.replace(/^lv/, 'lv').replace(/^nv/, 'nv');
