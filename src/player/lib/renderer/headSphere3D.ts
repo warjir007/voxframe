@@ -630,6 +630,381 @@ function traceContourHull(
  * Build/retrieve the cached head cutout mask, erase mask, and seamless
  * background-without-head inpaint patch (only rebuilt on portrait/anchor change).
  */
+/**
+ * 2-D harmonic ("membrane") fill of the wall colour behind the head.
+ *
+ * The old per-row fill linearly interpolated left-exterior -> right-exterior
+ * colour. Beside the jaw those exterior samples are usually HAIR, so the whole
+ * row (including the neck gap) was painted hair-brown: when the head yawed or
+ * pitched this showed up as horizontal brown streaks under the chin, and the
+ * 1-D gradient never matched the real wall in the vertical direction, leaving a
+ * faint disc outline where the patch met the photo.
+ *
+ * Here only wall-like exterior pixels (close to the wall reference sampled above
+ * the head) are Dirichlet constraints; hair/skin/clothing cells are free and the
+ * erased region is solved by relaxation on a 1/4-resolution lattice, then
+ * bilinearly upsampled. Rim colours therefore join the surrounding wall in both
+ * directions. Runs only when the cache is rebuilt (never per frame).
+ * Returns null when the backdrop is not a plain wall (caller keeps the old fill).
+ */
+interface WallBackdrop {
+  rgb: Uint8ClampedArray;
+  x0: number;
+  y0: number;
+  bw: number;
+  bh: number;
+}
+function buildWallDiffusionBackdrop(
+  sourcePixels: Uint8ClampedArray,
+  eData: Uint8ClampedArray,
+  width: number,
+  height: number,
+  minY: number,
+  maxY: number,
+  wallR: number,
+  wallG: number,
+  wallB: number,
+  tol: number
+): WallBackdrop | null {
+  let xMin = width;
+  let xMax = -1;
+  for (let y = minY; y <= maxY; y++) {
+    const rowOff = y * width;
+    for (let x = 0; x < width; x++) {
+      if (eData[(rowOff + x) * 4 + 3] > 4) {
+        if (x < xMin) xMin = x;
+        break;
+      }
+    }
+    for (let x = width - 1; x >= 0; x--) {
+      if (eData[(rowOff + x) * 4 + 3] > 4) {
+        if (x > xMax) xMax = x;
+        break;
+      }
+    }
+  }
+  if (xMax < xMin) return null;
+  const margin = 28;
+  const x0 = Math.max(0, xMin - margin);
+  const x1 = Math.min(width - 1, xMax + margin);
+  const y0 = Math.max(0, minY - margin);
+  const y1 = Math.min(height - 1, maxY + margin);
+  const bw = x1 - x0 + 1;
+  const bh = y1 - y0 + 1;
+  const S = 4;
+  const cw = Math.ceil(bw / S);
+  const ch = Math.ceil(bh / S);
+  const val = new Float32Array(cw * ch * 3);
+  const fixed = new Uint8Array(cw * ch);
+  const cand = new Uint8Array(cw * ch);
+  const dirty = new Uint8Array(cw * ch);
+  const tol2 = tol * tol;
+  let nFixed = 0;
+  for (let cy = 0; cy < ch; cy++) {
+    for (let cx = 0; cx < cw; cx++) {
+      let inR = 0;
+      let ext = 0;
+      let wall = 0;
+      let sr = 0;
+      let sg = 0;
+      let sb = 0;
+      const px0 = x0 + cx * S;
+      const py0 = y0 + cy * S;
+      for (let dy = 0; dy < S; dy += 2) {
+        const py = py0 + dy;
+        if (py > y1) break;
+        for (let dx = 0; dx < S; dx += 2) {
+          const px = px0 + dx;
+          if (px > x1) break;
+          const p = (py * width + px) * 4;
+          if (eData[p + 3] > 4) {
+            inR++;
+            continue;
+          }
+          ext++;
+          const dr = sourcePixels[p] - wallR;
+          const dg = sourcePixels[p + 1] - wallG;
+          const db = sourcePixels[p + 2] - wallB;
+          if (sourcePixels[p + 3] >= 250 && dr * dr + dg * dg + db * db <= tol2) {
+            wall++;
+            sr += sourcePixels[p];
+            sg += sourcePixels[p + 1];
+            sb += sourcePixels[p + 2];
+          }
+        }
+      }
+      const ci = cy * cw + cx;
+      // A cell touching hair/skin/clothing is "dirty": its wall pixels are
+      // anti-aliased blends and contact shadow, noticeably warmer/darker than the
+      // true wall, so they must not pin the fill (they showed as tan blades).
+      if (ext > wall) dirty[ci] = 1;
+      if (inR === 0 && wall >= 2 && wall === ext) {
+        cand[ci] = 1;
+        val[ci * 3] = sr / wall;
+        val[ci * 3 + 1] = sg / wall;
+        val[ci * 3 + 2] = sb / wall;
+      } else {
+        val[ci * 3] = wallR;
+        val[ci * 3 + 1] = wallG;
+        val[ci * 3 + 2] = wallB;
+      }
+    }
+  }
+  // Keep only candidates at least 2 cells (~8px) away from any dirty cell.
+  const guard = 2;
+  for (let cy = 0; cy < ch; cy++) {
+    for (let cx = 0; cx < cw; cx++) {
+      const ci = cy * cw + cx;
+      if (!cand[ci]) continue;
+      let clean = true;
+      for (let dy = -guard; dy <= guard && clean; dy++) {
+        const yy = cy + dy;
+        if (yy < 0 || yy >= ch) continue;
+        for (let dx = -guard; dx <= guard; dx++) {
+          const xx = cx + dx;
+          if (xx < 0 || xx >= cw) continue;
+          if (dirty[yy * cw + xx]) {
+            clean = false;
+            break;
+          }
+        }
+      }
+      if (clean) {
+        fixed[ci] = 1;
+        nFixed++;
+      } else {
+        val[ci * 3] = wallR;
+        val[ci * 3 + 1] = wallG;
+        val[ci * 3 + 2] = wallB;
+      }
+    }
+  }
+  if (nFixed < 12) return null;
+  const omega = 1.7;
+  for (let it = 0; it < 160; it++) {
+    let maxDelta = 0;
+    for (let cy = 0; cy < ch; cy++) {
+      for (let cx = 0; cx < cw; cx++) {
+        const ci = cy * cw + cx;
+        if (fixed[ci]) continue;
+        const l = cx > 0 ? ci - 1 : ci;
+        const r = cx < cw - 1 ? ci + 1 : ci;
+        const u = cy > 0 ? ci - cw : ci;
+        const d = cy < ch - 1 ? ci + cw : ci;
+        for (let c = 0; c < 3; c++) {
+          const avg = (val[l * 3 + c] + val[r * 3 + c] + val[u * 3 + c] + val[d * 3 + c]) * 0.25;
+          const nv = val[ci * 3 + c] + omega * (avg - val[ci * 3 + c]);
+          const dl = Math.abs(nv - val[ci * 3 + c]);
+          if (dl > maxDelta) maxDelta = dl;
+          val[ci * 3 + c] = nv;
+        }
+      }
+    }
+    if (maxDelta < 0.05) break;
+  }
+  const rgb = new Uint8ClampedArray(bw * bh * 3);
+  for (let y = 0; y < bh; y++) {
+    const fy = Math.max(0, Math.min(ch - 1, (y + 0.5) / S - 0.5));
+    const iy = Math.min(ch - 2 >= 0 ? ch - 2 : 0, Math.floor(fy));
+    const ty = fy - iy;
+    const iy2 = Math.min(ch - 1, iy + 1);
+    for (let x = 0; x < bw; x++) {
+      const fx = Math.max(0, Math.min(cw - 1, (x + 0.5) / S - 0.5));
+      const ix = Math.min(cw - 2 >= 0 ? cw - 2 : 0, Math.floor(fx));
+      const tx = fx - ix;
+      const ix2 = Math.min(cw - 1, ix + 1);
+      const o = (y * bw + x) * 3;
+      for (let c = 0; c < 3; c++) {
+        const a = val[(iy * cw + ix) * 3 + c] * (1 - tx) + val[(iy * cw + ix2) * 3 + c] * tx;
+        const b = val[(iy2 * cw + ix) * 3 + c] * (1 - tx) + val[(iy2 * cw + ix2) * 3 + c] * tx;
+        rgb[o + c] = a * (1 - ty) + b * ty;
+      }
+    }
+  }
+  return { rgb, x0, y0, bw, bh };
+}
+
+/**
+ * Remove plain-wall pixels from the moving head mask.
+ *
+ * Without a segmentation mask the head layer is an egg/ellipse that also contains
+ * the wall between the hair and the ellipse edge. That wall rides along with the
+ * rotation, so yawing/pitching drags a faint disc (with a darkened rim) across
+ * the background. We flood-fill inward from the mask border through pixels that
+ * match the wall colour sampled above the head; whatever is reached is wall that
+ * connects to the outside and is carved out. Hair, skin and anything enclosed by
+ * them is never reached, so it stays in the head layer. A thin fringe of
+ * near-wall blend pixels is removed too so no light halo rotates with the hair.
+ * Only used for a uniform opaque wall and when there is no segmentation mask.
+ */
+function carveWallFromHeadMask(
+  mCtx: CanvasRenderingContext2D,
+  scratchCtx: CanvasRenderingContext2D,
+  scratchCanvas: HTMLCanvasElement,
+  maskCanvas: HTMLCanvasElement,
+  sourcePixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  sphere: HeadSphereGeometry
+): void {
+  const sy = Math.max(2, Math.min(height - 3, Math.floor(sphere.cy - sphere.ry) - 10));
+  const sxL = Math.max(4, Math.min(width - 5, Math.round(sphere.cx - sphere.rx * 1.25)));
+  const sxR = Math.max(4, Math.min(width - 5, Math.round(sphere.cx + sphere.rx * 1.25)));
+  const pL = (sy * width + sxL) * 4;
+  const pR = (sy * width + sxR) * 4;
+  if (sourcePixels[pL + 3] < 250 || sourcePixels[pR + 3] < 250) return;
+  if (
+    Math.hypot(
+      sourcePixels[pL] - sourcePixels[pR],
+      sourcePixels[pL + 1] - sourcePixels[pR + 1],
+      sourcePixels[pL + 2] - sourcePixels[pR + 2]
+    ) >= 48
+  ) {
+    return;
+  }
+  const wr = (sourcePixels[pL] + sourcePixels[pR]) * 0.5;
+  const wg = (sourcePixels[pL + 1] + sourcePixels[pR + 1]) * 0.5;
+  const wb = (sourcePixels[pL + 2] + sourcePixels[pR + 2]) * 0.5;
+  const core2 = 28 * 28;
+  const fringe2 = 44 * 44;
+  const dist2 = (i: number) => {
+    const dr = sourcePixels[i * 4] - wr;
+    const dg = sourcePixels[i * 4 + 1] - wg;
+    const db = sourcePixels[i * 4 + 2] - wb;
+    return dr * dr + dg * dg + db * db;
+  };
+
+  const img = mCtx.getImageData(0, 0, width, height);
+  const md = img.data;
+  const n = width * height;
+  const removed = new Uint8Array(n);
+  const queue = new Int32Array(n);
+  let qh = 0;
+  let qt = 0;
+  const inMask = (i: number) => md[i * 4 + 3] > 12;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      if (!inMask(i) || dist2(i) > core2) continue;
+      const border =
+        x === 0 || y === 0 || x === width - 1 || y === height - 1 ||
+        !inMask(i - 1) || !inMask(i + 1) || !inMask(i - width) || !inMask(i + width);
+      if (border && !removed[i]) {
+        removed[i] = 1;
+        queue[qt++] = i;
+      }
+    }
+  }
+  if (qt === 0) return;
+  while (qh < qt) {
+    const i = queue[qh++];
+    const x = i % width;
+    const y = (i / width) | 0;
+    if (x > 0) { const j = i - 1; if (!removed[j] && inMask(j) && dist2(j) <= core2) { removed[j] = 1; queue[qt++] = j; } }
+    if (x < width - 1) { const j = i + 1; if (!removed[j] && inMask(j) && dist2(j) <= core2) { removed[j] = 1; queue[qt++] = j; } }
+    if (y > 0) { const j = i - width; if (!removed[j] && inMask(j) && dist2(j) <= core2) { removed[j] = 1; queue[qt++] = j; } }
+    if (y < height - 1) { const j = i + width; if (!removed[j] && inMask(j) && dist2(j) <= core2) { removed[j] = 1; queue[qt++] = j; } }
+  }
+  // Two-pixel fringe of near-wall blend pixels hugging the removed region.
+  const wave = new Int32Array(qt);
+  for (let k = 0; k < qt; k++) wave[k] = queue[k];
+  let frontier = wave;
+  for (let pass = 0; pass < 2; pass++) {
+    const next: number[] = [];
+    for (let k = 0; k < frontier.length; k++) {
+      const i = frontier[k];
+      const x = i % width;
+      const y = (i / width) | 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          const j = ny * width + nx;
+          if (removed[j] || !inMask(j) || dist2(j) > fringe2) continue;
+          removed[j] = 1;
+          next.push(j);
+        }
+      }
+    }
+    frontier = Int32Array.from(next);
+  }
+  for (let i = 0; i < n; i++) {
+    if (removed[i]) md[i * 4 + 3] = 0;
+  }
+  mCtx.putImageData(img, 0, 0);
+  // Anti-alias the carved edge by ~1px (hair silhouette), without growing the mask.
+  scratchCtx.clearRect(0, 0, width, height);
+  scratchCtx.save();
+  scratchCtx.filter = 'blur(0.8px)';
+  scratchCtx.drawImage(maskCanvas, 0, 0, width, height);
+  scratchCtx.restore();
+  mCtx.save();
+  mCtx.globalCompositeOperation = 'copy';
+  mCtx.drawImage(scratchCanvas, 0, 0, width, height);
+  mCtx.restore();
+}
+
+/**
+ * The base-layer erase region is wider than the head mask (it must swallow the
+ * static rim so no ghost outline lingers). Hair and skin inside that ring were
+ * therefore erased from the base but never drawn by the head layer, so even at
+ * REST the photo lost a crescent of hair along the jaw (replaced by the fill).
+ * Let the head layer carry every erased pixel that is not plain wall: the rest
+ * pose then reproduces the photo, and the pixels rotate with the head.
+ */
+function extendMaskOverErasedContent(
+  mCtx: CanvasRenderingContext2D,
+  eData: Uint8ClampedArray,
+  sourcePixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  sphere: HeadSphereGeometry
+): void {
+  const sy = Math.max(2, Math.min(height - 3, Math.floor(sphere.cy - sphere.ry) - 10));
+  const sxL = Math.max(4, Math.min(width - 5, Math.round(sphere.cx - sphere.rx * 1.25)));
+  const sxR = Math.max(4, Math.min(width - 5, Math.round(sphere.cx + sphere.rx * 1.25)));
+  const pL = (sy * width + sxL) * 4;
+  const pR = (sy * width + sxR) * 4;
+  if (sourcePixels[pL + 3] < 250 || sourcePixels[pR + 3] < 250) return;
+  if (
+    Math.hypot(
+      sourcePixels[pL] - sourcePixels[pR],
+      sourcePixels[pL + 1] - sourcePixels[pR + 1],
+      sourcePixels[pL + 2] - sourcePixels[pR + 2]
+    ) >= 48
+  ) {
+    return;
+  }
+  const wr = (sourcePixels[pL] + sourcePixels[pR]) * 0.5;
+  const wg = (sourcePixels[pL + 1] + sourcePixels[pR + 1]) * 0.5;
+  const wb = (sourcePixels[pL + 2] + sourcePixels[pR + 2]) * 0.5;
+  const wall2 = 44 * 44;
+  const img = mCtx.getImageData(0, 0, width, height);
+  const md = img.data;
+  let touched = false;
+  const n = width * height;
+  for (let i = 0; i < n; i++) {
+    const ea = eData[i * 4 + 3];
+    if (ea <= 12) continue;
+    const want = Math.min(255, ea * 4);
+    if (md[i * 4 + 3] >= want) continue;
+    const p = i * 4;
+    const dr = sourcePixels[p] - wr;
+    const dg = sourcePixels[p + 1] - wg;
+    const db = sourcePixels[p + 2] - wb;
+    if (dr * dr + dg * dg + db * db <= wall2) continue;
+    md[p] = 255;
+    md[p + 1] = 255;
+    md[p + 2] = 255;
+    // Cover the soft erase ramp fully: a half-transparent head pixel over a
+    // half-erased base lets the fill show through as a thin light hairline.
+    md[p + 3] = want;
+    touched = true;
+  }
+  if (touched) mCtx.putImageData(img, 0, 0);
+}
+
 export function getHeadLayerCache(
   sourceCanvas: HTMLCanvasElement,
   sourcePixels: Uint8ClampedArray,
@@ -814,6 +1189,11 @@ export function getHeadLayerCache(
     mCtx.restore();
   }
 
+  // Carve wall pixels out of the moving head layer (plain opaque wall, no seg mask).
+  if (!useSegMask && !hasTransparentBg && !hasSemiTransparentBg) {
+    carveWallFromHeadMask(mCtx, bCtx, bgPatchCanvas, maskCanvas, sourcePixels, width, height, sphere);
+  }
+
   // 2. Base-layer erase mask: dilated around maskCanvas & anatomical face contour so NO original
   //    static head rim, stray hair wisps, chin shadow, or ghost outlines linger behind the 3D head,
   //    while keeping stationary behind-head glass orbs & collar untouched.
@@ -913,6 +1293,12 @@ export function getHeadLayerCache(
     eCtx.restore();
   }
 
+  // Long hair hangs from the head but does not rotate rigidly with it. Erasing the
+  // hair beside the jaw and letting the rigid egg carry it left bare-wall crescents
+  // (and a hard cut through the strands) whenever the head nodded or turned. Keep the
+  // static hair beside the jaw/neck in the base layer; the rotating copy overlaps it
+  // and the remainder reads as hair hanging behind the head.
+
   // Lightly feather only the dilated exterior rim (core stays 100% opaque).
   const eraseBlur = Math.max(1, Math.min(2.5, Math.round(maskBlurPx * 0.45)));
   const eScratch = bCtx; // reuse bgPatchCanvas temporarily to blur without shrinking core
@@ -926,7 +1312,30 @@ export function getHeadLayerCache(
 
   // 3. Build seamless background patch behind the head so turning reveals
   //    clean background pixels without projecting frosted/skin colors or leaving static ghosts.
+  // The 2D egg used for the erase mask can be larger than the rest-pose silhouette
+  // of the 3D ellipsoid/capsule. Pixels erased outside that silhouette are never
+  // redrawn by the mesh, so at REST a crescent of hair/skin along the jaw simply
+  // vanished (replaced by the fill). Never erase beyond what the mesh can redraw.
+  if (!useSegMask && hs?.shape !== 'facemesh') {
+    eCtx.save();
+    eCtx.globalCompositeOperation = 'destination-in';
+    eCtx.fillStyle = '#fff';
+    traceCapsuleOrEllipse(
+      eCtx,
+      sphere.cx,
+      sphere.cy,
+      Math.max(12, sphere.rx - 1.5),
+      Math.max(12, sphere.ry - 1.5),
+      sphere.capsuleStraight,
+      sphere.tiltRad
+    );
+    eCtx.fill();
+    eCtx.restore();
+  }
   const eData = eCtx.getImageData(0, 0, width, height).data;
+  if (!useSegMask && !hasTransparentBg && !hasSemiTransparentBg) {
+    extendMaskOverErasedContent(mCtx, eData, sourcePixels, width, height, sphere);
+  }
   let minY = height;
   let maxY = 0;
   let semiInsideCount = 0;
@@ -1061,6 +1470,29 @@ export function getHeadLayerCache(
   const neckFillTopY = Math.max(minY, Math.round(chinY - faceH * 0.28));
   const neckFullBlendY = Math.max(neckFillTopY + 4, Math.round(chinY - faceH * 0.12));
 
+  // Mirror-continue the real neck upward instead of smearing the single row just
+  // below the cut. Vertical extrusion turned the neck plug into a flat block with
+  // visible vertical streaks and no skin grain; reflecting the pixels directly
+  // under the chin keeps texture and the natural neck shading. Reflection depth
+  // stops where the colour leaves the neck (collar, hair, sweater) so clothing is
+  // never mirrored up behind the head.
+  const mirrorDepthCol = new Int16Array(width).fill(-1);
+  const neckMirrorDepth = (cxS: number, yAnchor: number, refR: number, refG: number, refB: number): number => {
+    const cached = mirrorDepthCol[cxS];
+    if (cached >= 0) return cached;
+    const maxD = Math.max(8, Math.round(faceH * 0.55));
+    let d = 0;
+    for (let k = 1; k <= maxD; k++) {
+      const yy = yAnchor + k;
+      if (yy >= height - 1) break;
+      const sp = (yy * width + cxS) * 4;
+      if (sourcePixels[sp + 3] < 150) break;
+      if (Math.hypot(sourcePixels[sp] - refR, sourcePixels[sp + 1] - refG, sourcePixels[sp + 2] - refB) > 42) break;
+      d = k;
+    }
+    mirrorDepthCol[cxS] = d;
+    return d;
+  };
   const sampleNeckBelowAt = (x: number, y: number): [number, number, number, number] | null => {
     const cxS = Math.max(neckEdgeL, Math.min(neckEdgeR, x));
     let yb = yBelowCol[cxS];
@@ -1073,37 +1505,48 @@ export function getHeadLayerCache(
     const refB = sourcePixels[refP + 2];
     const refA = sourcePixels[refP + 3];
     if (refA < 120) return null;
-    const yTap = Math.min(height - 1, yAnchor + Math.min(7, Math.round(Math.max(0, yb - y) * 0.14)));
-    let sR = 0, sG = 0, sB = 0, sA = 0, sC = 0;
-    for (let dx = -1; dx <= 1; dx++) {
-      const sx = Math.max(nx0, Math.min(nx1, cxS + dx));
-      for (const sy of yTap > yAnchor ? [yAnchor, yTap] : [yAnchor]) {
-        const sp = (sy * width + sx) * 4;
-        const sa = sourcePixels[sp + 3];
-        if (sa < 150) continue;
-        const dRef = Math.hypot(sourcePixels[sp] - refR, sourcePixels[sp + 1] - refG, sourcePixels[sp + 2] - refB);
-        if (dRef <= 48) {
-          sR += sourcePixels[sp];
-          sG += sourcePixels[sp + 1];
-          sB += sourcePixels[sp + 2];
-          sA += sa;
-          sC++;
-        }
+    const depth = neckMirrorDepth(cxS, yAnchor, refR, refG, refB);
+    let sr = refR;
+    let sg = refG;
+    let sb = refB;
+    let sa = refA;
+    if (depth >= 4) {
+      // Ping-pong reflection of the rows under the cut: dist 1,2,3.. -> 1..depth..1..
+      const dist = Math.max(1, yb - y);
+      const period = depth * 2;
+      let off = dist % period;
+      if (off > depth) off = period - off;
+      const yy = Math.min(height - 1, yAnchor + Math.max(1, off));
+      // Light 3-tap horizontal average keeps grain but hides single-pixel seams.
+      let aR = 0, aG = 0, aB = 0, aA = 0, aC = 0;
+      for (let dx = -1; dx <= 1; dx++) {
+        const sx = Math.max(nx0, Math.min(nx1, cxS + dx));
+        const sp = (yy * width + sx) * 4;
+        if (sourcePixels[sp + 3] < 150) continue;
+        if (Math.hypot(sourcePixels[sp] - refR, sourcePixels[sp + 1] - refG, sourcePixels[sp + 2] - refB) > 48) continue;
+        aR += sourcePixels[sp];
+        aG += sourcePixels[sp + 1];
+        aB += sourcePixels[sp + 2];
+        aA += sourcePixels[sp + 3];
+        aC++;
+      }
+      if (aC > 0) {
+        sr = aR / aC;
+        sg = aG / aC;
+        sb = aB / aC;
+        sa = aA / aC;
       }
     }
-    if (sC === 0) return [refR, refG, refB, refA];
     const midShadow =
       1 -
       0.06 *
         smoothstep(neckFillTopY, Math.max(neckFillTopY + 2, yb - 4), y) *
         (1 - smoothstep(Math.max(neckFillTopY + 2, yb - 8), yb, y));
-    return [
-      (sR / sC) * midShadow,
-      (sG / sC) * midShadow,
-      (sB / sC) * midShadow,
-      sA / sC,
-    ];
+    return [sr * midShadow, sg * midShadow, sb * midShadow, sa];
   };
+  // Horizontal feather of the neck plug scales with neck width (was a fixed 7px,
+  // which read as a hard vertical edge at the sides of the neck).
+  const neckFeatherPx = Math.max(8, Math.min(22, Math.round((neckEdgeR - neckEdgeL) * 0.1)));
 
   if (!effTransparentBg) {
     // Estimate central face skin RGB so jaw/ear/neck samples can never smear skin across background.
@@ -1142,6 +1585,29 @@ export function getHeadLayerCache(
     let cleanPrevL: [number, number, number, number] | null = null;
     let cleanPrevR: [number, number, number, number] | null = null;
     let hasTranslucentPatchRow = false;
+
+    // Plain-wall backdrops get a 2-D harmonic fill (no hair-coloured streaks, no
+    // disc outline); anything busier keeps the legacy row-gradient fill below.
+    const cornerWallDiff = Math.hypot(
+      sourcePixels[cornerL] - sourcePixels[cornerR],
+      sourcePixels[cornerL + 1] - sourcePixels[cornerR + 1],
+      sourcePixels[cornerL + 2] - sourcePixels[cornerR + 2]
+    );
+    const wallDiffused =
+      sourcePixels[cornerL + 3] >= 250 && sourcePixels[cornerR + 3] >= 250 && cornerWallDiff < 48
+        ? buildWallDiffusionBackdrop(
+            sourcePixels,
+            eData,
+            width,
+            height,
+            minY,
+            maxY,
+            (sourcePixels[cornerL] + sourcePixels[cornerR]) * 0.5,
+            (sourcePixels[cornerL + 1] + sourcePixels[cornerR + 1]) * 0.5,
+            (sourcePixels[cornerL + 2] + sourcePixels[cornerR + 2]) * 0.5,
+            38
+          )
+        : null;
 
     for (let y = minY; y <= maxY; y++) {
       let xL = -1;
@@ -1226,7 +1692,18 @@ export function getHeadLayerCache(
         let gg = lG + (rG - lG) * t;
         let bb = lB + (rB - lB) * t;
         let aa = lA + (rA - lA) * t;
-        if (crownT < 1) {
+        if (wallDiffused) {
+          const bx = x - wallDiffused.x0;
+          const by = y - wallDiffused.y0;
+          if (bx >= 0 && by >= 0 && bx < wallDiffused.bw && by < wallDiffused.bh) {
+            const wo = (by * wallDiffused.bw + bx) * 3;
+            rr = wallDiffused.rgb[wo];
+            gg = wallDiffused.rgb[wo + 1];
+            bb = wallDiffused.rgb[wo + 2];
+            aa = 255;
+          }
+        }
+        if (crownT < 1 && !wallDiffused) {
           let tR = 0, tG = 0, tB = 0, tA = 0, tC = 0;
           for (let dx = -2; dx <= 2; dx += 2) {
             const tx = Math.max(0, Math.min(width - 1, x + dx));
@@ -1242,8 +1719,8 @@ export function getHeadLayerCache(
         }
         if (vNeckW > 0.001 && x >= neckEdgeL - 3 && x <= neckEdgeR + 3) {
           const hNeckW = Math.min(
-            smoothstep(neckEdgeL - 3, neckEdgeL + 4, x),
-            1 - smoothstep(neckEdgeR - 4, neckEdgeR + 3, x)
+            smoothstep(neckEdgeL - 3, neckEdgeL + neckFeatherPx, x),
+            1 - smoothstep(neckEdgeR - neckFeatherPx, neckEdgeR + 3, x)
           );
           const neckMix = hNeckW * vNeckW;
           if (neckMix > 0.001) {
@@ -1288,8 +1765,8 @@ export function getHeadLayerCache(
         const rawA = eData[p + 3];
         if (rawA <= 4) continue;
         const hNeckW = Math.min(
-          smoothstep(neckEdgeL - 2, neckEdgeL + 4, x),
-          1 - smoothstep(neckEdgeR - 4, neckEdgeR + 2, x)
+          smoothstep(neckEdgeL - 2, neckEdgeL + neckFeatherPx, x),
+          1 - smoothstep(neckEdgeR - neckFeatherPx, neckEdgeR + 2, x)
         );
         const neckMix = hNeckW * vNeckW * (rawA / 255);
         if (neckMix <= 0.01) continue;
