@@ -14,6 +14,7 @@ import {
   type FaceAnalysisResult,
   type FaceLandmarks,
   type GestureIntent,
+  type MouthExpressiveConfig,
   type RigAnimationClip,
 } from '../../../core/types';
 
@@ -126,5 +127,8 @@ export interface PerformanceTabProps {
   standbyOcularVersionRef: { current: number };
   targetEmotionIntensityRef: { current: number };
   vfxMode: AvatarVfxMode;
+  mouthExpressiveConfig?: MouthExpressiveConfig;
+  onChangeMouthExpressiveConfig?: (next: MouthExpressiveConfig) => void;
+  onOpenEmotionMouthAnchorEditor?: (emotionId: AvatarExpression) => void;
 }
 

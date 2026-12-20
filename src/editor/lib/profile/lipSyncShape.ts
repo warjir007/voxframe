@@ -225,6 +225,7 @@ export function buildLipSyncShapeJson(
       oPucker: expressive.oPucker,
       speechSkin: expressive.speechSkin,
       visemeTuning: buildFullVisemeTuningForExport(expressive),
+      ...(expressive.emotionMouthShapes ? { emotionMouthShapes: expressive.emotionMouthShapes } : {}),
     },
   };
 }
@@ -576,6 +577,9 @@ ${noteBlock}
        - **Custom \`extraPoints\`** (optional array of up to 16 extra contour control points along upper/lower lip edges):
          \`{ id: string, rim: "upper" | "lower", t: 0.04..0.96, du: -0.38..0.38, dv: -0.38..0.38 }\`
          where \`t=0\` is left corner \`ml\`, \`t=0.5\` is lip center (\`ul\`/\`ll\`), and \`t=1.0\` is right corner \`mr\`. Adding symmetric \`extraPoints\` (e.g. \`t=0.35\` and \`t=0.65\`) lets you sculpt sharp Cupid's bows, pout dimples, smirk asymmetry, bunny clefts, or square/diamond vowel apertures smoothly via PCHIP curve interpolation.
+   - **\`emotionMouthShapes\`** (optional map keyed by \`AvatarExpression\`, e.g. \`happy | joy | sad | angry | surprise | shocked | shy | playful | neutral\`): Links each expression to a custom mouth pose + optional sculpted lip-contour anchors while preserving crisp live lip-sync. Each entry:
+     \`{ enabled: boolean, presetId?: string, label?: string, pose?: { openness: 0..1.05, spread: -1..1, roundness: 0..1, lipPress: 0..1, labiodental: 0..1 }, strength: 0..1 (default 0.9), speechBlend: 0..1 (default 0.22 — attenuated during live speech so phonemes stay accurate), edgeAnchors?: VisemeEdgeAnchors }\`.
+     Keep \`speechBlend\` modest (\`0.15..0.30\`) and anchor offsets realistic/moderate (\`|du|, |dv| <= 0.08\`) so expressions blend naturally without distorting lips during speech.
 3. **\`lipSync\`**: \`{ sensitivity (0.2..3.0), verticalSensitivity (0.2..2.5), horizontalSensitivity (0.2..2.5), smoothing (0..0.85), mouthResponse (0.5..2.5), mouthDamping (0..1.0), visualLeadFrames (-10..15), teethBalance (0.7..1.3), teethGap (-2.0..3.0) }\`.
 4. **\`dentalConfig\`**: Teeth rows (\`upper\`, \`lower\`), \`upperShow\`, \`lowerShow\`, \`enamelBright\`, \`gumStyle\`, \`gumColor\`, \`cavityStyle\`, \`cavityColor\`, \`tongueStyle\`, \`tongueColor\`, and \`tongueConfig\` (\`visible, widthScale, lengthScale, tipWidthScale, tipSharpness, forkDepth, sulcusDepth, sheenIntensity, restHeight, motionPreset, liftGain, curlGain, bladeGain, protrusionGain, flattenInRound, archSlopeGain, thicknessGain, motionSmoothness, microDrift\`).
 5. **\`mouthPerspective\` & \`throatConfig\`**: 3/4/side-profile yaw/pitch sync and laryngeal micro-motion.

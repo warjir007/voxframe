@@ -1,7 +1,12 @@
 // 表演 · 表情: quick chips + searchable bottom-sheet picker for the full
 // expression library (was a 24+ button wall), auto toggle, intensity.
 import { useMemo, useState } from 'react';
-import { ChevronDown, Smile } from 'lucide-react';
+import { ChevronDown, Link2, Smile } from 'lucide-react';
+import { countDirtyVisemeEdgeAnchors } from '../../../core/anchorStorage';
+import {
+  EMOTION_MOUTH_SHAPE_PRESETS,
+  createEmotionMouthShapeFromPreset,
+} from '../../../core/emotionMouthPresets';
 import { ALL_EXPRESSION_OPTIONS } from '../../../core/options';
 import type { AvatarExpression } from '../../../core/types';
 import { SliderRow } from '../../ui/primitives';
@@ -12,7 +17,8 @@ type Props = Pick<PerformanceTabProps,
   'autoExpression' | 'setAutoExpression' | 'avatarExpression' | 'setAvatarExpression' |
   'avatarExpressionRef' | 'targetEmotionIntensityRef' | 'avatarEmotionIntensityRef' |
   'setAvatarEmotionIntensity' | 'lastEmotionUpdateTimeRef' | 'setConfigEmotionId' |
-  'emotionOcularMap'>;
+  'emotionOcularMap' | 'mouthExpressiveConfig' | 'onChangeMouthExpressiveConfig' |
+  'onOpenEmotionMouthAnchorEditor'>;
 
 const QUICK = ['neutral', 'happy', 'sad', 'angry', 'surprise', 'joy'] as const;
 
@@ -30,6 +36,36 @@ export function ExpressionSection(p: Props) {
   const current = options.find((o) => o.id === p.avatarExpression);
   const filtered = options.filter((o) =>
     !query || o.label.toLowerCase().includes(query.toLowerCase()) || (o.zh ?? '').includes(query));
+
+  const linkedMouth = p.mouthExpressiveConfig?.emotionMouthShapes?.[p.avatarExpression];
+  const linkedDirtyAnchors = countDirtyVisemeEdgeAnchors(linkedMouth?.edgeAnchors);
+  const linkedSelectVal = !linkedMouth?.enabled
+    ? 'default'
+    : linkedMouth.presetId && EMOTION_MOUTH_SHAPE_PRESETS.some((x) => x.id === linkedMouth.presetId)
+      ? linkedMouth.presetId
+      : 'custom';
+
+  const handleSelectLinkedMouth = (value: string) => {
+    if (!p.mouthExpressiveConfig || !p.onChangeMouthExpressiveConfig) return;
+    const prevMap = p.mouthExpressiveConfig.emotionMouthShapes ?? {};
+    const nextMap = { ...prevMap };
+    if (value === 'default') {
+      if (nextMap[p.avatarExpression]) {
+        nextMap[p.avatarExpression] = { ...nextMap[p.avatarExpression]!, enabled: false };
+      }
+    } else if (value === 'custom') {
+      p.onOpenEmotionMouthAnchorEditor?.(p.avatarExpression);
+      return;
+    } else {
+      const preset = EMOTION_MOUTH_SHAPE_PRESETS.find((x) => x.id === value);
+      if (!preset) return;
+      nextMap[p.avatarExpression] = createEmotionMouthShapeFromPreset(preset, prevMap[p.avatarExpression]);
+    }
+    p.onChangeMouthExpressiveConfig({
+      ...p.mouthExpressiveConfig,
+      emotionMouthShapes: Object.keys(nextMap).length > 0 ? nextMap : undefined,
+    });
+  };
 
   const pick = (id: AvatarExpression) => {
     p.setAutoExpression(false);
@@ -89,6 +125,53 @@ export function ExpressionSection(p: Props) {
           p.setAvatarEmotionIntensity(v / 100);
         }}
         format={(v) => `${Math.round(v)}%`} />
+
+      {p.mouthExpressiveConfig && p.onChangeMouthExpressiveConfig && (
+        <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-[11.5px] font-medium text-slate-700">
+              <Link2 className="h-3.5 w-3.5 text-indigo-600" />
+              关联嘴型
+              <span className="text-[10.5px] font-normal text-slate-400">
+                （{current?.zh ?? current?.label ?? p.avatarExpression}）
+              </span>
+            </span>
+            {linkedMouth?.enabled && (
+              <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700">
+                {linkedMouth.label || '自定义'}
+                {linkedDirtyAnchors > 0 ? ` · ${linkedDirtyAnchors}锚点` : ''}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5">
+            <select
+              aria-label="当前表情关联嘴型"
+              value={linkedSelectVal}
+              onChange={(e) => handleSelectLinkedMouth(e.target.value)}
+              className="min-w-0 flex-1 min-h-[34px] rounded-md border border-slate-200 bg-white px-2 text-[12px] text-slate-800 outline-none focus:border-indigo-400"
+            >
+              <option value="default">默认表情耦合</option>
+              {EMOTION_MOUTH_SHAPE_PRESETS.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.label} · {preset.hint}
+                </option>
+              ))}
+              {linkedSelectVal === 'custom' && (
+                <option value="custom">自定义锚点嘴型</option>
+              )}
+            </select>
+            {p.onOpenEmotionMouthAnchorEditor && (
+              <button
+                type="button"
+                onClick={() => p.onOpenEmotionMouthAnchorEditor?.(p.avatarExpression)}
+                className="shrink-0 min-h-[34px] rounded-md border border-indigo-200 bg-indigo-50 px-2.5 text-[11.5px] font-medium text-indigo-700 hover:bg-indigo-100 cursor-pointer whitespace-nowrap"
+              >
+                锚点自定义
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       <PickerSheet open={sheet} title="选择表情" onClose={() => setSheet(false)}
         search={query} onSearch={setQuery}>

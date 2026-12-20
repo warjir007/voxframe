@@ -9,15 +9,17 @@
  *   3. 牙齿 (Arch arrangement, per-tooth inspector & enamel balance)
  *   4. 外观与表情 (Cavity/Gums/Tongue + Tongue shape/motion + collapsible BigLaugh/O-Pucker/Skin)
  */
-import React, { useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, Eye, Layers, Languages, Smile, SlidersHorizontal } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ChevronDown, ChevronUp, Eye, Layers, Languages, Link2, Smile, SlidersHorizontal } from 'lucide-react';
 import { DEFAULT_VISEME_TUNING_ENTRY } from '../../../core/anchorStorage';
 import { resolveOralPaletteFast } from '../../../core/dentalConfig';
+import { DEFAULT_EMOTION_MOUTH_POSE } from '../../../core/emotionMouthPresets';
+import { ALL_EXPRESSION_OPTIONS } from '../../../core/options';
 import { ORAL_VISEME_PRESETS } from '../../../core/oralPresets';
-import type { VisemeEdgeAnchors } from '../../../core/types';
+import type { AvatarExpression, VisemeEdgeAnchors } from '../../../core/types';
 import { buildOralSchematic } from './schematic';
 import { VF_STUDIO_CSS } from './studioCss';
-import type { OralDebugStudioProps } from './types';
+import type { OralDebugStudioProps, OralWorkbenchTab } from './types';
 
 import { useToothArchEditing } from './hooks/useToothArchEditing';
 import { OralHeader } from './panels/OralHeader';
@@ -42,8 +44,7 @@ import { VisemeTuningPanel } from './panels/VisemeTuningPanel';
 import { PhonemeLibraryPanel } from './panels/PhonemeLibraryPanel';
 import { EnamelBalanceSection } from './panels/EnamelBalanceSection';
 import { LipSyncShapeModal } from './panels/LipSyncShapeModal';
-
-type OralWorkbenchTab = 'visemes' | 'phonemes' | 'teeth' | 'appearance';
+import { EmotionMouthShapePanel } from './panels/EmotionMouthShapePanel';
 
 export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
   mouthStyle,
@@ -71,9 +72,16 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
   onDownloadLipSyncShapeJson,
   onApplyLipSyncShape,
   onResetLipSyncShapeToDefault,
+  avatarExpression,
+  emotionOcularMap,
+  onPreviewExpression,
+  focusRequest,
 }) => {
   const canRealPreview = Boolean(sourceCanvasRef && landmarks);
-  const [activeTab, setActiveTab] = useState<OralWorkbenchTab>('visemes');
+  const [activeTab, setActiveTab] = useState<OralWorkbenchTab>(focusRequest?.tab ?? 'visemes');
+  const [selectedEmotionExpr, setSelectedEmotionExpr] = useState<AvatarExpression>(
+    focusRequest?.emotionId ?? (avatarExpression && avatarExpression !== 'neutral' ? avatarExpression : 'happy')
+  );
   const [previewMode, setPreviewMode] = useState<'real' | 'schematic'>(
     canRealPreview ? 'real' : 'schematic'
   );
@@ -85,6 +93,25 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
     open: boolean;
     tab: 'overview' | 'prompt' | 'import';
   }>({ open: false, tab: 'overview' });
+
+  useEffect(() => {
+    if (!focusRequest) return;
+    setActiveTab(focusRequest.tab);
+    if (canRealPreview && (focusRequest.tab === 'emotionMouth' || focusRequest.tab === 'visemes' || focusRequest.tab === 'phonemes')) {
+      setPreviewMode('real');
+    }
+    if (focusRequest.emotionId) {
+      setSelectedEmotionExpr(focusRequest.emotionId);
+      if (focusRequest.tab === 'emotionMouth') {
+        if (!isLive) {
+          if (oralDebugAutoCycle) onToggleOralDebugAutoCycle(false);
+          if (oralDebugActive) onToggleOralDebugActive(false);
+        }
+        onPreviewExpression?.(focusRequest.emotionId);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRequest?.nonce]);
 
   const {
     activeArch,
@@ -177,11 +204,49 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
     }
   };
 
+  const selectedEmotionMouthEntry = mouthExpressiveConfig.emotionMouthShapes?.[selectedEmotionExpr];
+  const selectedEmotionMeta = useMemo(
+    () => ALL_EXPRESSION_OPTIONS.find((o) => o.id === selectedEmotionExpr),
+    [selectedEmotionExpr]
+  );
+
+  const handleChangeEmotionEdgeAnchors = (next: VisemeEdgeAnchors | undefined) => {
+    const prevMap = mouthExpressiveConfig.emotionMouthShapes ?? {};
+    const prevEntry = prevMap[selectedEmotionExpr];
+    onChangeMouthExpressiveConfig({
+      ...mouthExpressiveConfig,
+      emotionMouthShapes: {
+        ...prevMap,
+        [selectedEmotionExpr]: {
+          enabled: true,
+          presetId: prevEntry?.presetId ?? 'custom',
+          label: prevEntry?.label ?? '自定义锚点嘴型',
+          pose: prevEntry?.pose ?? { ...DEFAULT_EMOTION_MOUTH_POSE },
+          strength: prevEntry?.strength ?? 0.9,
+          speechBlend: prevEntry?.speechBlend ?? 0.22,
+          edgeAnchors: next,
+        },
+      },
+    });
+    if (!isLive) {
+      if (oralDebugAutoCycle) onToggleOralDebugAutoCycle(false);
+      if (oralDebugActive) onToggleOralDebugActive(false);
+    }
+    onPreviewExpression?.(selectedEmotionExpr);
+  };
+
   const handleSwitchTab = (tab: OralWorkbenchTab) => {
     setActiveTab(tab);
-    // Keep custom phoneme & viseme editing focused on the real digital-human preview
-    if ((tab === 'phonemes' || tab === 'visemes') && canRealPreview) {
+    // Keep custom phoneme, viseme, and expression mouth editing focused on the real digital-human preview
+    if ((tab === 'phonemes' || tab === 'visemes' || tab === 'emotionMouth') && canRealPreview) {
       setPreviewMode('real');
+    }
+    if (tab === 'emotionMouth') {
+      if (!isLive) {
+        if (oralDebugAutoCycle) onToggleOralDebugAutoCycle(false);
+        if (oralDebugActive) onToggleOralDebugActive(false);
+      }
+      onPreviewExpression?.(selectedEmotionExpr);
     }
     if (tab !== 'phonemes') {
       setPhonemePreviewLabel(null);
@@ -191,20 +256,24 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
   const activePreviewLabel =
     activeTab === 'phonemes' && phonemePreviewLabel
       ? phonemePreviewLabel
-      : selectedVisemeMeta?.label ?? selectedVisemeTune.toUpperCase();
+      : activeTab === 'emotionMouth'
+        ? `表情 · ${selectedEmotionMeta?.zh ?? selectedEmotionExpr}`
+        : selectedVisemeMeta?.label ?? selectedVisemeTune.toUpperCase();
 
   const workbenchTabs: Array<{
     id: OralWorkbenchTab;
     label: string;
     icon: React.ReactNode;
   }> = [
-    { id: 'visemes', label: '口型与音素', icon: <SlidersHorizontal className="h-3.5 w-3.5" /> },
+    { id: 'visemes', label: '口型', icon: <SlidersHorizontal className="h-3.5 w-3.5" /> },
+    { id: 'emotionMouth', label: '表情嘴型', icon: <Link2 className="h-3.5 w-3.5" /> },
     { id: 'phonemes', label: '音素库', icon: <Languages className="h-3.5 w-3.5" /> },
     { id: 'teeth', label: '牙齿', icon: <Layers className="h-3.5 w-3.5" /> },
-    { id: 'appearance', label: '外观与表情', icon: <Smile className="h-3.5 w-3.5" /> },
+    { id: 'appearance', label: '外观', icon: <Smile className="h-3.5 w-3.5" /> },
   ];
 
-  const isEdgeInteractive = activeTab === 'visemes' && previewMode === 'real';
+  const isVisemeEdgeInteractive = activeTab === 'visemes' && previewMode === 'real';
+  const isEmotionEdgeInteractive = activeTab === 'emotionMouth' && previewMode === 'real';
 
   return (
     <div className="vf-studio vf-safe-b p-3 sm:p-4 space-y-3.5">
@@ -226,11 +295,11 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
         }
       />
 
-      {/* 4-Tab Workbench Switcher */}
+      {/* 5-Tab Workbench Switcher */}
       <div
         role="tablist"
         aria-label="口齿调试分区"
-        className="grid grid-cols-4 gap-1 rounded-xl border border-slate-200 bg-slate-100/90 p-1"
+        className="grid grid-cols-5 gap-1 rounded-xl border border-slate-200 bg-slate-100/90 p-1"
       >
         {workbenchTabs.map((tab) => {
           const active = activeTab === tab.id;
@@ -320,9 +389,19 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
                 oralParams={oralParams}
                 oralDebugActive={oralDebugActive}
                 visemeLabel={activePreviewLabel}
-                edgeAnchors={isEdgeInteractive ? selectedVisemeEntry.edgeAnchors : undefined}
+                edgeAnchors={
+                  isVisemeEdgeInteractive
+                    ? selectedVisemeEntry.edgeAnchors
+                    : isEmotionEdgeInteractive
+                      ? selectedEmotionMouthEntry?.edgeAnchors
+                      : undefined
+                }
                 onChangeEdgeAnchors={
-                  isEdgeInteractive ? handleChangeSelectedEdgeAnchors : undefined
+                  isVisemeEdgeInteractive
+                    ? handleChangeSelectedEdgeAnchors
+                    : isEmotionEdgeInteractive
+                      ? handleChangeEmotionEdgeAnchors
+                      : undefined
                 }
               />
             ) : (
@@ -412,6 +491,22 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
                 )}
               </div>
             </>
+          )}
+
+          {activeTab === 'emotionMouth' && (
+            <EmotionMouthShapePanel
+              selectedExpr={selectedEmotionExpr}
+              onSelectExpr={setSelectedEmotionExpr}
+              emotionOcularMap={emotionOcularMap}
+              mouthExpressiveConfig={mouthExpressiveConfig}
+              onChangeMouthExpressiveConfig={onChangeMouthExpressiveConfig}
+              oralDebugActive={oralDebugActive}
+              onToggleOralDebugActive={onToggleOralDebugActive}
+              oralDebugAutoCycle={oralDebugAutoCycle}
+              onToggleOralDebugAutoCycle={onToggleOralDebugAutoCycle}
+              isLive={isLive}
+              onPreviewExpressionOnStage={onPreviewExpression}
+            />
           )}
 
           {activeTab === 'phonemes' && (

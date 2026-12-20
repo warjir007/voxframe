@@ -4,9 +4,27 @@
  * sensitivity trio and carried dead response/damping/smoothing wiring). */
 import React from 'react';
 import type { OralDebugPoseParams } from '../../../core/oralPresets';
-import type { DentalArchConfig, FaceLandmarks, MouthExpressiveConfig, MouthStyle, ToothSpec, ToothType, VisemeTuningId } from '../../../core/types';
+import type {
+  AvatarExpression,
+  DentalArchConfig,
+  EmotionOcularConfigMap,
+  FaceLandmarks,
+  MouthExpressiveConfig,
+  MouthStyle,
+  ToothSpec,
+  ToothType,
+  VisemeTuningId,
+} from '../../../core/types';
 import type { LipSyncShapeJson, ParseLipSyncShapeResult, PortraitCropGeometry } from '../../lib/avatarProfile';
 import type { OralSchematic, OralPalette } from './schematic';
+
+export type OralWorkbenchTab = 'visemes' | 'emotionMouth' | 'phonemes' | 'teeth' | 'appearance';
+
+export interface OralStudioFocusRequest {
+  tab: OralWorkbenchTab;
+  emotionId?: AvatarExpression;
+  nonce: number;
+}
 
 export interface OralDebugStudioProps {
   mouthStyle: MouthStyle;
@@ -34,6 +52,10 @@ export interface OralDebugStudioProps {
   onDownloadLipSyncShapeJson?: () => void;
   onApplyLipSyncShape?: (res: Extract<ParseLipSyncShapeResult, { ok: true }>) => void;
   onResetLipSyncShapeToDefault?: () => void;
+  avatarExpression?: AvatarExpression;
+  emotionOcularMap?: EmotionOcularConfigMap;
+  onPreviewExpression?: (expr: AvatarExpression) => void;
+  focusRequest?: OralStudioFocusRequest | null;
 }
 
 /**

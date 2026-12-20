@@ -1,6 +1,10 @@
 // Split from anchorStorage.ts (behaviour-preserving modularization): mouthConfig responsibility.
 import { clampNum, isValidPoint, roundSub } from './core';
 import {
+  AvatarExpression,
+  EmotionMouthShapeConfig,
+  EmotionMouthShapeMap,
+  EmotionMouthShapePose,
   SpeechSkinConfig,
   BigLaughConfig,
   FaceLandmarks,
@@ -265,6 +269,61 @@ export const DEFAULT_MOUTH_EXPRESSIVE_CONFIG: MouthExpressiveConfig = {
   speechSkin: { ...DEFAULT_SPEECH_SKIN_CONFIG },
 };
 
+export function clampEmotionMouthShapePose(raw: unknown): EmotionMouthShapePose | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const src = raw as Partial<EmotionMouthShapePose>;
+  return {
+    openness: clampNum(src.openness, 0, 1.05, 0, 100),
+    spread: clampNum(src.spread, -1, 1, 0, 100),
+    roundness: clampNum(src.roundness, 0, 1, 0, 100),
+    lipPress: clampNum(src.lipPress, 0, 1, 0, 100),
+    labiodental: clampNum(src.labiodental, 0, 1, 0, 100),
+  };
+}
+
+export function clampEmotionMouthShapeConfig(raw: unknown): EmotionMouthShapeConfig | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const src = raw as Partial<EmotionMouthShapeConfig>;
+  const pose = clampEmotionMouthShapePose(src.pose);
+  const edgeAnchors = clampVisemeEdgeAnchors(src.edgeAnchors);
+  const presetId =
+    typeof src.presetId === 'string' && src.presetId.trim()
+      ? src.presetId.trim().slice(0, 48)
+      : undefined;
+  const label =
+    typeof src.label === 'string' && src.label.trim()
+      ? src.label.trim().slice(0, 40)
+      : undefined;
+  return {
+    enabled: Boolean(src.enabled),
+    ...(presetId ? { presetId } : {}),
+    ...(label ? { label } : {}),
+    ...(pose ? { pose } : {}),
+    strength: clampNum(src.strength, 0, 1, 0.9, 100),
+    speechBlend: clampNum(src.speechBlend, 0, 1, 0.22, 100),
+    ...(edgeAnchors ? { edgeAnchors } : {}),
+  };
+}
+
+export function clampEmotionMouthShapeMap(raw: unknown): EmotionMouthShapeMap | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const src = raw as Record<string, unknown>;
+  let result: EmotionMouthShapeMap | undefined;
+  const keys = Object.keys(src);
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i].trim();
+    if (!key || key.length > 48) continue;
+    const clamped = clampEmotionMouthShapeConfig(src[keys[i]]);
+    if (!clamped) continue;
+    // Persist entries that are enabled OR carry user-defined pose/anchors
+    if (clamped.enabled || clamped.pose || clamped.edgeAnchors) {
+      if (!result) result = {};
+      result[key as AvatarExpression] = clamped;
+    }
+  }
+  return result;
+}
+
 export function clampMouthExpressiveConfig(raw: unknown): MouthExpressiveConfig {
   const src = (raw && typeof raw === 'object' ? raw : {}) as Partial<MouthExpressiveConfig>;
   const rawLaugh = (src.bigLaugh && typeof src.bigLaugh === 'object' ? src.bigLaugh : {}) as Partial<BigLaughConfig>;
@@ -273,6 +332,7 @@ export function clampMouthExpressiveConfig(raw: unknown): MouthExpressiveConfig 
     src.speechSkin && typeof src.speechSkin === 'object' ? src.speechSkin : {}
   ) as Partial<SpeechSkinConfig>;
   const visemeTuning = clampVisemeTuningMap(src.visemeTuning);
+  const emotionMouthShapes = clampEmotionMouthShapeMap(src.emotionMouthShapes);
   return {
     bigLaugh: {
       widthBoost: clampNum(rawLaugh.widthBoost, 0.7, 2.2, DEFAULT_BIG_LAUGH_CONFIG.widthBoost, 100),
@@ -322,6 +382,7 @@ export function clampMouthExpressiveConfig(raw: unknown): MouthExpressiveConfig 
       ),
     },
     ...(visemeTuning ? { visemeTuning } : {}),
+    ...(emotionMouthShapes ? { emotionMouthShapes } : {}),
   };
 }
 

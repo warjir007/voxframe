@@ -12,57 +12,60 @@ export interface WeightedEdgeViseme {
 }
 
 const _visemeEdgeOffsets = new Float32Array(16);
-const _activeEdgeVisemes: WeightedEdgeViseme[] = Array.from({ length: 11 }, () => ({
+const _activeEdgeVisemes: WeightedEdgeViseme[] = Array.from({ length: 12 }, () => ({
   weight: 0,
   edgeAnchors: null,
 }));
 let _activeEdgeVisemeCount = 0;
 let _hasExtraEdgeInFrame = false;
 
-function accumulateEdgeOffsets(w: number, entry: VisemeTuningEntry | undefined, scale: number): void {
-  if (w <= 0.0005 || !entry?.edgeAnchors) return;
-  const ea = entry.edgeAnchors;
-  const wg = w * scale;
-  if (wg > 0.0005 && _activeEdgeVisemeCount < _activeEdgeVisemes.length) {
+function accumulateRawEdgeOffsets(w: number, ea: VisemeEdgeAnchors | undefined): void {
+  if (w <= 0.0005 || !ea) return;
+  if (_activeEdgeVisemeCount < _activeEdgeVisemes.length) {
     const slot = _activeEdgeVisemes[_activeEdgeVisemeCount++];
-    slot.weight = wg;
+    slot.weight = w;
     slot.edgeAnchors = ea;
     if (ea.extraPoints && ea.extraPoints.length > 0) {
       _hasExtraEdgeInFrame = true;
     }
   }
   if (ea.ml) {
-    _visemeEdgeOffsets[0] += ea.ml.du * wg;
-    _visemeEdgeOffsets[1] += ea.ml.dv * wg;
+    _visemeEdgeOffsets[0] += ea.ml.du * w;
+    _visemeEdgeOffsets[1] += ea.ml.dv * w;
   }
   if (ea.ulL) {
-    _visemeEdgeOffsets[2] += ea.ulL.du * wg;
-    _visemeEdgeOffsets[3] += ea.ulL.dv * wg;
+    _visemeEdgeOffsets[2] += ea.ulL.du * w;
+    _visemeEdgeOffsets[3] += ea.ulL.dv * w;
   }
   if (ea.ul) {
-    _visemeEdgeOffsets[4] += ea.ul.du * wg;
-    _visemeEdgeOffsets[5] += ea.ul.dv * wg;
+    _visemeEdgeOffsets[4] += ea.ul.du * w;
+    _visemeEdgeOffsets[5] += ea.ul.dv * w;
   }
   if (ea.ulR) {
-    _visemeEdgeOffsets[6] += ea.ulR.du * wg;
-    _visemeEdgeOffsets[7] += ea.ulR.dv * wg;
+    _visemeEdgeOffsets[6] += ea.ulR.du * w;
+    _visemeEdgeOffsets[7] += ea.ulR.dv * w;
   }
   if (ea.mr) {
-    _visemeEdgeOffsets[8] += ea.mr.du * wg;
-    _visemeEdgeOffsets[9] += ea.mr.dv * wg;
+    _visemeEdgeOffsets[8] += ea.mr.du * w;
+    _visemeEdgeOffsets[9] += ea.mr.dv * w;
   }
   if (ea.llR) {
-    _visemeEdgeOffsets[10] += ea.llR.du * wg;
-    _visemeEdgeOffsets[11] += ea.llR.dv * wg;
+    _visemeEdgeOffsets[10] += ea.llR.du * w;
+    _visemeEdgeOffsets[11] += ea.llR.dv * w;
   }
   if (ea.ll) {
-    _visemeEdgeOffsets[12] += ea.ll.du * wg;
-    _visemeEdgeOffsets[13] += ea.ll.dv * wg;
+    _visemeEdgeOffsets[12] += ea.ll.du * w;
+    _visemeEdgeOffsets[13] += ea.ll.dv * w;
   }
   if (ea.llL) {
-    _visemeEdgeOffsets[14] += ea.llL.du * wg;
-    _visemeEdgeOffsets[15] += ea.llL.dv * wg;
+    _visemeEdgeOffsets[14] += ea.llL.du * w;
+    _visemeEdgeOffsets[15] += ea.llL.dv * w;
   }
+}
+
+function accumulateEdgeOffsets(w: number, entry: VisemeTuningEntry | undefined, scale: number): void {
+  if (w <= 0.0005 || !entry?.edgeAnchors) return;
+  accumulateRawEdgeOffsets(w * scale, entry.edgeAnchors);
 }
 
 export interface ExpressiveOralPoseContext {
@@ -121,6 +124,7 @@ export function resolveExpressiveOralPose(frame: ExpressiveOralPoseContext): Exp
   let adjRawSpread = rawSpread;
   let adjRawRound = rawRoundness;
   let adjRawLipPress = rawLipPress;
+  let adjRawLabiodental = rawLabiodental;
   let adjRawTongueLift = rawTongueLift;
   let adjRawTongueCurl = rawTongueCurl;
   let adjRawTongueBlade = rawTongueBlade;
@@ -142,8 +146,17 @@ export function resolveExpressiveOralPose(frame: ExpressiveOralPoseContext): Exp
       rawTongueBlade > 0.05 ||
       rawTongueProtrusion > 0.05);
   const isNeutral = !expression || expression === 'neutral';
+  const rawEmoShape = expressiveCfg.emotionMouthShapes?.[expression];
+  // Never let a background expression mouth shape contaminate pure manual viseme/phoneme preview in OralDebugStudio
+  const activeEmoShape =
+    rawEmoShape?.enabled && !hasManualOralPose && !editingAnchors ? rawEmoShape : undefined;
+  const emoShapeStrength = activeEmoShape
+    ? Math.max(0, Math.min(1, activeEmoShape.strength)) * Math.max(0, Math.min(1.15, effEmotionIntensity))
+    : 0;
+  const emoAutoSuppress = Math.max(0, 1 - Math.min(1, emoShapeStrength));
+
   if (!editingAnchors || isLive || hasManualOralPose) {
-    if (isNeutral) {
+    if (isNeutral && !activeEmoShape) {
       const openFade = 1 - Math.min(1, adjRawOpen * 1.85);
       const roundFade = 1 - Math.min(0.95, adjRawRound * 1.1);
       const pressFade = 1 - Math.min(1, rawLipPress * 1.4);
@@ -154,7 +167,7 @@ export function resolveExpressiveOralPose(frame: ExpressiveOralPoseContext): Exp
     }
 
     const emoIntScale = Math.max(0.18, Math.min(1.25, effEmotionIntensity * 1.15));
-    const laughEmoCoup = expressiveCfg.bigLaugh.emotionCoupling;
+    const laughEmoCoup = expressiveCfg.bigLaugh.emotionCoupling * emoAutoSuppress;
     let emoLaugh = 0;
     if (laughEmoCoup > 0.005) {
       if (expression === 'joy') emoLaugh = 0.72;
@@ -167,7 +180,7 @@ export function resolveExpressiveOralPose(frame: ExpressiveOralPoseContext): Exp
       emoLaugh *= laughEmoCoup * emoIntScale;
     }
 
-    const puckerEmoCoup = expressiveCfg.oPucker.emotionCoupling;
+    const puckerEmoCoup = expressiveCfg.oPucker.emotionCoupling * emoAutoSuppress;
     let emoPucker = 0;
     let emoPuckerOpen = 0;
     if (puckerEmoCoup > 0.005) {
@@ -477,15 +490,49 @@ export function resolveExpressiveOralPose(frame: ExpressiveOralPoseContext): Exp
         accumulateEdgeOffsets(wEffZh, eZh, edgeScale);
         accumulateEdgeOffsets(wEffLr, eLr, edgeScale);
         accumulateEdgeOffsets(wEffBpm, eBpm, edgeScale);
-        if (_hasExtraEdgeInFrame) {
+      }
+    }
+
+    // Custom expression-linked mouth shape & anchor-sculpted contour (speech-safe blending)
+    if (activeEmoShape && emoShapeStrength > 0.005) {
+      const speechBlend = Math.max(0, Math.min(1, activeEmoShape.speechBlend ?? 0.22));
+      const speechActivity = isLive
+        ? Math.max(
+            smoothstep(0.04, 0.20, rawOpenness),
+            smoothstep(0.18, 0.50, Math.abs(rawSpread)),
+            smoothstep(0.18, 0.50, rawRoundness),
+            smoothstep(0.20, 0.55, rawLipPress),
+            smoothstep(0.20, 0.55, rawLabiodental)
+          )
+        : 0;
+      const wEmo = Math.min(1, emoShapeStrength * (1 - speechActivity * (1 - speechBlend)));
+      if (wEmo > 0.005) {
+        const pose = activeEmoShape.pose;
+        if (pose) {
+          // Keep M/B/P bilabial closures crisp and open vowels unobstructed during live speech
+          const bilabialGuard = isLive ? 1 - smoothstep(0.24, 0.72, rawLipPress) : 1;
+          const vowelGuard = isLive ? 1 - smoothstep(0.18, 0.48, rawOpenness) : 1;
+          const wOpen = wEmo * bilabialGuard;
+          const wPress = wEmo * vowelGuard;
+          adjRawOpen = Math.max(0, Math.min(1.45, adjRawOpen + (pose.openness - adjRawOpen) * wOpen));
+          adjRawSpread = Math.max(-1.25, Math.min(1.25, adjRawSpread + (pose.spread - adjRawSpread) * wEmo));
+          adjRawRound = Math.max(0, Math.min(1.20, adjRawRound + (pose.roundness - adjRawRound) * wEmo));
+          adjRawLipPress = Math.max(0, Math.min(1, adjRawLipPress + (pose.lipPress - adjRawLipPress) * wPress));
+          adjRawLabiodental = Math.max(0, Math.min(1, adjRawLabiodental + (pose.labiodental - adjRawLabiodental) * wPress));
+        }
+        if (activeEmoShape.edgeAnchors) {
+          accumulateRawEdgeOffsets(wEmo, activeEmoShape.edgeAnchors);
+        }
+      }
+    }
+
+    if (_hasExtraEdgeInFrame) {
+      hasEdgeOffsets = true;
+    } else if (_activeEdgeVisemeCount > 0) {
+      for (let k = 0; k < 16; k++) {
+        if (Math.abs(_visemeEdgeOffsets[k]) > 0.001) {
           hasEdgeOffsets = true;
-        } else {
-          for (let k = 0; k < 16; k++) {
-            if (Math.abs(_visemeEdgeOffsets[k]) > 0.001) {
-              hasEdgeOffsets = true;
-              break;
-            }
-          }
+          break;
         }
       }
     }
@@ -500,7 +547,7 @@ export function resolveExpressiveOralPose(frame: ExpressiveOralPoseContext): Exp
     adjRawSpread,
     adjRawRound,
     adjRawLipPress,
-    rawLabiodental,
+    adjRawLabiodental,
     adjRawTongueLift,
     adjRawTongueCurl,
     adjRawTongueBlade,

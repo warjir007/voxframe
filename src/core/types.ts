@@ -699,11 +699,39 @@ export interface VisemeTuningEntry {
 
 export type VisemeTuningMap = Partial<Record<VisemeTuningId, VisemeTuningEntry>>;
 
+export interface EmotionMouthShapePose {
+  openness: number;     // 0..1.05
+  spread: number;       // -1..1
+  roundness: number;    // 0..1
+  lipPress: number;     // 0..1
+  labiodental: number;  // 0..1
+}
+
+export interface EmotionMouthShapeConfig {
+  /** Whether this expression drives a linked mouth shape. */
+  enabled: boolean;
+  /** Optional preset template id (e.g. 'smile', 'pout', 'o_surprise', 'aa', 'custom'). */
+  presetId?: string;
+  /** Optional custom label shown in the expression panel. */
+  label?: string;
+  /** Target base mouth pose when this expression is active. */
+  pose?: EmotionMouthShapePose;
+  /** 0..1 overall blend weight scaled by emotion intensity (default 0.9). */
+  strength: number;
+  /** 0..1 blend retained during active live speech so lip-sync stays crisp (default 0.22). */
+  speechBlend: number;
+  /** Optional 8-point + custom extra lip-contour anchors sculpted on the real avatar. */
+  edgeAnchors?: VisemeEdgeAnchors;
+}
+
+export type EmotionMouthShapeMap = Partial<Record<AvatarExpression, EmotionMouthShapeConfig>>;
+
 export interface MouthExpressiveConfig {
   bigLaugh: BigLaughConfig;
   oPucker: OPuckerConfig;
   speechSkin: SpeechSkinConfig;
   visemeTuning?: VisemeTuningMap;
+  emotionMouthShapes?: EmotionMouthShapeMap;
 }
 
 export interface VoiceTimbreProfile {
