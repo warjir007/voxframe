@@ -162,3 +162,31 @@ imports for state). Pure helpers (math, codecs) have no state and no DOM.
   always visible.
 - Simple mode hides the dense chips / fade strip / raw organ controls and
   explains in plain language that more parameters live behind "专业模式".
+
+## Rig parameter layer (2026-12-20, GNM-inspired decoupling)
+
+`src/player/lib/rig/parameterLayer.ts` (`RigParameterStore`, exposed via
+`player/api/rigParameterLayer`) is the single compositor between producers
+and the renderer, modelled on GNM's disentangled identity/expression/pose
+spaces. Each channel has one owner; producers submit typed intents, never
+write render params directly:
+
+| Channel | Owner | Blend rule |
+|---|---|---|
+| identity/calibration | editor anchors/landmarks/config | static per character; render loop reads only |
+| expression | intent slot in RigParameterStore | priority manual > explicit (AI tool/chat/TTS/profile) > schedule > text-classify > acoustic; timed holds (explicit/text 3s); silence-neutral cannot erase a held expression; expiry restores only expression |
+| speech viseme (mouth/tongue) | phoneme timeline / mic / oral-debug | speech > oral-debug > rest pose; expression lower-face blended in renderer via speechBlend, so speech never resets expression |
+| eyes/blink/gaze | ocular system | blink multiplies openness; photo-blink replaces synthetic closure (no double blink) |
+| brows | ocular system (final writer) | expression base + manual slider + gesture browLift + prosody, clamped sum |
+| head pose | gesture/ocular sway + head-turn debug | debug additive over sway; anchor-edit freeze gates gesture/body/external/animation/heartbeat together |
+| gesture/body | gesture engine / rig animation / external drive | manual intent selects, schedule drives; never writes face channels |
+
+Legacy producers that still write `avatarExpressionRef` directly (UI presets,
+chat, TTS init, profile load, emotion panels) are adopted by the render loop
+as typed intents (`adoptExternalExpression`: manual when auto-expression is
+off, explicit when on). Behavioural tests:
+`src/player/lib/rig/parameterLayer.test.ts` (`npx tsx <file>`).
+Remaining coupling: emotion intensity target is still a shared ref modulated
+by voice prosody in the render loop; ocular internals still sum brow/gaze
+inputs (by design, single final writer); renderer stages still blend
+expression mouth shape internally via speechBlend.

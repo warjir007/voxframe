@@ -15,7 +15,7 @@ import { useEffect, useCallback } from 'react';
 import type { AfterStageRenderLoop } from './useStageRenderLoop';
 
 export function useLiveCallLogic(appCtx: AfterStageRenderLoop & { stopRecording: () => void }) {
-  const { analysis, isLive, setIsLive, audioMode, setAudioMode, setMicError, defaultLanguage, ttsVoice, ttsStyle, elevenLabsSettingsRef, useElevenLabsVoice, setIsPlayingGeneratedAudio, isRecording, setRecordingSec, setAvatarExpression, setAvatarEmotionIntensity, setActiveSubtitle, liveCallStatus, setLiveCallStatus, setLiveCallMuted, setLiveCallError, setNetworkPingMs, setIsNetworkDegraded, networkPingMsRef, isNetworkDegradedRef, setLiveCallSearchingQuery, setLiveCallSources, setAvatarSentences, liveCallTextInput, setLiveCallTextInput, cameraActive, setCameraActive, cameraFacing, setCameraFacing, setCameraError, webSearchEnabled, subtitleClearTimerRef, stageMicMeterBarRef, stageMicDbRef, pipStreamRef, pipVideoTrackRef, audioCtxRef, activeBufferSourceRef, playbackTimelineRef, browserLoopTimerRef, speechLoopAllowedRef, speechSynthRef, activeSubtitleRef, audioModeRef, liveCallMutedRef, liveCallWsRef, liveCallInputCtxRef, liveCallMicStreamRef, liveCallRecordSourceRef, liveCallRecordGainRef, liveCallSilentSinkRef, liveCallMicSourceRef, liveCallMicSilentGainRef, liveCallProcessorRef, liveCallWorkletNodeRef, liveCallWorkletUrlRef, liveCallWorkletLoadedCtxRef, liveCallMicMeterBarRef, liveCallMicRmsLastUpdateRef, liveCallNextStartTimeRef, liveCallLastAudioEndTimeRef, liveCallActiveSourcesRef, liveCallChunksRef, liveCallPeakRmsRef, liveCallSentenceAccumRef, liveCallTurnJustEndedRef, elevenLiveBufferRef, elevenLiveQueueRef, elevenLiveBusyRef, elevenLiveAbortRef, elevenLiveFailedRef, elevenLiveGenRef, cameraActiveRef, cameraStreamRef, cameraVideoRef, cameraCaptureCanvasRef, isLiveRef, avatarExpressionRef, targetEmotionIntensityRef, lastEmotionUpdateTimeRef, liveCallToolEmotionTurnRef, autoExpressionRef, ensureAudioGraph, stopMicrophone, requestMicrophoneStream, startMicrophone } = appCtx;
+  const { analysis, isLive, setIsLive, audioMode, setAudioMode, setMicError, defaultLanguage, ttsVoice, ttsStyle, elevenLabsSettingsRef, useElevenLabsVoice, setIsPlayingGeneratedAudio, isRecording, setRecordingSec, setAvatarExpression, setAvatarEmotionIntensity, setActiveSubtitle, liveCallStatus, setLiveCallStatus, setLiveCallMuted, setLiveCallError, setNetworkPingMs, setIsNetworkDegraded, networkPingMsRef, isNetworkDegradedRef, setLiveCallSearchingQuery, setLiveCallSources, setAvatarSentences, liveCallTextInput, setLiveCallTextInput, cameraActive, setCameraActive, cameraFacing, setCameraFacing, setCameraError, webSearchEnabled, subtitleClearTimerRef, stageMicMeterBarRef, stageMicDbRef, pipStreamRef, pipVideoTrackRef, audioCtxRef, activeBufferSourceRef, playbackTimelineRef, browserLoopTimerRef, speechLoopAllowedRef, speechSynthRef, activeSubtitleRef, audioModeRef, liveCallMutedRef, liveCallWsRef, liveCallInputCtxRef, liveCallMicStreamRef, liveCallRecordSourceRef, liveCallRecordGainRef, liveCallSilentSinkRef, liveCallMicSourceRef, liveCallMicSilentGainRef, liveCallProcessorRef, liveCallWorkletNodeRef, liveCallWorkletUrlRef, liveCallWorkletLoadedCtxRef, liveCallMicMeterBarRef, liveCallMicRmsLastUpdateRef, liveCallNextStartTimeRef, liveCallLastAudioEndTimeRef, liveCallActiveSourcesRef, liveCallChunksRef, liveCallPeakRmsRef, liveCallSentenceAccumRef, liveCallTurnJustEndedRef, elevenLiveBufferRef, elevenLiveQueueRef, elevenLiveBusyRef, elevenLiveAbortRef, elevenLiveFailedRef, elevenLiveGenRef, cameraActiveRef, cameraStreamRef, cameraVideoRef, cameraCaptureCanvasRef, isLiveRef, avatarExpressionRef, targetEmotionIntensityRef, lastEmotionUpdateTimeRef, liveCallToolEmotionTurnRef, autoExpressionRef, rigParamsRef, ensureAudioGraph, stopMicrophone, requestMicrophoneStream, startMicrophone } = appCtx;
 
   // Recording timer
   useEffect(() => {
@@ -604,7 +604,9 @@ export function useLiveCallLogic(appCtx: AfterStageRenderLoop & { stopRecording:
             setLiveCallStatus('connected');
             liveCallToolEmotionTurnRef.current = false;
             if (autoExpressionRef.current) {
+              rigParamsRef.current.releaseExpression(performance.now());
               avatarExpressionRef.current = 'neutral';
+              rigParamsRef.current.lastMirroredExpression = 'neutral';
               setAvatarExpression('neutral');
               targetEmotionIntensityRef.current = 0.6;
               setAvatarEmotionIntensity(0.6);
@@ -635,7 +637,15 @@ export function useLiveCallLogic(appCtx: AfterStageRenderLoop & { stopRecording:
               if (msg.fromTool !== false) {
                 liveCallToolEmotionTurnRef.current = true;
               }
+              // AI tool emotion = explicit intent; schedule/acoustic/silence
+              // cannot stomp it during its hold window.
+              rigParamsRef.current.setExpressionIntent({
+                id: baseExpr,
+                source: 'explicit',
+                nowMs: performance.now(),
+              });
               avatarExpressionRef.current = baseExpr;
+              rigParamsRef.current.lastMirroredExpression = baseExpr;
               setAvatarExpression(baseExpr);
               targetEmotionIntensityRef.current = rawInt;
               setAvatarEmotionIntensity(rawInt);
@@ -695,12 +705,23 @@ export function useLiveCallLogic(appCtx: AfterStageRenderLoop & { stopRecording:
                   nextText,
                   avatarExpressionRef.current
                 );
-                if (fastExpr !== avatarExpressionRef.current) {
-                  avatarExpressionRef.current = fastExpr;
-                  setAvatarExpression(fastExpr);
-                  targetEmotionIntensityRef.current = fastExpr === 'neutral' ? 0.55 : 0.6;
-                  setAvatarEmotionIntensity(targetEmotionIntensityRef.current);
-                  lastEmotionUpdateTimeRef.current = performance.now();
+                if (fastExpr !== rigParamsRef.current.expressionState.id) {
+                  // Text classification yields to a held AI-tool emotion
+                  // (liveCallToolEmotionTurnRef gate above) and to manual.
+                  if (!rigParamsRef.current.setExpressionIntent({
+                    id: fastExpr,
+                    source: 'text-classify',
+                    nowMs: performance.now(),
+                  })) {
+                    // held by higher-priority intent; keep current expression
+                  } else {
+                    avatarExpressionRef.current = fastExpr;
+                    rigParamsRef.current.lastMirroredExpression = fastExpr;
+                    setAvatarExpression(fastExpr);
+                    targetEmotionIntensityRef.current = fastExpr === 'neutral' ? 0.55 : 0.6;
+                    setAvatarEmotionIntensity(targetEmotionIntensityRef.current);
+                    lastEmotionUpdateTimeRef.current = performance.now();
+                  }
                 }
               }
               const formattedWindow = formatLiveSubtitleWindow(nextText);

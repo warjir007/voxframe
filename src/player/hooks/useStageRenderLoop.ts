@@ -20,7 +20,7 @@ import { useEffect } from 'react';
 import type { AfterPortraitBufferAudioLogic } from './usePortraitBufferAudioLogic';
 
 export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
-  const { closedEyeCanvasRef, faceRigWireRef, previewSpeakingDeformRef, showAnchorMeshOverlayRef, setAvatarExpression, setAvatarEmotionIntensity, setActiveSubtitle, customBgImgRef, telemetryDbRef, telemetryHzRef, telemetryOpenPctRef, telemetryBarRef, stageMicMeterBarRef, stageMicDbRef, liveBpmTextRef, activeGestureLabelRef, liveUiCacheRef, headTurnDebugRef, setActiveAnimationId, animationLoopModeRef, characterAnimationsRef, activeAnimationIdRef, animationStartTimeRef, evaluatedAnimationRef, canvasRef, pipVideoTrackRef, pipMirrorCtxRef, forceTickRef, isPipActiveRef, syncBackgroundLoopRef, bufferRef, audioCtxRef, analyserRef, micActiveRef, micNoiseFloorRef, micVoicedHoldUntilRef, micVocalGateRef, activeBufferSourceRef, playbackTimelineRef, speechSynthRef, speechGestureScheduleRef, speechExpressionScheduleRef, speechSubtitleScheduleRef, subtitlesEnabledRef, subtitleStyleRef, activeSubtitleRef, audioModeRef, liveCallStatusRef, liveCallLastAudioEndTimeRef, liveCallChunksRef, liveCallTurnJustEndedRef, isLiveRef, editingAnchorsRef, freezeAnchorSwayRef, placingEyeStepRef, previewEyeInEditorRef, landmarksRef, mouthStyleRef, sensitivityRef, verticalSensitivityRef, horizontalSensitivityRef, teethBalanceRef, teethGapRef, smoothingRef, mouthResponseRef, mouthDampingRef, visualLeadFramesRef, heartbeatEnabledRef, heartbeatBpmRef, gesturesEnabledRef, gestureIntensityRef, bodyMotionEnabledRef, bodyMotionModeRef, bodyMotionIntensityRef, vfxModeRef, bodyRigRef, bodySegCacheRef, showBodySkeletonRef, manualGestureOverrideRef, externalDriveFrameRef, avatarExpressionRef, avatarEmotionIntensityRef, targetEmotionIntensityRef, lastEmotionUpdateTimeRef, liveCallToolEmotionTurnRef, prevOpennessForEmphasisRef, vocalEmphasisUntilMsRef, autoExpressionRef, eyebrowRaiseRef, browLidCouplingRef, emotionTransitionMsRef, standbyOcularVersionRef, dentalConfigRef, mouthExpressiveConfigRef, oralDebugActiveRef, oralDebugAutoCycleRef, oralDebugParamsRef, oralDebugVersionRef, avatarScaleRef, avatarOffsetYRef, backdropModeRef, isolateSubjectCutoutRef, smoothOpenRef, smoothOpenOutRef, smoothSpreadRef, smoothRoundRef, smoothTongueLiftRef, smoothTongueCurlRef, smoothTongueBladeRef, smoothTongueProtrusionRef, smoothLipPressRef, smoothLabiodentalRef, oralAutoCycleScratchRef, smoothVelRef, smoothPrevTargetRef, micStopHoldRef, micPrevOpenRef, micPrevRmsRef, micOpenEnvRef, micRateRef, lastVocalActivityMsRef, breathStateRef, lastAcousticExprChangeMsRef, cachedCanvasCtxRef, bodyMotionObjRef, liveOcularSmootherRef, smoothGestureRef } = appCtx;
+  const { closedEyeCanvasRef, faceRigWireRef, previewSpeakingDeformRef, showAnchorMeshOverlayRef, setAvatarExpression, setAvatarEmotionIntensity, setActiveSubtitle, customBgImgRef, telemetryDbRef, telemetryHzRef, telemetryOpenPctRef, telemetryBarRef, stageMicMeterBarRef, stageMicDbRef, liveBpmTextRef, activeGestureLabelRef, liveUiCacheRef, headTurnDebugRef, setActiveAnimationId, animationLoopModeRef, characterAnimationsRef, activeAnimationIdRef, animationStartTimeRef, evaluatedAnimationRef, canvasRef, pipVideoTrackRef, pipMirrorCtxRef, forceTickRef, isPipActiveRef, syncBackgroundLoopRef, bufferRef, audioCtxRef, analyserRef, micActiveRef, micNoiseFloorRef, micVoicedHoldUntilRef, micVocalGateRef, activeBufferSourceRef, playbackTimelineRef, speechSynthRef, speechGestureScheduleRef, speechExpressionScheduleRef, speechSubtitleScheduleRef, subtitlesEnabledRef, subtitleStyleRef, activeSubtitleRef, audioModeRef, liveCallStatusRef, liveCallLastAudioEndTimeRef, liveCallChunksRef, liveCallTurnJustEndedRef, isLiveRef, editingAnchorsRef, freezeAnchorSwayRef, placingEyeStepRef, previewEyeInEditorRef, landmarksRef, mouthStyleRef, sensitivityRef, verticalSensitivityRef, horizontalSensitivityRef, teethBalanceRef, teethGapRef, smoothingRef, mouthResponseRef, mouthDampingRef, visualLeadFramesRef, heartbeatEnabledRef, heartbeatBpmRef, gesturesEnabledRef, gestureIntensityRef, bodyMotionEnabledRef, bodyMotionModeRef, bodyMotionIntensityRef, vfxModeRef, bodyRigRef, bodySegCacheRef, showBodySkeletonRef, manualGestureOverrideRef, externalDriveFrameRef, avatarExpressionRef, avatarEmotionIntensityRef, targetEmotionIntensityRef, lastEmotionUpdateTimeRef, liveCallToolEmotionTurnRef, prevOpennessForEmphasisRef, vocalEmphasisUntilMsRef, autoExpressionRef, eyebrowRaiseRef, browLidCouplingRef, emotionTransitionMsRef, standbyOcularVersionRef, dentalConfigRef, mouthExpressiveConfigRef, oralDebugActiveRef, oralDebugAutoCycleRef, oralDebugParamsRef, oralDebugVersionRef, avatarScaleRef, avatarOffsetYRef, backdropModeRef, isolateSubjectCutoutRef, smoothOpenRef, smoothOpenOutRef, smoothSpreadRef, smoothRoundRef, smoothTongueLiftRef, smoothTongueCurlRef, smoothTongueBladeRef, smoothTongueProtrusionRef, smoothLipPressRef, smoothLabiodentalRef, oralAutoCycleScratchRef, smoothVelRef, smoothPrevTargetRef, micStopHoldRef, micPrevOpenRef, micPrevRmsRef, micOpenEnvRef, micRateRef, lastVocalActivityMsRef, breathStateRef, lastAcousticExprChangeMsRef, cachedCanvasCtxRef, bodyMotionObjRef, liveOcularSmootherRef, smoothGestureRef, rigParamsRef } = appCtx;
 
   // 60fps Animation & Sample-Accurate Audio-Viseme Loop (with 30fps background Web Worker fallback for PiP)
   useEffect(() => {
@@ -910,15 +910,31 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             prevTgt.labiodental = 0;
           }
 
-          const openness = smoothOpenOutRef.current;
-          const spread = smoothSpreadRef.current;
-          const roundness = smoothRoundRef.current;
-          const tongueLift = smoothTongueLiftRef.current;
-          const tongueCurl = smoothTongueCurlRef.current;
-          const tongueBlade = smoothTongueBladeRef.current;
-          const tongueProtrusion = smoothTongueProtrusionRef.current;
-          const lipPress = smoothLipPressRef.current;
-          const labiodental = smoothLabiodentalRef.current;
+          const rig = rigParamsRef.current;
+          const mouthSource = rig.selectMouthSource({
+            isLive: isLiveRef.current,
+            oralDebugActive: oralDebugActiveRef.current,
+          });
+          const composedMouth = rig.composeMouth(mouthSource, {
+            openness: smoothOpenOutRef.current,
+            spread: smoothSpreadRef.current,
+            roundness: smoothRoundRef.current,
+            tongueLift: smoothTongueLiftRef.current,
+            tongueCurl: smoothTongueCurlRef.current,
+            tongueBlade: smoothTongueBladeRef.current,
+            tongueProtrusion: smoothTongueProtrusionRef.current,
+            lipPress: smoothLipPressRef.current,
+            labiodental: smoothLabiodentalRef.current,
+          });
+          const openness = composedMouth.openness;
+          const spread = composedMouth.spread;
+          const roundness = composedMouth.roundness;
+          const tongueLift = composedMouth.tongueLift;
+          const tongueCurl = composedMouth.tongueCurl;
+          const tongueBlade = composedMouth.tongueBlade;
+          const tongueProtrusion = composedMouth.tongueProtrusion;
+          const lipPress = composedMouth.lipPress;
+          const labiodental = composedMouth.labiodental;
           const timeSec = nowMs / 1000;
 
           // Physiological heartbeat simulation (S1 lub + S2 dub + speech arousal)
@@ -936,6 +952,19 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
 
           if (openness >= 0.06 || volumeDb >= -44) {
             lastVocalActivityMsRef.current = nowMs;
+          }
+
+          // Rig parameter layer: legacy producers (UI preset, AI tool, chat,
+          // TTS, profile) write avatarExpressionRef directly; adopt any such
+          // write as a typed intent so auto producers cannot stomp it.
+          rig.adoptExternalExpression(
+            avatarExpressionRef.current,
+            autoExpressionRef.current,
+            nowMs
+          );
+          if (autoExpressionRef.current && rig.expressionState.source === 'manual') {
+            // User re-enabled auto-expression: release the manual hold.
+            rig.releaseExpression(nowMs);
           }
 
           // Contextual expression tracking across scripted TTS, audio file, live call, and live mic
@@ -966,10 +995,14 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               const playElapsed =
                 isCurrentlyLooping && dur > 0 ? rawPlayElapsed % dur : rawPlayElapsed;
               const progress01 = Math.min(0.9999, playElapsed / dur);
-              avatarExpressionRef.current = sampleExpressionFromSchedule(
-                activePlayback.expressionSchedule,
-                progress01
-              );
+              rig.setExpressionIntent({
+                id: sampleExpressionFromSchedule(
+                  activePlayback.expressionSchedule,
+                  progress01
+                ),
+                source: 'schedule',
+                nowMs,
+              });
             } else if (
               speechSynthRef.current.active &&
               speechExpressionScheduleRef.current &&
@@ -998,10 +1031,14 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
                     (((nowMs - synth.startMs) / 1000) * synth.observedSpeedScale) /
                       Math.max(0.5, synthSchedule.totalDurationSec)
                   );
-              avatarExpressionRef.current = sampleExpressionFromSchedule(
-                speechExpressionScheduleRef.current,
-                progress01
-              );
+              rig.setExpressionIntent({
+                id: sampleExpressionFromSchedule(
+                  speechExpressionScheduleRef.current,
+                  progress01
+                ),
+                source: 'schedule',
+                nowMs,
+              });
             } else if (liveCallChunksRef.current.length === 0) {
               const silenceDurationSec = (nowMs - lastVocalActivityMsRef.current) / 1000;
               if (
@@ -1017,19 +1054,23 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
                 });
                 const minHoldMs = acousticExpr === 'neutral' ? 220 : 480;
                 if (
-                  acousticExpr !== avatarExpressionRef.current &&
+                  acousticExpr !== rig.expressionState.id &&
                   nowMs - lastAcousticExprChangeMsRef.current > minHoldMs
                 ) {
-                  avatarExpressionRef.current = acousticExpr;
-                  lastAcousticExprChangeMsRef.current = nowMs;
+                  if (rig.setExpressionIntent({ id: acousticExpr, source: 'acoustic', nowMs })) {
+                    lastAcousticExprChangeMsRef.current = nowMs;
+                  }
                 }
               } else if (
                 audioModeRef.current !== 'livecall' &&
                 silenceDurationSec > 1.35 &&
-                avatarExpressionRef.current !== 'neutral'
+                rig.expressionState.id !== 'neutral'
               ) {
-                avatarExpressionRef.current = 'neutral';
-                lastAcousticExprChangeMsRef.current = nowMs;
+                // Silence neutral is a low-priority intent: it cannot erase
+                // a held manual/explicit expression.
+                if (rig.setExpressionIntent({ id: 'neutral', source: 'acoustic', nowMs })) {
+                  lastAcousticExprChangeMsRef.current = nowMs;
+                }
               }
             }
           }
@@ -1328,24 +1369,23 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
           );
           avatarEmotionIntensityRef.current = smoothedInt;
 
-          // Auto-return to neutral after 3.0s (within 2-4s window) so expressions never get stuck
-          if (
-            isLiveRef.current &&
-            autoExpressionRef.current &&
-            avatarExpressionRef.current !== 'neutral' &&
-            nowMs - lastEmotionUpdateTimeRef.current > 3000
-          ) {
-            avatarExpressionRef.current = 'neutral';
+          // Auto-return: timed explicit/text intents expire to neutral after
+          // their hold window (3s); manual/schedule/acoustic channels and
+          // mouth/gaze/head are untouched.
+          if (isLiveRef.current && autoExpressionRef.current && rig.expireExpression(nowMs)) {
             setAvatarExpression('neutral');
             targetEmotionIntensityRef.current = 0.55;
             setAvatarEmotionIntensity(0.55);
             liveCallToolEmotionTurnRef.current = false;
           }
+          const rigExpression = rig.expressionState.id;
+          avatarExpressionRef.current = rigExpression;
+          rig.lastMirroredExpression = rigExpression;
 
           const effectiveOcularTransitionMs =
             emotionTransitionMsRef.current <= 5
               ? emotionTransitionMsRef.current
-              : avatarExpressionRef.current === 'neutral' || !isIntensityRising
+              : rigExpression === 'neutral' || !isIntensityRising
                 ? 760
                 : 190;
 
@@ -1353,7 +1393,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             computeOcularTargetsInto(
               {
                 timeSec,
-                expression: avatarExpressionRef.current,
+                expression: rigExpression,
                 gesture: gestureState,
                 openness,
                 spread,
@@ -1418,15 +1458,34 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
           // drive the closed-eye photo crossfade with the original blink amount,
           // so the two closures do not stack into a double blink.
           const photoBlinkActive = !!closedEyeCanvasRef.current;
-          const renderOcular = photoBlinkActive && liveOcular
-            ? {
-                ...liveOcular,
-                blinkLeft: 0,
-                blinkRight: 0,
-                eyeLOpen: Math.min(1.35, liveOcular.eyeLOpen / Math.max(0.08, 1 - (liveOcular.blinkLeft ?? 0))),
-                eyeROpen: Math.min(1.35, liveOcular.eyeROpen / Math.max(0.08, 1 - (liveOcular.blinkRight ?? 0))),
-              }
-            : liveOcular;
+          const blinkComposed = rig.composePhotoBlink(liveOcular, photoBlinkActive);
+          const renderOcular = blinkComposed.ocular;
+          const poseComposed = rig.composePose({
+            freezeSway: freezeSwayNow,
+            gesture: gestureState,
+            headTurnDebug:
+              headTurnDebugRef.current.enabled || headTurnDebugRef.current.autoSweep
+                ? {
+                    yaw: headTurnDebugRef.current.autoSweep
+                      ? Math.sin(timeSec * 1.25 * 0.9) * 0.75
+                      : headTurnDebugRef.current.yaw,
+                    pitch: headTurnDebugRef.current.autoSweep
+                      ? Math.sin(timeSec * 1.25 * 0.6) * 0.35
+                      : headTurnDebugRef.current.pitch,
+                    rollRad:
+                      ((headTurnDebugRef.current.autoSweep
+                        ? Math.sin(timeSec * 1.25 * 0.75) * 5
+                        : headTurnDebugRef.current.rollDeg) *
+                        Math.PI) /
+                      180,
+                  }
+                : null,
+            externalMotionDrive: externalDriveFrameRef.current,
+            evaluatedAnimation: evaluatedAnim,
+            bodyMotion: activeBodyMotion,
+            heartbeat,
+            heartbeatIntensity: heartbeatEnabledRef.current ? 1 : 0,
+          });
 
           // Render directly onto primary canvas context (zero offscreen-buffer double copy overhead)
           renderLipSyncFrame({
@@ -1453,15 +1512,15 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             eyelidColorLeft: prepared.eyelidColorLeft,
             eyelidColorRight: prepared.eyelidColorRight,
             skinLuminance: prepared.skinLuminance,
-            heartbeat: freezeSwayNow ? null : heartbeat,
-            heartbeatIntensity: freezeSwayNow ? 0 : heartbeatEnabledRef.current ? 1 : 0,
-            gesture: freezeSwayNow ? null : gestureState,
+            heartbeat: poseComposed.heartbeat,
+            heartbeatIntensity: poseComposed.heartbeatIntensity,
+            gesture: poseComposed.gesture,
             armRig: prepared.armRig,
-            expression: avatarExpressionRef.current,
+            expression: rigExpression,
             ocular: renderOcular,
             closedEyeCanvas: closedEyeCanvasRef.current,
-            photoBlinkLeft: liveOcular?.blinkLeft ?? 0,
-            photoBlinkRight: liveOcular?.blinkRight ?? 0,
+            photoBlinkLeft: blinkComposed.photoBlinkLeft,
+            photoBlinkRight: blinkComposed.photoBlinkRight,
             eyebrowRaise: eyebrowRaiseRef.current,
             browLidCoupling: browLidCouplingRef.current,
             avatarScale: avatarScaleRef.current,
@@ -1476,10 +1535,10 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             vfxMode: vfxModeRef.current,
             bodyRig: bodyRigRef.current,
             bodySegCache: bodySegCacheRef.current,
-            externalMotionDrive: freezeSwayNow ? null : externalDriveFrameRef.current,
-            evaluatedAnimation: freezeSwayNow ? null : evaluatedAnim,
+            externalMotionDrive: poseComposed.externalMotionDrive,
+            evaluatedAnimation: poseComposed.evaluatedAnimation,
             showBodySkeletonOverlay: showBodySkeletonRef.current,
-            bodyMotion: freezeSwayNow ? null : activeBodyMotion,
+            bodyMotion: poseComposed.bodyMotion,
             isPrecomputedTimeline: isPrecomputedSource,
             temporalFilterApplied: true,
             mouseTargetPx: null,
@@ -1492,24 +1551,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             isolateSubjectCutout: isolateSubjectCutoutRef.current,
             showMeshDeformOverlay: isEditingAnchorsNow && showAnchorMeshOverlayRef.current,
             faceRigWire: isEditingAnchorsNow && showAnchorMeshOverlayRef.current ? faceRigWireRef.current : null,
-            headTurnDebug:
-              !freezeSwayNow &&
-              (headTurnDebugRef.current.enabled || headTurnDebugRef.current.autoSweep)
-                ? {
-                    yaw: headTurnDebugRef.current.autoSweep
-                      ? Math.sin(timeSec * 1.25 * 0.9) * 0.75
-                      : headTurnDebugRef.current.yaw,
-                    pitch: headTurnDebugRef.current.autoSweep
-                      ? Math.sin(timeSec * 1.25 * 0.6) * 0.35
-                      : headTurnDebugRef.current.pitch,
-                    rollRad:
-                      ((headTurnDebugRef.current.autoSweep
-                        ? Math.sin(timeSec * 1.25 * 0.75) * 5
-                        : headTurnDebugRef.current.rollDeg) *
-                        Math.PI) /
-                      180,
-                  }
-                : null,
+            headTurnDebug: poseComposed.headTurnDebug,
           });
 
 
@@ -1598,7 +1640,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               }
             }
             if (autoExpressionRef.current) {
-              const currAutoExpr = avatarExpressionRef.current;
+              const currAutoExpr = rigExpression;
               setAvatarExpression((prev) => (prev === currAutoExpr ? prev : currAutoExpr));
             }
             const nextGestureText = gesturesEnabledRef.current
