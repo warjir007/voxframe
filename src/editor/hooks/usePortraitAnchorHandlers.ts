@@ -18,11 +18,12 @@ import { type SubtitleStyle } from '../../player/api/subtitleEngine';
 import { fitClosedEyeAlignment, warpClosedEyeCanvas } from '../closedEyeAlign';
 import { refineVisibleHandsOnSquareCanvas } from '../helpers/handRefinement';
 import { DEFAULT_MANUAL_LANDMARKS } from '../lib/defaults';
+import { renderFittedCompletePortrait, type FitPortraitOptions } from '../../core/helpers/fullPortraitFitter';
 import { useEffect } from 'react';
 import type { AfterLiveCallLogic } from '../../player/hooks/useLiveCallLogic';
 
 export function usePortraitAnchorHandlers(appCtx: AfterLiveCallLogic) {
-  const { selectedPresetId, setSelectedPresetId, setClosedEyeName, setClosedEyeAlignNote, closedEyeCanvasRef, closedEyeRawRef, closedEyeLandmarksRef, closedEyeAlignSeqRef, closedEyeAlignNoteRef, portraitSrc, setPortraitSrc, analysis, setAnalysis, landmarks, setLandmarks, setIsAnalyzingFace, setAnalyzeError, setAutoDetectMouth, autoDetectMouthRef, setEditingAnchors, sensitivity, setSensitivity, sensitivityInput, setSensitivityInput, verticalSensitivity, setVerticalSensitivity, verticalSensitivityInput, setVerticalSensitivityInput, horizontalSensitivity, setHorizontalSensitivity, horizontalSensitivityInput, setHorizontalSensitivityInput, teethBalance, teethGap, smoothing, mouthResponse, mouthDamping, visualLeadFrames, setVisualLeadFrames, visualLeadInput, setVisualLeadInput, avatarScale, setAvatarScale, avatarScaleInput, setAvatarScaleInput, avatarOffsetY, backdropMode, isolateSubjectCutout, defaultLanguage, ttsVoice, setTtsVoice, ttsStyle, browserPitch, browserRate, voiceTimbre, avatarExpression, avatarEmotionIntensity, autoExpression, eyebrowRaise, browLidCoupling, dentalConfig, setDentalConfig, mouthExpressiveConfig, emotionOcularMap, emotionTransitionMs, subtitlesEnabled, subtitleStyle, savedAnchors, setSavedAnchors, setDefaultAnchorId, setActiveAnchorConfigId, activeAnchorConfig, anchorConfigName, setAnchorConfigName, setAnchorSaveNotice, savedPortraits, setSavedPortraits, activeSavedPortraitId, setActiveSavedPortraitId, portraitSaveName, setPortraitSaveName, setPortraitSaveNotice, setIsSavingPortrait, heartbeatEnabled, heartbeatBpm, gesturesEnabled, gestureIntensity, bodyMotionEnabled, bodyMotionMode, bodyMotionIntensity, vfxMode, customStageBgUrl, bodyRig, setBodyRig, setIsDetectingBodyRig, setBodyRigNotice, setManualGestureOverride, setExternalDriveFrame, externalDriveJson, setExternalDriveError, characterAnimations, setCharacterAnimations, activeAnimationId, setActiveAnimationId, characterAnimationsRef, activeAnimationIdRef, bufferRef, landmarksRef, mouthStyleRef, standbyOcularVersionRef, dentalConfigRef, oralDebugVersionRef } = appCtx;
+  const { selectedPresetId, setSelectedPresetId, setClosedEyeName, setClosedEyeAlignNote, closedEyeCanvasRef, closedEyeRawRef, closedEyeLandmarksRef, closedEyeAlignSeqRef, closedEyeAlignNoteRef, portraitSrc, setPortraitSrc, rawUploadedPortraitSrc, setRawUploadedPortraitSrc, isFittedPortraitApplied, setIsFittedPortraitApplied, portraitFitScale, setPortraitFitScale, portraitFitFillMode, setPortraitFitFillMode, portraitFitVerticalAlign, setPortraitFitVerticalAlign, portraitFitNotice, setPortraitFitNotice, analysis, setAnalysis, landmarks, setLandmarks, setIsAnalyzingFace, setAnalyzeError, setAutoDetectMouth, autoDetectMouthRef, setEditingAnchors, sensitivity, setSensitivity, sensitivityInput, setSensitivityInput, verticalSensitivity, setVerticalSensitivity, verticalSensitivityInput, setVerticalSensitivityInput, horizontalSensitivity, setHorizontalSensitivity, horizontalSensitivityInput, setHorizontalSensitivityInput, teethBalance, teethGap, smoothing, mouthResponse, mouthDamping, visualLeadFrames, setVisualLeadFrames, visualLeadInput, setVisualLeadInput, avatarScale, setAvatarScale, avatarScaleInput, setAvatarScaleInput, avatarOffsetY, backdropMode, isolateSubjectCutout, defaultLanguage, ttsVoice, setTtsVoice, ttsStyle, browserPitch, browserRate, voiceTimbre, avatarExpression, avatarEmotionIntensity, autoExpression, eyebrowRaise, browLidCoupling, dentalConfig, setDentalConfig, mouthExpressiveConfig, emotionOcularMap, emotionTransitionMs, subtitlesEnabled, subtitleStyle, savedAnchors, setSavedAnchors, setDefaultAnchorId, setActiveAnchorConfigId, activeAnchorConfig, anchorConfigName, setAnchorConfigName, setAnchorSaveNotice, savedPortraits, setSavedPortraits, activeSavedPortraitId, setActiveSavedPortraitId, portraitSaveName, setPortraitSaveName, setPortraitSaveNotice, setIsSavingPortrait, heartbeatEnabled, heartbeatBpm, gesturesEnabled, gestureIntensity, bodyMotionEnabled, bodyMotionMode, bodyMotionIntensity, vfxMode, customStageBgUrl, bodyRig, setBodyRig, setIsDetectingBodyRig, setBodyRigNotice, setManualGestureOverride, setExternalDriveFrame, externalDriveJson, setExternalDriveError, characterAnimations, setCharacterAnimations, activeAnimationId, setActiveAnimationId, characterAnimationsRef, activeAnimationIdRef, bufferRef, landmarksRef, mouthStyleRef, standbyOcularVersionRef, dentalConfigRef, oralDebugVersionRef } = appCtx;
 
   // Two-stage coarse-to-fine landmark detection on an aligned 1:1 square portrait canvas
   const analyzeSquarePortraitCanvas = async (
@@ -511,8 +512,15 @@ export function usePortraitAnchorHandlers(appCtx: AfterLiveCallLogic) {
         setActiveSavedPortraitId(null);
         setActiveAnchorConfigId(null);
         setPortraitSaveName(cleanBaseName);
+        setRawUploadedPortraitSrc(dataUrl);
+        setIsFittedPortraitApplied(false);
         setPortraitSrc(dataUrl);
         setAnalyzeError(null);
+
+        const isNonSquare = Math.abs(img.naturalWidth - img.naturalHeight) > 10;
+        if (isNonSquare) {
+          setPortraitFitNotice('检测到素材比例非 1:1，点击下方「一键完整显示整个人物」可消除裁剪并按比例居中缩放');
+        }
 
         if (autoDetectMouthRef.current) {
           await analyzeSquarePortraitCanvas(squareCanvas, img);
@@ -544,6 +552,92 @@ export function usePortraitAnchorHandlers(appCtx: AfterLiveCallLogic) {
       img.src = dataUrl;
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleFitCompletePersonPortrait = async (
+    overrideOptions?: Partial<FitPortraitOptions>
+  ) => {
+    const srcToUse = rawUploadedPortraitSrc || portraitSrc;
+    if (!srcToUse) return;
+
+    setIsAnalyzingFace(true);
+    setAnalyzeError(null);
+    try {
+      const img = await loadHighResPortraitImage(srcToUse);
+      if (!img) {
+        throw new Error('无法读取人像素材进行完整人物适配');
+      }
+
+      const targetScale = overrideOptions?.scaleRatio ?? portraitFitScale;
+      const targetFill = overrideOptions?.fillMode ?? portraitFitFillMode;
+      const targetAlign = overrideOptions?.verticalAlign ?? portraitFitVerticalAlign;
+      const targetOffsetY = overrideOptions?.verticalOffsetY ?? 0;
+
+      const fitted = renderFittedCompletePortrait(img, {
+        targetSize: 1024,
+        scaleRatio: targetScale,
+        fillMode: targetFill,
+        verticalAlign: targetAlign,
+        verticalOffsetY: targetOffsetY,
+        mimeType: srcToUse.startsWith('data:image/png') ? 'image/png' : 'image/jpeg',
+        quality: 0.94,
+      });
+
+      // Crucial: Use the processed image everywhere!
+      if (!rawUploadedPortraitSrc) {
+        setRawUploadedPortraitSrc(srcToUse);
+      }
+      setPortraitSrc(fitted.dataUrl);
+      setIsFittedPortraitApplied(true);
+
+      // Re-analyze landmarks on the newly fitted 1:1 square canvas so mouth, eyes,
+      // and facial anchors align with the complete scaled subject
+      if (autoDetectMouthRef.current) {
+        await analyzeSquarePortraitCanvas(fitted.canvas, img);
+      }
+
+      const notice = `已完整呈现整个人物（缩放 ${Math.round(targetScale * 100)}%），后续所有口型与舞台动作均使用此处理后的图片`;
+      setPortraitFitNotice(notice);
+      window.setTimeout(() => {
+        setPortraitFitNotice((curr) => (curr === notice ? null : curr));
+      }, 4000);
+    } catch (err) {
+      setAnalyzeError(err instanceof Error ? err.message : '完整人像适配失败');
+    } finally {
+      setIsAnalyzingFace(false);
+    }
+  };
+
+  const handleRestoreOriginalPortrait = async () => {
+    if (!rawUploadedPortraitSrc) return;
+    setIsAnalyzingFace(true);
+    setAnalyzeError(null);
+    try {
+      setPortraitSrc(rawUploadedPortraitSrc);
+      setIsFittedPortraitApplied(false);
+      const img = await loadHighResPortraitImage(rawUploadedPortraitSrc);
+      if (img && autoDetectMouthRef.current) {
+        const analyzeSize = 1024;
+        const squareCanvas = document.createElement('canvas');
+        squareCanvas.width = analyzeSize;
+        squareCanvas.height = analyzeSize;
+        const sctx = squareCanvas.getContext('2d');
+        const { sx, sy, sw, sh } = computeSquareCoverCrop(
+          img.naturalWidth,
+          img.naturalHeight
+        );
+        if (sctx) {
+          sctx.drawImage(img, sx, sy, sw, sh, 0, 0, analyzeSize, analyzeSize);
+          await analyzeSquarePortraitCanvas(squareCanvas, img);
+        }
+      }
+      setPortraitFitNotice('已恢复为原始裁剪模式');
+      window.setTimeout(() => setPortraitFitNotice(null), 2500);
+    } catch (err) {
+      setAnalyzeError(err instanceof Error ? err.message : '恢复原图失败');
+    } finally {
+      setIsAnalyzingFace(false);
+    }
   };
 
   const handleChangeMouthStyle = (nextStyle: MouthStyle) => {
@@ -921,7 +1015,8 @@ export function usePortraitAnchorHandlers(appCtx: AfterLiveCallLogic) {
       setAnchorSaveNotice((curr) => (curr === noticeMsg ? null : curr));
     }, 2400);
   };
-  return { analyzeSquarePortraitCanvas, handleDetectBodyRig, applyPresetHandPoseToRig, handleExportBodyRigJson, handleApplyExternalDriveJson, applyClosedEyeAlignment, handleClosedEyeUpload, handlePhotoUpload, handleChangeMouthStyle, handleToggleAutoDetectMouth, handleSelectPreset, handleSaveUploadedPortrait, handleApplySavedPortrait, handleDeleteSavedPortrait, handleDownloadCurrentPic, handleSaveAnchorConfig };
+
+  return { analyzeSquarePortraitCanvas, handleDetectBodyRig, applyPresetHandPoseToRig, handleExportBodyRigJson, handleApplyExternalDriveJson, applyClosedEyeAlignment, handleClosedEyeUpload, handlePhotoUpload, handleFitCompletePersonPortrait, handleRestoreOriginalPortrait, handleChangeMouthStyle, handleToggleAutoDetectMouth, handleSelectPreset, handleSaveUploadedPortrait, handleApplySavedPortrait, handleDeleteSavedPortrait, handleDownloadCurrentPic, handleSaveAnchorConfig };
 }
 
 export type AfterPortraitAnchorHandlers = AfterLiveCallLogic & ReturnType<typeof usePortraitAnchorHandlers>;

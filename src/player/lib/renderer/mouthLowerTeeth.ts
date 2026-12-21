@@ -439,6 +439,26 @@ export function drawLowerTeethLocal(
     sCtx.fillStyle = rightCorr;
     sCtx.fillRect(maxOuterX - corrW, corrTopY, corrW + 6, corrH);
 
+    // Lower vestibule lip-rim occlusion + gentle upper-arch shadow when opening is narrow-to-medium
+    if (mouthStyle === 'lips') {
+      const botRimTopY = -toothH * 0.56;
+      const botRimGrad = sCtx.createLinearGradient(0, botRimTopY, 0, 10);
+      botRimGrad.addColorStop(0, 'rgba(22, 4, 9, 0)');
+      botRimGrad.addColorStop(1, `rgba(22, 4, 9, ${(0.44 * (0.65 + 0.35 * openVis)).toFixed(3)})`);
+      sCtx.fillStyle = botRimGrad;
+      sCtx.fillRect(minOuterX - 4, botRimTopY, maxOuterX - minOuterX + 8, 10 - botRimTopY);
+
+      if (openness < 0.46) {
+        const crownShade = (1 - openness / 0.46) * 0.34;
+        const crownTopY = -toothH * 1.65;
+        const crownGrad = sCtx.createLinearGradient(0, crownTopY, 0, -toothH * 0.4);
+        crownGrad.addColorStop(0, `rgba(18, 3, 7, ${crownShade.toFixed(3)})`);
+        crownGrad.addColorStop(1, 'rgba(18, 3, 7, 0)');
+        sCtx.fillStyle = crownGrad;
+        sCtx.fillRect(minOuterX - 4, crownTopY, maxOuterX - minOuterX + 8, toothH * 1.25);
+      }
+    }
+
     sCtx.restore();
 
     lowerTeethSprite.w = spriteW;

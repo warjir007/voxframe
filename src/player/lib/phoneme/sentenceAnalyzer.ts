@@ -279,8 +279,22 @@ function decomposeMandarinSyllable(
     }
   }
 
-  const coreKey = core === 'v' ? 'ü' : core;
-  const fallbackCore = MANDARIN_CORE_DEFAULTS[coreKey];
+  const isRetroflexCarrier = ['zh', 'ch', 'sh', 'r'].includes(initial);
+  const isDentalCarrier = ['z', 'c', 's'].includes(initial);
+  const coreKey =
+    core === 'v'
+      ? 'ü'
+      : core === 'i' && !coda && isRetroflexCarrier
+        ? 'zhi_i'
+        : core === 'i' && !coda && isDentalCarrier
+          ? 'zi_i'
+          : core;
+  const fallbackCore =
+    coreKey === 'zhi_i'
+      ? { openness: 0.26, spread: 0.0, roundness: 0.04, tongueLift: 0.82, tongueCurl: 0.94, tongueBlade: 0.16, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 0.96 }
+      : coreKey === 'zi_i'
+        ? { openness: 0.18, spread: 0.52, roundness: 0.0, tongueLift: 0.16, tongueCurl: 0, tongueBlade: 0.42, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 0.96 }
+        : MANDARIN_CORE_DEFAULTS[coreKey];
   if (fallbackCore) {
     out.push({
       key: coreKey,
@@ -300,9 +314,9 @@ function decomposeMandarinSyllable(
   }
 
   if (coda === 'ng') {
-    out.push({ key: 'ng', viseme: resolveMandarinPhoneme('ng', VELAR_TAIL_NG), role: 'coda' });
+    out.push({ key: '-ng', viseme: resolveMandarinPhoneme('-ng', VELAR_TAIL_NG), role: 'coda' });
   } else if (coda === 'n') {
-    out.push({ key: 'n', viseme: resolveMandarinPhoneme('n', ALVEOLAR_TAIL_N), role: 'coda' });
+    out.push({ key: '-n', viseme: resolveMandarinPhoneme('-n', ALVEOLAR_TAIL_N), role: 'coda' });
   }
 
   return out;

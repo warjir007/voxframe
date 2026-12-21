@@ -8,15 +8,55 @@
  * - Default built-in presets match VoxFrame's baseline tables, so speech sync is unchanged
  *   until a user explicitly modifies a phoneme.
  */
-import type {
-  PhonemeEntry,
-  PhonemeLanguageCode,
-  PhonemeLibraryStore,
+import {
+  PRESET_ARPABET_EN_US,
+  PRESET_PINYIN_ZH_CN,
+  type PhonemeEntry,
+  type PhonemeLanguageCode,
+  type PhonemeLibraryStore,
 } from '../../../core/phoneme';
 import { computePhonemeSoundSensitivity } from './core';
 import type { PhonemeViseme } from './types';
 
-export function phonemeEntryToViseme(entry: PhonemeEntry): PhonemeViseme {
+function differs(a: number | undefined, b: number | undefined, eps = 0.004): boolean {
+  return Math.abs((a ?? 0) - (b ?? 0)) > eps;
+}
+
+function isEntryModifiedFromPreset(
+  entry: PhonemeEntry,
+  baseline: PhonemeEntry | undefined
+): boolean {
+  if (!baseline) return true;
+  if (entry.sourcePreset === 'custom') return true;
+  return (
+    differs(entry.openness, baseline.openness) ||
+    differs(entry.spread, baseline.spread) ||
+    differs(entry.roundness, baseline.roundness) ||
+    differs(entry.tongueLift, baseline.tongueLift) ||
+    differs(entry.tongueCurl, baseline.tongueCurl) ||
+    differs(entry.tongueBlade, baseline.tongueBlade) ||
+    differs(entry.tongueProtrusion, baseline.tongueProtrusion) ||
+    differs(entry.lipPress, baseline.lipPress) ||
+    differs(entry.labiodental, baseline.labiodental) ||
+    differs(entry.weight, baseline.weight) ||
+    (entry.soundSensitivity !== undefined &&
+      differs(entry.soundSensitivity, baseline.soundSensitivity))
+  );
+}
+
+const zhBaselineById = new Map<string, PhonemeEntry>();
+for (const p of PRESET_PINYIN_ZH_CN.phonemes) {
+  zhBaselineById.set(p.id.toLowerCase(), p);
+}
+const enBaselineById = new Map<string, PhonemeEntry>();
+for (const p of PRESET_ARPABET_EN_US.phonemes) {
+  enBaselineById.set(p.id.toLowerCase(), p);
+}
+
+export function phonemeEntryToViseme(
+  entry: PhonemeEntry,
+  isCustom = false
+): PhonemeViseme {
   const vis: PhonemeViseme = {
     openness: entry.openness,
     spread: entry.spread,
@@ -28,6 +68,7 @@ export function phonemeEntryToViseme(entry: PhonemeEntry): PhonemeViseme {
     lipPress: entry.lipPress,
     labiodental: entry.labiodental,
     weight: entry.weight,
+    ...(isCustom ? { isCustom: true, customMix: 1 } : {}),
   };
   vis.soundSensitivity =
     entry.soundSensitivity !== undefined
@@ -40,26 +81,54 @@ const zhOverrides = new Map<string, PhonemeViseme>();
 const enOverrides = new Map<string, PhonemeViseme>();
 let libraryVersion = 0;
 
+/**
+ * Register entries with deterministic priority: exact `id` > `symbol` > `aliases`.
+ * Only marks entries `isCustom: true` when they differ from the built-in baseline
+ * or were added as custom, so untouched defaults retain full coarticulation.
+ */
 function registerAliasesInto(
   target: Map<string, PhonemeViseme>,
-  phonemes: readonly PhonemeEntry[]
+  phonemes: readonly PhonemeEntry[],
+  baselines: Map<string, PhonemeEntry> | null
 ): void {
+  const compiled: PhonemeViseme[] = new Array(phonemes.length);
   for (let i = 0; i < phonemes.length; i++) {
     const p = phonemes[i];
-    const vis = phonemeEntryToViseme(p);
-    const keyLower = p.id.toLowerCase();
-    target.set(keyLower, vis);
-    if (p.symbol) {
-      target.set(p.symbol.toLowerCase(), vis);
-    }
+    const baseline = baselines?.get(p.id.toLowerCase());
+    const modified = baselines ? isEntryModifiedFromPreset(p, baseline) : p.sourcePreset === 'custom';
+    compiled[i] = phonemeEntryToViseme(p, modified);
+  }
+
+  // Pass 1: secondary aliases (don't override another entry's alias if already claimed by a custom entry)
+  for (let i = 0; i < phonemes.length; i++) {
+    const p = phonemes[i];
+    const vis = compiled[i];
     if (Array.isArray(p.aliases)) {
       for (let j = 0; j < p.aliases.length; j++) {
         const alias = p.aliases[j].trim().toLowerCase();
-        if (alias) {
+        if (!alias) continue;
+        const prev = target.get(alias);
+        if (!prev || vis.isCustom || !prev.isCustom) {
           target.set(alias, vis);
         }
       }
     }
+  }
+  // Pass 2: display symbols
+  for (let i = 0; i < phonemes.length; i++) {
+    const p = phonemes[i];
+    if (p.symbol) {
+      const sym = p.symbol.toLowerCase();
+      const vis = compiled[i];
+      const prev = target.get(sym);
+      if (!prev || vis.isCustom || !prev.isCustom) {
+        target.set(sym, vis);
+      }
+    }
+  }
+  // Pass 3: exact IDs always take highest priority
+  for (let i = 0; i < phonemes.length; i++) {
+    target.set(phonemes[i].id.toLowerCase(), compiled[i]);
   }
 }
 
@@ -75,18 +144,18 @@ export function setRuntimePhonemeLibraryStore(
   if (store && store.languages) {
     const zhLib = store.languages['zh-CN'];
     if (zhLib?.phonemes?.length) {
-      registerAliasesInto(zhOverrides, zhLib.phonemes);
+      registerAliasesInto(zhOverrides, zhLib.phonemes, zhBaselineById);
     }
     const enLib = store.languages['en-US'];
     if (enLib?.phonemes?.length) {
-      registerAliasesInto(enOverrides, enLib.phonemes);
+      registerAliasesInto(enOverrides, enLib.phonemes, enBaselineById);
     }
     // If active language is neither zh-CN nor en-US, map its aliases into enOverrides as Latin fallback
     const active = store.activeLanguage;
     if (active && active !== 'zh-CN' && active !== 'en-US') {
       const other = store.languages[active as PhonemeLanguageCode];
       if (other?.phonemes?.length) {
-        registerAliasesInto(enOverrides, other.phonemes);
+        registerAliasesInto(enOverrides, other.phonemes, null);
       }
     }
   }
@@ -105,10 +174,22 @@ export function resolveMandarinPhoneme(
   return zhOverrides.get(key.toLowerCase()) ?? fallback;
 }
 
+/** Look up a Mandarin override only when explicitly customized by the user. */
+export function getCustomMandarinPhoneme(key: string): PhonemeViseme | undefined {
+  const hit = zhOverrides.get(key.toLowerCase());
+  return hit?.isCustom ? hit : undefined;
+}
+
 /** Look up an English grapheme/digraph/ARPAbet override, or fall back to default. */
 export function resolveEnglishPhoneme(
   key: string,
   fallback: PhonemeViseme
 ): PhonemeViseme {
   return enOverrides.get(key.toLowerCase()) ?? fallback;
+}
+
+/** Look up an English override only when explicitly customized by the user. */
+export function getCustomEnglishPhoneme(key: string): PhonemeViseme | undefined {
+  const hit = enOverrides.get(key.toLowerCase());
+  return hit?.isCustom ? hit : undefined;
 }

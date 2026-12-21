@@ -29,7 +29,7 @@ app.post('/api/tts', async (req: Request, res: Response) => {
     const cleanStyle = style ? style.trim().slice(0, 120) : '';
     const cleanLang = lang && lang !== 'auto' ? lang.trim().slice(0, 16) : '';
     const pacingStyle =
-      'unhurried natural conversational pace, slight pause after opening clauses, soft vocal taper at phrase endings, and clear natural pauses between sentences';
+      'natural human conversational rhythm and tone, slightly quicker flow inside clauses, subtle breath pause at commas and opening phrases, gentle lengthening on phrase-final words, soft pitch taper on statements, natural upward lift on questions, and clear pauses between sentences';
     const baseStyle = cleanStyle ? `${cleanStyle}, ${pacingStyle}` : pacingStyle;
     const styleWithLang = cleanLang
       ? `${baseStyle}, spoken naturally in ${cleanLang}`

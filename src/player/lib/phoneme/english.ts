@@ -2,7 +2,7 @@
 import { PhonemeViseme } from './types';
 import { CJK_PINYIN_CACHE, NEUTRAL_SCHWA_CHARS, ensureCjkPinyinCache, isCjkChar } from './mandarin';
 import { consolidateKeyVisemes } from './timeline';
-import { resolveEnglishPhoneme } from './customLibrary';
+import { getCustomEnglishPhoneme, resolveEnglishPhoneme } from './customLibrary';
 
 export const DIGRAPH_RULES: Array<[string, PhonemeViseme]> = [
   ['th', { openness: 0.28, spread: 0.20, roundness: 0.0, tongueLift: 0.54, tongueCurl: 0, tongueBlade: 0.14, tongueProtrusion: 0.82, lipPress: 0.0, weight: 0.44 }],
@@ -42,36 +42,37 @@ export const DIGRAPH_RULES: Array<[string, PhonemeViseme]> = [
 ];
 
 export const SINGLE_RULES: Record<string, PhonemeViseme> = {
-  // M/B/P: 0 / 0, closed, pressed lips
-  m: { openness: 0.0, spread: 0.0, roundness: 0.0, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0, tongueProtrusion: 0, lipPress: 0.98, labiodental: 0, weight: 0.5 },
-  b: { openness: 0.0, spread: 0.0, roundness: 0.0, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0, tongueProtrusion: 0, lipPress: 0.96, labiodental: 0, weight: 0.46 },
-  p: { openness: 0.0, spread: 0.0, roundness: 0.0, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0, tongueProtrusion: 0, lipPress: 0.98, labiodental: 0, weight: 0.46 },
+  // M/B/P: 0 / 0, closed, pressed lips (nasal m slightly longer than stops b/p)
+  m: { openness: 0.0, spread: 0.0, roundness: 0.0, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0, tongueProtrusion: 0, lipPress: 0.98, labiodental: 0, weight: 0.44 },
+  b: { openness: 0.0, spread: 0.0, roundness: 0.0, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0, tongueProtrusion: 0, lipPress: 0.96, labiodental: 0, weight: 0.38 },
+  p: { openness: 0.0, spread: 0.0, roundness: 0.0, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0, tongueProtrusion: 0, lipPress: 0.98, labiodental: 0, weight: 0.41 },
   // F/V: 0.15 / 0.2, lower lip lightly tucked under upper teeth
-  f: { openness: 0.15, spread: 0.2, roundness: 0.0, tongueLift: 0.03, tongueCurl: 0, tongueBlade: 0.05, tongueProtrusion: 0, lipPress: 0.05, labiodental: 0.96, weight: 0.52 },
-  v: { openness: 0.15, spread: 0.2, roundness: 0.0, tongueLift: 0.03, tongueCurl: 0, tongueBlade: 0.05, tongueProtrusion: 0, lipPress: 0.05, labiodental: 0.95, weight: 0.52 },
+  f: { openness: 0.15, spread: 0.2, roundness: 0.0, tongueLift: 0.03, tongueCurl: 0, tongueBlade: 0.05, tongueProtrusion: 0, lipPress: 0.05, labiodental: 0.96, weight: 0.48 },
+  v: { openness: 0.15, spread: 0.2, roundness: 0.0, tongueLift: 0.03, tongueCurl: 0, tongueBlade: 0.05, tongueProtrusion: 0, lipPress: 0.05, labiodental: 0.95, weight: 0.44 },
   // L/D/T/N: 0.3 / 0.2, tongue tip touching upper alveolar ridge
   l: { openness: 0.3, spread: 0.2, roundness: 0.0, tongueLift: 1.0, tongueCurl: 0.05, tongueBlade: 0.14, tongueProtrusion: 0, lipPress: 0.0, weight: 0.36 },
-  t: { openness: 0.3, spread: 0.2, roundness: 0.0, tongueLift: 0.98, tongueCurl: 0.04, tongueBlade: 0.14, tongueProtrusion: 0, lipPress: 0.0, weight: 0.28 },
-  d: { openness: 0.3, spread: 0.2, roundness: 0.0, tongueLift: 0.96, tongueCurl: 0.04, tongueBlade: 0.14, tongueProtrusion: 0, lipPress: 0.0, weight: 0.28 },
-  n: { openness: 0.3, spread: 0.2, roundness: 0.0, tongueLift: 0.94, tongueCurl: 0.04, tongueBlade: 0.18, tongueProtrusion: 0, lipPress: 0.0, weight: 0.32 },
-  r: { openness: 0.30, spread: -0.22, roundness: 0.46, tongueLift: 0.88, tongueCurl: 0.96, tongueBlade: 0.18, tongueProtrusion: 0, lipPress: 0.0, weight: 0.4 },
-  s: { openness: 0.18, spread: 0.48, roundness: 0.0, tongueLift: 0.48, tongueCurl: 0, tongueBlade: 0.3, tongueProtrusion: 0.06, lipPress: 0.0, weight: 0.34 },
-  z: { openness: 0.18, spread: 0.48, roundness: 0.0, tongueLift: 0.5, tongueCurl: 0, tongueBlade: 0.3, tongueProtrusion: 0.06, lipPress: 0.0, weight: 0.34 },
-  c: { openness: 0.22, spread: 0.24, roundness: 0.0, tongueLift: 0.16, tongueCurl: 0, tongueBlade: 0.24, tongueProtrusion: 0, lipPress: 0.0, weight: 0.28 },
-  k: { openness: 0.3, spread: 0.06, roundness: 0.0, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.32, tongueProtrusion: 0, lipPress: 0.0, weight: 0.26 },
-  g: { openness: 0.3, spread: 0.06, roundness: 0.0, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.32, tongueProtrusion: 0, lipPress: 0.0, weight: 0.26 },
-  q: { openness: 0.25, spread: -0.78, roundness: 0.88, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0.18, tongueProtrusion: 0, lipPress: 0.0, weight: 0.46 },
+  t: { openness: 0.3, spread: 0.2, roundness: 0.0, tongueLift: 0.98, tongueCurl: 0.04, tongueBlade: 0.14, tongueProtrusion: 0, lipPress: 0.0, weight: 0.27 },
+  d: { openness: 0.3, spread: 0.2, roundness: 0.0, tongueLift: 0.96, tongueCurl: 0.04, tongueBlade: 0.14, tongueProtrusion: 0, lipPress: 0.0, weight: 0.25 },
+  n: { openness: 0.3, spread: 0.2, roundness: 0.0, tongueLift: 0.94, tongueCurl: 0.04, tongueBlade: 0.18, tongueProtrusion: 0, lipPress: 0.0, weight: 0.31 },
+  r: { openness: 0.30, spread: -0.22, roundness: 0.46, tongueLift: 0.88, tongueCurl: 0.96, tongueBlade: 0.18, tongueProtrusion: 0, lipPress: 0.0, weight: 0.38 },
+  s: { openness: 0.18, spread: 0.48, roundness: 0.0, tongueLift: 0.48, tongueCurl: 0, tongueBlade: 0.3, tongueProtrusion: 0.06, lipPress: 0.0, weight: 0.42 },
+  z: { openness: 0.18, spread: 0.48, roundness: 0.0, tongueLift: 0.5, tongueCurl: 0, tongueBlade: 0.3, tongueProtrusion: 0.06, lipPress: 0.0, weight: 0.36 },
+  c: { openness: 0.22, spread: 0.24, roundness: 0.0, tongueLift: 0.16, tongueCurl: 0, tongueBlade: 0.24, tongueProtrusion: 0, lipPress: 0.0, weight: 0.27 },
+  k: { openness: 0.3, spread: 0.06, roundness: 0.0, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.32, tongueProtrusion: 0, lipPress: 0.0, weight: 0.27 },
+  g: { openness: 0.3, spread: 0.06, roundness: 0.0, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.32, tongueProtrusion: 0, lipPress: 0.0, weight: 0.25 },
+  q: { openness: 0.25, spread: -0.78, roundness: 0.88, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0.18, tongueProtrusion: 0, lipPress: 0.0, weight: 0.44 },
   j: { openness: 0.24, spread: -0.18, roundness: 0.46, tongueLift: 0.54, tongueCurl: 0.28, tongueBlade: 0.74, tongueProtrusion: 0, lipPress: 0.0, weight: 0.38 },
-  x: { openness: 0.24, spread: 0.40, roundness: 0.0, tongueLift: 0.24, tongueCurl: 0, tongueBlade: 0.34, tongueProtrusion: 0, lipPress: 0.0, weight: 0.36 },
-  h: { openness: 0.35, spread: 0.06, roundness: 0.0, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.16, tongueProtrusion: 0, lipPress: 0.0, weight: 0.22 },
-  w: { openness: 0.25, spread: -0.96, roundness: 0.96, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.08, tongueProtrusion: 0, lipPress: 0.0, weight: 0.56 },
-  y: { openness: 0.22, spread: 0.86, roundness: 0.0, tongueLift: 0.10, tongueCurl: 0, tongueBlade: 0.80, tongueProtrusion: 0, lipPress: 0.0, weight: 0.46 },
+  x: { openness: 0.24, spread: 0.40, roundness: 0.0, tongueLift: 0.24, tongueCurl: 0, tongueBlade: 0.34, tongueProtrusion: 0, lipPress: 0.0, weight: 0.38 },
+  h: { openness: 0.35, spread: 0.06, roundness: 0.0, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.16, tongueProtrusion: 0, lipPress: 0.0, weight: 0.20 },
+  w: { openness: 0.25, spread: -0.96, roundness: 0.96, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.08, tongueProtrusion: 0, lipPress: 0.0, weight: 0.50 },
+  y: { openness: 0.22, spread: 0.86, roundness: 0.0, tongueLift: 0.10, tongueCurl: 0, tongueBlade: 0.80, tongueProtrusion: 0, lipPress: 0.0, weight: 0.42 },
   // Key Vowels: A (1.0/0), E (0.5/0.5), I (0.2/1.0), O (0.6/-0.6), U (0.25/-1.0)
-  a: { openness: 1.0, spread: 0.0, roundness: 0.0, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.04, tongueProtrusion: 0, lipPress: 0.0, weight: 1.4 },
-  e: { openness: 0.5, spread: 0.5, roundness: 0.0, tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0.38, tongueProtrusion: 0, lipPress: 0.0, weight: 1.28 },
-  i: { openness: 0.2, spread: 1.0, roundness: 0.0, tongueLift: 0.10, tongueCurl: 0, tongueBlade: 0.78, tongueProtrusion: 0, lipPress: 0.0, weight: 1.25 },
-  o: { openness: 0.6, spread: -0.6, roundness: 0.92, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.04, tongueProtrusion: 0, lipPress: 0.0, weight: 1.4 },
-  u: { openness: 0.25, spread: -1.0, roundness: 0.96, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.08, tongueProtrusion: 0, lipPress: 0.0, weight: 1.3 },
+  // Intrinsic vowel duration: low open vowels (a/o) are naturally longer than high close vowels (i/u)
+  a: { openness: 1.0, spread: 0.0, roundness: 0.0, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.04, tongueProtrusion: 0, lipPress: 0.0, weight: 1.42 },
+  e: { openness: 0.5, spread: 0.5, roundness: 0.0, tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0.38, tongueProtrusion: 0, lipPress: 0.0, weight: 1.22 },
+  i: { openness: 0.2, spread: 1.0, roundness: 0.0, tongueLift: 0.10, tongueCurl: 0, tongueBlade: 0.78, tongueProtrusion: 0, lipPress: 0.0, weight: 1.14 },
+  o: { openness: 0.6, spread: -0.6, roundness: 0.92, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.04, tongueProtrusion: 0, lipPress: 0.0, weight: 1.38 },
+  u: { openness: 0.25, spread: -1.0, roundness: 0.96, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.08, tongueProtrusion: 0, lipPress: 0.0, weight: 1.20 },
 };
 
 export function wordToVisemes(rawWord: string): PhonemeViseme[] {
@@ -128,10 +129,30 @@ export function wordToVisemes(rawWord: string): PhonemeViseme[] {
 
   const dictMatch = ENGLISH_PRONUNCIATION_DICT.get(lower);
   if (dictMatch) {
-    return dictMatch.map((v) => {
+    const mapped: PhonemeViseme[] = [];
+    for (let k = 0; k < dictMatch.length; k++) {
+      const v = dictMatch[k];
+      const nextV = k + 1 < dictMatch.length ? dictMatch[k + 1] : null;
+      if (v === R_AU_OPEN && nextV === R_AU_PUCK) {
+        const customAw = getCustomEnglishPhoneme('ou') ?? getCustomEnglishPhoneme('ow');
+        if (customAw) {
+          mapped.push({ ...customAw });
+          k++;
+          continue;
+        }
+      }
+      if (v === R_OI_O && nextV === R_OI_I) {
+        const customOy = getCustomEnglishPhoneme('oi') ?? getCustomEnglishPhoneme('oy');
+        if (customOy) {
+          mapped.push({ ...customOy });
+          k++;
+          continue;
+        }
+      }
       const key = DICT_RULE_KEY_MAP.get(v);
-      return key ? { ...resolveEnglishPhoneme(key, v) } : { ...v };
-    });
+      mapped.push(key ? { ...resolveEnglishPhoneme(key, v) } : { ...v });
+    }
+    return mapped;
   }
 
   const out: PhonemeViseme[] = [];
@@ -139,42 +160,47 @@ export function wordToVisemes(rawWord: string): PhonemeViseme[] {
   while (i < lower.length) {
     // Word-initial silent k in "kn-" (know, knife) or w in "wr-" (write, wrong)
     if (i === 0 && lower.startsWith('kn') && lower.length > 2) {
-      out.push({ ...SINGLE_RULES.n });
+      out.push({ ...resolveEnglishPhoneme('n', SINGLE_RULES.n) });
       i += 2;
       continue;
     }
     if (i === 0 && lower.startsWith('wr') && lower.length > 2) {
-      out.push({ ...SINGLE_RULES.r });
+      out.push({ ...resolveEnglishPhoneme('r', SINGLE_RULES.r) });
       i += 2;
       continue;
     }
 
     // "tion" / "sion" suffix
     if (lower.startsWith('tion', i) || lower.startsWith('sion', i)) {
-      out.push({ openness: 0.26, spread: -0.08, roundness: 0.56, tongueLift: 0.54, tongueCurl: 0.28, tongueBlade: 0.76, tongueProtrusion: 0, lipPress: 0, weight: 0.55 });
-      out.push({ openness: 0.42, spread: 0.08, roundness: 0.0, tongueLift: 0.2, tongueCurl: 0, tongueBlade: 0.24, tongueProtrusion: 0, lipPress: 0, weight: 0.72 });
-      out.push({ ...SINGLE_RULES.n });
+      const cSh = getCustomEnglishPhoneme('sh');
+      const cE = getCustomEnglishPhoneme('e');
+      out.push(cSh ? { ...cSh } : { openness: 0.26, spread: -0.08, roundness: 0.56, tongueLift: 0.54, tongueCurl: 0.28, tongueBlade: 0.76, tongueProtrusion: 0, lipPress: 0, weight: 0.55 });
+      out.push(cE ? { ...cE } : { openness: 0.42, spread: 0.08, roundness: 0.0, tongueLift: 0.2, tongueCurl: 0, tongueBlade: 0.24, tongueProtrusion: 0, lipPress: 0, weight: 0.72 });
+      out.push({ ...resolveEnglishPhoneme('n', SINGLE_RULES.n) });
       i += 4;
       continue;
     }
 
     // "dge" -> /dʒ/ (judge, bridge, edge): gentle lip flare/protrusion
     if (lower.startsWith('dge', i)) {
-      out.push({ openness: 0.24, spread: -0.08, roundness: 0.52, tongueLift: 0.64, tongueCurl: 0.28, tongueBlade: 0.76, tongueProtrusion: 0, lipPress: 0, weight: 0.56 });
+      const cJ = getCustomEnglishPhoneme('j');
+      out.push(cJ ? { ...cJ } : { openness: 0.24, spread: -0.08, roundness: 0.52, tongueLift: 0.64, tongueCurl: 0.28, tongueBlade: 0.76, tongueProtrusion: 0, lipPress: 0, weight: 0.56 });
       i += 3;
       continue;
     }
 
     // "tch" -> /tʃ/
     if (lower.startsWith('tch', i)) {
-      out.push({ openness: 0.25, spread: -0.08, roundness: 0.54, tongueLift: 0.62, tongueCurl: 0.28, tongueBlade: 0.76, tongueProtrusion: 0, lipPress: 0, weight: 0.58 });
+      const cCh = getCustomEnglishPhoneme('ch');
+      out.push(cCh ? { ...cCh } : { openness: 0.25, spread: -0.08, roundness: 0.54, tongueLift: 0.62, tongueCurl: 0.28, tongueBlade: 0.76, tongueProtrusion: 0, lipPress: 0, weight: 0.58 });
       i += 3;
       continue;
     }
 
     // "oor" / "oar" / "our" (door, floor, board, four, pour, court): strong forward-O
     if (lower.startsWith('oor', i) || lower.startsWith('oar', i)) {
-      out.push({ openness: 0.58, spread: -0.24, roundness: 0.92, tongueLift: 0.42, tongueCurl: 0.58, tongueBlade: 0.1, tongueProtrusion: 0, lipPress: 0, weight: 1.32 });
+      const cOr = getCustomEnglishPhoneme('or') ?? getCustomEnglishPhoneme('o');
+      out.push(cOr ? { ...cOr } : { openness: 0.58, spread: -0.24, roundness: 0.92, tongueLift: 0.42, tongueCurl: 0.58, tongueBlade: 0.1, tongueProtrusion: 0, lipPress: 0, weight: 1.32 });
       i += 3;
       continue;
     }
@@ -184,11 +210,12 @@ export function wordToVisemes(rawWord: string): PhonemeViseme[] {
       (lower.startsWith('all', i) || lower.startsWith('alk', i)) &&
       (i + 3 === lower.length || !'aeiou'.includes(lower[i + 3]))
     ) {
-      out.push({ openness: 0.62, spread: -0.22, roundness: 0.9, tongueLift: 0.04, tongueCurl: 0, tongueBlade: 0.08, tongueProtrusion: 0, lipPress: 0, weight: 1.32 });
+      const cAw = getCustomEnglishPhoneme('aw') ?? getCustomEnglishPhoneme('au') ?? getCustomEnglishPhoneme('o');
+      out.push(cAw ? { ...cAw } : { openness: 0.62, spread: -0.22, roundness: 0.9, tongueLift: 0.04, tongueCurl: 0, tongueBlade: 0.08, tongueProtrusion: 0, lipPress: 0, weight: 1.32 });
       if (lower[i + 2] === 'l') {
-        out.push({ ...SINGLE_RULES.l });
+        out.push({ ...resolveEnglishPhoneme('l', SINGLE_RULES.l) });
       } else {
-        out.push({ ...SINGLE_RULES.k });
+        out.push({ ...resolveEnglishPhoneme('k', SINGLE_RULES.k) });
       }
       i += 3;
       continue;
@@ -196,8 +223,13 @@ export function wordToVisemes(rawWord: string): PhonemeViseme[] {
 
     // "igh" -> /aɪ/ (night, high, light)
     if (lower.startsWith('igh', i)) {
-      out.push({ openness: 0.74, spread: 0.1, roundness: 0.0, tongueLift: 0.12, lipPress: 0, weight: 0.82 });
-      out.push({ openness: 0.36, spread: 0.32, roundness: 0.0, tongueLift: 0.32, lipPress: 0, weight: 0.58 });
+      const cAy = getCustomEnglishPhoneme('ai') ?? getCustomEnglishPhoneme('ay');
+      if (cAy) {
+        out.push({ ...cAy });
+      } else {
+        out.push({ openness: 0.74, spread: 0.1, roundness: 0.0, tongueLift: 0.12, lipPress: 0, weight: 0.82 });
+        out.push({ openness: 0.36, spread: 0.32, roundness: 0.0, tongueLift: 0.32, lipPress: 0, weight: 0.58 });
+      }
       i += 3;
       continue;
     }
@@ -217,7 +249,8 @@ export function wordToVisemes(rawWord: string): PhonemeViseme[] {
       !'aeiou'.includes(lower[i - 1])
     ) {
       out.push({ openness: 0.38, spread: 0.08, roundness: 0.0, tongueLift: 0.24, lipPress: 0, weight: 0.56 });
-      out.push({ ...SINGLE_RULES.l, weight: 0.68 });
+      const resolvedL = resolveEnglishPhoneme('l', SINGLE_RULES.l);
+      out.push(resolvedL.isCustom ? { ...resolvedL } : { ...resolvedL, weight: 0.68 });
       i += 2;
       continue;
     }
@@ -241,7 +274,8 @@ export function wordToVisemes(rawWord: string): PhonemeViseme[] {
     ) {
       const single = SINGLE_RULES[lower[i]];
       if (single) {
-        out.push({ ...single, weight: single.weight * 1.2 });
+        const resolved = resolveEnglishPhoneme(lower[i], single);
+        out.push({ ...resolved, weight: resolved.weight * 1.2 });
         i += 2;
         continue;
       }
@@ -251,8 +285,13 @@ export function wordToVisemes(rawWord: string): PhonemeViseme[] {
       const pair = lower.slice(i, i + 2);
       // Dynamic diphthong "oi" / "oy" (/ɔɪ/): forward-O onset gliding to spread /ɪ/
       if (pair === 'oi' || pair === 'oy') {
-        out.push({ openness: 0.56, spread: -0.24, roundness: 0.90, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0.08, tongueProtrusion: 0, lipPress: 0, weight: 0.84 });
-        out.push({ openness: 0.36, spread: 0.34, roundness: 0.0, tongueLift: 0.14, tongueCurl: 0, tongueBlade: 0.72, tongueProtrusion: 0, lipPress: 0, weight: 0.52 });
+        const cOi = getCustomEnglishPhoneme(pair);
+        if (cOi) {
+          out.push({ ...cOi });
+        } else {
+          out.push({ openness: 0.56, spread: -0.24, roundness: 0.90, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0.08, tongueProtrusion: 0, lipPress: 0, weight: 0.84 });
+          out.push({ openness: 0.36, spread: 0.34, roundness: 0.0, tongueLift: 0.14, tongueCurl: 0, tongueBlade: 0.72, tongueProtrusion: 0, lipPress: 0, weight: 0.52 });
+        }
         i += 2;
         continue;
       }
@@ -260,11 +299,17 @@ export function wordToVisemes(rawWord: string): PhonemeViseme[] {
       if (pair === 'ou' || pair === 'ow') {
         if (pair === 'ow' && i + 2 === lower.length && lower.length >= 4 && !'hnc'.includes(lower[i - 1] ?? '')) {
           // -ow word endings like show/grow/flow/slow/yellow/window/tomorrow -> crisp forward-O
-          out.push({ openness: 0.52, spread: -0.25, roundness: 0.94, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0.08, tongueProtrusion: 0, lipPress: 0, weight: 1.32 });
+          const cOw = getCustomEnglishPhoneme('oa') ?? getCustomEnglishPhoneme('ow');
+          out.push(cOw ? { ...cOw } : { openness: 0.52, spread: -0.25, roundness: 0.94, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0.08, tongueProtrusion: 0, lipPress: 0, weight: 1.32 });
         } else {
           // /aʊ/ diphthong (now/how/out/down/house/sound): open /a/ -> protruding forward-O /ʊ/
-          out.push({ openness: 0.76, spread: 0.02, roundness: 0.14, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0.06, tongueProtrusion: 0, lipPress: 0, weight: 0.68 });
-          out.push({ openness: 0.40, spread: -0.26, roundness: 0.94, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0.08, tongueProtrusion: 0, lipPress: 0, weight: 0.72 });
+          const cOu = getCustomEnglishPhoneme(pair);
+          if (cOu) {
+            out.push({ ...cOu });
+          } else {
+            out.push({ openness: 0.76, spread: 0.02, roundness: 0.14, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0.06, tongueProtrusion: 0, lipPress: 0, weight: 0.68 });
+            out.push({ openness: 0.40, spread: -0.26, roundness: 0.94, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0.08, tongueProtrusion: 0, lipPress: 0, weight: 0.72 });
+          }
         }
         i += 2;
         continue;
@@ -286,12 +331,12 @@ export function wordToVisemes(rawWord: string): PhonemeViseme[] {
     }
     // Soft c before e/i/y sounds like s; hard c sounds like k
     if (ch === 'c' && 'eiy'.includes(nextCh)) {
-      out.push({ ...SINGLE_RULES.s });
+      out.push({ ...resolveEnglishPhoneme('s', SINGLE_RULES.s) });
       i++;
       continue;
     }
     if (ch === 'g' && 'eiy'.includes(nextCh)) {
-      out.push({ ...SINGLE_RULES.j });
+      out.push({ ...resolveEnglishPhoneme('j', SINGLE_RULES.j) });
       i++;
       continue;
     }
@@ -371,6 +416,11 @@ export const R_AU_PUCK: PhonemeViseme = { openness: 0.38, spread: -0.26, roundne
 export const R_OI_O: PhonemeViseme = { openness: 0.56, spread: -0.24, roundness: 0.90, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0.08, tongueProtrusion: 0, lipPress: 0, weight: 0.84 };
 
 export const R_OI_I: PhonemeViseme = { openness: 0.36, spread: 0.34, roundness: 0.0, tongueLift: 0.14, tongueCurl: 0, tongueBlade: 0.72, tongueProtrusion: 0, lipPress: 0, weight: 0.52 };
+
+DICT_RULE_KEY_MAP.set(R_AU_OPEN, 'ou');
+DICT_RULE_KEY_MAP.set(R_AU_PUCK, 'ou');
+DICT_RULE_KEY_MAP.set(R_OI_O, 'oi');
+DICT_RULE_KEY_MAP.set(R_OI_I, 'oi');
 
 export const ENGLISH_PRONUNCIATION_DICT = new Map<string, PhonemeViseme[]>([
   ['one', [SINGLE_RULES.w, SINGLE_RULES.u, SINGLE_RULES.n]],
@@ -589,4 +639,24 @@ export const UNSTRESSED_EN_FUNCTION_WORDS = new Set([
   'this',
   'that',
   'from',
+  'into',
+  'per',
+  'via',
+  'than',
+  'has',
+  'had',
+  'did',
+  'does',
+  'your',
+  'their',
+  'our',
+  'my',
+  'his',
+  'her',
+  'him',
+  'us',
+  'me',
+  'we',
+  'he',
+  'she',
 ]);

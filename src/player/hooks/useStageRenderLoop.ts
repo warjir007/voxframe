@@ -681,22 +681,34 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
           );
           const precompCutoffBoost = isPrecomputedSource ? 0.96 : 1.0;
           const isBilabialClose = targetLipPress > 0.45 && targetOpen < smoothOpenRef.current;
+          const isBilabialRelease =
+            smoothLipPressRef.current > 0.34 &&
+            targetLipPress < 0.32 &&
+            targetOpen > smoothOpenRef.current;
           const isSoftClosing =
             !isBilabialClose && targetOpen < smoothOpenRef.current && targetLipPress < 0.38;
-          const openClosingCutoffScale = isSoftClosing ? 0.68 : 1.0;
+          // Preserve velvety closing into real pauses, while keeping rapid connected-speech dips crisp
+          const valleyCrispMix = Math.max(0, Math.min(1, (targetOpen - 0.05) / 0.14));
+          const rateCrispMix = Math.max(0, Math.min(1, (rateGain - 0.95) / 0.35));
+          const openClosingCutoffScale = isSoftClosing
+            ? 0.68 + 0.22 * Math.max(valleyCrispMix * 0.65, rateCrispMix * 0.85)
+            : 1.0;
           const openMinCut =
-            ((isPrecomputedSource ? 13.5 : 12.5) + Math.max(0, rateGain - 1.0) * 3.8) *
+            ((isPrecomputedSource ? 13.5 : 12.5) + Math.max(0, rateGain - 1.0) * 4.0) *
             smoothGain *
             precompCutoffBoost;
-          const openBeta = (isBilabialClose ? 4.2 : isSoftClosing ? 2.2 : 2.9) * resp;
+          const openBeta =
+            (isBilabialClose ? 4.2 : isBilabialRelease ? 3.8 : isSoftClosing ? 2.4 : 3.0) * resp;
           const openMaxStep =
             ((isBilabialClose
               ? 0.30
-              : isSoftClosing
-                ? 0.16
-                : isPrecomputedSource
-                  ? 0.22
-                  : 0.23) +
+              : isBilabialRelease
+                ? 0.28
+                : isSoftClosing
+                  ? 0.17 + 0.04 * valleyCrispMix
+                  : isPrecomputedSource
+                    ? 0.23
+                    : 0.24) +
               0.055 * Math.min(1.5, rateGain)) *
             (0.65 + 0.46 * resp) *
             (1.08 - 0.22 * damp);
@@ -710,15 +722,22 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
           const spreadMaxStep =
             ((isPrecomputedSource ? 0.24 : 0.22) + 0.075 * rateGain) * (0.65 + 0.42 * resp);
 
+          // Anatomically staggered tongue responsiveness: tip (lift/protrusion) > curl > blade/dorsum
           const tongueAlpha = dtAlpha(
             targetTongueLift > smoothTongueLiftRef.current
-              ? Math.max(0.42, Math.min(0.9, (0.76 - effS * 0.24) * (0.88 + 0.12 * resp)))
-              : Math.max(0.32, Math.min(0.84, (0.64 - effS * 0.24) * (0.88 + 0.12 * resp)))
+              ? Math.max(0.44, Math.min(0.92, (0.78 - effS * 0.24) * (0.88 + 0.12 * resp)))
+              : Math.max(0.34, Math.min(0.86, (0.66 - effS * 0.24) * (0.88 + 0.12 * resp)))
           );
-          const tongueShapeAlpha = dtAlpha(
-            Math.max(0.34, Math.min(0.84, (0.68 - effS * 0.22) * (0.88 + 0.12 * resp)))
+          const tongueProtAlpha = dtAlpha(
+            Math.max(0.40, Math.min(0.88, (0.74 - effS * 0.22) * (0.88 + 0.12 * resp)))
           );
-          const maxTongueStep = Math.min(0.4, 0.21 * rateGain * (0.65 + 0.38 * resp) * dtFrames);
+          const tongueCurlAlpha = dtAlpha(
+            Math.max(0.36, Math.min(0.85, (0.69 - effS * 0.22) * (0.88 + 0.12 * resp)))
+          );
+          const tongueBladeAlpha = dtAlpha(
+            Math.max(0.32, Math.min(0.80, (0.62 - effS * 0.22) * (0.88 + 0.12 * resp)))
+          );
+          const maxTongueStep = Math.min(0.4, 0.22 * rateGain * (0.65 + 0.38 * resp) * dtFrames);
           const dampLimited = (cur: number, target: number, alpha: number) => {
             const step = (target - cur) * alpha;
             if (Math.abs(step) > maxTongueStep) {
@@ -796,14 +815,15 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               velState.spread = spreadRes.vel;
               prevTgt.spread = adjTargetSpread;
 
+              const isUnrounding = adjTargetRound < smoothRoundRef.current - 0.04;
               const roundRes = stepOneEuro(
                 smoothRoundRef.current,
                 adjTargetRound,
                 prevTgt.round,
                 velState.round,
-                shapeMinCut * cornerCutoffMul,
-                cornerBeta,
-                shapeMaxStep
+                shapeMinCut * cornerCutoffMul * (isUnrounding ? 1.12 : 1.0),
+                isUnrounding ? cornerBeta * 1.15 : cornerBeta,
+                shapeMaxStep * (isUnrounding ? 1.10 : 1.0)
               );
               smoothRoundRef.current = roundRes.next;
               velState.round = roundRes.vel;
@@ -817,17 +837,17 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               smoothTongueCurlRef.current = dampLimited(
                 smoothTongueCurlRef.current,
                 targetTongueCurl,
-                tongueShapeAlpha
+                tongueCurlAlpha
               );
               smoothTongueBladeRef.current = dampLimited(
                 smoothTongueBladeRef.current,
                 targetTongueBlade,
-                tongueShapeAlpha
+                tongueBladeAlpha
               );
               smoothTongueProtrusionRef.current = dampLimited(
                 smoothTongueProtrusionRef.current,
                 targetTongueProtrusion,
-                tongueShapeAlpha
+                tongueProtAlpha
               );
 
               const lpRes = stepOneEuro(

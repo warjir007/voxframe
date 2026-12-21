@@ -516,7 +516,7 @@ export function buildAudioTimelineFromSamples(
   // which would mistake a continuous spoken vowel for steady background noise.
   const localWinHalf = Math.max(12, Math.floor(fps * 0.50));
   const bgWinHalf = Math.max(20, Math.floor(fps * 0.9));
-  const syllablePeakHalf = Math.max(4, Math.floor(fps * 0.064)); // +/-64ms for crisp syllable beat contrast
+  const syllablePeakHalf = Math.max(4, Math.floor(fps * 0.058)); // +/-58ms for crisp syllable beat contrast
   const isShortStreamChunk = Boolean(streamingStats) || duration < 0.75;
 
   const bgMinArr = new Float32Array(frameCount);
@@ -606,7 +606,7 @@ export function buildAudioTimelineFromSamples(
 
     // Crisp syllable onset boost (~16ms attack flux) so jaw drops lock onto each syllable beat
     const prevRms = f >= 2 ? speechRmsArr[f - 2] : 0;
-    const onsetFlux = clamp(((speechRms - prevRms) / refPeak) * 1.85, 0, 0.14);
+    const onsetFlux = clamp(((speechRms - prevRms) / refPeak) * 1.95, 0, 0.16);
 
     // Smooth gate scale so borderline noise stays closed and true speech opens cleanly
     const gateScale = clamp((gate - 0.22) / 0.34, 0, 1);
@@ -846,17 +846,24 @@ export function buildAudioTimelineFromSamples(
     };
   }
 
-  // Zero-phase 3-tap conditioning on bilabial/labiodental channels + asymmetrical 90..130ms closing decay
-  // (fast crisp closure on bilabial M/B/P, smooth ~110ms release into natural pauses without inter-syllable drift).
+  // Zero-phase 3-tap conditioning on bilabial/labiodental channels + context-adaptive asymmetrical closing decay:
+  // - Inside rapid connected speech or before an immediate next syllable: crisp ~68ms dip so beats stay distinct.
+  // - Into real pauses / phrase endings: soft ~125ms breath-paced decay so jaw settles naturally.
   if (frameCount >= 3) {
     const rawPressArr = new Float32Array(frameCount);
     const rawLabioArr = new Float32Array(frameCount);
+    const rawOpenCopy = new Float32Array(frameCount);
     for (let f = 0; f < frameCount; f++) {
       rawPressArr[f] = frames[f].lipPress;
       rawLabioArr[f] = frames[f].labiodental;
+      rawOpenCopy[f] = frames[f].openness;
     }
-    const releaseDecay = Math.exp(-(1 / Math.max(20, fps)) / 0.105);
-    const pauseCornerDecay = Math.exp(-(1 / Math.max(20, fps)) / 0.135);
+    const invFps = 1 / Math.max(20, fps);
+    const pauseReleaseDecay = Math.exp(-invFps / 0.125);
+    const fastValleyDecay = Math.exp(-invFps / 0.068);
+    const pauseCornerDecay = Math.exp(-invFps / 0.14);
+    const fastCornerDecay = Math.exp(-invFps / 0.088);
+    const nextLook = Math.max(2, Math.round(fps * 0.065));
     for (let f = 0; f < frameCount; f++) {
       const fM = f > 0 ? f - 1 : 0;
       const fP = f + 1 < frameCount ? f + 1 : frameCount - 1;
@@ -865,15 +872,20 @@ export function buildAudioTimelineFromSamples(
       if (f > 0 && frames[f].lipPress < 0.42 && frames[f].labiodental < 0.42) {
         const prev = frames[f - 1];
         const cur = frames[f];
+        const lookIdx = f + nextLook < frameCount ? f + nextLook : frameCount - 1;
+        const hasUpcomingSyllable = rawOpenCopy[lookIdx] > cur.openness + 0.06;
+        const fastMode = hasUpcomingSyllable || cur.speechRate > 1.15;
+        const openDecay = fastMode ? fastValleyDecay : pauseReleaseDecay;
+        const cornerDecay = fastMode ? fastCornerDecay : pauseCornerDecay;
         if (cur.openness < prev.openness) {
-          const fadedOpen = prev.openness * releaseDecay + cur.openness * (1 - releaseDecay);
+          const fadedOpen = prev.openness * openDecay + cur.openness * (1 - openDecay);
           cur.openness = Math.max(cur.openness, fadedOpen);
         }
         if (Math.abs(cur.spread) < Math.abs(prev.spread)) {
-          cur.spread = prev.spread * pauseCornerDecay + cur.spread * (1 - pauseCornerDecay);
+          cur.spread = prev.spread * cornerDecay + cur.spread * (1 - cornerDecay);
         }
         if (cur.roundness < prev.roundness) {
-          cur.roundness = prev.roundness * releaseDecay + cur.roundness * (1 - releaseDecay);
+          cur.roundness = prev.roundness * openDecay + cur.roundness * (1 - openDecay);
         }
       }
     }

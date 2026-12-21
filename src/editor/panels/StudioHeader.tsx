@@ -8,7 +8,7 @@
 // former App locals arrive as props.
 import { type Dispatch, type SetStateAction } from 'react';
 import { type FaceAnalysisResult } from '../../core/types';
-import { Maximize2, Video, VideoOff } from 'lucide-react';
+import { Maximize2, Search, Video, VideoOff } from 'lucide-react';
 import { type StudioInspectorTab } from './studioTabs';
 
 export interface StudioHeaderProps {
@@ -20,13 +20,14 @@ export interface StudioHeaderProps {
   setOralDebugActive: Dispatch<SetStateAction<boolean>>;
   setStudioInspectorTab: Dispatch<SetStateAction<StudioInspectorTab>>;
   studioInspectorTab: StudioInspectorTab;
+  onOpenGlobalSearch: () => void;
 }
 
 export function StudioHeader(props: StudioHeaderProps) {
   const {
     analysis, handleReturnToCleanFullscreen,
     handleToggleLiveVideo, isLive, isLiveRef, setOralDebugActive,
-    setStudioInspectorTab, studioInspectorTab,
+    setStudioInspectorTab, studioInspectorTab, onOpenGlobalSearch,
   } = props;
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur-md">
@@ -71,6 +72,19 @@ export function StudioHeader(props: StudioHeaderProps) {
         </nav>
 
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenGlobalSearch}
+            title="Search configurations and parameters (Ctrl+K)"
+            className="inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Search className="h-3.5 w-3.5 text-blue-600" />
+            <span className="hidden sm:inline">Search...</span>
+            <span className="hidden md:inline-flex rounded border border-slate-200 bg-slate-100 px-1 py-0.5 text-[9px] font-mono text-slate-500">
+              Ctrl+K
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={handleReturnToCleanFullscreen}

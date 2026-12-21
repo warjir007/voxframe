@@ -109,13 +109,38 @@ export const _emptyPhVis: PhonemeViseme = {
   labiodental: 0,
   soundSensitivity: 1.0,
   weight: 1,
+  customMix: 0,
 };
 
+function fastInEase01(t: number): number {
+  const c = t < 0 ? 0 : t > 1 ? 1 : t;
+  // Front-loaded curve (reaches closure/tuck target briskly like real lip/jaw muscle onset)
+  const warped = c < 1 ? Math.pow(c, 0.70) : 1;
+  return quintic01(warped);
+}
+
+function burstOutEase01(t: number): number {
+  const c = t < 0 ? 0 : t > 1 ? 1 : t;
+  // Crisp acceleration off a stop/bilabial seal release into the following vowel nucleus
+  const warped = c > 0 ? Math.pow(c, 0.60) : 0;
+  return warped * warped * (3 - 2 * warped);
+}
+
+function softGlideEase01(t: number): number {
+  const c = t < 0 ? 0 : t > 1 ? 1 : t;
+  // Slightly relaxed C2 easing for heavy dorsum/blade and vowel-to-vowel glides
+  const q = quintic01(c);
+  return q * 0.85 + c * c * (3 - 2 * c) * 0.15;
+}
+
 /**
- * Interpolates articulatory transition from `a` to `b` at normalized `u ∈ [0, 1]` using C2 quintic curve:
- * - Bilabial M/B/P snaps shut and bursts open crisply with a clean hold plateau (~50..80ms)
- * - O -> I passes cleanly through a half-open intermediate shape without corner pinch
- * - Fast speech (>1.25x) trims excursion cleanly to ~70% to avoid corner chatter
+ * Interpolates articulatory transition from `a` to `b` at normalized `u ∈ [0, 1]` using C2 curves:
+ * - Bilabial M/B/P snaps shut firmly, stays sealed across M/B/P clusters, and bursts open crisply
+ * - Labiodental F/V tucks promptly and releases cleanly into the vowel
+ * - Alveolar/velar/retroflex stops dip crisply on entry and burst energetically on release
+ * - O -> I unrounds early through a half-open bridge; I -> O relaxes corners before puckering
+ * - A <-> I lets the jaw lead slightly ahead of horizontal lip shaping
+ * - Agile tongue tip moves faster than curled anterior body, which moves faster than heavy blade/dorsum
  */
 export function interpArticulationInto(
   a: PhonemeViseme,
@@ -124,30 +149,147 @@ export function interpArticulationInto(
   out: PhonemeViseme,
   roundSmoothOverride = -1
 ): PhonemeViseme {
-  const s = quintic01(u);
-  const sRound = roundSmoothOverride >= 0 ? roundSmoothOverride : s;
+  const clampedU = u < 0 ? 0 : u > 1 ? 1 : u;
+  const s = quintic01(clampedU);
 
-  // O -> I transitional mid-unrounding & half-open bridge (VII.6)
-  const isOToI = a.roundness >= 0.45 && b.spread >= 0.45 && b.roundness <= 0.12;
-  const effRoundSmooth = isOToI ? quintic01(Math.min(1, u * 1.28)) : sRound;
-  const effSpreadSmooth = isOToI ? quintic01(Math.max(0, (u - 0.14) / 0.86)) : s;
+  const aMix = a.customMix ?? (a.isCustom ? 1 : 0);
+  const bMix = b.customMix ?? (b.isCustom ? 1 : 0);
+  const outCustomMix = aMix + (bMix - aMix) * s;
 
-  const baseOpen = a.openness + (b.openness - a.openness) * s;
-  const oToIBridgeBump = isOToI ? Math.sin(Math.PI * Math.max(0, Math.min(1, u))) * 0.14 : 0;
+  const aIsBilabial = a.lipPress >= 0.62;
+  const bIsBilabial = b.lipPress >= 0.62;
+  const aIsLabio = (a.labiodental ?? 0) >= 0.58;
+  const bIsLabio = (b.labiodental ?? 0) >= 0.58;
+  const aIsStopOrAffricate =
+    !aIsBilabial &&
+    !aIsLabio &&
+    a.openness <= 0.34 &&
+    (a.tongueLift >= 0.72 || (a.tongueBlade ?? 0) >= 0.76 || (a.tongueCurl ?? 0) >= 0.75);
+  const bIsStopOrAffricate =
+    !bIsBilabial &&
+    !bIsLabio &&
+    b.openness <= 0.34 &&
+    (b.tongueLift >= 0.72 || (b.tongueBlade ?? 0) >= 0.76 || (b.tongueCurl ?? 0) >= 0.75);
+  const aIsOpenVowel = a.openness >= 0.56 && !aIsBilabial && !aIsLabio;
+  const bIsOpenVowel = b.openness >= 0.56 && !bIsBilabial && !bIsLabio;
+  const isVowelPair =
+    !aIsBilabial && !bIsBilabial && !aIsLabio && !bIsLabio && !aIsStopOrAffricate && !bIsStopOrAffricate;
+
+  // Asymmetric jaw/aperture curve: crisp seal closing, energetic stop release, smooth vowel glide
+  let sOpen = s;
+  if (bIsBilabial && !aIsBilabial) {
+    sOpen = fastInEase01(clampedU);
+  } else if (aIsBilabial && !bIsBilabial) {
+    sOpen = burstOutEase01(clampedU);
+  } else if (aIsStopOrAffricate && b.openness >= 0.40) {
+    sOpen = burstOutEase01(clampedU);
+  } else if (bIsStopOrAffricate && a.openness >= 0.40) {
+    sOpen = fastInEase01(clampedU);
+  } else if (bIsLabio && !aIsLabio) {
+    sOpen = fastInEase01(clampedU);
+  } else if (aIsLabio && !bIsLabio && b.openness >= 0.36) {
+    sOpen = burstOutEase01(clampedU);
+  } else if (isVowelPair && (aIsOpenVowel !== bIsOpenVowel)) {
+    // Jaw accelerates slightly faster opening/closing across wide-to-close vowel jumps (A <-> I/U)
+    sOpen = quintic01(Math.min(1, clampedU * 1.12));
+  }
+
+  // Bidirectional rounding/spread decoupling (prevents unnatural stretched-pucker overlap):
+  // - O -> I unrounds early and delays spread retraction through a gentle half-open bridge
+  // - I -> O relaxes smile corners early before puckering lips forward into O/U
+  const isOToI = a.roundness >= 0.42 && b.spread >= 0.42 && b.roundness <= 0.14;
+  const isIToO = a.spread >= 0.42 && a.roundness <= 0.14 && b.roundness >= 0.45 && !bIsBilabial;
+  const isToRound = !isIToO && a.roundness <= 0.18 && b.roundness >= 0.60 && !bIsBilabial;
+  const isFromRound = !isOToI && a.roundness >= 0.60 && b.roundness <= 0.18 && !bIsBilabial;
+
+  const effRoundSmooth =
+    roundSmoothOverride >= 0
+      ? roundSmoothOverride
+      : isOToI
+        ? quintic01(Math.min(1, clampedU * 1.36))
+        : isIToO
+          ? quintic01(Math.max(0, (clampedU - 0.10) / 0.90))
+          : isToRound
+            ? quintic01(Math.min(1, clampedU * 1.24))
+            : isFromRound
+              ? quintic01(Math.min(1, clampedU * 1.18))
+              : s;
+
+  const effSpreadSmooth = isOToI
+    ? quintic01(Math.max(0, (clampedU - 0.14) / 0.86))
+    : isIToO
+      ? quintic01(Math.min(1, clampedU * 1.34))
+      : isToRound
+        ? quintic01(Math.min(1, clampedU * 1.16))
+        : isVowelPair && aIsOpenVowel !== bIsOpenVowel
+          ? softGlideEase01(clampedU)
+          : sOpen;
+
+  const baseOpen = a.openness + (b.openness - a.openness) * sOpen;
+  // Soft mid-transition lip clearance bridge for O <-> I shifts (attenuated for explicit user custom poses)
+  const bridgeScale = 1 - outCustomMix * 0.65;
+  const oToIBridgeBump = isOToI
+    ? Math.sin(Math.PI * clampedU) * 0.13 * bridgeScale
+    : isIToO
+      ? Math.sin(Math.PI * clampedU) * 0.08 * bridgeScale
+      : 0;
+
+  // Lip press snaps shut briskly, stays sealed across M/B/P -> M/B/P, and releases sharply off the burst
+  const sLipPress =
+    aIsBilabial && bIsBilabial
+      ? s
+      : bIsBilabial && !aIsBilabial
+        ? fastInEase01(clampedU)
+        : aIsBilabial && !bIsBilabial
+          ? quintic01(Math.min(1, clampedU * 1.30))
+          : s;
+  const sLabio =
+    bIsLabio && !aIsLabio
+      ? fastInEase01(clampedU)
+      : aIsLabio && !bIsLabio
+        ? quintic01(Math.min(1, clampedU * 1.24))
+        : s;
+
+  // Anatomically staggered tongue musculature:
+  // tip (lift/protrusion) is fastest -> retroflex curl is intermediate -> heavy blade/dorsum glides smoothest
+  const sTip =
+    (aIsStopOrAffricate && b.openness >= 0.38) || (bIsStopOrAffricate && a.openness >= 0.38)
+      ? fastInEase01(clampedU)
+      : quintic01(Math.min(1, clampedU * 1.08));
+  const sCurl =
+    (a.tongueCurl ?? 0) >= 0.55 && b.spread >= 0.45
+      ? quintic01(Math.min(1, clampedU * 1.22))
+      : s;
+  const sBlade = aIsStopOrAffricate && b.openness >= 0.42 ? s : softGlideEase01(clampedU);
+
+  let nextSpread = a.spread + (b.spread - a.spread) * effSpreadSmooth;
+  let nextRound = a.roundness + (b.roundness - a.roundness) * effRoundSmooth;
+  // Prevent extreme simultaneous positive spread + strong pucker during rapid unedited vowel flips
+  if ((isOToI || isIToO) && outCustomMix < 0.35 && nextSpread > 0.25 && nextRound > 0.35) {
+    const conflict = Math.min(1, (nextSpread - 0.25) * (nextRound - 0.35) * 2.2);
+    nextSpread *= 1 - conflict * 0.35;
+  }
+
+  let nextLipPress = a.lipPress + (b.lipPress - a.lipPress) * sLipPress;
+  if (aIsBilabial && bIsBilabial) {
+    nextLipPress = Math.max(nextLipPress, Math.min(a.lipPress, b.lipPress));
+  }
 
   out.openness = Math.min(1, baseOpen + oToIBridgeBump);
-  out.spread = a.spread + (b.spread - a.spread) * effSpreadSmooth;
-  out.roundness = a.roundness + (b.roundness - a.roundness) * effRoundSmooth;
-  out.tongueLift = a.tongueLift + (b.tongueLift - a.tongueLift) * s;
-  out.tongueCurl = (a.tongueCurl ?? 0) + ((b.tongueCurl ?? 0) - (a.tongueCurl ?? 0)) * s;
-  out.tongueBlade = (a.tongueBlade ?? 0) + ((b.tongueBlade ?? 0) - (a.tongueBlade ?? 0)) * s;
+  out.spread = nextSpread;
+  out.roundness = nextRound;
+  out.tongueLift = a.tongueLift + (b.tongueLift - a.tongueLift) * sTip;
+  out.tongueCurl = (a.tongueCurl ?? 0) + ((b.tongueCurl ?? 0) - (a.tongueCurl ?? 0)) * sCurl;
+  out.tongueBlade = (a.tongueBlade ?? 0) + ((b.tongueBlade ?? 0) - (a.tongueBlade ?? 0)) * sBlade;
   out.tongueProtrusion =
-    (a.tongueProtrusion ?? 0) + ((b.tongueProtrusion ?? 0) - (a.tongueProtrusion ?? 0)) * s;
-  out.lipPress = a.lipPress + (b.lipPress - a.lipPress) * s;
-  out.labiodental = (a.labiodental ?? 0) + ((b.labiodental ?? 0) - (a.labiodental ?? 0)) * s;
+    (a.tongueProtrusion ?? 0) + ((b.tongueProtrusion ?? 0) - (a.tongueProtrusion ?? 0)) * sTip;
+  out.lipPress = nextLipPress;
+  out.labiodental = (a.labiodental ?? 0) + ((b.labiodental ?? 0) - (a.labiodental ?? 0)) * sLabio;
   const aSens = a.soundSensitivity ?? computePhonemeSoundSensitivity(a);
   const bSens = b.soundSensitivity ?? computePhonemeSoundSensitivity(b);
-  out.soundSensitivity = aSens + (bSens - aSens) * s;
+  out.soundSensitivity = aSens + (bSens - aSens) * sOpen;
+  out.customMix = outCustomMix;
+  out.isCustom = outCustomMix > 0.05;
   out.weight = 1;
   return out;
 }
@@ -163,3 +305,5 @@ export const _visScratchJaw: PhonemeViseme = { ..._emptyPhVis };
 export const _visScratchLip: PhonemeViseme = { ..._emptyPhVis };
 
 export const _visScratchCorner: PhonemeViseme = { ..._emptyPhVis };
+
+export const _visScratchRound: PhonemeViseme = { ..._emptyPhVis };

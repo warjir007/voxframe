@@ -466,6 +466,18 @@ export function drawUpperTeethLocal(
     sCtx.fillStyle = rightCorr;
     sCtx.fillRect(maxOuterX - corrW, corrTopY, corrW + 4, corrH);
 
+    // Upper-lip overhang cast shadow pushing the maxillary arch visually recessed behind the upper lip rim
+    if (mouthStyle === 'lips') {
+      const overhangAlpha = 0.56 - Math.min(0.24, openness * 0.26);
+      const overhangBotY = toothH * (0.48 + (1 - Math.min(1, openness)) * 0.22);
+      const overhangGrad = sCtx.createLinearGradient(0, -toothH * 0.95, 0, overhangBotY);
+      overhangGrad.addColorStop(0, `rgba(20, 4, 8, ${overhangAlpha.toFixed(3)})`);
+      overhangGrad.addColorStop(0.55, `rgba(26, 6, 10, ${(overhangAlpha * 0.42).toFixed(3)})`);
+      overhangGrad.addColorStop(1, 'rgba(26, 6, 10, 0)');
+      sCtx.fillStyle = overhangGrad;
+      sCtx.fillRect(minOuterX - 4, -toothH * 1.15, maxOuterX - minOuterX + 8, overhangBotY + toothH * 1.15);
+    }
+
     sCtx.restore();
 
     upperTeethSprite.w = spriteW;

@@ -4,36 +4,36 @@ import { pinyinToVisemes } from './timeline';
 import { getRuntimePhonemeLibraryVersion } from './customLibrary';
 
 export const MANDARIN_INITIAL_RULES: Record<string, PhonemeViseme> = {
-  // M B P: 0 / 0, lips pressed tight, crisp bilabial hold
-  b: { openness: 0.0, spread: 0.0, roundness: 0.0, tongueLift: 0.03, tongueCurl: 0, tongueBlade: 0, tongueProtrusion: 0, lipPress: 0.96, labiodental: 0, weight: 0.36 },
-  p: { openness: 0.0, spread: 0.0, roundness: 0.0, tongueLift: 0.03, tongueCurl: 0, tongueBlade: 0, tongueProtrusion: 0, lipPress: 0.98, labiodental: 0, weight: 0.38 },
-  m: { openness: 0.0, spread: 0.0, roundness: 0.0, tongueLift: 0.03, tongueCurl: 0, tongueBlade: 0, tongueProtrusion: 0, lipPress: 0.96, labiodental: 0, weight: 0.38 },
-  // F V: 0.15 / 0.2, lower lip lightly tucked against upper teeth
-  f: { openness: 0.15, spread: 0.2, roundness: 0.0, tongueLift: 0.04, tongueCurl: 0, tongueBlade: 0.05, tongueProtrusion: 0, lipPress: 0.04, labiodental: 0.96, weight: 0.38 },
-  // L D T N: 0.3 / 0.2, tongue tip touching upper alveolar ridge
-  d: { openness: 0.3, spread: 0.2, roundness: 0.0, tongueLift: 0.96, tongueCurl: 0.03, tongueBlade: 0.14, tongueProtrusion: 0, lipPress: 0.0, weight: 0.32 },
-  t: { openness: 0.3, spread: 0.2, roundness: 0.0, tongueLift: 0.98, tongueCurl: 0.03, tongueBlade: 0.14, tongueProtrusion: 0, lipPress: 0.0, weight: 0.34 },
-  n: { openness: 0.3, spread: 0.2, roundness: 0.0, tongueLift: 0.95, tongueCurl: 0.03, tongueBlade: 0.18, tongueProtrusion: 0, lipPress: 0.0, weight: 0.36 },
-  l: { openness: 0.3, spread: 0.2, roundness: 0.0, tongueLift: 1.0, tongueCurl: 0.04, tongueBlade: 0.14, tongueProtrusion: 0, lipPress: 0.0, weight: 0.38 },
+  // M B P: 0 / 0, lips pressed tight, crisp bilabial hold (aspirated p slightly longer VOT than b)
+  b: { openness: 0.0, spread: 0.0, roundness: 0.0, tongueLift: 0.03, tongueCurl: 0, tongueBlade: 0, tongueProtrusion: 0, lipPress: 0.96, labiodental: 0, weight: 0.33 },
+  p: { openness: 0.0, spread: 0.0, roundness: 0.0, tongueLift: 0.03, tongueCurl: 0, tongueBlade: 0, tongueProtrusion: 0, lipPress: 0.98, labiodental: 0, weight: 0.39 },
+  m: { openness: 0.0, spread: 0.0, roundness: 0.0, tongueLift: 0.03, tongueCurl: 0, tongueBlade: 0, tongueProtrusion: 0, lipPress: 0.96, labiodental: 0, weight: 0.37 },
+  // F V: 0.15 / 0.2, lower lip lightly tucked against upper teeth (clear friction duration)
+  f: { openness: 0.15, spread: 0.2, roundness: 0.0, tongueLift: 0.04, tongueCurl: 0, tongueBlade: 0.05, tongueProtrusion: 0, lipPress: 0.04, labiodental: 0.96, weight: 0.40 },
+  // L D T N: 0.3 / 0.2, tongue tip touching upper alveolar ridge (unaspirated d crisp, aspirated t slightly longer)
+  d: { openness: 0.3, spread: 0.2, roundness: 0.0, tongueLift: 0.96, tongueCurl: 0.03, tongueBlade: 0.14, tongueProtrusion: 0, lipPress: 0.0, weight: 0.29 },
+  t: { openness: 0.3, spread: 0.2, roundness: 0.0, tongueLift: 0.98, tongueCurl: 0.03, tongueBlade: 0.14, tongueProtrusion: 0, lipPress: 0.0, weight: 0.36 },
+  n: { openness: 0.3, spread: 0.2, roundness: 0.0, tongueLift: 0.95, tongueCurl: 0.03, tongueBlade: 0.18, tongueProtrusion: 0, lipPress: 0.0, weight: 0.34 },
+  l: { openness: 0.3, spread: 0.2, roundness: 0.0, tongueLift: 1.0, tongueCurl: 0.04, tongueBlade: 0.14, tongueProtrusion: 0, lipPress: 0.0, weight: 0.35 },
   // Velars g/k/h: tip rests low behind lower teeth, posterior dorsum lift
-  g: { openness: 0.32, spread: 0.05, roundness: 0.0, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.32, tongueProtrusion: 0, lipPress: 0.0, weight: 0.32 },
-  k: { openness: 0.32, spread: 0.05, roundness: 0.0, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.32, tongueProtrusion: 0, lipPress: 0.0, weight: 0.34 },
-  h: { openness: 0.35, spread: 0.05, roundness: 0.0, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.18, tongueProtrusion: 0, lipPress: 0.0, weight: 0.30 },
-  // Palatals j/q/x: tongue blade arches toward hard palate
-  j: { openness: 0.22, spread: 0.42, roundness: 0.0, tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0.92, tongueProtrusion: 0, lipPress: 0.0, weight: 0.32 },
-  q: { openness: 0.22, spread: 0.42, roundness: 0.0, tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0.94, tongueProtrusion: 0, lipPress: 0.0, weight: 0.32 },
-  x: { openness: 0.22, spread: 0.46, roundness: 0.0, tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0.9, tongueProtrusion: 0, lipPress: 0.0, weight: 0.34 },
+  g: { openness: 0.32, spread: 0.05, roundness: 0.0, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.32, tongueProtrusion: 0, lipPress: 0.0, weight: 0.29 },
+  k: { openness: 0.32, spread: 0.05, roundness: 0.0, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.32, tongueProtrusion: 0, lipPress: 0.0, weight: 0.36 },
+  h: { openness: 0.35, spread: 0.05, roundness: 0.0, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.18, tongueProtrusion: 0, lipPress: 0.0, weight: 0.33 },
+  // Palatals j/q/x: tongue blade arches toward hard palate (q aspirated, x fricative slightly longer)
+  j: { openness: 0.22, spread: 0.42, roundness: 0.0, tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0.92, tongueProtrusion: 0, lipPress: 0.0, weight: 0.31 },
+  q: { openness: 0.22, spread: 0.42, roundness: 0.0, tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0.94, tongueProtrusion: 0, lipPress: 0.0, weight: 0.38 },
+  x: { openness: 0.22, spread: 0.46, roundness: 0.0, tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0.9, tongueProtrusion: 0, lipPress: 0.0, weight: 0.39 },
   // Retroflexes zh/ch/sh/r
-  zh: { openness: 0.29, spread: 0.0, roundness: 0.0, tongueLift: 0.9, tongueCurl: 0.96, tongueBlade: 0.16, tongueProtrusion: 0, lipPress: 0.0, weight: 0.36 },
-  ch: { openness: 0.3, spread: 0.0, roundness: 0.0, tongueLift: 0.92, tongueCurl: 0.98, tongueBlade: 0.16, tongueProtrusion: 0, lipPress: 0.0, weight: 0.36 },
-  sh: { openness: 0.29, spread: 0.0, roundness: 0.0, tongueLift: 0.88, tongueCurl: 0.96, tongueBlade: 0.18, tongueProtrusion: 0, lipPress: 0.0, weight: 0.38 },
-  r: { openness: 0.3, spread: 0.0, roundness: 0.0, tongueLift: 0.88, tongueCurl: 0.98, tongueBlade: 0.16, tongueProtrusion: 0, lipPress: 0.0, weight: 0.36 },
+  zh: { openness: 0.29, spread: 0.0, roundness: 0.0, tongueLift: 0.9, tongueCurl: 0.96, tongueBlade: 0.16, tongueProtrusion: 0, lipPress: 0.0, weight: 0.33 },
+  ch: { openness: 0.3, spread: 0.0, roundness: 0.0, tongueLift: 0.92, tongueCurl: 0.98, tongueBlade: 0.16, tongueProtrusion: 0, lipPress: 0.0, weight: 0.40 },
+  sh: { openness: 0.29, spread: 0.0, roundness: 0.0, tongueLift: 0.88, tongueCurl: 0.96, tongueBlade: 0.18, tongueProtrusion: 0, lipPress: 0.0, weight: 0.41 },
+  r: { openness: 0.3, spread: 0.0, roundness: 0.0, tongueLift: 0.88, tongueCurl: 0.98, tongueBlade: 0.16, tongueProtrusion: 0, lipPress: 0.0, weight: 0.34 },
   // Dental sibilants z/c/s: tight speaking slit
-  z: { openness: 0.18, spread: 0.42, roundness: 0.0, tongueLift: 0.16, tongueCurl: 0, tongueBlade: 0.38, tongueProtrusion: 0, lipPress: 0.0, weight: 0.32 },
-  c: { openness: 0.18, spread: 0.42, roundness: 0.0, tongueLift: 0.18, tongueCurl: 0, tongueBlade: 0.38, tongueProtrusion: 0, lipPress: 0.0, weight: 0.32 },
-  s: { openness: 0.18, spread: 0.46, roundness: 0.0, tongueLift: 0.15, tongueCurl: 0, tongueBlade: 0.4, tongueProtrusion: 0, lipPress: 0.0, weight: 0.34 },
-  w: { openness: 0.28, spread: -0.78, roundness: 0.84, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.06, tongueProtrusion: 0, lipPress: 0.0, weight: 0.3 },
-  y: { openness: 0.22, spread: 0.72, roundness: 0.0, tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0.8, tongueProtrusion: 0, lipPress: 0.0, weight: 0.26 },
+  z: { openness: 0.18, spread: 0.42, roundness: 0.0, tongueLift: 0.16, tongueCurl: 0, tongueBlade: 0.38, tongueProtrusion: 0, lipPress: 0.0, weight: 0.31 },
+  c: { openness: 0.18, spread: 0.42, roundness: 0.0, tongueLift: 0.18, tongueCurl: 0, tongueBlade: 0.38, tongueProtrusion: 0, lipPress: 0.0, weight: 0.38 },
+  s: { openness: 0.18, spread: 0.46, roundness: 0.0, tongueLift: 0.15, tongueCurl: 0, tongueBlade: 0.4, tongueProtrusion: 0, lipPress: 0.0, weight: 0.39 },
+  w: { openness: 0.28, spread: -0.78, roundness: 0.84, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.06, tongueProtrusion: 0, lipPress: 0.0, weight: 0.28 },
+  y: { openness: 0.22, spread: 0.72, roundness: 0.0, tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0.8, tongueProtrusion: 0, lipPress: 0.0, weight: 0.23 },
 };
 
 export const ALVEOLAR_TAIL_N: PhonemeViseme = {
@@ -45,7 +45,7 @@ export const ALVEOLAR_TAIL_N: PhonemeViseme = {
   tongueBlade: 0.18,
   tongueProtrusion: 0,
   lipPress: 0.0,
-  weight: 0.28,
+  weight: 0.25,
 };
 
 export const VELAR_TAIL_NG: PhonemeViseme = {
@@ -57,7 +57,7 @@ export const VELAR_TAIL_NG: PhonemeViseme = {
   tongueBlade: 0.38,
   tongueProtrusion: 0,
   lipPress: 0.0,
-  weight: 0.3,
+  weight: 0.32,
 };
 
 export const MEDIAL_I: PhonemeViseme = {
@@ -69,7 +69,7 @@ export const MEDIAL_I: PhonemeViseme = {
   tongueBlade: 0.72,
   tongueProtrusion: 0,
   lipPress: 0.0,
-  weight: 0.24,
+  weight: 0.21,
 };
 
 export const MEDIAL_U: PhonemeViseme = {
@@ -81,7 +81,7 @@ export const MEDIAL_U: PhonemeViseme = {
   tongueBlade: 0.08,
   tongueProtrusion: 0,
   lipPress: 0.0,
-  weight: 0.28,
+  weight: 0.26,
 };
 
 export const MEDIAL_V: PhonemeViseme = {
@@ -93,7 +93,7 @@ export const MEDIAL_V: PhonemeViseme = {
   tongueBlade: 0.62,
   tongueProtrusion: 0,
   lipPress: 0.0,
-  weight: 0.34,
+  weight: 0.31,
 };
 
 // High-frequency Mandarin character-to-Pinyin lookup grouped by syllable

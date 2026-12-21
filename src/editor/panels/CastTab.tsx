@@ -48,13 +48,20 @@ import {
   FileDown,
   FileUp,
   ImagePlus,
+  Maximize2,
   RefreshCw,
   Save,
   Sparkles,
   Star,
   Trash2,
+  Undo2,
 } from 'lucide-react';
 import { EyeCustomizationPanel } from './EyeCustomizationPanel';
+import {
+  type PortraitFitFillMode,
+  type PortraitVerticalAlign,
+  type FitPortraitOptions,
+} from '../../core/helpers/fullPortraitFitter';
 
 export interface CastTabProps {
   activeAnchorConfig: any;
@@ -65,6 +72,9 @@ export interface CastTabProps {
   anchorImportInputRef: { current: HTMLInputElement | null | null };
   anchorSaveNotice: string | null;
   autoDetectMouth: boolean;
+  avatarOffsetY: number;
+  avatarScale: number;
+  backdropMode: BackdropMode;
   bufferRef: { current: PreparedPortrait | null | null };
   closedEyeAlignNote: string;
   closedEyeName: string;
@@ -84,12 +94,14 @@ export interface CastTabProps {
   handleDeleteSavedPortrait: (id: string) => any;
   handleDownloadCurrentPic: () => any;
   handleExportAnchorJson: () => any;
+  handleFitCompletePersonPortrait?: (overrideOptions?: Partial<FitPortraitOptions>) => any;
   handleImportAnchorJson: (file: File) => any;
   handlePhotoUpload: (file: File) => any;
   handleReanalyzeCurrent: () => any;
   handleResetEyeCustomization: (side?: 'both' | 'left' | 'right') => any;
   handleResetEyebrowConfig: () => any;
   handleResetGlassesConfig: () => any;
+  handleRestoreOriginalPortrait?: () => any;
   handleSaveAnchorConfig: (customName?: string, tuningOverrides?: {
       subjectType?: SubjectType;
       speciesOrLabel?: string;
@@ -160,6 +172,7 @@ export interface CastTabProps {
   irisScaleTarget: 'both' | 'left' | 'right';
   isAnalyzingFace: boolean;
   isDraggingFile: boolean;
+  isFittedPortraitApplied?: boolean;
   isLiveRef: { current: boolean };
   isSavingPortrait: boolean;
   isolateGlassesLayer: boolean;
@@ -168,11 +181,16 @@ export interface CastTabProps {
   mouthDamping: number;
   mouthResponse: number;
   occlusionEditSide: 'left' | 'right';
+  portraitFitFillMode?: PortraitFitFillMode;
+  portraitFitNotice?: string | null;
+  portraitFitScale?: number;
+  portraitFitVerticalAlign?: PortraitVerticalAlign;
   portraitSaveName: string;
   portraitSaveNotice: string | null;
   previewEyeInEditor: boolean;
   previewMaxClosureRef: { current: boolean };
   pupilSymmetry: PupilSymmetryMode;
+  rawUploadedPortraitSrc?: string | null;
   savedAnchors: SavedAnchorConfig[];
   savedPortraits: SavedPortrait[];
   selectedPresetId: string;
@@ -197,6 +215,9 @@ export interface CastTabProps {
   setMouthResponse: Dispatch<SetStateAction<number>>;
   setOcclusionEditSide: Dispatch<SetStateAction<'left' | 'right'>>;
   setOralDebugActive: Dispatch<SetStateAction<boolean>>;
+  setPortraitFitFillMode?: Dispatch<SetStateAction<PortraitFitFillMode>>;
+  setPortraitFitScale?: Dispatch<SetStateAction<number>>;
+  setPortraitFitVerticalAlign?: Dispatch<SetStateAction<PortraitVerticalAlign>>;
   setPortraitSaveName: Dispatch<SetStateAction<string>>;
   setPreviewEyeInEditor: Dispatch<SetStateAction<boolean>>;
   setPreviewMaxClosure: Dispatch<SetStateAction<boolean>>;
@@ -225,27 +246,31 @@ export function CastTab(props: CastTabProps) {
   const {
     activeAnchorConfig, activeSavedPortraitId, analysis, analyzeError,
     anchorConfigName, anchorImportInputRef, anchorSaveNotice, autoDetectMouth,
+    avatarOffsetY, avatarScale, backdropMode,
     bufferRef, closedEyeAlignNote, closedEyeName, defaultAnchorId,
     glassesSymmetric, handleApplyEyeMaskPreset, handleApplyEyebrowPreset, handleApplyGlassesPreset,
     handleApplySavedAnchor, handleApplySavedPortrait, handleAutoAdaptEyeOcclusionFromPerspective, handleAutoEstimateMouthPerspective,
     handleChangeMouthStyle, handleChangePupilSymmetry, handleClosedEyeUpload, handleDeleteSavedAnchor,
-    handleDeleteSavedPortrait, handleDownloadCurrentPic, handleExportAnchorJson, handleImportAnchorJson,
+    handleDeleteSavedPortrait, handleDownloadCurrentPic, handleExportAnchorJson,
+    handleFitCompletePersonPortrait, handleImportAnchorJson,
     handlePhotoUpload, handleReanalyzeCurrent, handleResetEyeCustomization, handleResetEyebrowConfig,
-    handleResetGlassesConfig, handleSaveAnchorConfig, handleSaveUploadedPortrait, handleSelectPreset,
+    handleResetGlassesConfig, handleRestoreOriginalPortrait, handleSaveAnchorConfig, handleSaveUploadedPortrait, handleSelectPreset,
     handleSetIrisScale, handleToggleAutoDetectMouth, handleToggleDefaultAnchor, handleToggleMouthPerspective,
     handleToggleSyncBothEyes, handleUpdateEyeCustomConfig, handleUpdateEyeMaskShape, handleUpdateEyePerspectiveOcclusion,
     handleUpdateEyebrowConfig, handleUpdateGlassesConfig, handleUpdateMouthPerspective, handleUpdateSymmetricPupilPosition,
     horizontalSensitivity, horizontalSensitivityInput, irisScaleTarget, isAnalyzingFace,
-    isDraggingFile, isLiveRef, isSavingPortrait, isolateGlassesLayer,
+    isDraggingFile, isFittedPortraitApplied, isLiveRef, isSavingPortrait, isolateGlassesLayer,
     landmarks, landmarksRef, mouthDamping, mouthResponse,
-    occlusionEditSide, portraitSaveName, portraitSaveNotice, previewEyeInEditor,
-    previewMaxClosureRef, pupilSymmetry, savedAnchors, savedPortraits,
+    occlusionEditSide, portraitFitFillMode, portraitFitNotice, portraitFitScale, portraitFitVerticalAlign,
+    portraitSaveName, portraitSaveNotice, previewEyeInEditor,
+    previewMaxClosureRef, pupilSymmetry, rawUploadedPortraitSrc, savedAnchors, savedPortraits,
     selectedPresetId, sensitivity, sensitivityInput, setAnchorConfigName,
     setAvatarOffsetY, setAvatarProfileModalTab, setAvatarScale, setAvatarScaleInput,
     setBackdropMode, setEditingAnchors, setEyebrowRaise, setGlassesSymmetric,
     setHorizontalSensitivity, setHorizontalSensitivityInput, setIrisScaleTarget, setIsDraggingFile,
     setIsolateGlassesLayer, setLandmarks, setMouthDamping, setMouthResponse,
-    setOcclusionEditSide, setOralDebugActive, setPortraitSaveName, setPreviewEyeInEditor,
+    setOcclusionEditSide, setOralDebugActive, setPortraitFitFillMode, setPortraitFitScale,
+    setPortraitFitVerticalAlign, setPortraitSaveName, setPreviewEyeInEditor,
     setPreviewMaxClosure, setSensitivity, setSensitivityInput, setShowAvatarProfileModal,
     setShowSavedAnchors, setSmoothing, setStudioInspectorTab, setTeethBalance,
     setTeethGap, setVerticalSensitivity, setVerticalSensitivityInput, setVisualLeadFrames,
@@ -362,6 +387,200 @@ export function CastTab(props: CastTabProps) {
         Browse
       </span>
     </label>
+
+    {/* 一键完整人像适配与缩放 (Full Subject Fit & Scale) */}
+    {selectedPresetId === 'custom' && (
+      <div className="mt-3.5 rounded-xl border border-blue-200/90 bg-gradient-to-b from-blue-50/60 via-white to-slate-50/70 p-3.5 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-600 text-white shadow-xs">
+              <Maximize2 className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="text-xs font-semibold text-slate-900">
+                  一键完整人像适配与缩放
+                </h3>
+                {isFittedPortraitApplied ? (
+                  <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                    <Check className="h-3 w-3 text-emerald-600" /> 已使用处理后图片
+                  </span>
+                ) : (
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800">
+                    原始正方裁剪中
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500">
+                完整展示整个人物（消除头顶或全身裁剪），按比例自适应缩放并智能填充背景，后续口型与动作全面使用此处理后的图片
+              </p>
+            </div>
+          </div>
+
+          {isFittedPortraitApplied && handleRestoreOriginalPortrait && (
+            <button
+              type="button"
+              onClick={handleRestoreOriginalPortrait}
+              disabled={isAnalyzingFace}
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50 cursor-pointer min-h-[32px]"
+              title="恢复为原始未适配图片"
+            >
+              <Undo2 className="h-3 w-3" />
+              恢复原图
+            </button>
+          )}
+        </div>
+
+        {/* 一键完成按钮 (Primary One-Click Button) */}
+        <div className="mt-3">
+          <button
+            type="button"
+            onClick={() => handleFitCompletePersonPortrait?.()}
+            disabled={isAnalyzingFace}
+            className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 px-4 py-2 text-xs font-semibold text-white shadow-xs transition-all hover:from-blue-700 hover:to-indigo-800 disabled:opacity-50 cursor-pointer min-h-[40px]"
+          >
+            <Sparkles className="h-4 w-4" />
+            {isFittedPortraitApplied
+              ? `重新应用完整人物适配 (${Math.round((portraitFitScale ?? 0.88) * 100)}% 比例缩放)`
+              : `一键完整显示整个人物 (${Math.round((portraitFitScale ?? 0.88) * 100)}% 比例居中缩放)`}
+          </button>
+        </div>
+
+        {/* 参数微调 (Fine Tuning Controls) */}
+        <div className="mt-3 grid grid-cols-1 gap-3 border-t border-slate-200/60 pt-3 sm:grid-cols-3">
+          {/* 1. 缩放比例 */}
+          <div>
+            <div className="flex items-center justify-between text-xs">
+              <label className="font-medium text-slate-700">缩放比例 (Scale)</label>
+              <span className="font-mono text-[11px] font-semibold text-blue-700 tabular-nums">
+                {Math.round((portraitFitScale ?? 0.88) * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0.5}
+              max={1.0}
+              step={0.02}
+              value={portraitFitScale ?? 0.88}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                setPortraitFitScale?.(val);
+              }}
+              className="mt-1.5 h-1.5 w-full cursor-pointer accent-blue-600"
+            />
+            <div className="mt-1 flex items-center justify-between gap-1">
+              {[
+                { label: '75%', val: 0.75 },
+                { label: '80%', val: 0.8 },
+                { label: '88% (荐)', val: 0.88 },
+                { label: '95%', val: 0.95 },
+                { label: '100%', val: 1.0 },
+              ].map((chip) => (
+                <button
+                  key={chip.val}
+                  type="button"
+                  onClick={() => {
+                    setPortraitFitScale?.(chip.val);
+                    if (isFittedPortraitApplied) {
+                      handleFitCompletePersonPortrait?.({ scaleRatio: chip.val });
+                    }
+                  }}
+                  className={`rounded px-1.5 py-0.5 text-[10px] font-mono transition-colors cursor-pointer ${
+                    Math.abs((portraitFitScale ?? 0.88) - chip.val) < 0.015
+                      ? 'bg-blue-600 text-white font-semibold'
+                      : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* 2. 垂直展示对齐 */}
+          <div>
+            <label className="text-xs font-medium text-slate-700 block mb-1">
+              垂直展示位置 (Alignment)
+            </label>
+            <div className="grid grid-cols-3 gap-1">
+              {[
+                { id: 'top', label: '偏上' },
+                { id: 'center', label: '居中 (荐)' },
+                { id: 'bottom', label: '靠下站立' },
+              ].map((pos) => {
+                const active = (portraitFitVerticalAlign ?? 'center') === pos.id;
+                return (
+                  <button
+                    key={pos.id}
+                    type="button"
+                    onClick={() => {
+                      setPortraitFitVerticalAlign?.(pos.id as any);
+                      if (isFittedPortraitApplied) {
+                        handleFitCompletePersonPortrait?.({ verticalAlign: pos.id as any });
+                      }
+                    }}
+                    className={`rounded border py-1.5 px-1 text-center text-[11px] font-medium transition-colors cursor-pointer min-h-[30px] ${
+                      active
+                        ? 'border-blue-600 bg-blue-600 text-white font-semibold shadow-xs'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    {pos.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1 text-[10px] text-slate-400">
+              半身照推荐居中，全身站姿照推荐靠下
+            </p>
+          </div>
+
+          {/* 3. 边框背景填充 */}
+          <div>
+            <label className="text-xs font-medium text-slate-700 block mb-1">
+              边缘背景填充 (Background)
+            </label>
+            <div className="grid grid-cols-2 gap-1">
+              {[
+                { id: 'ambient-blur', label: '智能环境模糊' },
+                { id: 'studio-dark', label: '沉浸演播暗色' },
+                { id: 'solid-dark', label: '纯黑背景' },
+                { id: 'solid-white', label: '极简纯白' },
+              ].map((bg) => {
+                const active = (portraitFitFillMode ?? 'ambient-blur') === bg.id;
+                return (
+                  <button
+                    key={bg.id}
+                    type="button"
+                    onClick={() => {
+                      setPortraitFitFillMode?.(bg.id as any);
+                      if (isFittedPortraitApplied) {
+                        handleFitCompletePersonPortrait?.({ fillMode: bg.id as any });
+                      }
+                    }}
+                    className={`rounded border py-1 px-1.5 text-left text-[10px] font-medium transition-colors cursor-pointer truncate ${
+                      active
+                        ? 'border-blue-600 bg-blue-50 text-blue-900 font-semibold ring-1 ring-blue-600'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    {bg.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Fit notice */}
+        {portraitFitNotice && (
+          <div className="mt-2.5 flex items-center gap-1.5 rounded-lg bg-emerald-50 border border-emerald-200/80 px-2.5 py-1.5 text-[11px] font-medium text-emerald-800">
+            <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+            <span>{portraitFitNotice}</span>
+          </div>
+        )}
+      </div>
+    )}
 
     {!analysis.detected &&
       selectedPresetId === 'custom' &&
@@ -517,6 +736,119 @@ export function CastTab(props: CastTabProps) {
       </div>
     )}
 
+      </div>
+
+      {/* Group B2: Stage Standing Height & Backdrop Settings */}
+      <div className="py-5 space-y-4 border-t border-slate-100">
+        <div className="flex flex-col gap-0.5">
+          <h3 className="text-sm font-semibold text-slate-900">
+            舞台高度与背景 (Stage Standing Height & Backdrop)
+          </h3>
+          <p className="text-[11px] text-slate-500">
+            调节人物在舞台上站立的垂直高度、身材比例缩放以及舞台背景模式
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {/* Avatar Standing Vertical Height (avatarOffsetY) */}
+          <div>
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <label htmlFor="avatar-offset-y" className="font-medium text-slate-700">
+                舞台站立高度 (Standing Height)
+              </label>
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono text-[11px] tabular-nums text-slate-900 font-semibold">
+                  {(avatarOffsetY ?? 0) > 0 ? `+${avatarOffsetY}` : (avatarOffsetY ?? 0)} px
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAvatarOffsetY(0)}
+                  className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+                >
+                  重置
+                </button>
+              </div>
+            </div>
+            <input
+              id="avatar-offset-y"
+              type="range"
+              min={-120}
+              max={120}
+              step={2}
+              value={avatarOffsetY ?? 0}
+              onChange={(e) => setAvatarOffsetY(Number(e.target.value))}
+              className="mt-2 h-1.5 w-full cursor-pointer accent-blue-600"
+            />
+            <div className="mt-1 flex justify-between text-[10px] text-slate-400 font-mono">
+              <span>靠上 (-120px)</span>
+              <span>居中 (0)</span>
+              <span>靠下 (+120px)</span>
+            </div>
+          </div>
+
+          {/* Avatar Scale / Stature */}
+          <div>
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <label htmlFor="avatar-scale-range" className="font-medium text-slate-700">
+                人物身材缩放 (Stature Scale)
+              </label>
+              <span className="font-mono text-[11px] tabular-nums text-slate-900 font-semibold">
+                {Math.round((avatarScale ?? 1.0) * 100)}%
+              </span>
+            </div>
+            <input
+              id="avatar-scale-range"
+              type="range"
+              min={0.4}
+              max={1.3}
+              step={0.05}
+              value={avatarScale ?? 1.0}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                setAvatarScale(val);
+                setAvatarScaleInput(val.toFixed(2));
+              }}
+              className="mt-2 h-1.5 w-full cursor-pointer accent-blue-600"
+            />
+            <div className="mt-1 flex justify-between text-[10px] text-slate-400 font-mono">
+              <span>微缩 (40%)</span>
+              <span>标准 (100%)</span>
+              <span>特写 (130%)</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Backdrop Mode Selector */}
+        <div className="pt-2">
+          <label className="text-xs font-medium text-slate-700 block mb-1.5">
+            舞台背景样式 (Backdrop Mode)
+          </label>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {[
+              { id: 'stage-gradient', label: '舞台渐变', desc: '优雅暗色演播室' },
+              { id: 'ambient-blur', label: '环境模糊', desc: '毛玻璃光晕' },
+              { id: 'solid-dark', label: '纯黑背景', desc: '沉浸专业视效' },
+              { id: 'transparent', label: '透明网格', desc: '棋盘格透明底' },
+            ].map((mode) => {
+              const active = (backdropMode ?? 'stage-gradient') === mode.id;
+              return (
+                <button
+                  key={mode.id}
+                  type="button"
+                  onClick={() => setBackdropMode(mode.id as BackdropMode)}
+                  className={`flex flex-col items-start rounded-lg border p-2 text-left transition-colors cursor-pointer min-h-[44px] ${
+                    active
+                      ? 'border-blue-600 bg-blue-50/60 ring-1 ring-blue-600 text-blue-950 font-semibold'
+                      : 'border-slate-200 bg-white hover:border-slate-300 text-slate-700'
+                  }`}
+                >
+                  <span className="text-xs">{mode.label}</span>
+                  <span className="text-[10px] text-slate-400 truncate w-full mt-0.5">{mode.desc}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       {/* Group C: Lip & Teeth Kinematics */}

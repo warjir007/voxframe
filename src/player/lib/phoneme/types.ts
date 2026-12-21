@@ -11,6 +11,8 @@ export interface PhonemeViseme {
   labiodental?: number;      // 0..1 lower lip gently tucked against upper teeth (F/V/PH)
   soundSensitivity?: number; // ~0.12..1.45 dynamic per-sound sensitivity multiplier
   weight: number;            // relative duration weight inside a word
+  isCustom?: boolean;        // true when user modified or added this phoneme relative to built-in presets
+  customMix?: number;        // 0..1 interpolated weight of user customization for audio-timeline fusion
 }
 
 export interface WordVisemeEntry {

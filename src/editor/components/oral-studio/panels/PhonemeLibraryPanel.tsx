@@ -226,6 +226,9 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
 
   const commitStore = (nextStore: PhonemeLibraryStore, immediate = true) => {
     setStore(nextStore);
+    // Sync runtime lip-sync lookup maps immediately (tiny ~40-entry Map rebuild; zero 60fps cost)
+    // so both SentencePhonemeTester and sample playback reflect slider edits instantaneously.
+    setRuntimePhonemeLibraryStore(nextStore);
     if (immediate) {
       if (persistTimerRef.current !== null) {
         window.clearTimeout(persistTimerRef.current);
@@ -233,7 +236,6 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
       }
       pendingStoreRef.current = null;
       savePhonemeLibraryStore(nextStore);
-      setRuntimePhonemeLibraryStore(nextStore);
       return;
     }
     pendingStoreRef.current = nextStore;
@@ -664,7 +666,14 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
         isLive={isLive}
         onPreviewToken={handlePreviewSentenceToken}
         onSelectLibraryEntry={handleSelectSentenceEntry}
-        onSpeakSampleText={onSpeakSampleText}
+        onSpeakSampleText={
+          onSpeakSampleText
+            ? (text) => {
+                flushPendingStore();
+                onSpeakSampleText(text);
+              }
+            : undefined
+        }
       />
 
       {/* Add Phoneme Inline Card (with initial pose template for instant real-avatar preview) */}
@@ -949,13 +958,14 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
               {onSpeakSampleText && (
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    flushPendingStore();
                     onSpeakSampleText(
                       selectedEntry.examples.length > 0
                         ? selectedEntry.examples.join('，')
                         : langMeta.sampleText
-                    )
-                  }
+                    );
+                  }}
                   className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-white px-2 py-1 text-[10.5px] font-medium text-sky-700 hover:bg-sky-50 cursor-pointer whitespace-nowrap"
                 >
                   <Volume2 className="h-3 w-3" />

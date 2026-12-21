@@ -675,24 +675,48 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
               cavCtx.fillRect(cavLeft, cavTop, cavSpanW, cavH);
             }
 
-            // 3D egg-shaped spacious pharyngeal depth ("含着一个鸡蛋"空间感) inside rounded O chamber
-            if (roundness > 0.18) {
-              const oChamberMix = Math.min(1, (roundness - 0.18) / 0.52);
-              const chamberMidY = cavTop + cavH * 0.48;
-              const chamberR = Math.max(8, Math.max(effectiveHalfW * 0.94, cavH * 0.52));
+            // 3D deep pharyngeal dark core & lateral buccal-wall AO for ALL open vowels (a/o/e/i), never flat pure black
+            if (effectiveOpenness > 0.08 && mouthStyle !== 'beak') {
+              const openDepthMix = Math.min(1, (effectiveOpenness - 0.08) / 0.30);
+              const oExtraMix = roundness > 0.18 ? Math.min(1, (roundness - 0.18) / 0.52) : 0;
+              const yawCoreShift =
+                Math.abs(perspTeethYaw) > 1
+                  ? Math.sin((perspTeethYaw * Math.PI) / 180) * effectiveHalfW * 0.24
+                  : 0;
+              const chamberMidY = cavTop + cavH * (0.48 - 0.04 * oExtraMix);
+              const chamberR = Math.max(
+                8,
+                Math.max(effectiveHalfW * (0.98 - 0.08 * oExtraMix), cavH * 0.56)
+              );
+              const deepCoreAlpha = (0.34 * openDepthMix + 0.32 * oExtraMix) * (cavStyle === 'shadowed' ? 1.12 : 1.0);
+              const midCoreAlpha = 0.16 * openDepthMix + 0.16 * oExtraMix;
               const eggChamber = cavCtx.createRadialGradient(
-                0,
+                yawCoreShift,
                 chamberMidY,
                 Math.max(2, chamberR * 0.12),
-                0,
+                yawCoreShift * 0.5,
                 chamberMidY,
                 chamberR
               );
-              eggChamber.addColorStop(0, `rgba(8, 2, 4, ${(0.64 * oChamberMix).toFixed(3)})`);
-              eggChamber.addColorStop(0.55, `rgba(24, 5, 10, ${(0.30 * oChamberMix).toFixed(3)})`);
+              eggChamber.addColorStop(
+                0,
+                `rgba(18, 4, 8, ${Math.min(0.76, deepCoreAlpha).toFixed(3)})`
+              );
+              eggChamber.addColorStop(
+                0.55,
+                `rgba(32, 7, 13, ${Math.min(0.46, midCoreAlpha).toFixed(3)})`
+              );
               eggChamber.addColorStop(1, 'rgba(0, 0, 0, 0)');
               cavCtx.fillStyle = eggChamber;
               cavCtx.fillRect(cavLeft, cavTop, cavSpanW, cavH);
+
+              // Subtle palatal vault occlusion band arching beneath the upper vestibule so cavity recedes inward
+              const vaultH = Math.max(4, Math.min(cavH * 0.32, mouthWidth * 0.16));
+              const vaultGrad = cavCtx.createLinearGradient(0, cavTop, 0, cavTop + vaultH);
+              vaultGrad.addColorStop(0, `rgba(16, 3, 7, ${(0.42 * openDepthMix).toFixed(3)})`);
+              vaultGrad.addColorStop(1, 'rgba(16, 3, 7, 0)');
+              cavCtx.fillStyle = vaultGrad;
+              cavCtx.fillRect(cavLeft, cavTop, cavSpanW, vaultH);
             }
           }
 
@@ -1646,17 +1670,17 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       const noseProtHalfW = mouthWidth * 0.34;
       const invNoseProtHalfW = 1 / Math.max(4, noseProtHalfW);
       const lipRollUpperGain =
-        (0.036 * Math.min(1, speechOpenVal + laughStrength * 0.35) + 0.102 * puckerRollGain) *
+        (0.042 * Math.min(1, speechOpenVal + laughStrength * 0.35) + 0.106 * puckerRollGain) *
         vol3DGain;
       const lipRollLowerGain =
-        (0.044 * Math.min(1, speechOpenVal + laughStrength * 0.45) + 0.122 * puckerRollGain) *
+        (0.056 * Math.min(1, speechOpenVal + laughStrength * 0.45) + 0.128 * puckerRollGain) *
         vol3DGain;
       const lipMentoShadowGain =
-        (0.056 * Math.min(1, effectiveOpenness) + 0.092 * puckerRollGain) * vol3DGain;
+        (0.078 * Math.min(1, effectiveOpenness) + 0.098 * puckerRollGain) * vol3DGain;
       const lipRimBevelGain =
-        Math.min(0.22, (0.075 + 0.095 * speechOpenVal + 0.075 * puckerRollGain) * vol3DGain);
+        Math.min(0.24, (0.082 + 0.105 * speechOpenVal + 0.078 * puckerRollGain) * vol3DGain);
       const lipWrapFalloffGain =
-        0.040 * Math.min(1.25, speechOpenVal * 0.72 + puckerRollGain * 0.85) * vol3DGain;
+        0.046 * Math.min(1.25, speechOpenVal * 0.76 + puckerRollGain * 0.88) * vol3DGain;
       const hasMouthVolShading =
         speechOpenVal > 0.03 ||
         puckerRollGain > 0.06 ||
@@ -1664,8 +1688,74 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         labioTuck > 0.12 ||
         pressFactor > 0.15;
       const cornerLaughMix = smoothstep(0.18, 0.55, laughStrength);
-      const cornerDarkStart = 0.52 + 0.16 * cornerLaughMix;
-      const cornerDarkDepth = 0.62 - 0.22 * cornerLaughMix;
+      const cornerDarkStart = 0.50 + 0.16 * cornerLaughMix;
+      const cornerDarkDepth = 0.66 - 0.22 * cornerLaughMix;
+      // 3D lip-thickness perspective asymmetry & zero-alloc inner mucosal wet-line reference colors (lips style only)
+      const isLipsStyle = mouthStyle === 'lips';
+      const perspThickAsym =
+        isLipsStyle && perspEnabled && absSinYawFrame > 0.08
+          ? Math.min(0.16, (absSinYawFrame - 0.08) * 0.28)
+          : 0;
+      const nearCornerSign = farSideSign > 0 ? -1 : farSideSign < 0 ? 1 : 0;
+      const openMucosalVis =
+        isLipsStyle && cavData !== null ? smoothstep(0.06, 0.24, effectiveOpenness) : 0;
+      const mucosalBandTop =
+        openMucosalVis > 0.001
+          ? Math.max(1.15, Math.min(2.8, mouthWidth * 0.022)) * (0.65 + 0.35 * openMucosalVis)
+          : 0;
+      const mucosalBandBot =
+        openMucosalVis > 0.001
+          ? Math.max(1.65, Math.min(4.2, mouthWidth * 0.036)) *
+            (0.62 + 0.38 * openMucosalVis) *
+            (1 + 0.14 * Math.min(1, puckerRollGain))
+          : 0;
+      const topShadowSpan = isLipsStyle
+        ? Math.max(5.8, Math.min(14.0, mouthWidth * 0.118)) *
+          (0.62 + 0.38 * Math.min(1, effectiveOpenness * 1.35))
+        : 5.6;
+      const invTopShadowSpan = 1 / topShadowSpan;
+      const botShadowSpan = isLipsStyle
+        ? Math.max(3.6, Math.min(7.8, mouthWidth * 0.058))
+        : 2.8;
+      const invBotShadowSpan = 1 / botShadowSpan;
+      let lipInTopR = 142;
+      let lipInTopG = 66;
+      let lipInTopB = 72;
+      let lipInBotR = 176;
+      let lipInBotG = 82;
+      let lipInBotB = 88;
+      if (openMucosalVis > 0.001) {
+        const refInTopV = sampleLipLut(lutRestInnerTop, piv01);
+        const refInBotV = sampleLipLut(lutRestInnerBot, piv01);
+        const refThickTop = sampleLipLut(lutRestThickTop, piv01);
+        const refThickBot = sampleLipLut(lutRestThickBot, piv01);
+        const refTopV = refInTopV - refThickTop * 0.28;
+        const refBotV = refInBotV + refThickBot * 0.30;
+        sampleCrispBicubicInto(
+          sourcePixels,
+          width,
+          height,
+          mouthCenterX + perspPivotU * cosT - refTopV * sinT,
+          mouthCenterY + perspPivotU * sinT + refTopV * cosT,
+          _rgbScratch,
+          mouthAntiRingTol
+        );
+        lipInTopR = Math.min(220, Math.max(30, _rgbScratch[0] * 0.86 + 8));
+        lipInTopG = Math.min(140, Math.max(12, _rgbScratch[1] * 0.62 + 2));
+        lipInTopB = Math.min(145, Math.max(14, _rgbScratch[2] * 0.66 + 3));
+        sampleCrispBicubicInto(
+          sourcePixels,
+          width,
+          height,
+          mouthCenterX + perspPivotU * cosT - refBotV * sinT,
+          mouthCenterY + perspPivotU * sinT + refBotV * cosT,
+          _rgbScratch,
+          mouthAntiRingTol
+        );
+        lipInBotR = Math.min(238, Math.max(38, _rgbScratch[0] * 0.94 + 10));
+        lipInBotG = Math.min(162, Math.max(16, _rgbScratch[1] * 0.68 + 3));
+        lipInBotB = Math.min(166, Math.max(18, _rgbScratch[2] * 0.72 + 4));
+      }
       const gLut = glassesProtectMouth ? glassesProtectMouth.lut : null;
       const gMinX = glassesProtectMouth ? glassesProtectMouth.minX : 0;
       const gMaxX = glassesProtectMouth ? glassesProtectMouth.maxX : -1;
@@ -1866,8 +1956,14 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             topEdge = midFlip;
             botEdge = midFlip;
           }
-          const defThickTop = restThickTopOut * thickScaleTop;
-          const defThickBot = restThickBotOut * thickScaleBot;
+          const sidePerspThickMul =
+            perspThickAsym > 0 && hx < 1.15
+              ? (isRightSide ? nearCornerSign > 0 : nearCornerSign < 0)
+                ? 1 + perspThickAsym * (hx < 1 ? hx : 1)
+                : 1 - perspThickAsym * 0.92 * (hx < 1 ? hx : 1)
+              : 1;
+          const defThickTop = restThickTopOut * thickScaleTop * sidePerspThickMul;
+          const defThickBot = restThickBotOut * thickScaleBot * sidePerspThickMul;
           const outerTopEdge = topEdge - defThickTop;
           const outerBotEdge = botEdge + defThickBot;
 
@@ -1951,19 +2047,80 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             }
 
             if (minEdgeDist >= featherPx) {
-              // Inner oral cavity with 3D upper-lip cast overhang & O-tunnel radial depth
-              const topShadow =
-                distTop < 5.6 ? 0.44 + 0.56 * (distTop / 5.6) : 1;
+              // Inner oral cavity with 3D upper-lip cast overhang, O-tunnel depth, and inner mucosal wet-line rim
+              let topShadow = 1;
+              if (distTop < topShadowSpan) {
+                const tTop = distTop * invTopShadowSpan;
+                topShadow = isLipsStyle
+                  ? 0.38 + 0.62 * tTop * (1.34 - 0.34 * tTop)
+                  : 0.44 + 0.56 * tTop;
+              }
               const botShadow =
-                distBot < 2.8 ? 0.78 + 0.22 * (distBot / 2.8) : 1;
+                distBot < botShadowSpan
+                  ? (isLipsStyle ? 0.72 + 0.28 * (distBot * invBotShadowSpan) : 0.78 + 0.22 * (distBot * invBotShadowSpan))
+                  : 1;
               const oTunnelWall =
                 roundNormVal > 0.25 && hx > 0.38
-                  ? 1 - 0.24 * Math.min(1, roundNormVal) * ((hx - 0.38) / 0.62)
+                  ? 1 - 0.26 * Math.min(1, roundNormVal) * ((hx - 0.38) / 0.62)
                   : 1;
               const cavShade = topShadow * botShadow * cornerShadow * oTunnelWall;
-              out[idx] = cr * cavShade;
-              out[idx + 1] = cg * cavShade;
-              out[idx + 2] = cb * cavShade;
+              let outR = cr * cavShade;
+              let outG = cg * cavShade;
+              let outB = cb * cavShade;
+
+              // Layered inner mucosal rim / wet-line vestibule so open mouth shows lip thickness & depth
+              if (openMucosalVis > 0.001 && !isFrontProfileRim) {
+                const apertureGapScale = Math.min(
+                  1,
+                  (distTop + distBot) / (mucosalBandBot * 2.25)
+                );
+                if (distBot < mucosalBandBot && distBot < distTop && hx < 0.94) {
+                  const mT = distBot / mucosalBandBot;
+                  const omM = 1 - mT;
+                  const cornerFade = hx > 0.56 ? 1 - smoothstep(0.56, 0.94, hx) : 1;
+                  const isNearSide =
+                    nearCornerSign === 0 ||
+                    (isRightSide ? nearCornerSign > 0 : nearCornerSign < 0);
+                  const perspRimFade = perspThickAsym > 0 && !isNearSide ? 0.72 : 1;
+                  const mMix =
+                    omM * omM * 0.68 * openMucosalVis * cornerFade * apertureGapScale * perspRimFade;
+                  const rimTone = (0.76 + 0.24 * omM) * cornerShadow;
+                  outR = outR * (1 - mMix) + lipInBotR * rimTone * mMix;
+                  outG = outG * (1 - mMix) + lipInBotG * rimTone * mMix;
+                  outB = outB * (1 - mMix) + lipInBotB * rimTone * mMix;
+                  // Subtle wet-line specular glint tracing the lower inner mucosal crest
+                  if (mT > 0.14 && mT < 0.64 && hx < 0.78) {
+                    const wetArch = sampleBellLut(LUT_SIN_BELL, (mT - 0.14) / 0.5);
+                    const wetLightBias =
+                      perspThickAsym > 0 ? (isNearSide ? 1.18 : 0.65) : 1;
+                    const wetGlint =
+                      wetArch *
+                      (1 - hx / 0.78) *
+                      openMucosalVis *
+                      apertureGapScale *
+                      wetLightBias *
+                      (0.16 + 0.12 * Math.min(1, puckerRollGain)) *
+                      vol3DGain;
+                    outR += 34 * wetGlint;
+                    outG += 22 * wetGlint;
+                    outB += 22 * wetGlint;
+                  }
+                } else if (distTop < mucosalBandTop && distTop <= distBot && hx < 0.90) {
+                  const mT = distTop / mucosalBandTop;
+                  const omM = 1 - mT;
+                  const cornerFade = hx > 0.52 ? 1 - smoothstep(0.52, 0.90, hx) : 1;
+                  const mMix =
+                    omM * omM * 0.48 * openMucosalVis * cornerFade * apertureGapScale;
+                  const rimTone = (0.58 + 0.20 * omM) * cornerShadow;
+                  outR = outR * (1 - mMix) + lipInTopR * rimTone * mMix;
+                  outG = outG * (1 - mMix) + lipInTopG * rimTone * mMix;
+                  outB = outB * (1 - mMix) + lipInTopB * rimTone * mMix;
+                }
+              }
+
+              out[idx] = outR > 255 ? 255 : outR;
+              out[idx + 1] = outG > 255 ? 255 : outG;
+              out[idx + 2] = outB > 255 ? 255 : outB;
               out[idx + 3] = 255;
             } else if (isFrontEdgeFeather) {
               // Side-profile front opening feathers softly into background/air outside front silhouette
@@ -2067,7 +2224,17 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
               }
               if (lipRollUpperGain > 0.008 && hx < 0.90) {
                 const crestU = sampleBellLut(LUT_SIN_BELL, ringT);
-                shade += (lipRollUpperGain + poutThickGain * 0.042 * vol3DGain) * crestU * (1 - hx * 0.45);
+                const tubercleBoost =
+                  isLipsStyle && hx < 0.34 && ringT < 0.58
+                    ? 0.036 *
+                      (1 - hx / 0.34) *
+                      sampleBellLut(LUT_SIN_BELL, ringT / 0.58) *
+                      vol3DGain *
+                      Math.min(1, effectiveOpenness * 1.4 + puckerRollGain * 0.6)
+                    : 0;
+                shade +=
+                  (lipRollUpperGain + poutThickGain * 0.044 * vol3DGain) * crestU * (1 - hx * 0.45) +
+                  tubercleBoost;
               }
               if (lipWrapFalloffGain > 0.005 && hx > 0.35 && hx < 1.02) {
                 const cornerZ = (hx - 0.35) / 0.67;
@@ -2152,12 +2319,26 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             if (labioTuck > 0.20 && hx < 0.82 && ringT < 0.55) {
               shade -= 0.18 * labioTuck * (1 - ringT / 0.55) * (1 - hx * 0.38);
             } else if (hasMouthVolShading) {
-              if ((jawDropCenter > 2.0 || puckerRollGain > 0.20) && lipArch > 0.04 && ringT < 0.32) {
-                shade -= (0.14 + 0.06 * Math.min(1, jawDropCenter * 0.1)) * vol3DGain * (1 - ringT / 0.32);
+              if ((jawDropCenter > 2.0 || puckerRollGain > 0.20) && lipArch > 0.04 && ringT < 0.30) {
+                shade -= (0.14 + 0.06 * Math.min(1, jawDropCenter * 0.1)) * vol3DGain * (1 - ringT / 0.30);
               } else if (lipRollLowerGain > 0.008 && hx < 0.90) {
                 const puckerRoll = sampleBellLut(LUT_SIN_BELL, ringT);
-                const wetSheen = puckerRollGain > 0.26 && hx < 0.40 ? 0.038 * (1 - hx / 0.40) * vol3DGain : 0;
-                shade += (lipRollLowerGain + poutThickGain * 0.048 * vol3DGain) * puckerRoll * (1 - hx * 0.45) + wetSheen * puckerRoll;
+                const wetSheen =
+                  puckerRollGain > 0.26 && hx < 0.40
+                    ? 0.042 * (1 - hx / 0.40) * vol3DGain
+                    : 0;
+                const eversionCatch =
+                  isLipsStyle && effectiveOpenness > 0.10 && hx < 0.56 && ringT > 0.26 && ringT < 0.86
+                    ? 0.048 *
+                      Math.min(1, effectiveOpenness * 1.25) *
+                      (1 - hx / 0.56) *
+                      sampleBellLut(LUT_SIN_BELL, (ringT - 0.26) / 0.60) *
+                      vol3DGain
+                    : 0;
+                shade +=
+                  (lipRollLowerGain + poutThickGain * 0.052 * vol3DGain) * puckerRoll * (1 - hx * 0.45) +
+                  wetSheen * puckerRoll +
+                  eversionCatch;
               }
               if (lipWrapFalloffGain > 0.005 && hx > 0.35 && hx < 1.02) {
                 const cornerZ = (hx - 0.35) / 0.67;
@@ -2229,13 +2410,13 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             }
           }
 
-          // Subtle commissure corner shading, O-pucker radial corner gather, and bilabial B/P/M seal line
-          if ((effectiveOpenness > 0.15 || laughStrength > 0.25) && hx > 0.80 && hx < 1.16 && absV < mouthWidth * 0.19) {
-            const cornerFalloff = 1 - Math.abs(hx - 0.98) / 0.18;
-            const vFalloff = 1 - absV / (mouthWidth * 0.19);
-            const cornerDimAmt = Math.max(Math.min(1, effectiveOpenness), laughStrength * 0.7);
+          // Subtle commissure corner pocket AO, O-pucker radial corner gather, and bilabial B/P/M seal line
+          if ((effectiveOpenness > 0.12 || laughStrength > 0.25) && hx > 0.78 && hx < 1.18 && absV < mouthWidth * 0.20) {
+            const cornerFalloff = 1 - Math.abs(hx - 0.98) / 0.20;
+            const vFalloff = 1 - absV / (mouthWidth * 0.20);
+            const cornerDimAmt = Math.max(Math.min(1, effectiveOpenness * 1.12), laughStrength * 0.72);
             shade -=
-              0.115 *
+              0.145 *
               vol3DGain *
               cornerDimAmt *
               Math.max(0, cornerFalloff) *

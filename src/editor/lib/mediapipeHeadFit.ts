@@ -51,6 +51,8 @@ interface CachedRuntime {
 
 let _runtimePromise: Promise<CachedRuntime> | null = null;
 let _faceLandmarkerPromise: Promise<FaceLandmarker> | null = null;
+let _visionPromise: Promise<typeof import('@mediapipe/tasks-vision')> | null = null;
+let _filesetPromise: Promise<Awaited<ReturnType<typeof import('@mediapipe/tasks-vision').FilesetResolver.forVisionTasks>>> | null = null;
 let _tfliteFilterDepth = 0;
 let _origConsoleError: typeof console.error | null = null;
 
@@ -113,10 +115,36 @@ function toPt(p: NormPt3): Point2D {
   };
 }
 
+function avgNormPt(a: NormPt3 | undefined, b: NormPt3 | undefined, fallback?: NormPt3): NormPt3 {
+  if (a && b) {
+    return { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5, z: (a.z + b.z) * 0.5 };
+  }
+  return a ?? b ?? fallback ?? { x: 0.5, y: 0.5, z: 0 };
+}
+
 function percentile(sorted: number[], p: number): number {
   if (sorted.length === 0) return 0;
   const idx = clamp(Math.floor((sorted.length - 1) * p), 0, sorted.length - 1);
   return sorted[idx];
+}
+
+async function getOrCreateVisionAndFileset(onProgress?: (msg: string) => void) {
+  if (!_visionPromise) {
+    _visionPromise = import('@mediapipe/tasks-vision').catch((err) => {
+      _visionPromise = null;
+      throw err;
+    });
+  }
+  onProgress?.('正在加载 MediaPipe 视觉引擎...');
+  const vision = await _visionPromise;
+  if (!_filesetPromise) {
+    _filesetPromise = vision.FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_URL).catch((err) => {
+      _filesetPromise = null;
+      throw err;
+    });
+  }
+  const fileset = await _filesetPromise;
+  return { vision, fileset };
 }
 
 async function getOrCreateFaceLandmarker(
@@ -127,23 +155,24 @@ async function getOrCreateFaceLandmarker(
   _faceLandmarkerPromise = (async () => {
     enterBenignTfliteLogFilter();
     try {
-      onProgress?.('正在加载 MediaPipe 视觉引擎...');
-      const vision = await import('@mediapipe/tasks-vision');
-      const fileset = await vision.FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_URL);
+      const { vision, fileset } = await getOrCreateVisionAndFileset(onProgress);
 
       onProgress?.('正在加载人脸 478 点 3D 模型...');
+      const baseOpts = {
+        runningMode: 'IMAGE' as const,
+        numFaces: 1,
+        outputFaceBlendshapes: false,
+        outputFacialTransformationMatrixes: true,
+        minFaceDetectionConfidence: 0.28,
+        minFacePresenceConfidence: 0.28,
+      };
       try {
         return await vision.FaceLandmarker.createFromOptions(fileset, {
           baseOptions: {
             modelAssetPath: FACE_LANDMARKER_MODEL_URL,
             delegate: 'GPU',
           },
-          runningMode: 'IMAGE',
-          numFaces: 1,
-          outputFaceBlendshapes: false,
-          outputFacialTransformationMatrixes: true,
-          minFaceDetectionConfidence: 0.35,
-          minFacePresenceConfidence: 0.35,
+          ...baseOpts,
         });
       } catch {
         return await vision.FaceLandmarker.createFromOptions(fileset, {
@@ -151,12 +180,7 @@ async function getOrCreateFaceLandmarker(
             modelAssetPath: FACE_LANDMARKER_MODEL_URL,
             delegate: 'CPU',
           },
-          runningMode: 'IMAGE',
-          numFaces: 1,
-          outputFaceBlendshapes: false,
-          outputFacialTransformationMatrixes: true,
-          minFaceDetectionConfidence: 0.35,
-          minFacePresenceConfidence: 0.35,
+          ...baseOpts,
         });
       }
     } finally {
@@ -179,8 +203,7 @@ async function getOrCreateRuntime(
     enterBenignTfliteLogFilter();
     try {
       const faceLandmarker = await getOrCreateFaceLandmarker(onProgress);
-      const vision = await import('@mediapipe/tasks-vision');
-      const fileset = await vision.FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_URL);
+      const { vision, fileset } = await getOrCreateVisionAndFileset(onProgress);
 
       onProgress?.('正在加载头发/头型分割模型...');
       let imageSegmenter: ImageSegmenter | null = null;
@@ -285,10 +308,10 @@ interface ExtractedEyesPair {
 }
 
 function extractPreciseEyeContours(rawLm: NormPt3[]): ExtractedEyesPair {
-  // Detect mirrored photos via iris horizontal positions.
-  const irisA = rawLm[468] ?? rawLm[159];
-  const irisB = rawLm[473] ?? rawLm[386];
-  const swapEyes = irisA.x > irisB.x;
+  // Detect mirrored photos robustly using eye-corner midpoints (and iris centers when available).
+  const rightMid = avgNormPt(rawLm[33], rawLm[133], rawLm[468] ?? rawLm[159]);
+  const leftMid = avgNormPt(rawLm[263], rawLm[362], rawLm[473] ?? rawLm[386]);
+  const swapEyes = rightMid.x > leftMid.x;
 
   const buildSide = (spec: {
     centerIdx: number;
@@ -327,8 +350,8 @@ function extractPreciseEyeContours(rawLm: NormPt3[]): ExtractedEyesPair {
     const ux = cdx / eyeWidth;
     const uy = cdy / eyeWidth;
 
-    const bottom = toPt(rawLm[spec.bottomIdx] ?? rawLm[spec.fallbackBottomIdx]);
-    const top = toPt(rawLm[spec.topIdx] ?? rawLm[spec.fallbackTopIdx]);
+    let bottom = toPt(rawLm[spec.bottomIdx] ?? rawLm[spec.fallbackBottomIdx]);
+    let top = toPt(rawLm[spec.topIdx] ?? rawLm[spec.fallbackTopIdx]);
 
     // Upward normal pointing from lower lid toward upper lid / brow (works for tilted faces).
     let nx = -uy;
@@ -337,6 +360,14 @@ function extractPreciseEyeContours(rawLm: NormPt3[]): ExtractedEyesPair {
     if (topDot < 0) {
       nx = -nx;
       ny = -ny;
+    }
+
+    // Guard against inverted upper/lower mid-lid points on tight blinks/squints.
+    const lidSep = (top.x - bottom.x) * nx + (top.y - bottom.y) * ny;
+    if (lidSep < 0) {
+      const tmp = top;
+      top = bottom;
+      bottom = tmp;
     }
 
     const chordDist = (pt: Point2D) => (pt.x - inner.x) * ux + (pt.y - inner.y) * uy;
@@ -726,8 +757,9 @@ function refineEyeballBoundsFromPixels(
   const pool = (lateralCands.length >= 20 ? lateralCands : cands).sort(
     (a, b) => a.whiteness - b.whiteness
   );
-  const sclLo = Math.floor(pool.length * 0.70);
-  const sclHi = Math.max(sclLo + 1, Math.min(pool.length, Math.ceil(pool.length * 0.92)));
+  // Exclude extreme top 4% specular glare catchlights so bright white glints never skew sclera baseline upward.
+  const sclLo = Math.floor(pool.length * 0.68);
+  const sclHi = Math.max(sclLo + 1, Math.min(pool.length, Math.ceil(pool.length * 0.90)));
   let sclR = 0;
   let sclG = 0;
   let sclB = 0;
@@ -779,10 +811,16 @@ function refineEyeballBoundsFromPixels(
   const p78Core = coreScores.length >= 6 ? percentile(coreScores, 0.78) : p85All;
   const effectiveCore = Math.max(p78Core, p85All);
   const contrast = effectiveCore - scleraNoise;
-  if (contrast < 16) return null;
+  const minContrast = sclLuma < 120 ? 11 : 16;
+  if (contrast < minContrast) return null;
 
-  // Bias threshold toward the sclera side so EVERY colored/dark region outside eye-white is captured as eyeball.
-  const threshold = clamp(scleraNoise + Math.max(12, contrast * 0.19), 18, 38);
+  // Luminance-adaptive threshold biased toward sclera so dark/dim irises AND bright colored irises are both captured cleanly.
+  const lumaScale = clamp(sclLuma / 190, 0.62, 1.08);
+  const threshold = clamp(
+    scleraNoise + Math.max(10 * lumaScale, contrast * 0.19),
+    12 * lumaScale,
+    38 * lumaScale
+  );
 
   // Step 3: Horizontal column non-sclera fraction across lash-free middle band (vFrac ~0.26..0.74)
   const colFrac = new Float32Array(NU);
@@ -1012,8 +1050,20 @@ function refineEyeballBoundsFromPixels(
     }
   }
 
-  const cx = round1(clamp(ap.inner.x + ux * exactU + nx * exactV, 10, 990));
-  const cy = round1(clamp(ap.inner.y + uy * exactU + ny * exactV, 10, 990));
+  let cx = clamp(ap.inner.x + ux * exactU + nx * exactV, 10, 990);
+  let cy = clamp(ap.inner.y + uy * exactU + ny * exactV, 10, 990);
+
+  // Sanity guard: if thick dark eyeliner/mascara pulls the segmented center too far from MediaPipe's iris prior,
+  // softly damp the shift so the eyeball never snaps into a corner.
+  const jumpDist = Math.hypot(cx - ap.center.x, cy - ap.center.y);
+  const maxJump = eyeWidth * 0.28;
+  if (jumpDist > maxJump && jumpDist > 1e-3) {
+    const keepT = maxJump / jumpDist;
+    cx = ap.center.x + (cx - ap.center.x) * keepT;
+    cy = ap.center.y + (cy - ap.center.y) * keepT;
+  }
+  cx = round1(clamp(cx, 10, 990));
+  cy = round1(clamp(cy, 10, 990));
 
   // Canonicalize viewer-left -> viewer-right tangent so left-eye (ux < 0) never swaps irisLeft and irisRight!
   const hSign = ux >= 0 ? 1 : -1;
@@ -1141,6 +1191,358 @@ function applyExtractedEyesToLandmarks(
   }
 }
 
+interface BestFaceDetection {
+  rawLm: NormPt3[];
+  matrixData?: Float32Array | number[];
+  usedContrast: boolean;
+  usedPadding: boolean;
+  usedRotationDeg: number;
+  usedRoiRefine: boolean;
+  faceSpanRatio: number;
+}
+
+/**
+ * Create a gently auto-contrasted copy of a canvas to rescue backlit, dim,
+ * or low-contrast portraits without distorting skin geometry.
+ */
+function buildEnhancedContrastCanvas(src: HTMLCanvasElement): HTMLCanvasElement {
+  const w = src.width;
+  const h = src.height;
+  const out = document.createElement('canvas');
+  out.width = w;
+  out.height = h;
+  const ctx = out.getContext('2d', { willReadFrequently: true }) ?? out.getContext('2d');
+  if (!ctx) return src;
+  ctx.drawImage(src, 0, 0);
+  try {
+    const img = ctx.getImageData(0, 0, w, h);
+    const d = img.data;
+    const lumas: number[] = [];
+    const step = Math.max(1, Math.floor((w * h) / 4096));
+    for (let i = 0; i < d.length; i += 4 * step) {
+      if (d[i + 3] < 40) continue;
+      lumas.push(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+    }
+    if (lumas.length < 32) return src;
+    lumas.sort((a, b) => a - b);
+    const pLo = percentile(lumas, 0.03);
+    const pHi = percentile(lumas, 0.97);
+    const med = percentile(lumas, 0.5);
+    const span = Math.max(40, pHi - pLo);
+    const gamma = med < 95 ? 0.78 : med > 175 ? 1.15 : 0.94;
+    const lut = new Uint8Array(256);
+    for (let v = 0; v < 256; v++) {
+      const stretched = clamp((v - pLo) / span, 0, 1);
+      lut[v] = Math.round(clamp(Math.pow(stretched, gamma) * 255, 0, 255));
+    }
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 10) continue;
+      d[i] = lut[d[i]];
+      d[i + 1] = lut[d[i + 1]];
+      d[i + 2] = lut[d[i + 2]];
+    }
+    ctx.putImageData(img, 0, 0);
+  } catch {
+    ctx.filter = 'contrast(1.16) brightness(1.08)';
+    ctx.drawImage(src, 0, 0);
+    ctx.filter = 'none';
+  }
+  return out;
+}
+
+/**
+ * Sample average border color so zoom-out padding blends smoothly with the background.
+ */
+function sampleBorderMeanColor(src: HTMLCanvasElement): string {
+  try {
+    const s = document.createElement('canvas');
+    s.width = 16;
+    s.height = 16;
+    const sctx = s.getContext('2d', { willReadFrequently: true });
+    if (!sctx) return '#1f2937';
+    sctx.drawImage(src, 0, 0, 16, 16);
+    const d = sctx.getImageData(0, 0, 16, 16).data;
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    let n = 0;
+    for (let y = 0; y < 16; y++) {
+      for (let x = 0; x < 16; x++) {
+        if (x === 0 || x === 15 || y === 0 || y === 15) {
+          const i = (y * 16 + x) * 4;
+          if (d[i + 3] > 20) {
+            r += d[i];
+            g += d[i + 1];
+            b += d[i + 2];
+            n++;
+          }
+        }
+      }
+    }
+    if (n === 0) return '#1f2937';
+    return `rgb(${Math.round(r / n)}, ${Math.round(g / n)}, ${Math.round(b / n)})`;
+  } catch {
+    return '#1f2937';
+  }
+}
+
+/**
+ * Create a border-padded zoom-out canvas (scale ~0.66) so extreme close-up portraits
+ * whose faces fill >85% of the frame are detected reliably by MediaPipe.
+ */
+function buildPaddedCanvas(src: HTMLCanvasElement, scaleFactor = 0.66): {
+  canvas: HTMLCanvasElement;
+  mapBack: (lm: NormPt3[]) => NormPt3[];
+} {
+  const w = src.width;
+  const h = src.height;
+  const out = document.createElement('canvas');
+  out.width = w;
+  out.height = h;
+  const ctx = out.getContext('2d');
+  const dw = w * scaleFactor;
+  const dh = h * scaleFactor;
+  const ox = (w - dw) * 0.5;
+  const oy = (h - dh) * 0.5;
+  if (ctx) {
+    ctx.fillStyle = sampleBorderMeanColor(src);
+    ctx.fillRect(0, 0, w, h);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(src, ox, oy, dw, dh);
+  }
+  const oxNorm = ox / w;
+  const oyNorm = oy / h;
+  return {
+    canvas: out,
+    mapBack: (lm: NormPt3[]) =>
+      lm.map((p) => ({
+        x: (p.x - oxNorm) / scaleFactor,
+        y: (p.y - oyNorm) / scaleFactor,
+        z: p.z / scaleFactor,
+      })),
+  };
+}
+
+/**
+ * Rotate canvas gently around its center to rescue strongly tilted portraits.
+ */
+function buildRotatedCanvas(src: HTMLCanvasElement, angleDeg: number): {
+  canvas: HTMLCanvasElement;
+  mapBack: (lm: NormPt3[]) => NormPt3[];
+} {
+  const w = src.width;
+  const h = src.height;
+  const rad = (angleDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const out = document.createElement('canvas');
+  out.width = w;
+  out.height = h;
+  const ctx = out.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = sampleBorderMeanColor(src);
+    ctx.fillRect(0, 0, w, h);
+    ctx.translate(w * 0.5, h * 0.5);
+    ctx.rotate(rad);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(src, -w * 0.5, -h * 0.5, w, h);
+  }
+  // Inverse rotation around normalized (0.5, 0.5)
+  return {
+    canvas: out,
+    mapBack: (lm: NormPt3[]) =>
+      lm.map((p) => {
+        const dx = p.x - 0.5;
+        const dy = p.y - 0.5;
+        return {
+          x: 0.5 + dx * cos + dy * sin,
+          y: 0.5 - dx * sin + dy * cos,
+          z: p.z,
+        };
+      }),
+  };
+}
+
+function computeNormalizedFaceBounds(lm: NormPt3[]): {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  cx: number;
+  cy: number;
+  span: number;
+  eyeMidX: number;
+  eyeMidY: number;
+  eyeSpan: number;
+} {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  const count = Math.min(468, lm.length);
+  for (let i = 0; i < count; i++) {
+    const p = lm[i];
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const eR = avgNormPt(lm[33], lm[133], lm[468] ?? lm[159]);
+  const eL = avgNormPt(lm[263], lm[362], lm[473] ?? lm[386]);
+  return {
+    minX,
+    maxX,
+    minY,
+    maxY,
+    cx: (minX + maxX) * 0.5,
+    cy: (minY + maxY) * 0.5,
+    span: Math.max(maxX - minX, maxY - minY, 0.01),
+    eyeMidX: (eR.x + eL.x) * 0.5,
+    eyeMidY: (eR.y + eL.y) * 0.5,
+    eyeSpan: Math.max(0.01, Math.hypot(eL.x - eR.x, eL.y - eR.y)),
+  };
+}
+
+/**
+ * Multi-pass adaptive MediaPipe FaceLandmarker detection + automatic Stage-2 high-res
+ * ROI zoom refinement for smaller/medium faces so iris, eyelid, lip, brow, and 3D
+ * relief coordinates achieve crisp sub-pixel precision across diverse portraits.
+ */
+function detectBestFaceLandmarks(
+  canvas: HTMLCanvasElement,
+  faceLandmarker: FaceLandmarker,
+  onProgress?: (msg: string) => void
+): BestFaceDetection | null {
+  const tryDetect = (target: HTMLCanvasElement) =>
+    withFilteredTfliteInfoSync(() => faceLandmarker.detect(target));
+
+  let usedContrast = false;
+  let usedPadding = false;
+  let usedRotationDeg = 0;
+  let rawLm: NormPt3[] | undefined;
+  let matrixData: Float32Array | number[] | undefined;
+  let contrastCanvas: HTMLCanvasElement | null = null;
+
+  // Pass 1: Direct full-resolution detection (zero extra overhead on clear portraits).
+  const res1 = tryDetect(canvas);
+  if (res1.faceLandmarks?.[0] && res1.faceLandmarks[0].length >= 468) {
+    rawLm = res1.faceLandmarks[0];
+    matrixData = res1.facialTransformationMatrixes?.[0]?.data;
+  }
+
+  // Pass 2: Auto-contrast/gamma enhancement for dim, backlit, or low-contrast portraits.
+  if (!rawLm) {
+    onProgress?.('暗光/低对比度增强重检中...');
+    contrastCanvas = buildEnhancedContrastCanvas(canvas);
+    const res2 = tryDetect(contrastCanvas);
+    if (res2.faceLandmarks?.[0] && res2.faceLandmarks[0].length >= 468) {
+      rawLm = res2.faceLandmarks[0];
+      matrixData = res2.facialTransformationMatrixes?.[0]?.data;
+      usedContrast = true;
+    }
+  }
+
+  // Pass 3: Border-padded zoom-out (66%) rescues extreme close-up portraits filling >85% of the frame.
+  if (!rawLm) {
+    onProgress?.('近景特写扩展视野重检中...');
+    const srcForPad = contrastCanvas ?? canvas;
+    const padded = buildPaddedCanvas(srcForPad, 0.66);
+    const res3 = tryDetect(padded.canvas);
+    if (res3.faceLandmarks?.[0] && res3.faceLandmarks[0].length >= 468) {
+      rawLm = padded.mapBack(res3.faceLandmarks[0]);
+      matrixData = res3.facialTransformationMatrixes?.[0]?.data;
+      usedPadding = true;
+      usedContrast = srcForPad === contrastCanvas;
+    }
+  }
+
+  // Pass 4: Mild tilt rotation (±22°) rescues strongly tilted portraits.
+  if (!rawLm) {
+    for (const deg of [-22, 22]) {
+      onProgress?.(`倾角自适应 (${deg > 0 ? '+' : ''}${deg}°) 重检中...`);
+      const rotated = buildRotatedCanvas(canvas, deg);
+      const res4 = tryDetect(rotated.canvas);
+      if (res4.faceLandmarks?.[0] && res4.faceLandmarks[0].length >= 468) {
+        rawLm = rotated.mapBack(res4.faceLandmarks[0]);
+        matrixData = res4.facialTransformationMatrixes?.[0]?.data;
+        usedRotationDeg = deg;
+        break;
+      }
+    }
+  }
+
+  if (!rawLm || rawLm.length < 468) return null;
+
+  const baseBounds = computeNormalizedFaceBounds(rawLm);
+  let usedRoiRefine = false;
+
+  // Stage 2: High-resolution square ROI zoom refinement when face occupies < 58% of the canvas
+  // (e.g. half-body, full-body, or wide portraits). Boosts iris/lid/lip/brow sub-pixel accuracy.
+  if (baseBounds.span < 0.58 && baseBounds.span >= 0.08) {
+    const roiSrc = usedContrast ? (contrastCanvas ?? canvas) : canvas;
+    const w = roiSrc.width;
+    const h = roiSrc.height;
+    const sideNorm = clamp(baseBounds.span * 1.82, 0.24, 0.96);
+    const halfNorm = sideNorm * 0.5;
+    const roiX0Norm = clamp(baseBounds.cx - halfNorm, 0, Math.max(0, 1 - sideNorm));
+    const roiY0Norm = clamp(baseBounds.cy - halfNorm * 1.04, 0, Math.max(0, 1 - sideNorm));
+    const sx = roiX0Norm * w;
+    const sy = roiY0Norm * h;
+    const sw = sideNorm * w;
+    const sh = sideNorm * h;
+
+    const roiSize = Math.max(512, Math.min(768, Math.round(Math.max(w, h) * 0.78)));
+    const roiCanvas = document.createElement('canvas');
+    roiCanvas.width = roiSize;
+    roiCanvas.height = roiSize;
+    const rctx = roiCanvas.getContext('2d');
+    if (rctx) {
+      rctx.fillStyle = sampleBorderMeanColor(roiSrc);
+      rctx.fillRect(0, 0, roiSize, roiSize);
+      rctx.imageSmoothingEnabled = true;
+      rctx.imageSmoothingQuality = 'high';
+      rctx.drawImage(roiSrc, sx, sy, sw, sh, 0, 0, roiSize, roiSize);
+
+      onProgress?.('正在进行高精度局部放大精修（眼/唇/眉/3D 细节）...');
+      const roiRes = tryDetect(roiCanvas);
+      const roiLm = roiRes.faceLandmarks?.[0];
+      if (roiLm && roiLm.length >= 468) {
+        const mapped = roiLm.map((p) => ({
+          x: roiX0Norm + p.x * sideNorm,
+          y: roiY0Norm + p.y * sideNorm,
+          z: p.z * sideNorm,
+        }));
+        const refinedBounds = computeNormalizedFaceBounds(mapped);
+        const centerShift = Math.hypot(
+          refinedBounds.eyeMidX - baseBounds.eyeMidX,
+          refinedBounds.eyeMidY - baseBounds.eyeMidY
+        );
+        const eyeSpanRatio = refinedBounds.eyeSpan / baseBounds.eyeSpan;
+        // Sanity check: reject only if ROI drifted onto a different face or distorted severely.
+        if (centerShift < baseBounds.span * 0.20 && eyeSpanRatio >= 0.78 && eyeSpanRatio <= 1.28) {
+          rawLm = mapped;
+          if (roiRes.facialTransformationMatrixes?.[0]?.data) {
+            matrixData = roiRes.facialTransformationMatrixes[0].data;
+          }
+          usedRoiRefine = true;
+        }
+      }
+    }
+  }
+
+  return {
+    rawLm,
+    matrixData,
+    usedContrast,
+    usedPadding,
+    usedRotationDeg,
+    usedRoiRefine,
+    faceSpanRatio: round2(baseBounds.span),
+  };
+}
+
 /**
  * Fast eyes-only MediaPipe detection: extracts full 16-point eye contours,
  * 5-point upper eyelid dermis creases, and iris bounds for both eyes, and
@@ -1154,15 +1556,14 @@ export async function detectEyeContoursWithMediaPipe(
   const canvas = prepareSourceCanvas(source);
   const faceLandmarker = await getOrCreateFaceLandmarker(onProgress);
 
-  onProgress?.('正在识别双眼 16 点轮廓、上眼睑折痕并分割眼珠边界...');
-  const faceRes = withFilteredTfliteInfoSync(() => faceLandmarker.detect(canvas));
-  const rawLm = faceRes.faceLandmarks?.[0];
+  onProgress?.('正在多通道识别双眼 16 点轮廓、上眼睑折痕并分割眼珠边界...');
+  const best = detectBestFaceLandmarks(canvas, faceLandmarker, onProgress);
 
-  if (!rawLm || rawLm.length < 468) {
+  if (!best) {
     throw new Error('未检测到清晰的双眼轮廓（卡通/动物头像请手动微调眼眶锚点）');
   }
 
-  const eyes = extractPreciseEyeContours(rawLm);
+  const eyes = extractPreciseEyeContours(best.rawLm);
   refineExtractedEyesFromCanvas(canvas, eyes);
   const updated = cloneLandmarks(baseLandmarks);
   applyExtractedEyesToLandmarks(updated, eyes, true);
@@ -1171,6 +1572,7 @@ export async function detectEyeContoursWithMediaPipe(
   const rightContourCount = 8 + eyes.right.upperExtra.length + eyes.right.lowerExtra.length;
   const leftHiddenCount = 3 + eyes.left.hiddenExtra.length;
   const rightHiddenCount = 3 + eyes.right.hiddenExtra.length;
+  const refineNote = best.usedRoiRefine ? ' · ROI 放大精修' : best.usedContrast ? ' · 暗光增强' : '';
 
   return {
     detected: true,
@@ -1179,7 +1581,7 @@ export async function detectEyeContoursWithMediaPipe(
     rightContourCount,
     leftHiddenCount,
     rightHiddenCount,
-    summary: `已结合像素眼白分割精准锁定双眼轮廓（左 ${leftContourCount} 点 / 右 ${rightContourCount} 点）及眼珠整体边界 · 原眼直驱眨眼与视线已就绪`,
+    summary: `已结合像素眼白分割精准锁定双眼轮廓（左 ${leftContourCount} 点 / 右 ${rightContourCount} 点）及眼珠整体边界${refineNote} · 原眼直驱眨眼与视线已就绪`,
   };
 }
 
@@ -1199,15 +1601,15 @@ export async function detectPupilsWithMediaPipe(
   const pix = readCanvasPixels(canvas);
   const fullBase = resolveFullLandmarks(baseLandmarks);
 
-  let rawLm: NormPt3[] | undefined;
+  let best: BestFaceDetection | null = null;
   try {
     const faceLandmarker = await getOrCreateFaceLandmarker(onProgress);
     onProgress?.('正在结合眼白分割识别完整眼珠轮廓（除眼白外的整体）...');
-    const faceRes = withFilteredTfliteInfoSync(() => faceLandmarker.detect(canvas));
-    rawLm = faceRes.faceLandmarks?.[0];
+    best = detectBestFaceLandmarks(canvas, faceLandmarker, onProgress);
   } catch {
-    rawLm = undefined;
+    best = null;
   }
+  const rawLm = best?.rawLm;
 
   const hasExistingContours = Boolean(
     baseLandmarks.leftEyeContourActive && baseLandmarks.rightEyeContourActive
@@ -1367,6 +1769,7 @@ export async function detectPupilsWithMediaPipe(
 
   const leftRx = Math.hypot(leftRes.irisRight.x - leftRes.irisLeft.x, leftRes.irisRight.y - leftRes.irisLeft.y) * 0.5;
   const rightRx = Math.hypot(rightRes.irisRight.x - rightRes.irisLeft.x, rightRes.irisRight.y - rightRes.irisLeft.y) * 0.5;
+  const refineNote = best?.usedRoiRefine ? ' · ROI 放大精修' : '';
 
   return {
     detected: true,
@@ -1375,36 +1778,214 @@ export async function detectPupilsWithMediaPipe(
     rightCenter: rightRes.center,
     leftRadiusNorm: round2(leftRx / 1000),
     rightRadiusNorm: round2(rightRx / 1000),
-    summary: `已按眼白边界精准框定整个眼珠（左 (${leftRes.center.x}, ${leftRes.center.y}) · 右 (${rightRes.center.x}, ${rightRes.center.y})），瞳孔会随眼珠整体移动`,
+    summary: `已按眼白边界精准框定整个眼珠（左 (${leftRes.center.x}, ${leftRes.center.y}) · 右 (${rightRes.center.x}, ${rightRes.center.y})）${refineNote}，瞳孔会随眼珠整体移动`,
   };
 }
 
 /**
- * Extract yaw degrees from MediaPipe 4x4 column-major facial transformation matrix
- * when available, falling back to nose-tip vs cheek horizontal asymmetry.
+ * Extract accurate yaw & pitch degrees from MediaPipe 4x4 column-major facial
+ * transformation matrix when available, cross-checked against nose/cheek/chin geometry.
+ * Convention (matches mouthConfig.ts):
+ *   yawDeg:   - = facing viewer-left, + = facing viewer-right
+ *   pitchDeg: - = looking down,       + = looking up
  */
-function estimateHeadYawDeg(
+function estimateHeadPoseDeg(
   lm: NormPt3[],
   matrixData?: Float32Array | number[]
-): number {
-  if (matrixData && matrixData.length >= 16) {
-    // Column-major 4x4 rotation matrix: forward Z axis column is [m8, m9, m10]
-    const zx = matrixData[8];
-    const zz = matrixData[10];
-    const yawRad = Math.atan2(zx, zz);
-    const deg = (yawRad * 180) / Math.PI;
-    if (Number.isFinite(deg)) {
-      return round1(clamp(deg, -65, 65));
-    }
-  }
+): { yawDeg: number; pitchDeg: number } {
+  // Geometric yaw fallback from nose tip vs cheek chord
+  let geoYawDeg = 0;
   const nose = lm[1];
   const cheekL = lm[234];
   const cheekR = lm[454];
-  if (!nose || !cheekL || !cheekR) return 0;
-  const span = Math.max(1e-4, Math.hypot(cheekR.x - cheekL.x, cheekR.y - cheekL.y));
-  const midX = (cheekL.x + cheekR.x) * 0.5;
-  const ratio = clamp((nose.x - midX) / (span * 0.5), -0.95, 0.95);
-  return round1((Math.asin(ratio) * 180) / Math.PI);
+  if (nose && cheekL && cheekR) {
+    const span = Math.max(1e-4, Math.hypot(cheekR.x - cheekL.x, cheekR.y - cheekL.y));
+    const midX = (cheekL.x + cheekR.x) * 0.5;
+    const ratio = clamp((nose.x - midX) / (span * 0.5), -0.95, 0.95);
+    geoYawDeg = (Math.asin(ratio) * 180) / Math.PI;
+  }
+
+  // Geometric pitch fallback from nose/mouth/chin proportion
+  let geoPitchDeg = 0;
+  const fore = lm[10];
+  const chin = lm[152];
+  if (nose && fore && chin) {
+    const upper = Math.max(1e-4, Math.hypot(nose.x - fore.x, nose.y - fore.y));
+    const lower = Math.max(1e-4, Math.hypot(chin.x - nose.x, chin.y - nose.y));
+    const ratio = lower / upper; // neutral ~0.78; looking up makes lower visually larger
+    geoPitchDeg = clamp((ratio - 0.80) * 42, -32, 32);
+  }
+
+  if (matrixData && matrixData.length >= 16) {
+    // Column-major 4x4 rotation matrix: forward Z axis column is [m8, m9, m10]
+    const zx = matrixData[8];
+    const zy = matrixData[9];
+    const zz = matrixData[10];
+    const rawMatYaw = (Math.atan2(zx, zz) * 180) / Math.PI;
+    const rawMatPitch = (Math.atan2(zy, Math.hypot(zx, zz)) * 180) / Math.PI;
+
+    let yawDeg = geoYawDeg;
+    if (Number.isFinite(rawMatYaw)) {
+      // Cross-check matrix yaw sign against nose asymmetry (blend gently if wildly inconsistent)
+      const sameSign = rawMatYaw * geoYawDeg >= -12 || Math.abs(geoYawDeg) < 4;
+      yawDeg = sameSign ? rawMatYaw : rawMatYaw * 0.35 + geoYawDeg * 0.65;
+    }
+
+    let pitchDeg = geoPitchDeg;
+    if (Number.isFinite(rawMatPitch)) {
+      pitchDeg = rawMatPitch * 0.85 + geoPitchDeg * 0.15;
+    }
+
+    return {
+      yawDeg: round1(clamp(yawDeg, -65, 65)),
+      pitchDeg: Math.abs(pitchDeg) < 2.5 ? 0 : round1(clamp(pitchDeg, -35, 35)),
+    };
+  }
+
+  return {
+    yawDeg: round1(clamp(geoYawDeg, -65, 65)),
+    pitchDeg: Math.abs(geoPitchDeg) < 3 ? 0 : round1(clamp(geoPitchDeg, -35, 35)),
+  };
+}
+
+/**
+ * Scanline rasterize the 36-point face oval polygon into a binary mask buffer
+ * so shadowed cheeks, beards, sunglasses, or lenses never leave holes in the 3D head mask.
+ */
+function rasterizePolygonIntoMask(
+  mask: Uint8Array,
+  size: number,
+  polyNorm: Point2D[]
+): void {
+  const n = polyNorm.length;
+  if (n < 3) return;
+  let minY = size - 1;
+  let maxY = 0;
+  const px = new Float32Array(n);
+  const py = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    px[i] = (polyNorm[i].x / 1000) * size;
+    py[i] = (polyNorm[i].y / 1000) * size;
+    if (py[i] < minY) minY = Math.floor(py[i]);
+    if (py[i] > maxY) maxY = Math.ceil(py[i]);
+  }
+  minY = Math.max(0, minY);
+  maxY = Math.min(size - 1, maxY);
+  const xs: number[] = [];
+  for (let y = minY; y <= maxY; y++) {
+    const sy = y + 0.5;
+    xs.length = 0;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const y0 = py[i];
+      const y1 = py[j];
+      if ((y0 <= sy && y1 > sy) || (y1 <= sy && y0 > sy)) {
+        const t = (sy - y0) / (y1 - y0);
+        xs.push(px[i] + t * (px[j] - px[i]));
+      }
+    }
+    xs.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      const xStart = Math.max(0, Math.floor(xs[k]));
+      const xEnd = Math.min(size - 1, Math.ceil(xs[k + 1]));
+      const row = y * size;
+      for (let x = xStart; x <= xEnd; x++) {
+        mask[row + x] = 1;
+      }
+    }
+  }
+}
+
+/**
+ * Keep only candidate head/hair/accessory mask pixels connected to the core face oval
+ * (removes stray background hands, second people, or noise speckles).
+ */
+function filterConnectedToSeeds(
+  allowed: Uint8Array,
+  seed: Uint8Array,
+  size: number
+): Uint8Array {
+  const total = size * size;
+  const visited = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  let head = 0;
+  let tail = 0;
+  for (let i = 0; i < total; i++) {
+    if (seed[i]) {
+      visited[i] = 1;
+      queue[tail++] = i;
+    }
+  }
+  while (head < tail) {
+    const idx = queue[head++];
+    const x = idx % size;
+    const y = (idx - x) / size;
+    if (x > 0) {
+      const n = idx - 1;
+      if (!visited[n] && allowed[n]) { visited[n] = 1; queue[tail++] = n; }
+    }
+    if (x + 1 < size) {
+      const n = idx + 1;
+      if (!visited[n] && allowed[n]) { visited[n] = 1; queue[tail++] = n; }
+    }
+    if (y > 0) {
+      const n = idx - size;
+      if (!visited[n] && allowed[n]) { visited[n] = 1; queue[tail++] = n; }
+    }
+    if (y + 1 < size) {
+      const n = idx + size;
+      if (!visited[n] && allowed[n]) { visited[n] = 1; queue[tail++] = n; }
+    }
+  }
+  return visited;
+}
+
+/**
+ * Single fast 3x3 morphological closing (dilate then erode) to seal tiny pinholes
+ * between hair strands, glasses frames, and ears.
+ */
+function morphClose3x3(src: Uint8Array, size: number): Uint8Array {
+  const total = size * size;
+  const dil = new Uint8Array(total);
+  for (let y = 0; y < size; y++) {
+    const row = y * size;
+    for (let x = 0; x < size; x++) {
+      let on = 0;
+      for (let dy = -1; dy <= 1 && !on; dy++) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= size) continue;
+        const nrow = ny * size;
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          if (nx >= 0 && nx < size && src[nrow + nx]) {
+            on = 1;
+            break;
+          }
+        }
+      }
+      dil[row + x] = on;
+    }
+  }
+  const out = new Uint8Array(total);
+  for (let y = 0; y < size; y++) {
+    const row = y * size;
+    for (let x = 0; x < size; x++) {
+      let all = 1;
+      for (let dy = -1; dy <= 1 && all; dy++) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= size) { all = 0; break; }
+        const nrow = ny * size;
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          if (nx < 0 || nx >= size || !dil[nrow + nx]) {
+            all = 0;
+            break;
+          }
+        }
+      }
+      out[row + x] = all;
+    }
+  }
+  return out;
 }
 
 /**
@@ -1432,8 +2013,9 @@ function prepareSourceCanvas(source: HTMLCanvasElement | HTMLImageElement): HTML
 }
 
 /**
- * Run MediaPipe FaceLandmarker + multiclass ImageSegmenter on the portrait buffer
- * and return both precise facial anchors and the tightest rigid 3D head capsule.
+ * Run multi-pass MediaPipe FaceLandmarker + ROI zoom refinement + connected-component
+ * multiclass ImageSegmenter on the portrait buffer and return complete, high-precision
+ * facial/eye/brow/lip/hair/contour anchors and the tightest rigid 3D head mesh.
  */
 export async function detectHeadCapsuleWithMediaPipe(
   source: HTMLCanvasElement | HTMLImageElement,
@@ -1443,13 +2025,14 @@ export async function detectHeadCapsuleWithMediaPipe(
   const canvas = prepareSourceCanvas(source);
   const { faceLandmarker, imageSegmenter } = await getOrCreateRuntime(onProgress);
 
-  onProgress?.('正在分析面部 3D 关键点与头型...');
-  const faceRes = withFilteredTfliteInfoSync(() => faceLandmarker.detect(canvas));
-  const rawLm = faceRes.faceLandmarks?.[0];
+  onProgress?.('正在多通道分析面部 478 点 3D 关键点与头型...');
+  const best = detectBestFaceLandmarks(canvas, faceLandmarker, onProgress);
 
-  if (!rawLm || rawLm.length < 468) {
+  if (!best) {
     throw new Error('未检测到清晰的人脸（卡通/动物头像请继续使用手动球体锚点贴合）');
   }
+
+  const rawLm = best.rawLm;
 
   // Extract viewer-left vs viewer-right 16-pt eye contours, upper lid creases & pixel-refined whole-eyeball bounds.
   const extractedEyes = extractPreciseEyeContours(rawLm);
@@ -1457,60 +2040,8 @@ export async function detectHeadCapsuleWithMediaPipe(
   const { swapEyes } = extractedEyes;
   const vLeftCenter = extractedEyes.left.center;
   const vRightCenter = extractedEyes.right.center;
-  const eyeIdx = (rightSideIdx: number, leftSideIdx: number) =>
-    swapEyes ? leftSideIdx : rightSideIdx;
 
-  // Eyebrows (viewer-left vs viewer-right)
-  const vLeftBrowInner = toPt(rawLm[eyeIdx(107, 336)]);
-  const vLeftBrowPeak = toPt(rawLm[eyeIdx(105, 334)]);
-  const vLeftBrowTail = toPt(rawLm[eyeIdx(70, 300)]);
-  const vRightBrowInner = toPt(rawLm[eyeIdx(336, 107)]);
-  const vRightBrowPeak = toPt(rawLm[eyeIdx(334, 105)]);
-  const vRightBrowTail = toPt(rawLm[eyeIdx(300, 70)]);
-
-  // Mouth outer & inner lips (swap left/right corners if mirrored)
-  const mCornerA = toPt(rawLm[61]);
-  const mCornerB = toPt(rawLm[291]);
-  const mouthLeft = mCornerA.x <= mCornerB.x ? mCornerA : mCornerB;
-  const mouthRight = mCornerA.x <= mCornerB.x ? mCornerB : mCornerA;
-  const miCornerA = toPt(rawLm[78]);
-  const miCornerB = toPt(rawLm[308]);
-  const innerCornerLeft = miCornerA.x <= miCornerB.x ? miCornerA : miCornerB;
-  const innerCornerRight = miCornerA.x <= miCornerB.x ? miCornerB : miCornerA;
-
-  const upperLip = toPt(rawLm[0]);
-  const lowerLip = toPt(rawLm[17]);
-  const ulA = toPt(rawLm[37]);
-  const ulB = toPt(rawLm[267]);
-  const [upperLipLeft, upperLipRight] = ulA.x <= ulB.x ? [ulA, ulB] : [ulB, ulA];
-  const llA = toPt(rawLm[84]);
-  const llB = toPt(rawLm[314]);
-  const [lowerLipLeft, lowerLipRight] = llA.x <= llB.x ? [llA, llB] : [llB, llA];
-  const upperInnerLip = toPt(rawLm[13]);
-  const lowerInnerLip = toPt(rawLm[14]);
-  const mouthOpenCenter: Point2D = {
-    x: round1((upperInnerLip.x + lowerInnerLip.x) * 0.5),
-    y: round1((upperInnerLip.y + lowerInnerLip.y) * 0.5),
-  };
-
-  // Chin, jaw & face oval (ordered viewer-left / viewer-right)
-  const chinBottom = toPt(rawLm[152]);
-  const clA = toPt(rawLm[149]);
-  const clB = toPt(rawLm[378]);
-  const [chinLeft, chinRight] = clA.x <= clB.x ? [clA, clB] : [clB, clA];
-  const jlA = toPt(rawLm[172]);
-  const jlB = toPt(rawLm[397]);
-  const [chinJawLeft, chinJawRight] = jlA.x <= jlB.x ? [jlA, jlB] : [jlB, jlA];
-
-  const faceTop = toPt(rawLm[10]);
-  const ftA = toPt(rawLm[54]);
-  const ftB = toPt(rawLm[284]);
-  const [faceTempleLeft, faceTempleRight] = ftA.x <= ftB.x ? [ftA, ftB] : [ftB, ftA];
-  const fcA = toPt(rawLm[234]);
-  const fcB = toPt(rawLm[454]);
-  const [faceCheekLeft, faceCheekRight] = fcA.x <= fcB.x ? [fcA, fcB] : [fcB, fcA];
-
-  // Eye-axis head roll angle (tilt) so the rigid capsule hugs tilted heads.
+  // Eye-axis head roll angle (tilt) first so ALL paired anchors order cleanly in head-local u frame.
   const eyeMidX = (vLeftCenter.x + vRightCenter.x) * 0.5;
   const eyeMidY = (vLeftCenter.y + vRightCenter.y) * 0.5;
   const rawTiltDeg =
@@ -1533,12 +2064,91 @@ export async function detectHeadCapsuleWithMediaPipe(
     x: round1(clamp(eyeMidX + u * cosT - v * sinT, 0, 1000)),
     y: round1(clamp(eyeMidY + u * sinT + v * cosT, 0, 1000)),
   });
+  const orderPairLocalU = (a: Point2D, b: Point2D): [Point2D, Point2D] =>
+    toLocal(a.x, a.y).u <= toLocal(b.x, b.y).u ? [a, b] : [b, a];
+
+  // Eyebrows: true anatomical centerline averaging paired upper & lower brow landmarks (7 pts/brow = 14 total!)
+  const browMid = (upperIdx: number, lowerIdx: number): Point2D =>
+    toPt(avgNormPt(rawLm[upperIdx], rawLm[lowerIdx]));
+
+  const rightBrowSet = {
+    inner: browMid(107, 55),
+    midIn: browMid(66, 65),
+    peak: browMid(105, 52),
+    midOut: browMid(63, 53),
+    tail: browMid(70, 46),
+  };
+  const leftBrowSet = {
+    inner: browMid(336, 285),
+    midIn: browMid(296, 295),
+    peak: browMid(334, 282),
+    midOut: browMid(293, 283),
+    tail: browMid(300, 276),
+  };
+  const vLeftBrow = swapEyes ? leftBrowSet : rightBrowSet;
+  const vRightBrow = swapEyes ? rightBrowSet : leftBrowSet;
+  // Clean 5-point anatomical midline spline per brow (inner -> midIn -> peak -> midOut -> tail; 10 pts total)
+  const vLeftBrowExtra: Point2D[] = [vLeftBrow.midIn, vLeftBrow.midOut].sort(
+    (a, b) => toLocal(a.x, a.y).u - toLocal(b.x, b.y).u
+  );
+  const vRightBrowExtra: Point2D[] = [vRightBrow.midIn, vRightBrow.midOut].sort(
+    (a, b) => toLocal(a.x, a.y).u - toLocal(b.x, b.y).u
+  );
+
+  // Full 20-point outer lip contour + inner wet-line (head-local ordered!)
+  const [mouthLeft, mouthRight] = orderPairLocalU(toPt(rawLm[61]), toPt(rawLm[291]));
+  const [innerCornerLeft, innerCornerRight] = orderPairLocalU(toPt(rawLm[78]), toPt(rawLm[308]));
+  const upperLip = toPt(rawLm[0]);
+  const lowerLip = toPt(rawLm[17]);
+  const [upperLipLeft, upperLipRight] = orderPairLocalU(toPt(rawLm[37]), toPt(rawLm[267]));
+  const [lowerLipLeft, lowerLipRight] = orderPairLocalU(toPt(rawLm[84]), toPt(rawLm[314]));
+
+  const upperLipExtra: Point2D[] = [185, 40, 39, 269, 270, 409]
+    .map((idx) => rawLm[idx])
+    .filter(Boolean)
+    .map(toPt)
+    .sort((a, b) => toLocal(a.x, a.y).u - toLocal(b.x, b.y).u);
+  const lowerLipExtra: Point2D[] = [146, 91, 181, 405, 321, 375]
+    .map((idx) => rawLm[idx])
+    .filter(Boolean)
+    .map(toPt)
+    .sort((a, b) => toLocal(a.x, a.y).u - toLocal(b.x, b.y).u);
+
+  let upperInnerLip = toPt(rawLm[13]);
+  let lowerInnerLip = toPt(rawLm[14]);
+  if (toLocal(upperInnerLip.x, upperInnerLip.y).v > toLocal(lowerInnerLip.x, lowerInnerLip.y).v) {
+    const mid: Point2D = {
+      x: round1((upperInnerLip.x + lowerInnerLip.x) * 0.5),
+      y: round1((upperInnerLip.y + lowerInnerLip.y) * 0.5),
+    };
+    upperInnerLip = mid;
+    lowerInnerLip = mid;
+  }
+  const mouthOpenCenter: Point2D = {
+    x: round1((upperInnerLip.x + lowerInnerLip.x) * 0.5),
+    y: round1((upperInnerLip.y + lowerInnerLip.y) * 0.5),
+  };
+
+  // Chin, jaw & full 22-point face oval contour (base 10 + 12 intermediate oval landmarks)
+  const chinBottom = toPt(rawLm[152]);
+  const [chinLeft, chinRight] = orderPairLocalU(toPt(rawLm[149]), toPt(rawLm[378]));
+  const [chinJawLeft, chinJawRight] = orderPairLocalU(toPt(rawLm[172]), toPt(rawLm[397]));
+
+  const faceTop = toPt(rawLm[10]);
+  const [faceTempleLeft, faceTempleRight] = orderPairLocalU(toPt(rawLm[54]), toPt(rawLm[284]));
+  const [faceCheekLeft, faceCheekRight] = orderPairLocalU(toPt(rawLm[234]), toPt(rawLm[454]));
+  const faceExtraIndices = [338, 297, 389, 323, 365, 400, 176, 136, 93, 162, 103, 109];
+  const faceExtra: Point2D[] = faceExtraIndices
+    .map((idx) => rawLm[idx])
+    .filter(Boolean)
+    .map(toPt);
 
   const eyeSpan = Math.max(40, Math.hypot(vRightCenter.x - vLeftCenter.x, vRightCenter.y - vLeftCenter.y));
   const chinLocal = toLocal(chinBottom.x, chinBottom.y);
   const faceH = Math.max(60, chinLocal.v, eyeSpan * 0.9);
 
   // Collect head-local coordinates from the 36-point MediaPipe face oval first.
+  const ovalPtsNorm: Point2D[] = [];
   const ovalU: number[] = [];
   const ovalV: number[] = [];
   let minFaceZ = Infinity;
@@ -1546,7 +2156,9 @@ export async function detectHeadCapsuleWithMediaPipe(
   for (const idx of FACE_OVAL_INDICES) {
     const p = rawLm[idx];
     if (!p) continue;
-    const loc = toLocal(p.x * 1000, p.y * 1000);
+    const pt = { x: p.x * 1000, y: p.y * 1000 };
+    ovalPtsNorm.push(pt);
+    const loc = toLocal(pt.x, pt.y);
     ovalU.push(loc.u);
     ovalV.push(loc.v);
     if (p.z < minFaceZ) minFaceZ = p.z;
@@ -1564,19 +2176,26 @@ export async function detectHeadCapsuleWithMediaPipe(
   let capVMin = faceVMin - faceH * 0.42;
   let capVMax = faceVMax + faceH * 0.04;
 
-  // Optional hair anchor coordinates refined from ImageSegmenter.
+  // Hairline, bang, tip & outer crown silhouette anchors refined from connected ImageSegmenter mask.
   let hairTopPt: Point2D = fromLocal(0, capVMin + 8);
   let hairLeftPt: Point2D = fromLocal(capUMin + 8, faceVMin * 0.35);
   let hairRightPt: Point2D = fromLocal(capUMax - 8, faceVMin * 0.35);
+  let hairBangLeftPt: Point2D | undefined;
+  let hairBangCenterPt: Point2D | undefined;
+  let hairBangRightPt: Point2D | undefined;
+  let hairTipLeftPt: Point2D | undefined;
+  let hairTipRightPt: Point2D | undefined;
+  let hairExtraPts: Point2D[] = [];
   let hairDetected = false;
   let usedSegmentation = false;
   let collarTopV = faceVMax + faceH * 0.24;
   let hairMaskDataUrl: string | undefined;
 
-  // Run multiclass ImageSegmenter to hug actual hair crown, volume, ears & accessories
-  // while strictly excluding clothes/shoulders below the jawline!
+  // Run multiclass ImageSegmenter with inverse mapping + face-oval seed filling + BFS
+  // connected-component filtering + 3x3 morphological close so background noise never
+  // inflates the head capsule or pokes holes in the 3D mask!
   if (imageSegmenter) {
-    onProgress?.('正在分割头发与头部轮廓生成最匹配刚性胶囊...');
+    onProgress?.('正在高精度分割头发与头部轮廓（去噪连通域 + 防空洞闭运算）...');
     const segRes = withFilteredTfliteInfoSync(() => imageSegmenter.segment(canvas));
     try {
       const mask = segRes.categoryMask;
@@ -1584,35 +2203,38 @@ export async function detectHeadCapsuleWithMediaPipe(
         const mw = mask.width;
         const mh = mask.height;
         const data = mask.getAsUint8Array();
-        const headU: number[] = [];
-        const headV: number[] = [];
-        const hairU: number[] = [];
-        const hairV: number[] = [];
+        const segOutSize = 256;
+        const totalOut = segOutSize * segOutSize;
+        const allowedMask = new Uint8Array(totalOut);
+        const hairMask = new Uint8Array(totalOut);
+        const seedMask = new Uint8Array(totalOut);
         const clothesV: number[] = [];
 
-        const stride = mw > 320 ? 2 : 1;
-        const hairFloorV = faceVMax + faceH * 0.14; // keep side hair/earlobes while excluding chest-draped hair
+        const hairFloorV = faceVMax + faceH * 0.14;
         const hairMaxHalfW = faceWidth * 1.38;
         const accFloorV = faceVMax + faceH * 0.05;
 
-        // Build compact 256x256 alpha mask canvas so the 3D Face Mesh hair/back-head
-        // layer hugs the exact hair, ears, face & accessories with zero collar/shoulders.
-        const segOutSize = 256;
-        const segCanvas = document.createElement('canvas');
-        segCanvas.width = segOutSize;
-        segCanvas.height = segOutSize;
-        const segCtx = segCanvas.getContext('2d');
-        const segImg = segCtx ? segCtx.createImageData(segOutSize, segOutSize) : null;
-        const segOutData = segImg?.data ?? null;
+        // Fill MediaPipe's exact 36-pt face oval into seedMask so shadowed cheeks, beards,
+        // or glasses lenses stay 100% solid AND anchor the connected-component filter.
+        rasterizePolygonIntoMask(seedMask, segOutSize, ovalPtsNorm);
 
-        for (let y = 0; y < mh; y += stride) {
-          const py = ((y + 0.5) / mh) * 1000;
-          for (let x = 0; x < mw; x += stride) {
-            const cat = data[y * mw + x];
+        // Inverse mapping: sample nearest source pixel for every output mask pixel (zero gaps at any resolution).
+        for (let oy = 0; oy < segOutSize; oy++) {
+          const sy = Math.min(mh - 1, Math.floor(((oy + 0.5) / segOutSize) * mh));
+          const py = ((oy + 0.5) / segOutSize) * 1000;
+          const rowOut = oy * segOutSize;
+          const rowSrc = sy * mw;
+          for (let ox = 0; ox < segOutSize; ox++) {
+            const sx = Math.min(mw - 1, Math.floor(((ox + 0.5) / segOutSize) * mw));
+            const cat = data[rowSrc + sx];
+            const outIdx = rowOut + ox;
+            if (seedMask[outIdx]) {
+              allowedMask[outIdx] = 1;
+            }
             if (cat === 0) continue;
-            const px = ((x + 0.5) / mw) * 1000;
+
+            const px = ((ox + 0.5) / segOutSize) * 1000;
             const loc = toLocal(px, py);
-            let keepInHeadMask = false;
 
             if (cat === SEG_CLOTHES) {
               if (Math.abs(loc.u) < faceWidth * 0.65 && loc.v > faceVMax - faceH * 0.05) {
@@ -1624,59 +2246,129 @@ export async function detectHeadCapsuleWithMediaPipe(
 
             if (cat === SEG_FACE_SKIN) {
               if (loc.v <= faceVMax + faceH * 0.06) {
-                headU.push(loc.u);
-                headV.push(loc.v);
-                keepInHeadMask = true;
+                allowedMask[outIdx] = 1;
               }
             } else if (cat === SEG_HAIR) {
               if (loc.v <= hairFloorV) {
-                headU.push(loc.u);
-                headV.push(loc.v);
-                hairU.push(loc.u);
-                hairV.push(loc.v);
-                keepInHeadMask = true;
+                allowedMask[outIdx] = 1;
+                hairMask[outIdx] = 1;
               }
             } else if (cat === SEG_BODY_SKIN) {
-              // Ears/temples/lower jaw sides sit above the chin bottom; ignore the neck column below.
               if (loc.v <= faceVMax + faceH * 0.02 && Math.abs(loc.u) <= faceWidth * 0.96) {
-                headU.push(loc.u);
-                headV.push(loc.v);
-                keepInHeadMask = true;
+                allowedMask[outIdx] = 1;
               }
             } else if (cat === SEG_OTHERS) {
-              // Glasses, hats, headphones, headbands adjacent to the head (exclude wide background spheres/frames).
               if (
                 Math.abs(loc.u) <= faceWidth * 1.15 &&
                 loc.v <= accFloorV &&
                 loc.v >= faceVMin - faceH * 0.95
               ) {
-                headU.push(loc.u);
-                headV.push(loc.v);
-                keepInHeadMask = true;
+                allowedMask[outIdx] = 1;
               }
             }
+          }
+        }
 
-            if (keepInHeadMask && segOutData) {
-              const ox = Math.min(segOutSize - 1, Math.floor((x / mw) * segOutSize));
-              const oy = Math.min(segOutSize - 1, Math.floor((y / mh) * segOutSize));
-              const op = (oy * segOutSize + ox) * 4;
+        // Remove disconnected background blobs & seal tiny pinholes cleanly.
+        const connectedMask = filterConnectedToSeeds(allowedMask, seedMask, segOutSize);
+        const finalMask = morphClose3x3(connectedMask, segOutSize);
+
+        const headU: number[] = [];
+        const headV: number[] = [];
+        const hairU: number[] = [];
+        const hairV: number[] = [];
+        const hairBoundaryPts: { u: number; v: number; ang: number; r: number }[] = [];
+        let bangLeftMaxV = -Infinity;
+        let bangCenterMaxV = -Infinity;
+        let bangRightMaxV = -Infinity;
+        let bangLeftU = -faceWidth * 0.28;
+        let bangCenterU = 0;
+        let bangRightU = faceWidth * 0.28;
+        let tipLeftMaxV = -Infinity;
+        let tipRightMaxV = -Infinity;
+        let tipLeftU = -faceWidth * 0.55;
+        let tipRightU = faceWidth * 0.55;
+
+        const segCanvas = document.createElement('canvas');
+        segCanvas.width = segOutSize;
+        segCanvas.height = segOutSize;
+        const segCtx = segCanvas.getContext('2d');
+        const segImg = segCtx ? segCtx.createImageData(segOutSize, segOutSize) : null;
+        const segOutData = segImg?.data ?? null;
+
+        const headCoreV = faceVMin * 0.35;
+        for (let oy = 0; oy < segOutSize; oy++) {
+          const py = ((oy + 0.5) / segOutSize) * 1000;
+          const rowOut = oy * segOutSize;
+          for (let ox = 0; ox < segOutSize; ox++) {
+            const idx = rowOut + ox;
+            if (!finalMask[idx]) continue;
+
+            if (segOutData) {
+              const op = idx * 4;
               segOutData[op] = 255;
               segOutData[op + 1] = 255;
               segOutData[op + 2] = 255;
               segOutData[op + 3] = 255;
+            }
+
+            // Stride 2 for fast quantile & hair hull extraction while keeping full 256px mask output.
+            if ((ox & 1) === 0 && (oy & 1) === 0) {
+              const px = ((ox + 0.5) / segOutSize) * 1000;
+              const loc = toLocal(px, py);
+              headU.push(loc.u);
+              headV.push(loc.v);
+
+              if (hairMask[idx]) {
+                hairU.push(loc.u);
+                hairV.push(loc.v);
+
+                // Forehead bangs descending above eye line (v < -eyeSpan * 0.12)
+                if (loc.v < -eyeSpan * 0.12 && loc.v >= faceVMin - faceH * 0.45) {
+                  if (loc.u >= -faceWidth * 0.44 && loc.u < -faceWidth * 0.14 && loc.v > bangLeftMaxV) {
+                    bangLeftMaxV = loc.v;
+                    bangLeftU = loc.u;
+                  } else if (Math.abs(loc.u) <= faceWidth * 0.14 && loc.v > bangCenterMaxV) {
+                    bangCenterMaxV = loc.v;
+                    bangCenterU = loc.u;
+                  } else if (loc.u > faceWidth * 0.14 && loc.u <= faceWidth * 0.44 && loc.v > bangRightMaxV) {
+                    bangRightMaxV = loc.v;
+                    bangRightU = loc.u;
+                  }
+                }
+
+                // Side hair / sideburn tips near or below cheek level
+                if (loc.u < -faceWidth * 0.38 && loc.v > tipLeftMaxV) {
+                  tipLeftMaxV = loc.v;
+                  tipLeftU = loc.u;
+                } else if (loc.u > faceWidth * 0.38 && loc.v > tipRightMaxV) {
+                  tipRightMaxV = loc.v;
+                  tipRightU = loc.u;
+                }
+
+                const du = loc.u;
+                const dv = loc.v - headCoreV;
+                if (dv < faceH * 0.4) {
+                  hairBoundaryPts.push({
+                    u: loc.u,
+                    v: loc.v,
+                    ang: Math.atan2(dv, du),
+                    r: Math.hypot(du, dv),
+                  });
+                }
+              }
             }
           }
         }
 
         if (segCtx && segImg && headU.length >= 60) {
           segCtx.putImageData(segImg, 0, 0);
-          // Smooth tiny stair-steps from 256px category grid cleanly once at detect time.
           const smoothCanvas = document.createElement('canvas');
           smoothCanvas.width = segOutSize;
           smoothCanvas.height = segOutSize;
           const smCtx = smoothCanvas.getContext('2d');
           if (smCtx) {
-            smCtx.filter = 'blur(1.4px)';
+            smCtx.filter = 'blur(1.2px)';
             smCtx.drawImage(segCanvas, 0, 0);
             hairMaskDataUrl = smoothCanvas.toDataURL('image/png');
           } else {
@@ -1695,24 +2387,51 @@ export async function detectHeadCapsuleWithMediaPipe(
           const segVMax = percentile(headV, 0.996);
 
           // Union with MediaPipe face oval so no ear/cheek/hair/chin ever gets clipped.
-          const padSide = faceWidth * 0.07;
-          const padTop = faceH * 0.08;
-          capUMin = Math.min(faceUMin - faceWidth * 0.1, segUMin - padSide);
-          capUMax = Math.max(faceUMax + faceWidth * 0.1, segUMax + padSide);
+          const padSide = faceWidth * 0.06;
+          const padTop = faceH * 0.07;
+          capUMin = Math.min(faceUMin - faceWidth * 0.09, segUMin - padSide);
+          capUMax = Math.max(faceUMax + faceWidth * 0.09, segUMax + padSide);
           capVMin = Math.min(faceVMin - faceH * 0.22, segVMin - padTop);
-          capVMax = Math.max(faceVMax + faceH * 0.04, Math.min(faceVMax + faceH * 0.12, segVMax + faceH * 0.04));
+          capVMax = Math.max(
+            faceVMax + faceH * 0.04,
+            Math.min(faceVMax + faceH * 0.12, segVMax + faceH * 0.04)
+          );
         }
 
         if (hairU.length >= 25) {
           hairDetected = true;
           hairU.sort((a, b) => a - b);
           hairV.sort((a, b) => a - b);
-          const hMinU = percentile(hairU, 0.02);
-          const hMaxU = percentile(hairU, 0.98);
-          const hMinV = percentile(hairV, 0.02);
+          const hMinU = percentile(hairU, 0.015);
+          const hMaxU = percentile(hairU, 0.985);
+          const hMinV = percentile(hairV, 0.015);
           hairTopPt = fromLocal((hMinU + hMaxU) * 0.5, hMinV);
           hairLeftPt = fromLocal(hMinU, Math.min(0, hMinV * 0.3));
           hairRightPt = fromLocal(hMaxU, Math.min(0, hMinV * 0.3));
+
+          if (Number.isFinite(bangLeftMaxV)) hairBangLeftPt = fromLocal(bangLeftU, bangLeftMaxV);
+          if (Number.isFinite(bangCenterMaxV)) hairBangCenterPt = fromLocal(bangCenterU, bangCenterMaxV);
+          if (Number.isFinite(bangRightMaxV)) hairBangRightPt = fromLocal(bangRightU, bangRightMaxV);
+          if (Number.isFinite(tipLeftMaxV)) hairTipLeftPt = fromLocal(tipLeftU, Math.min(hairFloorV, tipLeftMaxV));
+          if (Number.isFinite(tipRightMaxV)) hairTipRightPt = fromLocal(tipRightU, Math.min(hairFloorV, tipRightMaxV));
+
+          // Sample up to 8 outer upper-crown/side silhouette points across angular bins (-170°..-10°).
+          if (hairBoundaryPts.length >= 30) {
+            const numBins = 8;
+            const binBest: ({ u: number; v: number; r: number } | null)[] = new Array(numBins).fill(null);
+            for (const bp of hairBoundaryPts) {
+              const deg = (bp.ang * 180) / Math.PI;
+              if (deg > -10 || deg < -170) continue;
+              const binIdx = Math.min(numBins - 1, Math.max(0, Math.floor(((deg + 170) / 160) * numBins)));
+              const cur = binBest[binIdx];
+              if (!cur || bp.r > cur.r) {
+                binBest[binIdx] = bp;
+              }
+            }
+            hairExtraPts = binBest
+              .filter((p): p is { u: number; v: number; r: number } => p !== null)
+              .map((p) => fromLocal(p.u, p.v));
+          }
         }
 
         if (clothesV.length >= 12) {
@@ -1733,7 +2452,6 @@ export async function detectHeadCapsuleWithMediaPipe(
   const ry = round1(clamp((capVMax - capVMin) * 0.5, 48, 490));
 
   // Best-fit capsule straight shaft ratio driven by head height-to-width ratio:
-  // round/chibi heads stay near-spherical; oval/tall hair heads gain a straighter rigid shaft.
   const aspect = ry / Math.max(1, rx);
   const capsuleStraight = round2(clamp((aspect - 0.96) * 0.72, 0.06, 0.44));
 
@@ -1743,13 +2461,8 @@ export async function detectHeadCapsuleWithMediaPipe(
     : faceWidth * 0.45;
   const depthScale = round2(clamp((faceZSpan / Math.max(40, faceWidth)) * 1.55, 0.74, 1.08));
 
-  // Anatomical skull-base / C1 upper-cervical rotation center:
-  // seated at earlobe / lower-jaw height (`chinJaw` / ~faceVMax - faceH * 0.10)
-  // rather than down below the chin on the collar so pitch (仰头/低头) tucks cleanly.
-  const headYawDeg = estimateHeadYawDeg(
-    rawLm,
-    faceRes.facialTransformationMatrixes?.[0]?.data
-  );
+  // Full 3D head pose (yaw & pitch) from 4x4 transformation matrix cross-checked with geometry.
+  const { yawDeg: headYawDeg, pitchDeg: headPitchDeg } = estimateHeadPoseDeg(rawLm, best.matrixData);
   const yawSin = Math.sin((headYawDeg * Math.PI) / 180);
   const jawMidLocalV = (toLocal(chinJawLeft.x, chinJawLeft.y).v + toLocal(chinJawRight.x, chinJawRight.y).v) * 0.5;
   const desiredPivotV = Math.min(collarTopV - faceH * 0.14, faceVMax * 0.45 + jawMidLocalV * 0.55);
@@ -1776,7 +2489,6 @@ export async function detectHeadCapsuleWithMediaPipe(
     const o = i * 3;
     meshVerts[o] = round1(clamp(p.x * 1000, 0, 1000));
     meshVerts[o + 1] = round1(clamp(p.y * 1000, 0, 1000));
-    // MediaPipe z is negative closer to camera -> invert so nose tip is positive (+Z).
     meshVerts[o + 2] = round1(clamp((zRef - p.z) * 1000, -120, 180));
   }
   const meshData: HeadFaceMeshData = {
@@ -1804,18 +2516,20 @@ export async function detectHeadCapsuleWithMediaPipe(
     autoSource: 'mediapipe',
   };
 
-  // Build updated precise FaceLandmarks preserving user's unrelated customization configs.
+  // Build complete FaceLandmarks preserving user's unrelated customization configs.
   const updated = cloneLandmarks(baseLandmarks);
   applyExtractedEyesToLandmarks(updated, extractedEyes, false);
 
-  updated.leftBrow = vLeftBrowPeak;
-  updated.leftBrowInner = vLeftBrowInner;
-  updated.leftBrowPeak = vLeftBrowPeak;
-  updated.leftBrowTail = vLeftBrowTail;
-  updated.rightBrow = vRightBrowPeak;
-  updated.rightBrowInner = vRightBrowInner;
-  updated.rightBrowPeak = vRightBrowPeak;
-  updated.rightBrowTail = vRightBrowTail;
+  updated.leftBrow = vLeftBrow.peak;
+  updated.leftBrowInner = vLeftBrow.inner;
+  updated.leftBrowPeak = vLeftBrow.peak;
+  updated.leftBrowTail = vLeftBrow.tail;
+  updated.leftBrowExtra = vLeftBrowExtra;
+  updated.rightBrow = vRightBrow.peak;
+  updated.rightBrowInner = vRightBrow.inner;
+  updated.rightBrowPeak = vRightBrow.peak;
+  updated.rightBrowTail = vRightBrow.tail;
+  updated.rightBrowExtra = vRightBrowExtra;
 
   updated.mouthLeft = mouthLeft;
   updated.mouthRight = mouthRight;
@@ -1827,6 +2541,8 @@ export async function detectHeadCapsuleWithMediaPipe(
   updated.upperLipRight = upperLipRight;
   updated.lowerLipLeft = lowerLipLeft;
   updated.lowerLipRight = lowerLipRight;
+  updated.upperLipExtra = upperLipExtra;
+  updated.lowerLipExtra = lowerLipExtra;
   updated.upperInnerLip = upperInnerLip;
   updated.lowerInnerLip = lowerInnerLip;
   updated.mouthOpenCenter = mouthOpenCenter;
@@ -1841,38 +2557,60 @@ export async function detectHeadCapsuleWithMediaPipe(
   updated.faceTempleRight = faceTempleRight;
   updated.faceCheekLeft = faceCheekLeft;
   updated.faceCheekRight = faceCheekRight;
+  updated.faceExtra = faceExtra;
   updated.faceContourActive = true;
 
   if (hairDetected) {
     updated.hairTop = hairTopPt;
     updated.hairLeft = hairLeftPt;
     updated.hairRight = hairRightPt;
+    if (hairBangLeftPt) updated.hairBangLeft = hairBangLeftPt;
+    if (hairBangCenterPt) updated.hairBangCenter = hairBangCenterPt;
+    if (hairBangRightPt) updated.hairBangRight = hairBangRightPt;
+    if (hairTipLeftPt) updated.hairTipLeft = hairTipLeftPt;
+    if (hairTipRightPt) updated.hairTipRight = hairTipRightPt;
+    if (hairExtraPts.length > 0) updated.hairExtra = hairExtraPts;
     updated.hairContourActive = true;
   }
 
   updated.throat = throatPt;
   updated.headSphere = headSphere;
 
-  if (Math.abs(headYawDeg) >= 12) {
+  if (Math.abs(headYawDeg) >= 10 || Math.abs(headPitchDeg) >= 10) {
     updated.mouthPerspective = {
       enabled: true,
       yawDeg: round1(clamp(headYawDeg, -60, 60)),
-      pitchDeg: updated.mouthPerspective?.pitchDeg ?? 0,
+      pitchDeg: round1(clamp(headPitchDeg, -35, 35)),
       jawFollowChin: updated.mouthPerspective?.jawFollowChin ?? 0.85,
       teethTongueSync: updated.mouthPerspective?.teethTongueSync ?? 0.85,
       farSideDampen: updated.mouthPerspective?.farSideDampen ?? 0.72,
     };
   }
 
+  const lipTotal = 8 + upperLipExtra.length + lowerLipExtra.length;
+  const faceTotal = 10 + faceExtra.length;
   const parts = [
-    '已生成 468 点真实 3D 人脸网格',
-    hairMaskDataUrl ? (hairDetected ? '含分层头发随动遮罩' : '含头型分层遮罩') : '已保留轮廓联动',
+    '已生成 468 点 3D 网格',
+    `完整轮廓（唇 ${lipTotal} 点 / 脸廓 ${faceTotal} 点 / 眉 ${(3 + vLeftBrowExtra.length) + (3 + vRightBrowExtra.length)} 点）`,
+    hairMaskDataUrl ? (hairDetected ? '含去噪头发随动遮罩' : '含去噪头型遮罩') : '已保留轮廓联动',
   ];
+  if (best.usedRoiRefine) {
+    parts.push('ROI 放大精修');
+  } else if (best.usedContrast) {
+    parts.push('暗光增强');
+  } else if (best.usedPadding) {
+    parts.push('特写扩展识别');
+  } else if (best.usedRotationDeg !== 0) {
+    parts.push(`倾角自校正 ${best.usedRotationDeg > 0 ? '+' : ''}${best.usedRotationDeg}°`);
+  }
   if (Math.abs(headTiltDeg) >= 2.2) {
     parts.push(`倾角 ${headTiltDeg > 0 ? '+' : ''}${headTiltDeg}°`);
   }
-  if (Math.abs(headYawDeg) >= 12) {
+  if (Math.abs(headYawDeg) >= 10) {
     parts.push(`侧脸 ${headYawDeg > 0 ? '+' : ''}${headYawDeg}°`);
+  }
+  if (Math.abs(headPitchDeg) >= 10) {
+    parts.push(`俯仰 ${headPitchDeg > 0 ? '+' : ''}${headPitchDeg}°`);
   }
 
   return {
