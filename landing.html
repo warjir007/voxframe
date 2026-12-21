@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VoxFrame — 我的脸，我控制，能全身表演</title>
+    <meta name="description" content="VoxFrame 是照片驱动的数字人工作室：上传一张照片，校准锚点，即可在手机浏览器里让自己的脸说话、表演、实时通话。参数全可编辑，数据不出设备。" />
+    <meta property="og:title" content="VoxFrame — 我的脸，我控制，能全身表演" />
+    <meta property="og:description" content="照片数字人 · 锚点编辑 · 表情与手势表演 · Live 通话 · 手机浏览器即跑" />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#0b1020" />
+    <style>
+      :root{
+        --bg:#0b1020; --bg2:#111936; --card:rgba(255,255,255,.06); --line:rgba(255,255,255,.12);
+        --text:#f4f6ff; --muted:#aab3d6; --accent:#5b8cff; --accent2:#9b6bff; --accent3:#2dd4bf;
+        --radius:20px; --max:1120px;
+      }
+      *{box-sizing:border-box;margin:0;padding:0}
+      html{scroll-behavior:smooth}
+      body{font-family:"PingFang SC","Microsoft YaHei",system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--text);line-height:1.65;-webkit-font-smoothing:antialiased}
+      a{color:inherit;text-decoration:none}
+      .wrap{max-width:var(--max);margin:0 auto;padding:0 20px}
+      /* nav */
+      header{position:sticky;top:0;z-index:50;backdrop-filter:blur(14px);background:rgba(11,16,32,.72);border-bottom:1px solid var(--line)}
+      .nav{display:flex;align-items:center;justify-content:space-between;height:60px;gap:12px}
+      .logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;letter-spacing:.2px}
+      .logo-mark{width:32px;height:32px;border-radius:10px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:grid;place-items:center;font-size:16px;color:#fff;flex:none}
+      .nav-links{display:none;gap:26px;color:var(--muted);font-size:15px}
+      .nav-links a:hover{color:var(--text)}
+      .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:12px 22px;border-radius:999px;font-weight:700;font-size:15px;border:1px solid transparent;transition:transform .15s ease,opacity .15s ease;white-space:nowrap}
+      .btn:hover{transform:translateY(-1px)}
+      .btn-primary{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;box-shadow:0 10px 30px rgba(91,140,255,.35)}
+      .btn-ghost{border-color:var(--line);color:var(--text);background:rgba(255,255,255,.04)}
+      .btn-sm{padding:9px 18px;font-size:14px}
+      /* hero */
+      .hero{position:relative;overflow:hidden;padding:72px 0 64px;background:
+        radial-gradient(700px 420px at 15% -10%,rgba(91,140,255,.35),transparent 60%),
+        radial-gradient(700px 420px at 90% 0%,rgba(155,107,255,.30),transparent 60%),
+        radial-gradient(600px 400px at 50% 110%,rgba(45,212,191,.18),transparent 60%),var(--bg)}
+      .hero-grid{display:grid;gap:44px;align-items:center}
+      .eyebrow{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border:1px solid var(--line);border-radius:999px;color:var(--muted);font-size:13px;background:rgba(255,255,255,.04)}
+      .dot{width:8px;height:8px;border-radius:50%;background:var(--accent3);box-shadow:0 0 12px var(--accent3)}
+      h1{font-size:clamp(36px,7vw,60px);line-height:1.15;font-weight:900;letter-spacing:-.5px;margin:22px 0 18px}
+      h1 .grad{background:linear-gradient(90deg,var(--accent),var(--accent2),var(--accent3));-webkit-background-clip:text;background-clip:text;color:transparent}
+      .lead{color:var(--muted);font-size:clamp(16px,2.4vw,19px);max-width:560px}
+      .cta-row{display:flex;flex-wrap:wrap;gap:14px;margin:32px 0 18px}
+      .hero-note{color:var(--muted);font-size:13px}
+      /* avatar mock */
+      .stage{position:relative;border:1px solid var(--line);border-radius:28px;background:linear-gradient(160deg,rgba(255,255,255,.09),rgba(255,255,255,.02));padding:26px;box-shadow:0 30px 80px rgba(0,0,0,.45)}
+      .stage-top{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:13px;margin-bottom:18px}
+      .live-badge{display:inline-flex;gap:6px;align-items:center;color:#fff;background:rgba(244,63,94,.9);padding:3px 10px;border-radius:999px;font-weight:700;font-size:12px}
+      .face{position:relative;margin:0 auto;width:min(280px,78%);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffe3c2,#f3b98a 55%,#d98d5f);box-shadow:inset 0 -30px 60px rgba(120,60,20,.35),0 24px 50px rgba(0,0,0,.4)}
+      .eye{position:absolute;top:38%;width:13%;height:7%;border-radius:50%;background:#fff}
+      .eye::after{content:"";position:absolute;inset:18% 30%;border-radius:50%;background:#26221f}
+      .eye.l{left:24%}.eye.r{right:24%}
+      .brow{position:absolute;top:31%;width:16%;height:3.5%;border-radius:999px;background:#4a3525}
+      .brow.l{left:22%;transform:rotate(-6deg)}.brow.r{right:22%;transform:rotate(6deg)}
+      .nose{position:absolute;left:50%;top:47%;width:7%;height:14%;transform:translateX(-50%);border-radius:999px;background:rgba(160,90,50,.35)}
+      .mouth{position:absolute;left:50%;top:68%;width:30%;height:11%;transform:translateX(-50%);border-radius:0 0 999px 999px;background:#8c3b34;box-shadow:inset 0 8px 0 #fff}
+      .anchor{position:absolute;width:11px;height:11px;border-radius:50%;background:var(--accent3);border:2px solid #fff;box-shadow:0 0 0 4px rgba(45,212,191,.25)}
+      .wave{display:flex;align-items:flex-end;justify-content:center;gap:5px;height:44px;margin-top:24px}
+      .wave i{width:6px;border-radius:999px;background:linear-gradient(180deg,var(--accent3),var(--accent));animation:wave 1.1s ease-in-out infinite}
+      .wave i:nth-child(2n){animation-delay:.15s}.wave i:nth-child(3n){animation-delay:.3s}.wave i:nth-child(4n){animation-delay:.45s}
+      @keyframes wave{0%,100%{height:22%}50%{height:100%}}
+      .chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:18px}
+      .chip{font-size:12.5px;color:var(--muted);border:1px solid var(--line);padding:5px 12px;border-radius:999px;background:rgba(255,255,255,.04)}
+      /* sections */
+      section{padding:72px 0}
+      .sec-head{max-width:720px;margin-bottom:40px}
+      .sec-head h2{font-size:clamp(28px,4.5vw,40px);font-weight:900;line-height:1.25;margin-bottom:12px}
+      .sec-head p{color:var(--muted);font-size:16.5px}
+      .kicker{color:var(--accent3);font-weight:800;font-size:13px;letter-spacing:2px;text-transform:uppercase;margin-bottom:12px}
+      .grid{display:grid;gap:18px}
+      .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:26px;transition:transform .15s ease,border-color .15s ease}
+      .card:hover{transform:translateY(-3px);border-color:rgba(255,255,255,.28)}
+      .icon{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;font-size:22px;background:linear-gradient(135deg,rgba(91,140,255,.25),rgba(155,107,255,.25));margin-bottom:16px}
+      .card h3{font-size:18px;margin-bottom:8px}
+      .card p{color:var(--muted);font-size:15px}
+      .alt{background:var(--bg2)}
+      /* steps */
+      .steps{counter-reset:step}
+      .step{position:relative;padding-left:8px}
+      .step::before{counter-increment:step;content:counter(step);display:grid;place-items:center;width:40px;height:40px;border-radius:50%;font-weight:900;color:#fff;background:linear-gradient(135deg,var(--accent),var(--accent2));margin-bottom:16px}
+      /* compare */
+      .compare{overflow-x:auto;border:1px solid var(--line);border-radius:var(--radius)}
+      table{width:100%;border-collapse:collapse;min-width:620px;font-size:15px}
+      th,td{padding:16px 18px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+      th{background:rgba(255,255,255,.05);font-size:15px}
+      td{color:var(--muted)} td:first-child{color:var(--text);font-weight:700;white-space:nowrap}
+      .yes{color:var(--accent3);font-weight:700}
+      /* roadmap */
+      .road{display:grid;gap:18px}
+      .road .card{border-style:dashed}
+      .tag{display:inline-block;font-size:12px;font-weight:800;letter-spacing:1px;color:#ffd166;border:1px solid rgba(255,209,102,.45);padding:3px 10px;border-radius:999px;margin-bottom:12px}
+      .tag.done{color:var(--accent3);border-color:rgba(45,212,191,.45)}
+      /* faq */
+      details{border:1px solid var(--line);border-radius:16px;padding:18px 22px;background:var(--card);margin-bottom:12px}
+      summary{cursor:pointer;font-weight:700;font-size:16px;list-style:none}
+      summary::-webkit-details-marker{display:none}
+      details p{color:var(--muted);margin-top:10px;font-size:15px}
+      /* footer cta */
+      .final{text-align:center;background:radial-gradient(640px 340px at 50% 0%,rgba(91,140,255,.30),transparent 65%),var(--bg2)}
+      .final h2{font-size:clamp(30px,5vw,44px);font-weight:900;margin-bottom:14px}
+      .final p{color:var(--muted);max-width:560px;margin:0 auto 30px}
+      footer{border-top:1px solid var(--line);padding:34px 0;color:var(--muted);font-size:14px}
+      .foot{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:center}
+      @media(min-width:760px){
+        .nav-links{display:flex}
+        .hero-grid{grid-template-columns:1.05fr .95fr}
+        .grid.c3{grid-template-columns:repeat(3,1fr)}
+        .grid.c2{grid-template-columns:repeat(2,1fr)}
+        .grid.c4{grid-template-columns:repeat(4,1fr)}
+        .road{grid-template-columns:repeat(3,1fr)}
+      }
+      @media(prefers-reduced-motion:reduce){.wave i{animation:none;height:55%}html{scroll-behavior:auto}}
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap nav">
+        <a class="logo" href="/landing.html"><span class="logo-mark">V</span>VoxFrame</a>
+        <nav class="nav-links">
+          <a href="#features">功能</a><a href="#how">工作流程</a><a href="#why">为什么选我们</a><a href="#roadmap">路线图</a><a href="#faq">常见问题</a>
+        </nav>
+        <a class="btn btn-primary btn-sm" href="/">进入应用</a>
+      </div>
+    </header>
+
+    <main>
+      <!-- Hero -->
+      <div class="hero">
+        <div class="wrap hero-grid">
+          <div>
+            <span class="eyebrow"><span class="dot"></span>照片数字人工作室 · 手机浏览器即跑</span>
+            <h1>我的脸，我控制，<br /><span class="grad">能全身表演。</span></h1>
+            <p class="lead">上传一张照片，VoxFrame 就能让它开口说话、做表情、打手势、和你实时通话。每一个锚点、每一条参数都握在你手里——不是黑盒生成，而是属于你的数字人。</p>
+            <div class="cta-row">
+              <a class="btn btn-primary" href="/">免费开始创作 →</a>
+              <a class="btn btn-ghost" href="/player.html">观看播放器演示</a>
+            </div>
+            <p class="hero-note">无需安装 · 无需高端显卡 · 照片与校准数据保存在你的设备上</p>
+          </div>
+          <div class="stage" aria-hidden="true">
+            <div class="stage-top"><span>VoxFrame Studio</span><span class="live-badge">● LIVE</span></div>
+            <div class="face">
+              <span class="brow l"></span><span class="brow r"></span>
+              <span class="eye l"></span><span class="eye r"></span>
+              <span class="nose"></span><span class="mouth"></span>
+              <span class="anchor" style="left:16%;top:30%"></span>
+              <span class="anchor" style="right:16%;top:30%"></span>
+              <span class="anchor" style="left:30%;top:72%"></span>
+              <span class="anchor" style="right:30%;top:72%"></span>
+              <span class="anchor" style="left:50%;top:6%;transform:translateX(-50%)"></span>
+            </div>
+            <div class="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="chips"><span class="chip">口型同步</span><span class="chip">表情</span><span class="chip">眼神</span><span class="chip">手势</span><span class="chip">锚点校准</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Core selling points -->
+      <section id="why">
+        <div class="wrap">
+          <div class="sec-head">
+            <div class="kicker">Why VoxFrame</div>
+            <h2>不拼生成逼真，拼控制权</h2>
+            <p>生成式方案给你一段视频；VoxFrame 给你一个可编辑、可复用、属于你自己的数字人。</p>
+          </div>
+          <div class="grid c3">
+            <div class="card"><div class="icon">🪞</div><h3>自己的脸，零门槛</h3><p>任意一张肖像照片即可创建数字人，不用企业合同，不用库存脸。静止和说话时，就是本人。</p></div>
+            <div class="card"><div class="icon">🎛️</div><h3>全参数可编辑</h3><p>锚点、表情、眼神、口型、牙齿舌头、头部运动——每个参数都有入口、可存档、可复用。</p></div>
+            <div class="card"><div class="icon">🙌</div><h3>全身手势表演</h3><p>不只有头：身体骨骼、手势与动作库，让数字人能挥手、抱拳、飞吻，完整地表演。</p></div>
+            <div class="card"><div class="icon">📱</div><h3>手机浏览器即跑</h3><p>本地实时渲染，不需要高端独显，不需要排队生成。打开网页就能创作和通话。</p></div>
+            <div class="card"><div class="icon">🔒</div><h3>数据不出设备</h3><p>照片、校准与档案保存在本机。API Key 由你自己填写、只存本地，自由选择模型与语音。</p></div>
+            <div class="card"><div class="icon">🔌</div><h3>开放集成</h3><p>接 Gemini Live 实时对话、ElevenLabs 语音合成，自带 Key，不被单一平台绑定。</p></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Features -->
+      <section id="features" class="alt">
+        <div class="wrap">
+          <div class="sec-head">
+            <div class="kicker">Features</div>
+            <h2>已经能用的能力</h2>
+            <p>以下功能均已在产品中上线，可直接体验。</p>
+          </div>
+          <div class="grid c3">
+            <div class="card"><div class="icon">🧑</div><h3>照片数字人</h3><p>上传照片自动检测人脸特征点，生成可说话、可转头的数字人，支持预设角色快速开始。</p></div>
+            <div class="card"><div class="icon">📍</div><h3>锚点编辑器</h3><p>手机优先的紧凑编辑界面：按部位隔离编辑、底部抽屉选择器、缩放与微调，把精度握在手里。</p></div>
+            <div class="card"><div class="icon">👄</div><h3>口型同步</h3><p>音素级口型时间线驱动嘴唇、牙齿与舌头，中英文发音分别建模，说话自然对齐。</p></div>
+            <div class="card"><div class="icon">😊</div><h3>表情与表演</h3><p>表情预设、眼神与眉毛、姿态手势、场景特效，分区编排；参数解耦，互不打架。</p></div>
+            <div class="card"><div class="icon">📞</div><h3>Live 实时通话</h3><p>和数字人语音对话：听你说话、实时回复，表情与动作随对话内容变化。</p></div>
+            <div class="card"><div class="icon">🎙️</div><h3>ElevenLabs 语音</h3><p>在界面填入你自己的 API Key，选择音色与模型，为数字人换上你想要的声音。</p></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- How it works -->
+      <section id="how">
+        <div class="wrap">
+          <div class="sec-head">
+            <div class="kicker">How it works</div>
+            <h2>四步，拥有你的数字人</h2>
+          </div>
+          <div class="grid c4 steps">
+            <div class="card step"><h3>上传照片</h3><p>选择一张清晰的正脸照片，或从预设角色开始。</p></div>
+            <div class="card step"><h3>校准锚点</h3><p>自动检测特征点，再用锚点编辑器微调到满意。</p></div>
+            <div class="card step"><h3>表演 / 通话</h3><p>选表情与动作，输入台词或直接开启 Live 通话。</p></div>
+            <div class="card step"><h3>导出分享</h3><p>导出视频与档案，换设备也能继续编辑复用。</p></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Comparison -->
+      <section class="alt">
+        <div class="wrap">
+          <div class="sec-head">
+            <div class="kicker">Comparison</div>
+            <h2>和生成式方案的差异</h2>
+            <p>生成式模型擅长逼真；我们擅长可控。选哪条路，取决于你要一段视频，还是一个属于你的数字人。</p>
+          </div>
+          <div class="compare">
+            <table>
+              <thead><tr><th>维度</th><th>VoxFrame</th><th>云端生成式方案</th></tr></thead>
+              <tbody>
+                <tr><td>用自己的脸</td><td class="yes">上传照片即用</td><td>常为库存脸，自定义需企业方案</td></tr>
+                <tr><td>可编辑性</td><td class="yes">锚点与参数全开放</td><td>黑盒生成，不对只能重来</td></tr>
+                <tr><td>全身表演</td><td class="yes">身体骨骼 + 手势动作库</td><td>多为头颈特写</td></tr>
+                <tr><td>运行环境</td><td class="yes">手机浏览器本地渲染</td><td>云端 GPU，按分钟计费</td></tr>
+                <tr><td>数据位置</td><td class="yes">保存在你的设备</td><td>上传至服务商服务器</td></tr>
+                <tr><td>逼真度上限</td><td>照片级纹理，动作靠编排</td><td class="yes">神经渲染更接近真人视频</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Roadmap -->
+      <section id="roadmap">
+        <div class="wrap">
+          <div class="sec-head">
+            <div class="kicker">Roadmap</div>
+            <h2>正在规划的方向</h2>
+            <p>以下为规划中能力，尚未上线——我们把路线图写在这里，而不是把它们写进功能列表。</p>
+          </div>
+          <div class="road">
+            <div class="card"><span class="tag">规划中</span><h3>表演体系</h3><p>情绪向量、词级编排、倾听反应与动作片段库，让数字人像演员一样听导演的话。</p></div>
+            <div class="card"><span class="tag">规划中</span><h3>三视图采集</h3><p>引导转头采集多角度照片，解锁更大转角，侧面像素来自真实拍摄而非拉伸。</p></div>
+            <div class="card"><span class="tag">规划中</span><h3>深度感知</h3><p>引入深度图分离头发、耳朵与背景，让头部运动的视差与轮廓更真实。</p></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- FAQ -->
+      <section id="faq" class="alt">
+        <div class="wrap">
+          <div class="sec-head">
+            <div class="kicker">FAQ</div>
+            <h2>常见问题</h2>
+          </div>
+          <details><summary>需要安装软件或高端显卡吗？</summary><p>不需要。VoxFrame 在手机或电脑浏览器中本地运行，打开网页即可创作。</p></details>
+          <details><summary>我的照片会上传到服务器吗？</summary><p>照片、锚点校准与角色档案保存在你的设备本地。调用 Gemini、ElevenLabs 等外部服务时，数据按你选择的服务传输，API Key 只存本地。</p></details>
+          <details><summary>可以用我自己的声音吗？</summary><p>可以。在声音设置中填入你自己的 ElevenLabs API Key，选择或克隆音色，数字人就会用那个声音说话。</p></details>
+          <details><summary>和生成式数字人有什么区别？</summary><p>生成式方案逐帧生成视频，逼真但不可编辑；VoxFrame 是可编辑的参数化数字人，每处细节都能调整、存档与复用，且能做全身手势表演。</p></details>
+          <details><summary>现在收费吗？</summary><p>产品处于快速迭代阶段，核心创作功能可直接体验；外部模型与语音服务按你自己的 API Key 计费。</p></details>
+        </div>
+      </section>
+
+      <!-- Final CTA -->
+      <section class="final">
+        <div class="wrap">
+          <h2>让你的照片，开口说话</h2>
+          <p>上传一张照片，几分钟校准，拥有一个能表演、能通话、完全由你控制的数字人。</p>
+          <a class="btn btn-primary" href="/">进入 VoxFrame →</a>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap foot">
+        <span class="logo" style="font-size:17px"><span class="logo-mark" style="width:26px;height:26px;font-size:13px">V</span>VoxFrame</span>
+        <span>我的脸，我控制，能全身表演。</span>
+        <span>© 2026 VoxFrame</span>
+      </div>
+    </footer>
+  </body>
+</html>

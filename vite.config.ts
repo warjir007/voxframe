@@ -16,6 +16,7 @@ export default defineConfig(() => {
         input: {
           main: path.resolve(import.meta.dirname, 'index.html'),
           player: path.resolve(import.meta.dirname, 'player.html'),
+          landing: path.resolve(import.meta.dirname, 'landing.html'),
         },
         output: {
           manualChunks(id) {
