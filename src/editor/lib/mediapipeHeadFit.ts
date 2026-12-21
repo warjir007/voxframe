@@ -17,6 +17,19 @@ import {
   resolveFullLandmarks,
 } from '../../core/anchorStorage';
 import type { FaceLandmarks, HeadFaceMeshData, HeadSphereConfig, Point2D } from '../../core/types';
+import {
+  enhanceCanvasWithWasmUsm,
+  enhancePixelsAdaptiveWithWasm,
+  estimateImageEdgeCrispness,
+} from './wasmImageEnhance';
+
+export interface MediaPipeHighResSource {
+  canvas: HTMLCanvasElement;
+  sourceImage?: HTMLImageElement;
+  crop?: { sx: number; sy: number; sw: number; sh: number };
+}
+
+export type MediaPipeSourceInput = HTMLCanvasElement | HTMLImageElement | MediaPipeHighResSource;
 
 const MEDIAPIPE_WASM_URL =
   'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm';
@@ -543,14 +556,22 @@ interface PixelBufferView {
   data: Uint8ClampedArray;
   width: number;
   height: number;
+  x0Norm?: number;
+  y0Norm?: number;
+  spanNorm?: number;
 }
 
-function readCanvasPixels(canvas: HTMLCanvasElement): PixelBufferView | null {
+function readCanvasPixels(
+  canvas: HTMLCanvasElement,
+  x0Norm = 0,
+  y0Norm = 0,
+  spanNorm = 1000
+): PixelBufferView | null {
   try {
     const ctx = canvas.getContext('2d', { willReadFrequently: true }) ?? canvas.getContext('2d');
     if (!ctx || canvas.width <= 0 || canvas.height <= 0) return null;
     const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    return { data: img.data, width: canvas.width, height: canvas.height };
+    return { data: img.data, width: canvas.width, height: canvas.height, x0Norm, y0Norm, spanNorm };
   } catch {
     return null;
   }
@@ -562,8 +583,11 @@ function samplePixelBilinearRgb(
   y1000: number
 ): [number, number, number] {
   const { data, width, height } = pix;
-  const fx = clamp((x1000 / 1000) * width - 0.5, 0, width - 1);
-  const fy = clamp((y1000 / 1000) * height - 0.5, 0, height - 1);
+  const x0Norm = pix.x0Norm ?? 0;
+  const y0Norm = pix.y0Norm ?? 0;
+  const spanNorm = pix.spanNorm ?? 1000;
+  const fx = clamp(((x1000 - x0Norm) / spanNorm) * width - 0.5, 0, width - 1);
+  const fy = clamp(((y1000 - y0Norm) / spanNorm) * height - 0.5, 0, height - 1);
   const x0 = Math.floor(fx);
   const y0 = Math.floor(fy);
   const x1 = Math.min(width - 1, x0 + 1);
@@ -670,8 +694,8 @@ function refineEyeballBoundsFromPixels(
     return chain[lastIdx].v;
   };
 
-  const NU = 64;
-  const NV = 19;
+  const NU = 96;
+  const NV = 29;
   const uStartFrac = 0.04;
   const uEndFrac = 0.96;
   const vStartFrac = 0.08;
@@ -717,7 +741,7 @@ function refineEyeballBoundsFromPixels(
   }
 
   const meanOpenH = openCnt > 0 ? openSum / openCnt : 0;
-  const meanOpenPx = meanOpenH * (pix.height / 1000);
+  const meanOpenPx = meanOpenH * (pix.height / (pix.spanNorm ?? 1000));
   if (meanOpenPx < 3.5) return null;
 
   const mpU = clamp(projU(ap.center), eyeWidth * 0.14, eyeWidth * 0.86);
@@ -1100,15 +1124,40 @@ function refineEyeballBoundsFromPixels(
   };
 }
 
-function refineExtractedEyesFromCanvas(
-  canvas: HTMLCanvasElement,
+function refineEyeBoundsWithHighResCrop(
+  src: ResolvedMediaPipeSource,
+  ap: EyeballApertureContour
+): { center: Point2D; irisLeft: Point2D; irisRight: Point2D; irisTop: Point2D; irisBottom: Point2D } | null {
+  const minX = Math.min(ap.inner.x, ap.outer.x, ap.top.x, ap.bottom.x, ap.irisLeft.x, ap.irisRight.x);
+  const maxX = Math.max(ap.inner.x, ap.outer.x, ap.top.x, ap.bottom.x, ap.irisLeft.x, ap.irisRight.x);
+  const minY = Math.min(ap.inner.y, ap.outer.y, ap.top.y, ap.bottom.y, ap.irisTop.y, ap.irisBottom.y);
+  const maxY = Math.max(ap.inner.y, ap.outer.y, ap.top.y, ap.bottom.y, ap.irisTop.y, ap.irisBottom.y);
+  const spanX = Math.max(18, maxX - minX);
+  const spanY = Math.max(12, maxY - minY);
+  const sideNorm = clamp(Math.max(spanX * 1.75, spanY * 2.4) / 1000, 0.045, 0.42);
+  const cxNorm = (minX + maxX) * 0.5 / 1000;
+  const cyNorm = (minY + maxY) * 0.5 / 1000;
+  const rx0 = clamp(cxNorm - sideNorm * 0.5, 0, Math.max(0, 1 - sideNorm));
+  const ry0 = clamp(cyNorm - sideNorm * 0.5, 0, Math.max(0, 1 - sideNorm));
+
+  const targetSize = clamp(Math.round(Math.max(src.effectiveOrigWidth * sideNorm, 320)), 320, 512);
+  const sliceCanvas = src.cropNormalizedSquare(rx0, ry0, sideNorm, targetSize);
+  const pix = readCanvasPixels(sliceCanvas, rx0 * 1000, ry0 * 1000, sideNorm * 1000);
+  if (!pix) {
+    const fallbackPix = readCanvasPixels(src.coarseCanvas);
+    return fallbackPix ? refineEyeballBoundsFromPixels(fallbackPix, ap) : null;
+  }
+  enhancePixelsAdaptiveWithWasm(pix.data, pix.width, pix.height, 0.44, 1.13);
+  return refineEyeballBoundsFromPixels(pix, ap);
+}
+
+function refineExtractedEyesFromSource(
+  src: ResolvedMediaPipeSource,
   eyes: ExtractedEyesPair
 ): boolean {
-  const pix = readCanvasPixels(canvas);
-  if (!pix) return false;
   let refinedAny = false;
   for (const side of [eyes.left, eyes.right]) {
-    const res = refineEyeballBoundsFromPixels(pix, side);
+    const res = refineEyeBoundsWithHighResCrop(src, side);
     if (res) {
       side.center = res.center;
       side.irisLeft = res.irisLeft;
@@ -1173,6 +1222,9 @@ function applyExtractedEyesToLandmarks(
   target.rightEyeContourActive = true;
   target.rightIrisContourActive = true;
 
+  delete target.eyeIrisMaskDataUrl;
+  delete target.eyeIrisMaskEnabled;
+
   if (enableNativeLidMode) {
     target.leftEyeConfig = {
       ...DEFAULT_EYE_CUSTOM_CONFIG,
@@ -1198,6 +1250,8 @@ interface BestFaceDetection {
   usedPadding: boolean;
   usedRotationDeg: number;
   usedRoiRefine: boolean;
+  usedEyeRoiRefine: boolean;
+  usedWasmEnhance: boolean;
   faceSpanRatio: number;
 }
 
@@ -1405,19 +1459,70 @@ function computeNormalizedFaceBounds(lm: NormPt3[]): {
   };
 }
 
+const EYE_BRIDGE_CONTEXT_INDICES = [
+  // Both eyes (corners, lids, irises) + brow & upper-mid nose bridge for geometric reference
+  33, 133, 159, 145, 246, 161, 160, 158, 157, 173, 7, 163, 144, 153, 154, 155,
+  263, 362, 386, 374, 398, 384, 385, 387, 388, 466, 382, 381, 380, 373, 390, 249,
+  468, 469, 470, 471, 472, 473, 474, 475, 476, 477,
+  70, 105, 107, 300, 334, 336, 168, 6,
+];
+
+const EYE_LIFT_LANDMARK_INDICES = [
+  33, 133, 159, 145, 158, 160, 153, 144, 246, 161, 157, 173, 7, 163, 154, 155,
+  263, 362, 386, 374, 385, 387, 380, 373, 398, 384, 388, 466, 382, 381, 390, 249,
+  190, 56, 27, 30, 247, 414, 286, 257, 260, 467,
+  468, 469, 470, 471, 472, 473, 474, 475, 476, 477,
+];
+
+function computeEyeContextBox(lm: NormPt3[]): {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  cx: number;
+  cy: number;
+  span: number;
+} {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const idx of EYE_BRIDGE_CONTEXT_INDICES) {
+    const p = lm[idx];
+    if (!p) continue;
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  if (!Number.isFinite(minX)) {
+    return { minX: 0.25, maxX: 0.75, minY: 0.25, maxY: 0.55, cx: 0.5, cy: 0.4, span: 0.5 };
+  }
+  return {
+    minX,
+    maxX,
+    minY,
+    maxY,
+    cx: (minX + maxX) * 0.5,
+    cy: (minY + maxY) * 0.5,
+    span: Math.max(maxX - minX, maxY - minY, 0.02),
+  };
+}
+
 /**
- * Multi-pass adaptive MediaPipe FaceLandmarker detection + automatic Stage-2 high-res
- * ROI zoom refinement for smaller/medium faces so iris, eyelid, lip, brow, and 3D
- * relief coordinates achieve crisp sub-pixel precision across diverse portraits.
+ * Multi-pass coarse detection (up to 1024px) + lossless high-resolution Head Crop
+ * + expanded Eye/Brow/Nose-Bridge ROI Crop with WebAssembly USM sharpening and exact
+ * affine coordinate inverse mapping.
  */
 function detectBestFaceLandmarks(
-  canvas: HTMLCanvasElement,
+  src: ResolvedMediaPipeSource,
   faceLandmarker: FaceLandmarker,
   onProgress?: (msg: string) => void
 ): BestFaceDetection | null {
   const tryDetect = (target: HTMLCanvasElement) =>
     withFilteredTfliteInfoSync(() => faceLandmarker.detect(target));
 
+  const canvas = src.coarseCanvas;
   let usedContrast = false;
   let usedPadding = false;
   let usedRotationDeg = 0;
@@ -1425,14 +1530,13 @@ function detectBestFaceLandmarks(
   let matrixData: Float32Array | number[] | undefined;
   let contrastCanvas: HTMLCanvasElement | null = null;
 
-  // Pass 1: Direct full-resolution detection (zero extra overhead on clear portraits).
+  // Step 1: Full-image coarse localization (up to 1024px preview canvas for speed).
   const res1 = tryDetect(canvas);
   if (res1.faceLandmarks?.[0] && res1.faceLandmarks[0].length >= 468) {
     rawLm = res1.faceLandmarks[0];
     matrixData = res1.facialTransformationMatrixes?.[0]?.data;
   }
 
-  // Pass 2: Auto-contrast/gamma enhancement for dim, backlit, or low-contrast portraits.
   if (!rawLm) {
     onProgress?.('暗光/低对比度增强重检中...');
     contrastCanvas = buildEnhancedContrastCanvas(canvas);
@@ -1444,7 +1548,6 @@ function detectBestFaceLandmarks(
     }
   }
 
-  // Pass 3: Border-padded zoom-out (66%) rescues extreme close-up portraits filling >85% of the frame.
   if (!rawLm) {
     onProgress?.('近景特写扩展视野重检中...');
     const srcForPad = contrastCanvas ?? canvas;
@@ -1458,7 +1561,6 @@ function detectBestFaceLandmarks(
     }
   }
 
-  // Pass 4: Mild tilt rotation (±22°) rescues strongly tilted portraits.
   if (!rawLm) {
     for (const deg of [-22, 22]) {
       onProgress?.(`倾角自适应 (${deg > 0 ? '+' : ''}${deg}°) 重检中...`);
@@ -1477,57 +1579,167 @@ function detectBestFaceLandmarks(
 
   const baseBounds = computeNormalizedFaceBounds(rawLm);
   let usedRoiRefine = false;
+  let usedEyeRoiRefine = false;
+  let usedWasmEnhance = false;
 
-  // Stage 2: High-resolution square ROI zoom refinement when face occupies < 58% of the canvas
-  // (e.g. half-body, full-body, or wide portraits). Boosts iris/lid/lip/brow sub-pixel accuracy.
-  if (baseBounds.span < 0.58 && baseBounds.span >= 0.08) {
-    const roiSrc = usedContrast ? (contrastCanvas ?? canvas) : canvas;
-    const w = roiSrc.width;
-    const h = roiSrc.height;
-    const sideNorm = clamp(baseBounds.span * 1.82, 0.24, 0.96);
-    const halfNorm = sideNorm * 0.5;
-    const roiX0Norm = clamp(baseBounds.cx - halfNorm, 0, Math.max(0, 1 - sideNorm));
-    const roiY0Norm = clamp(baseBounds.cy - halfNorm * 1.04, 0, Math.max(0, 1 - sideNorm));
-    const sx = roiX0Norm * w;
-    const sy = roiY0Norm * h;
-    const sw = sideNorm * w;
-    const sh = sideNorm * h;
+  // Step 2A: Lossless Full-Head Crop (head fills ~85% of a high-res square canvas from original photo
+  // + adaptive WebAssembly USM sharpening & local contrast enhancement) whenever face < 82% OR higher-res photo exists.
+  const headSideNorm = clamp(baseBounds.span * 1.46, 0.18, 0.96);
+  const canGainHeadResolution =
+    baseBounds.span < 0.80 || src.effectiveOrigWidth * headSideNorm > canvas.width * 0.85;
 
-    const roiSize = Math.max(512, Math.min(768, Math.round(Math.max(w, h) * 0.78)));
-    const roiCanvas = document.createElement('canvas');
-    roiCanvas.width = roiSize;
-    roiCanvas.height = roiSize;
-    const rctx = roiCanvas.getContext('2d');
-    if (rctx) {
-      rctx.fillStyle = sampleBorderMeanColor(roiSrc);
-      rctx.fillRect(0, 0, roiSize, roiSize);
-      rctx.imageSmoothingEnabled = true;
-      rctx.imageSmoothingQuality = 'high';
-      rctx.drawImage(roiSrc, sx, sy, sw, sh, 0, 0, roiSize, roiSize);
+  if (canGainHeadResolution && baseBounds.span >= 0.05) {
+    const halfNorm = headSideNorm * 0.5;
+    const roiX0Norm = clamp(baseBounds.cx - halfNorm, 0, Math.max(0, 1 - headSideNorm));
+    const roiY0Norm = clamp(baseBounds.cy - halfNorm * 1.05, 0, Math.max(0, 1 - headSideNorm));
+    const headRoiSize = clamp(
+      Math.round(Math.max(src.effectiveOrigWidth * headSideNorm, 720)),
+      640,
+      1024
+    );
 
-      onProgress?.('正在进行高精度局部放大精修（眼/唇/眉/3D 细节）...');
-      const roiRes = tryDetect(roiCanvas);
-      const roiLm = roiRes.faceLandmarks?.[0];
-      if (roiLm && roiLm.length >= 468) {
-        const mapped = roiLm.map((p) => ({
-          x: roiX0Norm + p.x * sideNorm,
-          y: roiY0Norm + p.y * sideNorm,
-          z: p.z * sideNorm,
-        }));
-        const refinedBounds = computeNormalizedFaceBounds(mapped);
-        const centerShift = Math.hypot(
-          refinedBounds.eyeMidX - baseBounds.eyeMidX,
-          refinedBounds.eyeMidY - baseBounds.eyeMidY
-        );
-        const eyeSpanRatio = refinedBounds.eyeSpan / baseBounds.eyeSpan;
-        // Sanity check: reject only if ROI drifted onto a different face or distorted severely.
-        if (centerShift < baseBounds.span * 0.20 && eyeSpanRatio >= 0.78 && eyeSpanRatio <= 1.28) {
-          rawLm = mapped;
-          if (roiRes.facialTransformationMatrixes?.[0]?.data) {
-            matrixData = roiRes.facialTransformationMatrixes[0].data;
+    const headRawCanvas = usedContrast
+      ? (() => {
+          const c = document.createElement('canvas');
+          c.width = headRoiSize;
+          c.height = headRoiSize;
+          const cctx = c.getContext('2d');
+          const cSrc = contrastCanvas ?? canvas;
+          if (cctx) {
+            cctx.imageSmoothingEnabled = true;
+            cctx.imageSmoothingQuality = 'high';
+            cctx.drawImage(
+              cSrc,
+              roiX0Norm * cSrc.width,
+              roiY0Norm * cSrc.height,
+              headSideNorm * cSrc.width,
+              headSideNorm * cSrc.height,
+              0,
+              0,
+              headRoiSize,
+              headRoiSize
+            );
           }
-          usedRoiRefine = true;
+          return c;
+        })()
+      : src.cropNormalizedSquare(roiX0Norm, roiY0Norm, headSideNorm, headRoiSize);
+
+    onProgress?.('正在原图无损裁剪头部 ROI 并执行 Wasm 锐化精修...');
+    // Measure edge crispness of raw head slice to tune adaptive USM sharpening gently
+    let headSharpAmount = 0.36;
+    let headContrast = 1.10;
+    try {
+      const hCtx = headRawCanvas.getContext('2d', { willReadFrequently: true });
+      if (hCtx) {
+        const sample = hCtx.getImageData(0, 0, headRoiSize, headRoiSize).data;
+        const crisp = estimateImageEdgeCrispness(sample, headRoiSize, headRoiSize);
+        if (crisp < 8) {
+          headSharpAmount = 0.54;
+          headContrast = 1.16;
+        } else if (crisp > 18) {
+          headSharpAmount = 0.24;
+          headContrast = 1.06;
         }
+      }
+    } catch {
+      // keep defaults
+    }
+
+    const sharpHeadCanvas = document.createElement('canvas');
+    sharpHeadCanvas.width = headRoiSize;
+    sharpHeadCanvas.height = headRoiSize;
+    const sCtx = sharpHeadCanvas.getContext('2d');
+    let headDetectTarget = headRawCanvas;
+    if (sCtx) {
+      sCtx.drawImage(headRawCanvas, 0, 0);
+      const { usedWasm } = enhanceCanvasWithWasmUsm(sharpHeadCanvas, {
+        sharpAmount: headSharpAmount,
+        localContrast: headContrast,
+        noiseThreshold: 2,
+      });
+      usedWasmEnhance = usedWasmEnhance || usedWasm;
+      headDetectTarget = sharpHeadCanvas;
+    }
+
+    let roiRes = tryDetect(headDetectTarget);
+    if (!roiRes.faceLandmarks?.[0] && headDetectTarget !== headRawCanvas) {
+      roiRes = tryDetect(headRawCanvas);
+    }
+
+    const roiLm = roiRes.faceLandmarks?.[0];
+    if (roiLm && roiLm.length >= 468) {
+      const mapped = roiLm.map((p) => ({
+        x: roiX0Norm + p.x * headSideNorm,
+        y: roiY0Norm + p.y * headSideNorm,
+        z: p.z * headSideNorm,
+      }));
+      const refinedBounds = computeNormalizedFaceBounds(mapped);
+      const centerShift = Math.hypot(
+        refinedBounds.eyeMidX - baseBounds.eyeMidX,
+        refinedBounds.eyeMidY - baseBounds.eyeMidY
+      );
+      const eyeSpanRatio = refinedBounds.eyeSpan / baseBounds.eyeSpan;
+      if (centerShift < baseBounds.span * 0.20 && eyeSpanRatio >= 0.78 && eyeSpanRatio <= 1.28) {
+        rawLm = mapped;
+        if (roiRes.facialTransformationMatrixes?.[0]?.data) {
+          matrixData = roiRes.facialTransformationMatrixes[0].data;
+        }
+        usedRoiRefine = true;
+      }
+    }
+  }
+
+  // Step 2B: Focused Eye+Brow+Nose-Bridge Expanded Crop (1.85x expansion of eye bounds)
+  // directly from lossless high-res photo + Wasm USM for razor-sharp iris centers 468/473.
+  const headBounds = computeNormalizedFaceBounds(rawLm);
+  const eyeBox = computeEyeContextBox(rawLm);
+  const eyeSideNorm = clamp(Math.max(eyeBox.span * 1.72, headBounds.span * 0.78), 0.14, 0.88);
+  if (eyeSideNorm < headSideNorm * 0.92 && src.effectiveOrigWidth * eyeSideNorm >= 180) {
+    const halfEye = eyeSideNorm * 0.5;
+    const eyeX0 = clamp(eyeBox.cx - halfEye, 0, Math.max(0, 1 - eyeSideNorm));
+    const eyeY0 = clamp(eyeBox.cy - halfEye * 0.84, 0, Math.max(0, 1 - eyeSideNorm));
+    const eyeRoiSize = clamp(Math.round(Math.max(src.effectiveOrigWidth * eyeSideNorm, 640)), 512, 832);
+    const eyeCanvas = src.cropNormalizedSquare(eyeX0, eyeY0, eyeSideNorm, eyeRoiSize);
+    const { usedWasm } = enhanceCanvasWithWasmUsm(eyeCanvas, {
+      sharpAmount: 0.50,
+      localContrast: 1.15,
+      noiseThreshold: 2,
+    });
+    usedWasmEnhance = usedWasmEnhance || usedWasm;
+
+    const eyeRes = tryDetect(eyeCanvas);
+    const eyeLm = eyeRes.faceLandmarks?.[0];
+    if (eyeLm && eyeLm.length >= 478) {
+      const mappedEye = eyeLm.map((p) => ({
+        x: eyeX0 + p.x * eyeSideNorm,
+        y: eyeY0 + p.y * eyeSideNorm,
+        z: p.z * eyeSideNorm,
+      }));
+      const b2 = computeNormalizedFaceBounds(mappedEye);
+      const midShift = Math.hypot(b2.eyeMidX - headBounds.eyeMidX, b2.eyeMidY - headBounds.eyeMidY);
+      const spanRatio = b2.eyeSpan / headBounds.eyeSpan;
+      const irisLShift =
+        rawLm[468] && mappedEye[468]
+          ? Math.hypot(mappedEye[468].x - rawLm[468].x, mappedEye[468].y - rawLm[468].y)
+          : 0;
+      const irisRShift =
+        rawLm[473] && mappedEye[473]
+          ? Math.hypot(mappedEye[473].x - rawLm[473].x, mappedEye[473].y - rawLm[473].y)
+          : 0;
+
+      if (
+        midShift < headBounds.eyeSpan * 0.12 &&
+        spanRatio >= 0.88 &&
+        spanRatio <= 1.13 &&
+        irisLShift < headBounds.eyeSpan * 0.18 &&
+        irisRShift < headBounds.eyeSpan * 0.18
+      ) {
+        const merged = rawLm.slice();
+        for (const idx of EYE_LIFT_LANDMARK_INDICES) {
+          if (mappedEye[idx]) merged[idx] = mappedEye[idx];
+        }
+        rawLm = merged;
+        usedEyeRoiRefine = true;
       }
     }
   }
@@ -1539,6 +1751,8 @@ function detectBestFaceLandmarks(
     usedPadding,
     usedRotationDeg,
     usedRoiRefine,
+    usedEyeRoiRefine,
+    usedWasmEnhance,
     faceSpanRatio: round2(baseBounds.span),
   };
 }
@@ -1549,22 +1763,22 @@ function detectBestFaceLandmarks(
  * enables `native-lid` mode without modifying head/mouth/brow/body anchors.
  */
 export async function detectEyeContoursWithMediaPipe(
-  source: HTMLCanvasElement | HTMLImageElement,
+  source: MediaPipeSourceInput,
   baseLandmarks: FaceLandmarks,
   onProgress?: (msg: string) => void
 ): Promise<MediaPipeEyeFitResult> {
-  const canvas = prepareSourceCanvas(source);
+  const srcInfo = resolveMediaPipeSource(source);
   const faceLandmarker = await getOrCreateFaceLandmarker(onProgress);
 
-  onProgress?.('正在多通道识别双眼 16 点轮廓、上眼睑折痕并分割眼珠边界...');
-  const best = detectBestFaceLandmarks(canvas, faceLandmarker, onProgress);
+  onProgress?.('正在两阶段高清裁剪并识别双眼 16 点轮廓与眼珠边界...');
+  const best = detectBestFaceLandmarks(srcInfo, faceLandmarker, onProgress);
 
   if (!best) {
     throw new Error('未检测到清晰的双眼轮廓（卡通/动物头像请手动微调眼眶锚点）');
   }
 
   const eyes = extractPreciseEyeContours(best.rawLm);
-  refineExtractedEyesFromCanvas(canvas, eyes);
+  refineExtractedEyesFromSource(srcInfo, eyes);
   const updated = cloneLandmarks(baseLandmarks);
   applyExtractedEyesToLandmarks(updated, eyes, true);
 
@@ -1572,7 +1786,12 @@ export async function detectEyeContoursWithMediaPipe(
   const rightContourCount = 8 + eyes.right.upperExtra.length + eyes.right.lowerExtra.length;
   const leftHiddenCount = 3 + eyes.left.hiddenExtra.length;
   const rightHiddenCount = 3 + eyes.right.hiddenExtra.length;
-  const refineNote = best.usedRoiRefine ? ' · ROI 放大精修' : best.usedContrast ? ' · 暗光增强' : '';
+  const tags: string[] = [];
+  if (best.usedEyeRoiRefine) tags.push('眼部超清局部裁剪');
+  else if (best.usedRoiRefine) tags.push('原图头部 ROI 精修');
+  if (best.usedWasmEnhance) tags.push('Wasm 锐化');
+  if (best.usedContrast) tags.push('暗光增强');
+  const refineNote = tags.length > 0 ? ` · ${tags.join(' + ')}` : '';
 
   return {
     detected: true,
@@ -1581,7 +1800,7 @@ export async function detectEyeContoursWithMediaPipe(
     rightContourCount,
     leftHiddenCount,
     rightHiddenCount,
-    summary: `已结合像素眼白分割精准锁定双眼轮廓（左 ${leftContourCount} 点 / 右 ${rightContourCount} 点）及眼珠整体边界${refineNote} · 原眼直驱眨眼与视线已就绪`,
+    summary: `已精准锁定双眼轮廓（左 ${leftContourCount} 点 / 右 ${rightContourCount} 点）及眼珠整体边界${refineNote} · 原眼直驱眨眼与视线已就绪`,
   };
 }
 
@@ -1593,19 +1812,18 @@ export async function detectEyeContoursWithMediaPipe(
  * a stylized/anime face.
  */
 export async function detectPupilsWithMediaPipe(
-  source: HTMLCanvasElement | HTMLImageElement,
+  source: MediaPipeSourceInput,
   baseLandmarks: FaceLandmarks,
   onProgress?: (msg: string) => void
 ): Promise<MediaPipePupilFitResult> {
-  const canvas = prepareSourceCanvas(source);
-  const pix = readCanvasPixels(canvas);
+  const srcInfo = resolveMediaPipeSource(source);
   const fullBase = resolveFullLandmarks(baseLandmarks);
 
   let best: BestFaceDetection | null = null;
   try {
     const faceLandmarker = await getOrCreateFaceLandmarker(onProgress);
-    onProgress?.('正在结合眼白分割识别完整眼珠轮廓（除眼白外的整体）...');
-    best = detectBestFaceLandmarks(canvas, faceLandmarker, onProgress);
+    onProgress?.('正在原图局部高精裁剪并执行眼珠识别...');
+    best = detectBestFaceLandmarks(srcInfo, faceLandmarker, onProgress);
   } catch {
     best = null;
   }
@@ -1723,8 +1941,9 @@ export async function detectPupilsWithMediaPipe(
     };
   }
 
-  const leftRefined = pix ? refineEyeballBoundsFromPixels(pix, leftAp) : null;
-  const rightRefined = pix ? refineEyeballBoundsFromPixels(pix, rightAp) : null;
+  onProgress?.('正在从高清原图切片逐眼执行 Wasm 锐化与亚像素虹膜分割...');
+  const leftRefined = refineEyeBoundsWithHighResCrop(srcInfo, leftAp);
+  const rightRefined = refineEyeBoundsWithHighResCrop(srcInfo, rightAp);
 
   const leftRes = leftRefined ?? {
     center: leftAp.center,
@@ -1741,6 +1960,9 @@ export async function detectPupilsWithMediaPipe(
     irisBottom: rightAp.irisBottom,
   };
 
+  delete updated.eyeIrisMaskDataUrl;
+  delete updated.eyeIrisMaskEnabled;
+
   updated.leftEye = leftRes.center;
   updated.leftIrisTop = leftRes.irisTop;
   updated.leftIrisBottom = leftRes.irisBottom;
@@ -1750,6 +1972,7 @@ export async function detectPupilsWithMediaPipe(
   updated.leftEyeConfig = {
     ...DEFAULT_EYE_CUSTOM_CONFIG,
     ...(updated.leftEyeConfig ?? {}),
+    eyeRenderMode: 'native-lid',
     pupilOffsetX: 0,
     pupilOffsetY: 0,
   };
@@ -1763,13 +1986,18 @@ export async function detectPupilsWithMediaPipe(
   updated.rightEyeConfig = {
     ...DEFAULT_EYE_CUSTOM_CONFIG,
     ...(updated.rightEyeConfig ?? {}),
+    eyeRenderMode: 'native-lid',
     pupilOffsetX: 0,
     pupilOffsetY: 0,
   };
 
   const leftRx = Math.hypot(leftRes.irisRight.x - leftRes.irisLeft.x, leftRes.irisRight.y - leftRes.irisLeft.y) * 0.5;
   const rightRx = Math.hypot(rightRes.irisRight.x - rightRes.irisLeft.x, rightRes.irisRight.y - rightRes.irisLeft.y) * 0.5;
-  const refineNote = best?.usedRoiRefine ? ' · ROI 放大精修' : '';
+  const refineTags: string[] = [];
+  if (best?.usedEyeRoiRefine) refineTags.push('眼部超清 ROI');
+  else if (best?.usedRoiRefine) refineTags.push('头部 ROI 精修');
+  if (best?.usedWasmEnhance) refineTags.push('Wasm 锐化');
+  const refineNote = refineTags.length > 0 ? ` · ${refineTags.join(' + ')}` : '';
 
   return {
     detected: true,
@@ -1778,7 +2006,7 @@ export async function detectPupilsWithMediaPipe(
     rightCenter: rightRes.center,
     leftRadiusNorm: round2(leftRx / 1000),
     rightRadiusNorm: round2(rightRx / 1000),
-    summary: `已按眼白边界精准框定整个眼珠（左 (${leftRes.center.x}, ${leftRes.center.y}) · 右 (${rightRes.center.x}, ${rightRes.center.y})）${refineNote}，瞳孔会随眼珠整体移动`,
+    summary: `已通过原图高清切片精准框定眼珠（左 (${leftRes.center.x}, ${leftRes.center.y}) · 右 (${rightRes.center.x}, ${rightRes.center.y})）${refineNote}`,
   };
 }
 
@@ -1988,45 +2216,189 @@ function morphClose3x3(src: Uint8Array, size: number): Uint8Array {
   return out;
 }
 
-/**
- * Build a temporary square HTMLCanvasElement from any image source if needed,
- * matching the 0..1000 landmark coordinate space.
- */
-function prepareSourceCanvas(source: HTMLCanvasElement | HTMLImageElement): HTMLCanvasElement {
-  if (source instanceof HTMLCanvasElement) {
-    return source;
-  }
-  const size = Math.max(256, Math.min(1024, Math.max(source.naturalWidth || 512, source.naturalHeight || 512)));
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  const ctx = c.getContext('2d');
-  if (ctx) {
-    const nw = source.naturalWidth || size;
-    const nh = source.naturalHeight || size;
-    const scale = Math.max(size / nw, size / nh);
-    const dw = nw * scale;
-    const dh = nh * scale;
-    ctx.drawImage(source, (size - dw) * 0.5, (size - dh) * 0.5, dw, dh);
-  }
-  return c;
+interface ResolvedMediaPipeSource {
+  coarseCanvas: HTMLCanvasElement;
+  effectiveOrigWidth: number;
+  cropNormalizedSquare: (
+    rx0: number,
+    ry0: number,
+    sideNorm: number,
+    targetSize: number
+  ) => HTMLCanvasElement;
 }
 
 /**
- * Run multi-pass MediaPipe FaceLandmarker + ROI zoom refinement + connected-component
- * multiclass ImageSegmenter on the portrait buffer and return complete, high-precision
- * facial/eye/brow/lip/hair/contour anchors and the tightest rigid 3D head mesh.
+ * Resolve input (preview canvas, HTMLImageElement, or { canvas, sourceImage, crop })
+ * into a Stage-1 canvas (<=1024px) plus a lossless high-resolution normalized ROI
+ * cropper that reads directly from original unscaled pixels when available.
+ */
+function resolveMediaPipeSource(source: MediaPipeSourceInput): ResolvedMediaPipeSource {
+  if (source instanceof HTMLCanvasElement) {
+    const borderColor = sampleBorderMeanColor(source);
+    return {
+      coarseCanvas: source,
+      effectiveOrigWidth: source.width,
+      cropNormalizedSquare: (rx0, ry0, sideNorm, targetSize) => {
+        const out = document.createElement('canvas');
+        out.width = targetSize;
+        out.height = targetSize;
+        const ctx = out.getContext('2d');
+        if (!ctx) return source;
+        ctx.fillStyle = borderColor;
+        ctx.fillRect(0, 0, targetSize, targetSize);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        const ix0 = Math.max(0, rx0);
+        const iy0 = Math.max(0, ry0);
+        const ix1 = Math.min(1, rx0 + sideNorm);
+        const iy1 = Math.min(1, ry0 + sideNorm);
+        if (ix1 > ix0 && iy1 > iy0) {
+          const dx = ((ix0 - rx0) / sideNorm) * targetSize;
+          const dy = ((iy0 - ry0) / sideNorm) * targetSize;
+          const dw = ((ix1 - ix0) / sideNorm) * targetSize;
+          const dh = ((iy1 - iy0) / sideNorm) * targetSize;
+          ctx.drawImage(
+            source,
+            ix0 * source.width,
+            iy0 * source.height,
+            (ix1 - ix0) * source.width,
+            (iy1 - iy0) * source.height,
+            dx,
+            dy,
+            dw,
+            dh
+          );
+        }
+        return out;
+      },
+    };
+  }
+
+  let baseCanvas: HTMLCanvasElement;
+  let srcImg: HTMLImageElement | undefined;
+  let crop: { sx: number; sy: number; sw: number; sh: number };
+
+  if (source instanceof HTMLImageElement) {
+    const nw = source.naturalWidth || 512;
+    const nh = source.naturalHeight || 512;
+    const side = Math.min(nw, nh);
+    crop = {
+      sx: nw > nh ? (nw - side) * 0.5 : 0,
+      sy: nh > nw ? Math.max(0, (nh - side) * 0.25) : 0,
+      sw: side,
+      sh: side,
+    };
+    srcImg = source;
+    const coarseSize = clamp(Math.round(side), 256, 1024);
+    baseCanvas = document.createElement('canvas');
+    baseCanvas.width = coarseSize;
+    baseCanvas.height = coarseSize;
+    const ctx = baseCanvas.getContext('2d');
+    if (ctx) {
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(source, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, coarseSize, coarseSize);
+    }
+  } else {
+    srcImg = source.sourceImage;
+    const nw = srcImg?.naturalWidth || source.canvas.width;
+    const nh = srcImg?.naturalHeight || source.canvas.height;
+    const fallbackSide = Math.min(nw, nh);
+    crop = source.crop ?? {
+      sx: nw > nh ? (nw - fallbackSide) * 0.5 : 0,
+      sy: nh > nw ? Math.max(0, (nh - fallbackSide) * 0.25) : 0,
+      sw: fallbackSide,
+      sh: fallbackSide,
+    };
+    if (srcImg && crop.sw > source.canvas.width * 1.08) {
+      const coarseSize = clamp(Math.round(crop.sw), source.canvas.width, 1024);
+      baseCanvas = document.createElement('canvas');
+      baseCanvas.width = coarseSize;
+      baseCanvas.height = coarseSize;
+      const ctx = baseCanvas.getContext('2d');
+      if (ctx) {
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(srcImg, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, coarseSize, coarseSize);
+      } else {
+        baseCanvas = source.canvas;
+      }
+    } else {
+      baseCanvas = source.canvas;
+    }
+  }
+
+  const borderColor = sampleBorderMeanColor(baseCanvas);
+  const effectiveOrigWidth = srcImg ? Math.max(baseCanvas.width, crop.sw) : baseCanvas.width;
+
+  return {
+    coarseCanvas: baseCanvas,
+    effectiveOrigWidth,
+    cropNormalizedSquare: (rx0, ry0, sideNorm, targetSize) => {
+      const out = document.createElement('canvas');
+      out.width = targetSize;
+      out.height = targetSize;
+      const ctx = out.getContext('2d');
+      if (!ctx) return baseCanvas;
+      ctx.fillStyle = borderColor;
+      ctx.fillRect(0, 0, targetSize, targetSize);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      const ix0 = Math.max(0, rx0);
+      const iy0 = Math.max(0, ry0);
+      const ix1 = Math.min(1, rx0 + sideNorm);
+      const iy1 = Math.min(1, ry0 + sideNorm);
+      if (ix1 > ix0 && iy1 > iy0) {
+        const dx = ((ix0 - rx0) / sideNorm) * targetSize;
+        const dy = ((iy0 - ry0) / sideNorm) * targetSize;
+        const dw = ((ix1 - ix0) / sideNorm) * targetSize;
+        const dh = ((iy1 - iy0) / sideNorm) * targetSize;
+        if (srcImg && (srcImg.naturalWidth || 0) > 0) {
+          ctx.drawImage(
+            srcImg,
+            crop.sx + ix0 * crop.sw,
+            crop.sy + iy0 * crop.sh,
+            (ix1 - ix0) * crop.sw,
+            (iy1 - iy0) * crop.sh,
+            dx,
+            dy,
+            dw,
+            dh
+          );
+        } else {
+          ctx.drawImage(
+            baseCanvas,
+            ix0 * baseCanvas.width,
+            iy0 * baseCanvas.height,
+            (ix1 - ix0) * baseCanvas.width,
+            (iy1 - iy0) * baseCanvas.height,
+            dx,
+            dy,
+            dw,
+            dh
+          );
+        }
+      }
+      return out;
+    },
+  };
+}
+
+/**
+ * Run multi-pass MediaPipe FaceLandmarker + lossless ROI zoom refinement + Wasm USM
+ * + multiclass ImageSegmenter on the portrait buffer and return high-precision anchors.
  */
 export async function detectHeadCapsuleWithMediaPipe(
-  source: HTMLCanvasElement | HTMLImageElement,
+  source: MediaPipeSourceInput,
   baseLandmarks: FaceLandmarks,
   onProgress?: (msg: string) => void
 ): Promise<MediaPipeHeadFitResult> {
-  const canvas = prepareSourceCanvas(source);
+  const srcInfo = resolveMediaPipeSource(source);
+  const canvas = srcInfo.coarseCanvas;
   const { faceLandmarker, imageSegmenter } = await getOrCreateRuntime(onProgress);
 
-  onProgress?.('正在多通道分析面部 478 点 3D 关键点与头型...');
-  const best = detectBestFaceLandmarks(canvas, faceLandmarker, onProgress);
+  onProgress?.('正在多通道分析面部 478 点 3D 关键点与高精度眼部...');
+  const best = detectBestFaceLandmarks(srcInfo, faceLandmarker, onProgress);
 
   if (!best) {
     throw new Error('未检测到清晰的人脸（卡通/动物头像请继续使用手动球体锚点贴合）');
@@ -2034,9 +2406,9 @@ export async function detectHeadCapsuleWithMediaPipe(
 
   const rawLm = best.rawLm;
 
-  // Extract viewer-left vs viewer-right 16-pt eye contours, upper lid creases & pixel-refined whole-eyeball bounds.
+  // Extract viewer-left vs viewer-right 16-pt eye contours, upper lid creases & lossless HD pixel-refined eyeball bounds.
   const extractedEyes = extractPreciseEyeContours(rawLm);
-  refineExtractedEyesFromCanvas(canvas, extractedEyes);
+  refineExtractedEyesFromSource(srcInfo, extractedEyes);
   const { swapEyes } = extractedEyes;
   const vLeftCenter = extractedEyes.left.center;
   const vRightCenter = extractedEyes.right.center;
@@ -2493,7 +2865,9 @@ export async function detectHeadCapsuleWithMediaPipe(
   }
   const meshData: HeadFaceMeshData = {
     verts: meshVerts,
-    ...(hairMaskDataUrl ? { hairMaskDataUrl } : {}),
+    ...(hairMaskDataUrl
+      ? { hairMaskDataUrl, autoHairMaskDataUrl: hairMaskDataUrl }
+      : {}),
   };
 
   const headSphere: HeadSphereConfig = {

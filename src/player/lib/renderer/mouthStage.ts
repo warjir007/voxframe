@@ -4,6 +4,7 @@
 
 import { getGlassesConfigFast } from '../../../core/anchorStorage';
 import { resolveOralPaletteFast } from '../../../core/dentalConfig';
+import { getChinProtectMaskRaster, sampleChinProtectMask01 } from './chinProtectMask';
 import { getGlassesProtectMask } from './eye';
 import { evalPchipN, evalPchipZeroAlloc, sampleBellLut, sampleCrispBicubicInto, smoothstep } from './math';
 import { JAW_DROP_HEADROOM, jawDropGain } from './mouthMotion';
@@ -1450,11 +1451,21 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       const invCheekHalfW = 1 / cheekHalfW;
       const invUpperReach = 1 / upperReach;
       const invSubmentalTaperSpan = 1 / Math.max(8, submentalTaperSpan);
+      // When the 3D head mesh is enabled, confine below-chin blending to a tight
+      // feathered rim so chin micro-movements never stretch, shear, or distort neck/collar pixels.
+      const headMeshSubmentalFadeSpan = Math.max(3.5, Math.min(6, submentalTaperSpan * 0.18));
       const invCornerReachV = 1 / cornerReachV;
       const lipRimBandPx = Math.max(4.5, mouthWidth * 0.055);
       const srcClampMaxX = width - 1.001;
       const srcClampMaxY = height - 1.001;
       const srcStride = width * 4;
+
+      const chinProtRaster = getChinProtectMaskRaster(landmarks);
+      const chinProtAlpha = chinProtRaster ? chinProtRaster.alpha : null;
+      const chinProtW = chinProtRaster ? chinProtRaster.width : 0;
+      const chinProtH = chinProtRaster ? chinProtRaster.height : 0;
+      const chinProtScaleX = chinProtW > 0 ? chinProtW / Math.max(1, width) : 0;
+      const chinProtScaleY = chinProtH > 0 ? chinProtH / Math.max(1, height) : 0;
 
       const chinLimitV = Math.max(
         cg.chinFloorEndPre + 4,
@@ -2177,6 +2188,32 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           const minBodyChinV = outerBotEdge + Math.max(6, chinSpan * 0.16);
           const deformedChinV = Math.max(minBodyChinV, restChinV + chinDropAtU);
           const submentalDist = v - deformedChinV;
+          if (hasHeadPose && submentalDist >= headMeshSubmentalFadeSpan) {
+            continue;
+          }
+          let chinProt01 = 0;
+          if (chinProtAlpha) {
+            const gxProt = roiX + px;
+            const gyProt = roiY + py;
+            if (gxProt >= 0 && gxProt < width && gyProt >= 0 && gyProt < height) {
+              chinProt01 = sampleChinProtectMask01(
+                chinProtAlpha,
+                chinProtW,
+                chinProtH,
+                gxProt,
+                gyProt,
+                chinProtScaleX,
+                chinProtScaleY
+              );
+              if (chinProt01 >= 0.996) {
+                continue;
+              }
+            }
+          }
+          const submentalAlphaScale =
+            hasHeadPose && submentalDist > 0
+              ? Math.max(0, 1 - smoothstep(0, headMeshSubmentalFadeSpan, submentalDist))
+              : 1;
           let submentalClothGuard = 1;
           if (submentalDist > 2 && submentalDist < submentalTaperSpan) {
             const gx = Math.max(0, Math.min(width - 1, roiX + px));
@@ -2405,7 +2442,13 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
               }
               if (effectiveOpenness > 0.18 && effMandibleW > 0.15) {
                 const subShadeFade = 1 - smoothstep(0, submentalTaperSpan * 0.85, submentalDist);
-                shade -= 0.055 * Math.min(1, effectiveOpenness) * subShadeFade * effMandibleW * submentalClothGuard;
+                shade -=
+                  0.055 *
+                  Math.min(1, effectiveOpenness) *
+                  subShadeFade *
+                  effMandibleW *
+                  submentalClothGuard *
+                  submentalAlphaScale;
               }
             }
           }
@@ -2435,7 +2478,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           let cheekDispU = 0;
           let cheekDispV = 0;
           let cheekShade = 0;
-          let cheekColorGuard = submentalDist > 0 ? submentalClothGuard : 1;
+          let cheekColorGuard = submentalDist > 0 ? submentalClothGuard * submentalAlphaScale : 1;
           if (hasCheekActive && cheekColorGuard > 0.001) {
             const rawGu = (u + cheekHalfW) * invCheekSpanU;
             const rawGv = (v + cheekTopReach) * invCheekSpanV;
@@ -2502,8 +2545,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             }
           }
 
-          const finalSrcU = srcU - cheekDispU * cheekColorGuard;
-          const finalSrcV = srcV - cheekDispV * cheekColorGuard;
+          let finalSrcU = srcU - cheekDispU * cheekColorGuard;
+          let finalSrcV = srcV - cheekDispV * cheekColorGuard;
           shade += cheekShade * cheekColorGuard;
 
           // Speech-driven micro-creases: skin only (never on the vermilion lip
@@ -2524,6 +2567,13 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             }
           }
 
+          if (chinProt01 > 0.002) {
+            const keepW = 1 - chinProt01;
+            finalSrcU = u + (finalSrcU - u) * keepW;
+            finalSrcV = v + (finalSrcV - v) * keepW;
+            shade = 1 + (shade - 1) * keepW;
+          }
+
           // Skip unwarped perimeter/static pixels (identical sourceCanvas lies cleanly beneath)
           const dU = finalSrcU - u;
           const dV = finalSrcV - v;
@@ -2540,11 +2590,6 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
 
           const srcX = mouthCenterX + finalSrcU * cosT - finalSrcV * sinT;
           const srcY = mouthCenterY + finalSrcU * sinT + finalSrcV * cosT;
-
-          const submentalAlphaScale =
-            hasHeadPose && submentalDist > 2
-              ? Math.max(0, 1 - smoothstep(2, Math.max(8, submentalTaperSpan * 0.72), submentalDist))
-              : 1;
 
           // Crisp 16-tap Catmull-Rom strictly on the high-contrast lip border; fast bilinear on smooth cheek/jaw skin
           if (hx <= 1.04 && v >= topEdge - lipRimBandPx && v <= botEdge + lipRimBandPx) {

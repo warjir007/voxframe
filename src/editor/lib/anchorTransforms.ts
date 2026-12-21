@@ -39,6 +39,8 @@ export type LandmarkKey = Exclude<
   | 'rightEyeContourActive'
   | 'leftIrisContourActive'
   | 'rightIrisContourActive'
+  | 'eyeIrisMaskDataUrl'
+  | 'eyeIrisMaskEnabled'
   | 'hairExtra'
   | 'hairContourActive'
   | 'hairSwayIntensity'

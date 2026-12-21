@@ -8,17 +8,16 @@ import { BuiltEyeGeometry, buildEyesInto } from '../ocularExpression';
 import { _browLinkedEyeCfgScratch, _browLinkedEyeMaskScratch, _eyeBaseLoX, _eyeBaseLoY, _eyeBaseUpX, _eyeBaseUpY, _eyeCtrlLoProj, _eyeCtrlLoX, _eyeCtrlLoY, _eyeCtrlUpProj, _eyeCtrlUpX, _eyeCtrlUpY, _irisContourMetricsScratch, _lashPtScratch, _leftEyeAnchorScratch, _leftEyeGeomScratch, _rightEyeAnchorScratch, _rightEyeGeomScratch, ensureEyePerioBuffers, evalEyeContourPointTangent, fillIrisContourMetricsZeroAlloc, getCachedIrisPalette, getGlassesProtectMask, leftEyeSpriteCache, rightEyeSpriteCache, sampleIrisTone, traceCachedEyeAperturePath } from './eye';
 import { EYE_CONTOUR_HALF_SAMPLES, NUM_NAT_SAMPLES, evalCatmullRomChainZeroAlloc, evalCubicBezierPointTangent, sampleBellLut, sampleBilinearInto, smoothstep, sortCtrlPointsByU } from './math';
 import { LUT_COS_BELL, LUT_SIN_BELL, _natChordX, _natChordY, _natCtrlX, _natCtrlY, _natCurHidV, _natCurLoV, _natCurUpV, _natHidChordU, _natHidV, _natLoChordU, _natLoV, _natRgbScratch, _natTmpV, _natUpChordU, _natUpV, parseCachedCssRgb, resampleNatCurveByU } from './mouth';
+import { getEyeIrisMaskRaster, sampleEyeIrisMask01 } from './eyeIrisMask';
+import { sampleEyeScleraFromResampledAperture } from './eyeScleraSampler';
 import { EyeSpriteCacheEntry } from './types';
 import { _natStartV } from './vfx';
 import type { CachedMouthGeometry } from './types';
 import type { AvatarExpression, EyebrowConfig, FaceLandmarks, MouthStyle } from '../../../core/types';
 import type { OcularFrameState } from '../ocularExpression';
 
-// Zero-allocation scratch arrays for per-eye real sclera color sampling in native-lid gaze shifting
-const _sclR = new Float32Array(48);
-const _sclG = new Float32Array(48);
-const _sclB = new Float32Array(48);
-const _sclL = new Float32Array(48);
+// Zero-allocation RGB scratch for per-eye real sclera color sampling
+const _sclRgbScratch: [number, number, number] = [232, 224, 220];
 
 export interface EyeStageContext {
   sourcePixels: Uint8ClampedArray | undefined;
@@ -119,6 +118,8 @@ export function renderEyeStage(frame: EyeStageContext): void {
       ? getGlassesProtectMask(glassesCfgEye, width, height, size)
       : null;
     const glassesVerEye = glassesProtectEye ? glassesProtectEye.version : 0;
+    const irisMaskRaster = getEyeIrisMaskRaster(landmarks);
+    const irisMaskVer = irisMaskRaster ? irisMaskRaster.version : 0;
 
     const keepEyesConsistent = landmarks.syncBothEyes !== false;
 
@@ -230,9 +231,10 @@ export function renderEyeStage(frame: EyeStageContext): void {
 
       const pupilActive = Math.abs(lookX) > 0.018 || Math.abs(lookY) > 0.018;
       const needBlink = effectiveClosure > 0.008 || eyeLowerLidDrv > 0.015;
+      const uniformSclera = Boolean(cfg.scleraUniform);
 
-      // Fast path: When eye is open and gaze is centered, keep original portrait eye 100% untouched with 0 overhead!
-      if (!needBlink && !pupilActive) {
+      // Fast path: When eye is open, gaze is centered, and uniform sclera isn't active, keep portrait untouched
+      if (!needBlink && !pupilActive && !uniformSclera) {
         return;
       }
       if (!sourcePixels) return;
@@ -302,7 +304,10 @@ export function renderEyeStage(frame: EyeStageContext): void {
       for (let i = 0; i < lExtra.length; i++) foldNativePt(lExtra[i]);
       for (let i = 0; i < hExtra.length; i++) foldNativePt(hExtra[i]);
       qNativeHash =
-        ((qNativeHash * 131 + (hasCustomSclera ? 1 + (scleraR << 16) + (scleraG << 8) + scleraB : 0)) | 0);
+        ((qNativeHash * 131 +
+          (hasCustomSclera ? 1 + (scleraR << 16) + (scleraG << 8) + scleraB : 0) +
+          (uniformSclera ? 2 : 0)) |
+          0);
 
       if (
         cache.nativeValid &&
@@ -312,7 +317,8 @@ export function renderEyeStage(frame: EyeStageContext): void {
         cache.nativeQLookX === qLookX &&
         cache.nativeQLookY === qLookY &&
         cache.nativeQHash === qNativeHash &&
-        cache.nativeGlassesVer === glassesVerEye
+        cache.nativeGlassesVer === glassesVerEye &&
+        cache.nativeIrisMaskVer === irisMaskVer
       ) {
         if (cache.nativeHasPixels) {
           ctx.drawImage(cache.nativeLidCanvas, cache.nativeDrawMinX, cache.nativeDrawMinY);
@@ -539,79 +545,50 @@ export function renderEyeStage(frame: EyeStageContext): void {
       const irisDstCy = irisCy + shiftY;
       const invIrisRx = 1.0 / irisRx;
       const invIrisRy = 1.0 / irisRy;
-      const irisU = projU(irisCx, irisCy);
       const irisV = projV(irisCx, irisCy);
-      const irisULeft = Math.max(0.06, (irisU - irisRx * 1.12) * chordInv);
-      const irisURight = Math.min(0.94, (irisU + irisRx * 1.12) * chordInv);
-
-      // Sample true portrait sclera tone from clear left/right eye-white pockets when scleraColor is 'auto'
-      if (doPupilShift && !hasCustomSclera) {
-        let sCnt = 0;
-        const sampleBand = (uStart: number, uEnd: number) => {
-          if (uEnd <= uStart + 0.02) return;
-          for (let k = 0; k < 4 && sCnt < 48; k++) {
-            const uf = uStart + (uEnd - uStart) * ((k + 0.5) / 4);
-            const binF = uf * (NUM_NAT_SAMPLES - 1);
-            const b0 = Math.floor(binF);
-            const b1 = Math.min(NUM_NAT_SAMPLES - 1, b0 + 1);
-            const tb = binF - b0;
-            const vu = _natUpV[b0] * (1 - tb) + _natUpV[b1] * tb;
-            const vl = _natLoV[b0] * (1 - tb) + _natLoV[b1] * tb;
-            const span = vl - vu;
-            if (span < 1.8) continue;
-            for (let rIdx = 0; rIdx < 3 && sCnt < 48; rIdx++) {
-              const vf = vu + span * (0.36 + rIdx * 0.22);
-              const px = pInnerX + ux * (uf * chordLen) + nx * vf;
-              const py = pInnerY + uy * (uf * chordLen) + ny * vf;
-              sampleBilinearInto(sourcePixels, width, height, px, py, _natRgbScratch);
-              const r = _natRgbScratch[0];
-              const g = _natRgbScratch[1];
-              const b = _natRgbScratch[2];
-              _sclR[sCnt] = r;
-              _sclG[sCnt] = g;
-              _sclB[sCnt] = b;
-              _sclL[sCnt] = 0.299 * r + 0.587 * g + 0.114 * b;
-              sCnt++;
-            }
-          }
-        };
-        sampleBand(0.11, irisULeft);
-        sampleBand(irisURight, 0.89);
-        if (sCnt > 0) {
-          // Insertion sort by luminance to pick robust upper-middle sclera band (reject dark lashes & hot glints)
-          for (let i = 1; i < sCnt; i++) {
-            const kl = _sclL[i], kr = _sclR[i], kg = _sclG[i], kb = _sclB[i];
-            let j = i - 1;
-            while (j >= 0 && _sclL[j] > kl) {
-              _sclL[j + 1] = _sclL[j];
-              _sclR[j + 1] = _sclR[j];
-              _sclG[j + 1] = _sclG[j];
-              _sclB[j + 1] = _sclB[j];
-              j--;
-            }
-            _sclL[j + 1] = kl;
-            _sclR[j + 1] = kr;
-            _sclG[j + 1] = kg;
-            _sclB[j + 1] = kb;
-          }
-          const loIdx = Math.floor(sCnt * 0.45);
-          const hiIdx = Math.max(loIdx + 1, Math.min(sCnt, Math.ceil(sCnt * 0.86)));
-          let sr = 0, sg = 0, sb = 0, sc = 0;
-          for (let i = loIdx; i < hiIdx; i++) {
-            sr += _sclR[i];
-            sg += _sclG[i];
-            sb += _sclB[i];
-            sc++;
-          }
-          if (sc > 0) {
-            scleraR = sr / sc;
-            scleraG = sg / sc;
-            scleraB = sb / sc;
-          }
-        }
-      }
 
       const padLidSrc = Math.max(0.9 * sy, eyeOpenH * 0.045);
+      const irisAlpha = irisMaskRaster ? irisMaskRaster.alpha : null;
+      const irisMaskW = irisMaskRaster ? irisMaskRaster.width : 0;
+      const irisMaskH = irisMaskRaster ? irisMaskRaster.height : 0;
+      const irisScaleX = irisAlpha ? irisMaskW / width : 0;
+      const irisScaleY = irisAlpha ? irisMaskH / height : 0;
+
+      // Sample true portrait sclera tone from clean non-iris pockets (respecting hand-painted iris mask)
+      if ((doPupilShift || uniformSclera) && !hasCustomSclera) {
+        if (
+          sampleEyeScleraFromResampledAperture(
+            sourcePixels,
+            width,
+            height,
+            pInnerX,
+            pInnerY,
+            ux,
+            uy,
+            nx,
+            ny,
+            chordLen,
+            irisCx,
+            irisCy,
+            iUx,
+            iUy,
+            iVx,
+            iVy,
+            invIrisRx,
+            invIrisRy,
+            irisAlpha,
+            irisMaskW,
+            irisMaskH,
+            irisScaleX,
+            irisScaleY,
+            _sclRgbScratch
+          )
+        ) {
+          scleraR = _sclRgbScratch[0];
+          scleraG = _sclRgbScratch[1];
+          scleraB = _sclRgbScratch[2];
+        }
+      }
 
       let anyPixel = false;
 
@@ -655,110 +632,176 @@ export function renderEyeStage(frame: EyeStageContext): void {
           let outB = 0;
           let outA = 0;
 
-          if (doPupilShift && v >= vUp && v <= vLo && uFrac > 0.02 && uFrac < 0.98) {
-            const relDstX = gx - irisDstCx;
-            const relDstY = gy - irisDstCy;
-            const dDst = Math.hypot(
-              (relDstX * iUx + relDstY * iUy) * invIrisRx,
-              (relDstX * iVx + relDstY * iVy) * invIrisRy
-            );
+          const doScleraOrPupil = doPupilShift || uniformSclera;
+          const minUEdge = uniformSclera ? 0.012 : 0.02;
+          const maxUEdge = uniformSclera ? 0.988 : 0.98;
 
-            const relSrcX = gx - irisCx;
-            const relSrcY = gy - irisCy;
-            const dSrc = Math.hypot(
-              (relSrcX * iUx + relSrcY * iUy) * invIrisRx,
-              (relSrcX * iVx + relSrcY * iVy) * invIrisRy
-            );
+          if (doScleraOrPupil && v >= vUp && v <= vLo && uFrac > minUEdge && uFrac < maxUEdge) {
+            let mDst = 0;
+            let mHole = 0;
+            let dDst = 2;
+            let dSrc = 2;
+            let inRegion = uniformSclera;
 
-            if (dDst <= 1.06 || dSrc <= 1.06) {
-              // Aperture interior soft clip so the whole eyeball (iris + inner pupil) glides cleanly behind lids & corners
+            if (irisAlpha !== null) {
+              mDst = sampleEyeIrisMask01(
+                irisAlpha,
+                irisMaskW,
+                irisMaskH,
+                doPupilShift ? gx - shiftX : gx,
+                doPupilShift ? gy - shiftY : gy,
+                irisScaleX,
+                irisScaleY
+              );
+              mHole = doPupilShift
+                ? sampleEyeIrisMask01(
+                    irisAlpha,
+                    irisMaskW,
+                    irisMaskH,
+                    gx,
+                    gy,
+                    irisScaleX,
+                    irisScaleY
+                  )
+                : mDst;
+              if (!inRegion) {
+                inRegion = mDst > 0.005 || mHole > 0.005;
+              }
+            } else {
+              const relDstX = gx - irisDstCx;
+              const relDstY = gy - irisDstCy;
+              dDst = Math.hypot(
+                (relDstX * iUx + relDstY * iUy) * invIrisRx,
+                (relDstX * iVx + relDstY * iVy) * invIrisRy
+              );
+
+              if (doPupilShift) {
+                const relSrcX = gx - irisCx;
+                const relSrcY = gy - irisCy;
+                dSrc = Math.hypot(
+                  (relSrcX * iUx + relSrcY * iUy) * invIrisRx,
+                  (relSrcX * iVx + relSrcY * iVy) * invIrisRy
+                );
+              } else {
+                dSrc = dDst;
+              }
+              if (!inRegion) {
+                inRegion = dDst <= 1.06 || dSrc <= 1.06;
+              }
+            }
+
+            if (inRegion) {
+              // Aperture interior soft clip so the eyeball and unified sclera blend smoothly into lids & eye corners
+              const cornerFade = uniformSclera ? 0.045 : 0.05;
               let apAlpha = 1.0;
-              if (uFrac < 0.07) {
-                apAlpha = Math.min(apAlpha, (uFrac - 0.02) / 0.05);
-              } else if (uFrac > 0.93) {
-                apAlpha = Math.min(apAlpha, (0.98 - uFrac) / 0.05);
+              if (uFrac < minUEdge + cornerFade) {
+                apAlpha = Math.min(apAlpha, (uFrac - minUEdge) / cornerFade);
+              } else if (uFrac > maxUEdge - cornerFade) {
+                apAlpha = Math.min(apAlpha, (maxUEdge - uFrac) / cornerFade);
               }
               const topDist = v - vUp;
               const botDist = vLo - v;
-              const rimFeather = Math.max(1.1 * sy, (vLo - vUp) * 0.08);
+              const rimFeather = Math.max(1.1 * sy, (vLo - vUp) * (uniformSclera ? 0.065 : 0.08));
               if (topDist < rimFeather) apAlpha = Math.min(apAlpha, topDist / rimFeather);
               if (botDist < rimFeather) apAlpha = Math.min(apAlpha, botDist / rimFeather);
               apAlpha = Math.max(0, Math.min(1, apAlpha));
 
               if (apAlpha > 0.01) {
-                // Crisp limbus feather for the whole moving eyeball disc (clipped slightly inside to avoid dragging sclera fringe)
-                // and slightly wider sclera hole fill so zero dark halo stays behind at the origin.
                 const wDst =
-                  dDst >= 1.03
-                    ? 0
-                    : dDst <= 0.92
+                  irisAlpha !== null
+                    ? mDst
+                    : dDst >= 1.03
+                      ? 0
+                      : dDst <= 0.92
+                        ? 1
+                        : 1 - smoothstep(0.92, 1.03, dDst);
+                const wHole = uniformSclera
+                  ? 1
+                  : irisAlpha !== null
+                    ? mHole >= 0.995
                       ? 1
-                      : 1 - smoothstep(0.92, 1.03, dDst);
-                const wHole =
-                  dSrc >= 1.09
-                    ? 0
-                    : dSrc <= 0.95
-                      ? 1
-                      : 1 - smoothstep(0.95, 1.09, dSrc);
+                      : Math.min(1, mHole * 1.12)
+                    : dSrc >= 1.09
+                      ? 0
+                      : dSrc <= 0.95
+                        ? 1
+                        : 1 - smoothstep(0.95, 1.09, dSrc);
 
-                // Base exposed sclera pixel (subtle spherical corner AO, upper-lid shadow & warm caruncle tint)
-                const uCen = (uFrac - 0.5) * 2;
-                const scleraLuma = 0.299 * scleraR + 0.587 * scleraG + 0.114 * scleraB;
-                const cornerAO = hasCustomSclera
-                  ? Math.max(0.88, 1.0 - 0.12 * uCen * uCen)
-                  : Math.max(0.76, 1.0 - 0.22 * uCen * uCen);
-                const lidShadow =
-                  topDist < rimFeather * 2.4
-                    ? hasCustomSclera
-                      ? 0.90 + 0.10 * (topDist / (rimFeather * 2.4))
-                      : 0.84 + 0.16 * (topDist / (rimFeather * 2.4))
-                    : 1.0;
-                const innerPinkScale = hasCustomSclera ? (scleraLuma > 120 ? 0.35 : 0) : 1.0;
-                const innerPink = uFrac < 0.16 ? (1 - uFrac / 0.16) * 16 * innerPinkScale : 0;
-                const sShade = cornerAO * lidShadow;
-                const bgR = Math.min(255, Math.max(0, scleraR * sShade + innerPink));
-                const bgG = Math.min(255, Math.max(0, scleraG * sShade - innerPink * 0.22));
-                const bgB = Math.min(255, Math.max(0, scleraB * sShade - innerPink * 0.20));
+                let bgR: number;
+                let bgG: number;
+                let bgB: number;
+                if (uniformSclera) {
+                  // Uniform original sclera fill across the entire eye socket outside the eyeball:
+                  // removes patches, seam outlines, and uneven lighting differences completely.
+                  bgR = scleraR;
+                  bgG = scleraG;
+                  bgB = scleraB;
+                } else {
+                  const uCen = (uFrac - 0.5) * 2;
+                  const scleraLuma = 0.299 * scleraR + 0.587 * scleraG + 0.114 * scleraB;
+                  const cornerAO = hasCustomSclera
+                    ? Math.max(0.93, 1.0 - 0.07 * uCen * uCen)
+                    : Math.max(0.88, 1.0 - 0.12 * uCen * uCen);
+                  const lidShadow =
+                    topDist < rimFeather * 2.2
+                      ? hasCustomSclera
+                        ? 0.94 + 0.06 * (topDist / (rimFeather * 2.2))
+                        : 0.91 + 0.09 * (topDist / (rimFeather * 2.2))
+                      : 1.0;
+                  const innerPinkScale = hasCustomSclera ? (scleraLuma > 120 ? 0.25 : 0) : 0.45;
+                  const innerPink = uFrac < 0.14 ? (1 - uFrac / 0.14) * 10 * innerPinkScale : 0;
+                  const sShade = cornerAO * lidShadow;
+                  bgR = Math.min(255, Math.max(0, scleraR * sShade + innerPink));
+                  bgG = Math.min(255, Math.max(0, scleraG * sShade - innerPink * 0.22));
+                  bgB = Math.min(255, Math.max(0, scleraB * sShade - innerPink * 0.20));
+                }
 
                 if (wDst > 0.005) {
-                  // Sample real portrait iris pixel at shifted-back source coordinate with lid-reflection clamping
-                  // so upper eyelashes or lower-lid skin NEVER smear inside the moving eyeball!
-                  let srcX = gx - shiftX;
-                  let srcY = gy - shiftY;
-                  const srcU = projU(srcX, srcY);
-                  let srcV = projV(srcX, srcY);
-                  const srcUFrac = Math.max(0.02, Math.min(0.98, srcU * chordInv));
-                  const sbF = srcUFrac * (NUM_NAT_SAMPLES - 1);
-                  const sb0 = Math.floor(sbF);
-                  const sb1 = Math.min(NUM_NAT_SAMPLES - 1, sb0 + 1);
-                  const stb = sbF - sb0;
-                  const vUpSrc = _natUpV[sb0] * (1 - stb) + _natUpV[sb1] * stb;
-                  const vLoSrc = _natLoV[sb0] * (1 - stb) + _natLoV[sb1] * stb;
-                  const minV = vUpSrc + padLidSrc;
-                  const maxV = vLoSrc - padLidSrc;
-                  if (maxV > minV) {
-                    if (srcV < minV) {
-                      srcV = Math.min(maxV, Math.max(minV, irisV + (irisV - srcV) * 0.72));
-                    } else if (srcV > maxV) {
-                      srcV = Math.min(maxV, Math.max(minV, irisV - (srcV - irisV) * 0.72));
+                  let irR: number;
+                  let irG: number;
+                  let irB: number;
+                  if (doPupilShift) {
+                    // Sample real portrait iris pixel at shifted-back source coordinate with lid-reflection clamping
+                    let srcX = gx - shiftX;
+                    let srcY = gy - shiftY;
+                    const srcU = projU(srcX, srcY);
+                    let srcV = projV(srcX, srcY);
+                    const srcUFrac = Math.max(0.02, Math.min(0.98, srcU * chordInv));
+                    const sbF = srcUFrac * (NUM_NAT_SAMPLES - 1);
+                    const sb0 = Math.floor(sbF);
+                    const sb1 = Math.min(NUM_NAT_SAMPLES - 1, sb0 + 1);
+                    const stb = sbF - sb0;
+                    const vUpSrc = _natUpV[sb0] * (1 - stb) + _natUpV[sb1] * stb;
+                    const vLoSrc = _natLoV[sb0] * (1 - stb) + _natLoV[sb1] * stb;
+                    const minV = vUpSrc + padLidSrc;
+                    const maxV = vLoSrc - padLidSrc;
+                    if (maxV > minV) {
+                      if (srcV < minV) {
+                        srcV = Math.min(maxV, Math.max(minV, irisV + (irisV - srcV) * 0.72));
+                      } else if (srcV > maxV) {
+                        srcV = Math.min(maxV, Math.max(minV, irisV - (srcV - irisV) * 0.72));
+                      }
                     }
-                  }
-                  const clampedU = Math.max(chordLen * 0.06, Math.min(chordLen * 0.94, srcU));
-                  srcX = pInnerX + ux * clampedU + nx * srcV;
-                  srcY = pInnerY + uy * clampedU + ny * srcV;
-                  sampleBilinearInto(sourcePixels, width, height, srcX, srcY, _natRgbScratch);
+                    const clampedU = Math.max(chordLen * 0.06, Math.min(chordLen * 0.94, srcU));
+                    srcX = pInnerX + ux * clampedU + nx * srcV;
+                    srcY = pInnerY + uy * clampedU + ny * srcV;
+                    sampleBilinearInto(sourcePixels, width, height, srcX, srcY, _natRgbScratch);
 
-                  // Soft upper-lid contact shadow on top edge of moving cornea
-                  const irLidShade =
-                    topDist < rimFeather * 2.1
-                      ? 0.80 + 0.20 * (topDist / (rimFeather * 2.1))
-                      : 1.0;
-                  const irR = _natRgbScratch[0] * irLidShade;
-                  const irG = _natRgbScratch[1] * irLidShade;
-                  const irB = _natRgbScratch[2] * irLidShade;
+                    const irLidShade =
+                      topDist < rimFeather * 2.1
+                        ? 0.80 + 0.20 * (topDist / (rimFeather * 2.1))
+                        : 1.0;
+                    irR = _natRgbScratch[0] * irLidShade;
+                    irG = _natRgbScratch[1] * irLidShade;
+                    irB = _natRgbScratch[2] * irLidShade;
+                  } else {
+                    sampleBilinearInto(sourcePixels, width, height, gx, gy, _natRgbScratch);
+                    irR = _natRgbScratch[0];
+                    irG = _natRgbScratch[1];
+                    irB = _natRgbScratch[2];
+                  }
 
                   if (wHole > 0.005) {
-                    // Moved iris partially overlaps original iris hole: blend iris over sampled sclera
                     outR = bgR + (irR - bgR) * wDst;
                     outG = bgG + (irG - bgG) * wDst;
                     outB = bgB + (irB - bgB) * wDst;
@@ -770,7 +813,6 @@ export function renderEyeStage(frame: EyeStageContext): void {
                     outA = apAlpha * wDst;
                   }
                 } else {
-                  // Exposed original iris hole filled with sampled sclera
                   outR = bgR;
                   outG = bgG;
                   outB = bgB;
@@ -958,6 +1000,7 @@ export function renderEyeStage(frame: EyeStageContext): void {
       cache.nativeQLookY = qLookY;
       cache.nativeQHash = qNativeHash;
       cache.nativeGlassesVer = glassesVerEye;
+      cache.nativeIrisMaskVer = irisMaskVer;
       cache.nativeDrawMinX = roiMinX;
       cache.nativeDrawMinY = roiMinY;
       cache.nativeDrawW = roiW;

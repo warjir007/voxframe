@@ -84,6 +84,11 @@ export function clampHeadSphereConfig(raw: unknown): HeadSphereConfig | undefine
         o.meshData.hairMaskDataUrl.startsWith('data:image/')
           ? { hairMaskDataUrl: o.meshData.hairMaskDataUrl }
           : {}),
+        ...(typeof o.meshData.autoHairMaskDataUrl === 'string' &&
+        o.meshData.autoHairMaskDataUrl.startsWith('data:image/')
+          ? { autoHairMaskDataUrl: o.meshData.autoHairMaskDataUrl }
+          : {}),
+        ...(o.meshData.manualMaskEdited === true ? { manualMaskEdited: true } : {}),
       };
     }
   }

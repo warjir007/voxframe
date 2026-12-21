@@ -1073,6 +1073,8 @@ export class LandmarkTemporalTracker {
       | 'rightEyeContourActive'
       | 'leftIrisContourActive'
       | 'rightIrisContourActive'
+      | 'eyeIrisMaskDataUrl'
+      | 'eyeIrisMaskEnabled'
       | 'hairExtra'
       | 'hairContourActive'
       | 'hairSwayIntensity'
@@ -1109,6 +1111,8 @@ export class LandmarkTemporalTracker {
       'rightEyeContourActive',
       'leftIrisContourActive',
       'rightIrisContourActive',
+      'eyeIrisMaskDataUrl',
+      'eyeIrisMaskEnabled',
       'hairExtra',
       'hairContourActive',
       'hairSwayIntensity',

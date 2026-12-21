@@ -294,6 +294,12 @@ export function stripNestedLandmarkConfigs(lm: FaceLandmarks): FaceLandmarks {
       clean[flagKey] = true;
     }
   }
+  if (typeof lm.eyeIrisMaskDataUrl === 'string' && lm.eyeIrisMaskDataUrl.startsWith('data:image/')) {
+    clean.eyeIrisMaskDataUrl = lm.eyeIrisMaskDataUrl;
+  }
+  if (typeof lm.eyeIrisMaskEnabled === 'boolean') {
+    clean.eyeIrisMaskEnabled = lm.eyeIrisMaskEnabled;
+  }
 
   return clean as unknown as FaceLandmarks;
 }

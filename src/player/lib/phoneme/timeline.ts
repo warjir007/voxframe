@@ -734,12 +734,17 @@ export function sampleScheduleScalarAtSec(
   if (words.length === 0 || sec <= 0) {
     return copyPhonemeVisemeInto(_emptyPhVis, out);
   }
-  let idx = words.length - 1;
-  for (let i = 0; i < words.length; i++) {
-    const w = words[i];
+  let lo = 0;
+  let hi = words.length - 1;
+  let idx = hi;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const w = words[mid];
     if (sec < w.startSec + w.estDurationSec + w.pauseAfterSec) {
-      idx = i;
-      break;
+      idx = mid;
+      hi = mid - 1;
+    } else {
+      lo = mid + 1;
     }
   }
   const entry = words[idx];
@@ -791,26 +796,29 @@ export function sampleScheduleScalarAtSec(
       sampleVisemesAtProgressInto(entry.visemes, progress, speed, _visScratchA);
       sampleVisemesAtProgressInto(nextEntry.visemes, 0, speed, _visScratchB);
       const nextGain = nextEntry.wordGain ?? 1.0;
-      if (_visScratchA.lipPress < 0.5) {
-        _visScratchA.openness *= wordGain * fastAmpScale;
-        _visScratchA.spread *= fastAmpScale;
+      const gainMixA = 1 - quintic01((_visScratchA.lipPress - 0.30) / 0.38);
+      if (gainMixA > 0) {
+        _visScratchA.openness *= 1 + (wordGain * fastAmpScale - 1) * gainMixA;
+        _visScratchA.spread *= 1 + (fastAmpScale - 1) * gainMixA;
       }
-      if (_visScratchB.lipPress < 0.5) {
-        _visScratchB.openness *= nextGain * fastAmpScale;
-        _visScratchB.spread *= fastAmpScale;
+      const gainMixB = 1 - quintic01((_visScratchB.lipPress - 0.30) / 0.38);
+      if (gainMixB > 0) {
+        _visScratchB.openness *= 1 + (nextGain * fastAmpScale - 1) * gainMixB;
+        _visScratchB.spread *= 1 + (fastAmpScale - 1) * gainMixB;
       }
       return interpArticulationInto(_visScratchA, _visScratchB, bridgeU, out);
     }
 
     // Smooth crisp opening (48ms) on utterance onset without damping bilabial seal
     sampleVisemesAtProgressInto(entry.visemes, progress, speed, out);
-    if (idx === 0 && localSec < 0.048 && out.lipPress < 0.5) {
+    const outGainMix = 1 - quintic01((out.lipPress - 0.30) / 0.38);
+    if (idx === 0 && localSec < 0.048 && outGainMix > 0) {
       const openRamp = quintic01(localSec / 0.048);
-      out.openness *= openRamp;
+      out.openness *= 1 + (openRamp - 1) * outGainMix;
     }
-    if (out.lipPress < 0.5) {
-      out.openness *= wordGain * fastAmpScale;
-      out.spread *= fastAmpScale;
+    if (outGainMix > 0) {
+      out.openness *= 1 + (wordGain * fastAmpScale - 1) * outGainMix;
+      out.spread *= 1 + (fastAmpScale - 1) * outGainMix;
     }
     return out;
   }
@@ -823,22 +831,25 @@ export function sampleScheduleScalarAtSec(
     sampleVisemesAtProgressInto(entry.visemes, 1.0, speed, _visScratchA);
     sampleVisemesAtProgressInto(nextEntry.visemes, 0.0, speed, _visScratchB);
     const nextGain = nextEntry.wordGain ?? 1.0;
-    if (_visScratchA.lipPress < 0.5) {
-      _visScratchA.openness *= wordGain * fastAmpScale;
-      _visScratchA.spread *= fastAmpScale;
+    const gainMixA = 1 - quintic01((_visScratchA.lipPress - 0.30) / 0.38);
+    if (gainMixA > 0) {
+      _visScratchA.openness *= 1 + (wordGain * fastAmpScale - 1) * gainMixA;
+      _visScratchA.spread *= 1 + (fastAmpScale - 1) * gainMixA;
     }
-    if (_visScratchB.lipPress < 0.5) {
-      _visScratchB.openness *= nextGain * fastAmpScale;
-      _visScratchB.spread *= fastAmpScale;
+    const gainMixB = 1 - quintic01((_visScratchB.lipPress - 0.30) / 0.38);
+    if (gainMixB > 0) {
+      _visScratchB.openness *= 1 + (nextGain * fastAmpScale - 1) * gainMixB;
+      _visScratchB.spread *= 1 + (fastAmpScale - 1) * gainMixB;
     }
     return interpArticulationInto(_visScratchA, _visScratchB, bridgeU, out);
   }
 
   // Real pause >= 140ms (or utterance end): soft breath-paced return to rest scaled to pause length and mouth openness
   sampleVisemesAtProgressInto(entry.visemes, 1.0, speed, _visScratchA);
-  if (_visScratchA.lipPress < 0.5) {
-    _visScratchA.openness *= wordGain * fastAmpScale;
-    _visScratchA.spread *= fastAmpScale;
+  const pauseGainMix = 1 - quintic01((_visScratchA.lipPress - 0.30) / 0.38);
+  if (pauseGainMix > 0) {
+    _visScratchA.openness *= 1 + (wordGain * fastAmpScale - 1) * pauseGainMix;
+    _visScratchA.spread *= 1 + (fastAmpScale - 1) * pauseGainMix;
   }
   const openSettleBoost = 0.88 + Math.min(1, _visScratchA.openness) * 0.28;
   const restDur = Math.max(
@@ -929,26 +940,27 @@ export function sampleSpeechScheduleInto(
   const shapeScale = safeSens < 1 ? Math.pow(safeSens, 0.7) : 1;
   const lipPressVal = _visScratchLip.lipPress * shapeScale;
   const labioVal = (_visScratchLip.labiodental ?? 0) * shapeScale;
-  const bilabialGate = lipPressVal > 0.52 ? Math.max(0, 1 - lipPressVal * 1.22) : 1;
+  const bilabialGate = 1 - quintic01((lipPressVal - 0.24) / 0.44);
   const rawOpen = _visScratchJaw.openness * bilabialGate;
   const phonemeSensitivity = Number.isFinite(_visScratchJaw.soundSensitivity)
     ? _visScratchJaw.soundSensitivity!
     : 1.0;
   const scaledOpen = applyDynamicSensitivityCurve(rawOpen, safeSens, phonemeSensitivity);
 
-  // Synchronize corners & rounding cleanly during M/B/P bilabial press so lips seal together with zero drag
-  const isTightSeal = lipPressVal > 0.58;
-  const cornerSpread = isTightSeal ? _visScratchLip.spread : _visScratchCorner.spread;
-  const roundVal = isTightSeal
-    ? _visScratchLip.roundness
-    : _visScratchRound.roundness > _visScratchLip.roundness
+  // Smoothly synchronize corners & rounding during M/B/P bilabial press with zero 1-frame snap
+  const sealMix = quintic01((lipPressVal - 0.34) / 0.34);
+  const cornerSpread =
+    _visScratchCorner.spread + (_visScratchLip.spread - _visScratchCorner.spread) * sealMix;
+  const blendedRound =
+    _visScratchRound.roundness > _visScratchLip.roundness
       ? _visScratchRound.roundness * 0.68 + _visScratchLip.roundness * 0.32
       : _visScratchRound.roundness * 0.35 + _visScratchLip.roundness * 0.65;
+  const roundVal = blendedRound + (_visScratchLip.roundness - blendedRound) * sealMix;
 
-  const baseOpenVal =
-    labioVal > 0.55
-      ? Math.min(0.20, Math.max(0.12 * shapeScale, scaledOpen))
-      : scaledOpen;
+  // Smoothly tuck lower lip for F/V labiodental consonants without hard boolean pop
+  const labioMix = quintic01((labioVal - 0.28) / 0.38);
+  const labioTargetOpen = Math.min(0.20, Math.max(0.12 * shapeScale, scaledOpen));
+  const baseOpenVal = scaledOpen + (labioTargetOpen - scaledOpen) * labioMix;
   out.openness = Math.max(0, Math.min(1, baseOpenVal * safeVert));
   out.spread = Math.max(-1.25, Math.min(1.25, cornerSpread * shapeScale * safeHoriz));
   out.roundness = Math.max(0, Math.min(1.25, roundVal * shapeScale * safeHoriz));

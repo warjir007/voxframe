@@ -6,6 +6,7 @@ import {
   ArrowUp,
   Check,
   Crosshair,
+  Eraser,
   Eye,
   FileUp,
   Glasses,
@@ -14,6 +15,7 @@ import {
   Loader2,
   Lock,
   Mic,
+  Paintbrush,
   Pause,
   PersonStanding,
   Play,
@@ -237,6 +239,10 @@ export const HeadTurnRegion: React.FC<AnchorEditorRegionProps> = (props) => {
     onAutoFitHeadCapsuleMediaPipe,
     mediaPipeFitting = false,
     mediaPipeStatus = null,
+    editingHeadMask = false,
+    onToggleEditingHeadMask,
+    editingChinProtectMask = false,
+    onToggleEditingChinProtectMask,
     headTurnDebug,
     onUpdateHeadTurnDebug,
     freezeImageSway = false,
@@ -478,6 +484,73 @@ export const HeadTurnRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                         </p>
                       )}
                     </div>
+                  )}
+
+                  {hsEnabled && hs?.meshData && onToggleEditingHeadMask && (
+                    editingHeadMask ? (
+                      <button
+                        type="button"
+                        onClick={() => onToggleEditingHeadMask(false)}
+                        aria-pressed={true}
+                        className="flex w-full min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-400 px-3 py-1.5 text-[11px] font-bold text-slate-950 shadow-sm cursor-pointer transition-colors"
+                      >
+                        <Check className="h-3.5 w-3.5 shrink-0" />
+                        <span>正在微调 3D 网格覆盖（点此完成）</span>
+                      </button>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onToggleEditingHeadMask(true, 'brush')}
+                          className="flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-emerald-400/45 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-100 hover:bg-emerald-500/25 cursor-pointer transition-colors"
+                        >
+                          <Paintbrush className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+                          <span>
+                            补涂遗漏
+                            {(hs.meshData.manualMaskEdited ||
+                              (hs.meshData.autoHairMaskDataUrl &&
+                                hs.meshData.hairMaskDataUrl &&
+                                hs.meshData.autoHairMaskDataUrl !== hs.meshData.hairMaskDataUrl))
+                              ? ' · 已调'
+                              : ''}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onToggleEditingHeadMask(true, 'eraser')}
+                          className="flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-rose-400/45 bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-rose-100 hover:bg-rose-500/25 cursor-pointer transition-colors"
+                        >
+                          <Eraser className="h-3.5 w-3.5 shrink-0 text-rose-300" />
+                          <span>擦除多余覆盖</span>
+                        </button>
+                      </div>
+                    )
+                  )}
+
+                  {hsEnabled && onToggleEditingChinProtectMask && (
+                    editingChinProtectMask ? (
+                      <button
+                        type="button"
+                        onClick={() => onToggleEditingChinProtectMask(false)}
+                        aria-pressed={true}
+                        className="flex w-full min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-amber-400 px-3 py-1.5 text-[11px] font-bold text-slate-950 shadow-sm cursor-pointer transition-colors"
+                      >
+                        <Check className="h-3.5 w-3.5 shrink-0" />
+                        <span>正在涂抹下巴保护区（点此完成）</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onToggleEditingChinProtectMask(true, 'brush')}
+                        className="flex w-full min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-amber-400/45 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/25 cursor-pointer transition-colors"
+                      >
+                        <Shield className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                        <span>
+                          涂抹下巴防扭曲保护区
+                          {getThroatConfig(landmarks).chinProtectMaskDataUrl ? ' · 已定义' : ''}
+                        </span>
+                      </button>
+                    )
                   )}
 
                   <p className="text-[10px] leading-relaxed text-slate-300/90">

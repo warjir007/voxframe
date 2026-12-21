@@ -477,12 +477,21 @@ export const DEFAULT_THROAT_CONFIG: ThroatMotionConfig = {
 
 export function clampThroatConfig(raw: unknown): ThroatMotionConfig {
   const src = (raw && typeof raw === 'object' ? raw : {}) as Partial<ThroatMotionConfig>;
+  const chinMaskUrl =
+    typeof src.chinProtectMaskDataUrl === 'string' &&
+    src.chinProtectMaskDataUrl.startsWith('data:image/')
+      ? src.chinProtectMaskDataUrl
+      : undefined;
   return {
     enabled: src.enabled !== false,
     intensity: clampNum(src.intensity, 0, 2.0, DEFAULT_THROAT_CONFIG.intensity, 100),
     radiusScale: clampNum(src.radiusScale, 0.5, 1.8, DEFAULT_THROAT_CONFIG.radiusScale, 100),
     submentalPull: clampNum(src.submentalPull, 0, 1.5, DEFAULT_THROAT_CONFIG.submentalPull, 100),
     pitchFollow: clampNum(src.pitchFollow, 0, 1.5, DEFAULT_THROAT_CONFIG.pitchFollow, 100),
+    ...(chinMaskUrl ? { chinProtectMaskDataUrl: chinMaskUrl } : {}),
+    ...(typeof src.chinProtectMaskEnabled === 'boolean'
+      ? { chinProtectMaskEnabled: src.chinProtectMaskEnabled }
+      : {}),
   };
 }
 

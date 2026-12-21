@@ -56,6 +56,7 @@ export function useRefSyncLogic(appCtx: AfterUndoPlaybackLogic) {
 
   useEffect(() => {
     landmarksRef.current = landmarks;
+    standbyOcularVersionRef.current += 1;
   }, [landmarks]);
 
   // Keep the unified binding mesh in sync. The rest lattice is snapshotted at the
@@ -609,6 +610,7 @@ export function useRefSyncLogic(appCtx: AfterUndoPlaybackLogic) {
       setPreviewEyeInEditor(true);
     }
     landmarksRef.current = next;
+    standbyOcularVersionRef.current += 1;
     setLandmarks(next);
   }, []);
   return { handleLandmarksChange };

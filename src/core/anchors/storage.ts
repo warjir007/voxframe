@@ -331,6 +331,12 @@ export function stripOptionalLipSubAnchors(lm: FaceLandmarks): FaceLandmarks {
     ...(lm.eyeMotionConfig ? { eyeMotionConfig: clampEyeMotionConfig(lm.eyeMotionConfig) } : {}),
     ...(lm.eyebrowConfig ? { eyebrowConfig: clampEyebrowConfig(lm.eyebrowConfig) } : {}),
     ...(lm.glassesConfig ? { glassesConfig: clampGlassesConfig(lm.glassesConfig, lm) } : {}),
+    ...(typeof lm.eyeIrisMaskDataUrl === 'string' && lm.eyeIrisMaskDataUrl.startsWith('data:image/')
+      ? { eyeIrisMaskDataUrl: lm.eyeIrisMaskDataUrl }
+      : {}),
+    ...(typeof lm.eyeIrisMaskEnabled === 'boolean'
+      ? { eyeIrisMaskEnabled: lm.eyeIrisMaskEnabled }
+      : {}),
     ...(isValidPoint(lm.leftEyeInner) ? { leftEyeInner: { ...lm.leftEyeInner } } : {}),
     ...(isValidPoint(lm.leftEyeOuter) ? { leftEyeOuter: { ...lm.leftEyeOuter } } : {}),
     ...(isValidPoint(lm.leftEyeTop) ? { leftEyeTop: { ...lm.leftEyeTop } } : {}),

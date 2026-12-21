@@ -7,6 +7,7 @@
 // hair, and the cached head mask + background-without-head patch.
 
 import { getThroatConfigFast } from '../../../core/anchorStorage';
+import { getChinProtectMaskRaster } from './chinProtectMask';
 import { smoothstep } from './math';
 import { applyThroatMicroWarp } from './warp';
 import { computeHeadSafeLimits, softSaturateRange } from './headProxy';
@@ -367,7 +368,8 @@ export function renderThroatMicroLayer(
     labiodental,
     peakHz,
     heartbeat ? heartbeat.breathPhase : Math.sin(timeSec * 1.38),
-    timeSec
+    timeSec,
+    getChinProtectMaskRaster(landmarks)
   );
 }
 

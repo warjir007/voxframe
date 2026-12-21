@@ -239,11 +239,47 @@ let _fallbackCanvas: HTMLCanvasElement | null = null;
 let _fallbackCtx: CanvasRenderingContext2D | null = null;
 let _segMaskUrl = '';
 let _segMaskImg: HTMLImageElement | null = null;
+let _segMaskCanvas: HTMLCanvasElement | null = null;
 let _segMaskReady = false;
 let _segMaskVersion = 0;
 let _maskRebuildSeq = 0;
 
-function getDecodedHairMaskImage(url?: string): { img: HTMLImageElement | null; version: number } {
+/**
+ * Synchronously prime the head segmentation mask cache with a live offscreen canvas
+ * (used by the manual brush fine-tuning painter so strokes reflect immediately with zero decode flicker).
+ */
+export function primeHeadMaskImage(url: string | undefined, sourceCanvas?: HTMLCanvasElement | null): void {
+  if (!url || !sourceCanvas || sourceCanvas.width <= 0 || sourceCanvas.height <= 0) {
+    if (!url && _segMaskUrl) {
+      _segMaskUrl = '';
+      _segMaskImg = null;
+      _segMaskCanvas = null;
+      _segMaskReady = false;
+      _segMaskVersion++;
+    }
+    return;
+  }
+  if (!_segMaskCanvas) {
+    _segMaskCanvas = document.createElement('canvas');
+  }
+  if (_segMaskCanvas.width !== sourceCanvas.width || _segMaskCanvas.height !== sourceCanvas.height) {
+    _segMaskCanvas.width = sourceCanvas.width;
+    _segMaskCanvas.height = sourceCanvas.height;
+  }
+  const cCtx = _segMaskCanvas.getContext('2d');
+  if (!cCtx) return;
+  cCtx.clearRect(0, 0, _segMaskCanvas.width, _segMaskCanvas.height);
+  cCtx.drawImage(sourceCanvas, 0, 0);
+  _segMaskUrl = url;
+  _segMaskImg = null;
+  _segMaskReady = true;
+  _segMaskVersion++;
+}
+
+function getDecodedHairMaskImage(url?: string): {
+  img: HTMLImageElement | HTMLCanvasElement | null;
+  version: number;
+} {
   if (!url) {
     if (_segMaskUrl) {
       _segMaskUrl = '';
@@ -256,6 +292,7 @@ function getDecodedHairMaskImage(url?: string): { img: HTMLImageElement | null; 
   if (url !== _segMaskUrl) {
     _segMaskUrl = url;
     _segMaskReady = false;
+    _segMaskImg = null;
     const img = new Image();
     img.onload = () => {
       if (_segMaskUrl === url && !_segMaskReady) {
@@ -270,10 +307,13 @@ function getDecodedHairMaskImage(url?: string): { img: HTMLImageElement | null; 
       _segMaskVersion++;
     }
   }
-  return {
-    img: _segMaskReady && _segMaskImg && _segMaskImg.naturalWidth > 0 ? _segMaskImg : null,
-    version: _segMaskReady ? _segMaskVersion : 0,
-  };
+  if (_segMaskReady && _segMaskImg && _segMaskImg.naturalWidth > 0) {
+    return { img: _segMaskImg, version: _segMaskVersion };
+  }
+  if (_segMaskReady && !_segMaskImg && _segMaskCanvas && _segMaskCanvas.width > 0) {
+    return { img: _segMaskCanvas, version: _segMaskVersion };
+  }
+  return { img: null, version: 0 };
 }
 
 // Zero-allocation mat3 uniform (column-major for WebGL).
@@ -450,8 +490,14 @@ function buildMaskKey(
   const srcTag = sourceCanvas.width * 10000 + sourceCanvas.height;
   const hs = landmarks.headSphere;
   const segMaskInfo = getDecodedHairMaskImage(hs?.meshData?.hairMaskDataUrl);
+  const isManualSegMask = Boolean(
+    hs?.meshData?.manualMaskEdited ||
+      (hs?.meshData?.autoHairMaskDataUrl &&
+        hs?.meshData?.hairMaskDataUrl &&
+        hs.meshData.autoHairMaskDataUrl !== hs.meshData.hairMaskDataUrl)
+  );
   const hsKey = hs?.enabled
-    ? `HS:${hs.shape ?? 'sphere'}:SM${segMaskInfo.version}:${Math.round((hs.capsuleStraight ?? 0) * 100)}:${Math.round(hs.headTiltDeg ?? 0)}:${Math.round(hs.cx)}:${Math.round(hs.cy)}:${Math.round(hs.rx)}:${Math.round(hs.ry)}:${hs.featherPx ?? 5}:${hs.maskMode ?? 'sphere'}`
+    ? `HS:${hs.shape ?? 'sphere'}:SM${segMaskInfo.version}:M${isManualSegMask ? 1 : 0}:${Math.round((hs.capsuleStraight ?? 0) * 100)}:${Math.round(hs.headTiltDeg ?? 0)}:${Math.round(hs.cx)}:${Math.round(hs.cy)}:${Math.round(hs.rx)}:${Math.round(hs.ry)}:${hs.featherPx ?? 5}:${hs.maskMode ?? 'sphere'}`
     : 'HS:auto';
   return [
     srcTag,
@@ -1100,10 +1146,16 @@ export function getHeadLayerCache(
   const useWholeSphereMask = Boolean(hs?.enabled && (hs.maskMode ?? 'sphere') === 'sphere');
   const segMaskImg = hs?.enabled ? getDecodedHairMaskImage(hs.meshData?.hairMaskDataUrl).img : null;
   const useSegMask = Boolean(segMaskImg && (hs?.shape === 'facemesh' || (hs?.maskMode ?? 'sphere') === 'sphere'));
+  const isManualSegMask = Boolean(
+    hs?.meshData?.manualMaskEdited ||
+      (hs?.meshData?.autoHairMaskDataUrl &&
+        hs?.meshData?.hairMaskDataUrl &&
+        hs.meshData.autoHairMaskDataUrl !== hs.meshData.hairMaskDataUrl)
+  );
   const featherPx = hs?.enabled && typeof hs.featherPx === 'number'
     ? Math.max(0, Math.min(18, Math.round(hs.featherPx)))
     : Math.max(3, Math.min(8, Math.round(sphere.rx * 0.045)));
-  // Keep segmentation mask edge crisp (segMaskImg at 256px already has 1.4px smoothing) so no frosted halo bleeds onto Layer 1/2.
+  // Keep segmentation mask edge crisp (segMaskImg at 256px/512px already has smooth feather) so no frosted halo bleeds onto Layer 1/2.
   const maskBlurPx = useSegMask && segMaskImg ? 0 : featherPx;
   mCtx.clearRect(0, 0, width, height);
   mCtx.save();
@@ -1111,45 +1163,49 @@ export function getHeadLayerCache(
   mCtx.fillStyle = '#fff';
   if (useSegMask && segMaskImg) {
     mCtx.drawImage(segMaskImg, 0, 0, width, height);
-    if (faceContourActive && facePolyCount >= 3) {
-      const maxJawY = chinY + Math.max(5, faceH * 0.055);
-      mCtx.beginPath();
-      const fxLast = facePolyXY[(facePolyCount - 1) * 2];
-      const fyLast = Math.min(maxJawY, facePolyXY[(facePolyCount - 1) * 2 + 1]);
-      const fxFirst = facePolyXY[0];
-      const fyFirst = Math.min(maxJawY, facePolyXY[1]);
-      mCtx.moveTo((fxLast + fxFirst) * 0.5, (fyLast + fyFirst) * 0.5);
-      for (let i = 0; i < facePolyCount; i++) {
-        const cxP = facePolyXY[i * 2];
-        const cyP = Math.min(maxJawY, facePolyXY[i * 2 + 1]);
-        const nxt = (i + 1) % facePolyCount;
-        const nxP = facePolyXY[nxt * 2];
-        const nyP = Math.min(maxJawY, facePolyXY[nxt * 2 + 1]);
-        mCtx.quadraticCurveTo(cxP, cyP, (cxP + nxP) * 0.5, (cyP + nyP) * 0.5);
+    // Only union automatic face/hair contours when the user has NOT manually brushed/erased the mask;
+    // once manually edited, respect every erased pixel strictly so over-covered areas stay static.
+    if (!isManualSegMask) {
+      if (faceContourActive && facePolyCount >= 3) {
+        const maxJawY = chinY + Math.max(5, faceH * 0.055);
+        mCtx.beginPath();
+        const fxLast = facePolyXY[(facePolyCount - 1) * 2];
+        const fyLast = Math.min(maxJawY, facePolyXY[(facePolyCount - 1) * 2 + 1]);
+        const fxFirst = facePolyXY[0];
+        const fyFirst = Math.min(maxJawY, facePolyXY[1]);
+        mCtx.moveTo((fxLast + fxFirst) * 0.5, (fyLast + fyFirst) * 0.5);
+        for (let i = 0; i < facePolyCount; i++) {
+          const cxP = facePolyXY[i * 2];
+          const cyP = Math.min(maxJawY, facePolyXY[i * 2 + 1]);
+          const nxt = (i + 1) % facePolyCount;
+          const nxP = facePolyXY[nxt * 2];
+          const nyP = Math.min(maxJawY, facePolyXY[nxt * 2 + 1]);
+          mCtx.quadraticCurveTo(cxP, cyP, (cxP + nxP) * 0.5, (cyP + nyP) * 0.5);
+        }
+        mCtx.closePath();
+        mCtx.fill();
+        mCtx.strokeStyle = '#fff';
+        mCtx.lineWidth = 3;
+        mCtx.lineJoin = 'round';
+        mCtx.stroke();
       }
-      mCtx.closePath();
-      mCtx.fill();
-      mCtx.strokeStyle = '#fff';
-      mCtx.lineWidth = 3;
-      mCtx.lineJoin = 'round';
-      mCtx.stroke();
-    }
-    if (hairContourActive && landmarks.hairExtra && landmarks.hairExtra.length > 0 && facePolyCount >= 3) {
-      traceContourHull(
-        mCtx,
-        sphere,
-        facePolyXY,
-        facePolyCount,
-        true,
-        faceRigidMarginPx,
-        hairPolyXY,
-        hairPolyCount,
-        true,
-        chinY,
-        faceH,
-        0
-      );
-      mCtx.fill();
+      if (hairContourActive && landmarks.hairExtra && landmarks.hairExtra.length > 0 && facePolyCount >= 3) {
+        traceContourHull(
+          mCtx,
+          sphere,
+          facePolyXY,
+          facePolyCount,
+          true,
+          faceRigidMarginPx,
+          hairPolyXY,
+          hairPolyCount,
+          true,
+          chinY,
+          faceH,
+          0
+        );
+        mCtx.fill();
+      }
     }
   } else if (useWholeSphereMask) {
     traceCapsuleOrEllipse(
@@ -1197,12 +1253,15 @@ export function getHeadLayerCache(
   // 2. Base-layer erase mask: dilated around maskCanvas & anatomical face contour so NO original
   //    static head rim, stray hair wisps, chin shadow, or ghost outlines linger behind the 3D head,
   //    while keeping stationary behind-head glass orbs & collar untouched.
-  const eraseDilate = Math.max(3, Math.round(Math.max(maskBlurPx * 1.15, sphere.rx * 0.025)));
+  // Use tighter base-layer dilation when user manually erased borders so collar/glasses/background stay intact.
+  const eraseDilate = isManualSegMask
+    ? Math.max(2, Math.round(sphere.rx * 0.012))
+    : Math.max(3, Math.round(Math.max(maskBlurPx * 1.15, sphere.rx * 0.025)));
   eCtx.clearRect(0, 0, width, height);
   eCtx.save();
   eCtx.fillStyle = '#fff';
   if (useSegMask && segMaskImg) {
-    // Multi-offset radial dilation covers hair tips and 256px mask softening edges.
+    // Multi-offset radial dilation covers hair tips and mask softening edges.
     for (let k = 0; k < 8; k++) {
       const ang = (k / 8) * Math.PI * 2;
       eCtx.drawImage(
@@ -1214,32 +1273,34 @@ export function getHeadLayerCache(
       );
     }
     eCtx.drawImage(segMaskImg, 0, 0, width, height);
-    // Union only with the tight anatomical face/head hull (not an oversized sphere)
-    // so transparent glass orbs or background shapes behind the head remain untouched.
-    if (faceContourActive && facePolyCount >= 3) {
-      traceContourHull(
-        eCtx,
-        sphere,
-        facePolyXY,
-        facePolyCount,
-        true,
-        faceRigidMarginPx,
-        hairPolyXY,
-        hairPolyCount,
-        hairContourActive,
-        chinY,
-        faceH,
-        -4
-      );
-      eCtx.fill();
-    } else {
-      const eyeMidX = (landmarks.leftEye.x + landmarks.rightEye.x) * 0.5 * (width / 1000);
-      const eyeMidY = (landmarks.leftEye.y + landmarks.rightEye.y) * 0.5 * (height / 1000);
-      const faceRx = Math.max(22, Math.min(sphere.rx * 0.9, faceH * 0.74));
-      const faceRy = Math.max(26, Math.min(sphere.ry * 0.92, faceH * 0.9));
-      eCtx.beginPath();
-      eCtx.ellipse(eyeMidX, (eyeMidY + chinY) * 0.5, faceRx, faceRy, sphere.tiltRad, 0, Math.PI * 2);
-      eCtx.fill();
+    // Only union with the tight anatomical face/head hull for unedited auto masks;
+    // when manually edited/erased, keep erased areas strictly preserved on the base portrait!
+    if (!isManualSegMask) {
+      if (faceContourActive && facePolyCount >= 3) {
+        traceContourHull(
+          eCtx,
+          sphere,
+          facePolyXY,
+          facePolyCount,
+          true,
+          faceRigidMarginPx,
+          hairPolyXY,
+          hairPolyCount,
+          hairContourActive,
+          chinY,
+          faceH,
+          -4
+        );
+        eCtx.fill();
+      } else {
+        const eyeMidX = (landmarks.leftEye.x + landmarks.rightEye.x) * 0.5 * (width / 1000);
+        const eyeMidY = (landmarks.leftEye.y + landmarks.rightEye.y) * 0.5 * (height / 1000);
+        const faceRx = Math.max(22, Math.min(sphere.rx * 0.9, faceH * 0.74));
+        const faceRy = Math.max(26, Math.min(sphere.ry * 0.92, faceH * 0.9));
+        eCtx.beginPath();
+        eCtx.ellipse(eyeMidX, (eyeMidY + chinY) * 0.5, faceRx, faceRy, sphere.tiltRad, 0, Math.PI * 2);
+        eCtx.fill();
+      }
     }
   } else if (useWholeSphereMask) {
     const eraseOut = Math.max(5, Math.round(maskBlurPx * 1.25));

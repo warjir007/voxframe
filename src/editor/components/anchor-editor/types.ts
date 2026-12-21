@@ -237,6 +237,12 @@ export interface AnchorEditorPanelProps {
   onAutoFitHeadCapsuleMediaPipe?: () => void;
   mediaPipeFitting?: boolean;
   mediaPipeStatus?: string | null;
+  editingHeadMask?: boolean;
+  onToggleEditingHeadMask?: (force?: boolean, initialTool?: 'brush' | 'eraser') => void;
+  editingChinProtectMask?: boolean;
+  onToggleEditingChinProtectMask?: (force?: boolean, initialTool?: 'brush' | 'eraser') => void;
+  editingEyeIrisMask?: boolean;
+  onToggleEditingEyeIrisMask?: (force?: boolean, initialTool?: 'brush' | 'eraser') => void;
   onAutoDetectEyesMediaPipe?: () => void;
   onAutoDetectPupilsMediaPipe?: () => void;
   onUpdateSymmetricPupilPosition?: (sourceSide: 'left' | 'right', offsetX: number, offsetY: number) => void;
@@ -244,6 +250,7 @@ export interface AnchorEditorPanelProps {
   onChangePupilSymmetry?: (nextMode: 'parallel' | 'mirror', referenceSide?: 'left' | 'right') => void;
   onLandmarksChange?: (next: FaceLandmarks) => void;
   onSamplePortraitHexAt?: (clientX: number, clientY: number) => string | null;
+  onUnifyScleraColor?: (enable?: boolean, side?: 'both' | 'left' | 'right') => void;
   mediaPipeEyeFitting?: boolean;
   mediaPipeEyeStatus?: string | null;
   headTurnDebug?: { enabled: boolean; yaw: number; pitch: number; rollDeg: number; autoSweep: boolean; hideOverlayOnSweep: boolean };

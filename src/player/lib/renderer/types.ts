@@ -34,6 +34,7 @@ export interface PreparedPortrait {
   sourceWidth: number;
   sourceHeight: number;
   crop: { sx: number; sy: number; sw: number; sh: number };
+  sourceImage?: HTMLImageElement;
 }
 
 export interface RenderFrameParams {
@@ -231,6 +232,7 @@ export interface EyeSpriteCacheEntry {
   nativeQLookY: number;
   nativeQHash: number;
   nativeGlassesVer: number;
+  nativeIrisMaskVer: number;
   nativeDrawMinX: number;
   nativeDrawMinY: number;
   nativeDrawW: number;

@@ -390,6 +390,7 @@ export function createEyeSpriteCacheEntry(): EyeSpriteCacheEntry {
     nativeQLookY: 0,
     nativeQHash: -1,
     nativeGlassesVer: -1,
+    nativeIrisMaskVer: -1,
     nativeDrawMinX: 0,
     nativeDrawMinY: 0,
     nativeDrawW: 0,

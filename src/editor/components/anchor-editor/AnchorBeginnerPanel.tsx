@@ -14,7 +14,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import { ANCHOR_META, type AnchorOrganTab } from '../../lib/anchorTransforms';
-import { autoFitHeadSphereFromLandmarks, getThroatConfig } from '../../../core/anchorStorage';
+import { autoFitHeadSphereFromLandmarks, getEyeCustomConfig, getThroatConfig } from '../../../core/anchorStorage';
 import type { AnchorEditorRegionProps } from './types';
 import { BODY_JOINT_LABELS, FOCUS_RING, getAnchorDisplayLabel } from './shared';
 
@@ -260,7 +260,14 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
     onAutoFitHeadCapsuleMediaPipe,
     mediaPipeFitting = false,
     mediaPipeStatus = null,
+    editingHeadMask = false,
+    onToggleEditingHeadMask,
+    editingChinProtectMask = false,
+    onToggleEditingChinProtectMask,
+    editingEyeIrisMask = false,
+    onToggleEditingEyeIrisMask,
     onAutoDetectEyesMediaPipe,
+    onUnifyScleraColor,
     mediaPipeEyeFitting = false,
     mediaPipeEyeStatus = null,
     lipPairSummary,
@@ -489,6 +496,37 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
                 onClick={() => onAutoDetectEyesMediaPipe()}
               />
             )}
+            {onToggleEditingEyeIrisMask && (
+              <ActionButton
+                label={editingEyeIrisMask ? '完成眼珠涂抹精修' : '涂抹 / 擦除精修眼珠'}
+                desc={
+                  editingEyeIrisMask
+                    ? '正在画布上精修：青色补涂完整眼珠，橡皮擦去掉多余睫毛或眼框边'
+                    : landmarks.eyeIrisMaskDataUrl
+                      ? '已应用手绘精修蒙版，点击继续调整青色眼珠轮廓'
+                      : '识别后可用画笔补全缺损眼珠，或用橡皮擦剔除多余睫毛'
+                }
+                active={editingEyeIrisMask}
+                onClick={() =>
+                  onToggleEditingEyeIrisMask(editingEyeIrisMask ? false : true, 'brush')
+                }
+              />
+            )}
+            {onUnifyScleraColor && (() => {
+              const isScleraUniform = Boolean(getEyeCustomConfig(landmarks, 'left').scleraUniform);
+              return (
+                <ActionButton
+                  label={isScleraUniform ? '✓ 已统一眼底色（点此取消）' : '一键统一眼底色'}
+                  desc={
+                    isScleraUniform
+                      ? '眼眶内眼珠以外区域已统一为原图眼白颜色，无缝衔接不穿帮'
+                      : '自动提取原图眼白颜色并统一填充眼珠以外区域，消除转眼色差'
+                  }
+                  active={isScleraUniform}
+                  onClick={() => onUnifyScleraColor(!isScleraUniform, 'both')}
+                />
+              );
+            })()}
             <ActionButton
               label={placingEyeStep === 'idle' ? '重新点眼睛位置' : '再点一次：取消重新定位'}
               desc={
@@ -608,6 +646,43 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
       case 'chin':
         return (
           <>
+            {onToggleEditingChinProtectMask && (
+              editingChinProtectMask ? (
+                <ActionButton
+                  label="正在涂抹下巴保护区（点此完成）"
+                  desc="橙色区域像素会被锁定，说话张嘴时不被拉扯扭曲"
+                  active={true}
+                  onClick={() => onToggleEditingChinProtectMask(false)}
+                />
+              ) : (
+                <ActionButton
+                  label={
+                    throatCfg.chinProtectMaskDataUrl
+                      ? '继续涂抹/修改下巴保护区'
+                      : '涂抹定义下巴防扭曲保护区'
+                  }
+                  desc="用画笔把下巴下方/衣领涂上橙色保护区，说话时不会跟着扭曲"
+                  tone="amber"
+                  onClick={() => onToggleEditingChinProtectMask(true, 'brush')}
+                />
+              )
+            )}
+            {throatCfg.chinProtectMaskDataUrl && (
+              <ActionButton
+                label={
+                  throatCfg.chinProtectMaskEnabled !== false
+                    ? '下巴保护区：已开启'
+                    : '下巴保护区：已暂停'
+                }
+                desc="开关自定义涂抹的下巴防扭曲保护"
+                active={throatCfg.chinProtectMaskEnabled !== false}
+                onClick={() =>
+                  onUpdateThroatConfig?.({
+                    chinProtectMaskEnabled: throatCfg.chinProtectMaskEnabled === false,
+                  })
+                }
+              />
+            )}
             <ActionButton
               label={throatCfg.enabled ? '喉咙微动：已开启' : '喉咙微动：已关闭'}
               desc="说话时喉咙轻微起伏，更自然"
@@ -817,6 +892,51 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
                   disabled={mediaPipeFitting}
                   onClick={() => onAutoFitHeadCapsuleMediaPipe()}
                 />
+              )}
+              {landmarks.headSphere?.enabled &&
+                landmarks.headSphere?.meshData &&
+                onToggleEditingHeadMask && (
+                  editingHeadMask ? (
+                    <ActionButton
+                      label="正在微调 3D 网格覆盖（点此完成）"
+                      desc="画笔补涂遗漏区域，橡皮擦排除多余覆盖"
+                      active={true}
+                      onClick={() => onToggleEditingHeadMask(false)}
+                    />
+                  ) : (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <ActionButton
+                        label="补涂遗漏"
+                        desc="把耳朵/发梢/帽子涂进来"
+                        onClick={() => onToggleEditingHeadMask(true, 'brush')}
+                      />
+                      <ActionButton
+                        label="擦除多余覆盖"
+                        desc="排除衣领/背景/肩颈"
+                        onClick={() => onToggleEditingHeadMask(true, 'eraser')}
+                      />
+                    </div>
+                  )
+                )}
+              {landmarks.headSphere?.enabled && onToggleEditingChinProtectMask && (
+                editingChinProtectMask ? (
+                  <ActionButton
+                    label="正在涂抹下巴保护区（点此完成）"
+                    active={true}
+                    onClick={() => onToggleEditingChinProtectMask(false)}
+                  />
+                ) : (
+                  <ActionButton
+                    label={
+                      throatCfg.chinProtectMaskDataUrl
+                        ? '调整下巴防扭曲保护区（已设置）'
+                        : '涂抹下巴防扭曲保护区'
+                    }
+                    desc="防止说话微动拉扯下巴下方"
+                    tone="amber"
+                    onClick={() => onToggleEditingChinProtectMask(true, 'brush')}
+                  />
+                )
               )}
               <div className={landmarks.headSphere ? 'grid grid-cols-2 gap-1.5' : ''}>
                 <ActionButton

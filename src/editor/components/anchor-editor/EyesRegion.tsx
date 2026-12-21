@@ -6,6 +6,7 @@ import {
   ArrowUp,
   Check,
   Crosshair,
+  Eraser,
   Eye,
   FileUp,
   Glasses,
@@ -14,6 +15,7 @@ import {
   Lock,
   Mic,
   Minus,
+  Paintbrush,
   Pause,
   PersonStanding,
   Pipette,
@@ -186,11 +188,14 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
     onAutoAdaptEyeOcclusionFromPerspective,
   onAutoDetectEyesMediaPipe,
   onAutoDetectPupilsMediaPipe,
+  editingEyeIrisMask = false,
+  onToggleEditingEyeIrisMask,
   onUpdateSymmetricPupilPosition,
   pupilSymmetry = 'parallel',
   onChangePupilSymmetry,
   onLandmarksChange,
   onSamplePortraitHexAt,
+  onUnifyScleraColor,
   mediaPipeEyeFitting = false,
   mediaPipeEyeStatus = null,
     eyebrowRaise,
@@ -539,6 +544,42 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                     {mediaPipeEyeStatus ||
                       '自动定位双眼各 16 个精准眼眶点 + 5 个上眼睑真皮折痕点，并开启原眼直驱精准眨眼。'}
                   </p>
+                  {onToggleEditingEyeIrisMask && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-cyan-400/20">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onToggleEditingEyeIrisMask(
+                            editingEyeIrisMask ? false : true,
+                            'brush'
+                          )
+                        }
+                        className={`inline-flex flex-1 min-h-[34px] items-center justify-center gap-1 rounded-md px-2 py-1 text-[10.5px] font-bold cursor-pointer transition-colors touch-manipulation ${FOCUS_RING} ${
+                          editingEyeIrisMask
+                            ? 'bg-cyan-400 text-slate-950 shadow-sm'
+                            : 'bg-cyan-500/20 text-cyan-100 border border-cyan-400/40 hover:bg-cyan-500/35'
+                        }`}
+                      >
+                        <Paintbrush className="h-3 w-3 shrink-0" />
+                        <span>
+                          {editingEyeIrisMask ? '完成眼珠涂抹精修' : '涂抹补涂眼珠'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onToggleEditingEyeIrisMask(true, 'eraser')}
+                        className={`inline-flex min-h-[34px] shrink-0 items-center justify-center gap-1 rounded-md bg-rose-500/20 border border-rose-400/40 px-2.5 py-1 text-[10.5px] font-bold text-rose-200 hover:bg-rose-500/35 cursor-pointer transition-colors touch-manipulation ${FOCUS_RING}`}
+                      >
+                        <Eraser className="h-3 w-3 shrink-0" />
+                        <span>擦除多余</span>
+                      </button>
+                      {landmarks.eyeIrisMaskDataUrl && (
+                        <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9.5px] font-semibold text-emerald-200">
+                          {landmarks.eyeIrisMaskEnabled !== false ? '已精修蒙版' : '蒙版已暂停'}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -752,6 +793,38 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                             </button>
                           </div>
 
+                          {onToggleEditingEyeIrisMask && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onToggleEditingEyeIrisMask(
+                                    editingEyeIrisMask ? false : true,
+                                    'brush'
+                                  )
+                                }
+                                className={`inline-flex flex-1 min-h-[34px] items-center justify-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold cursor-pointer transition-colors touch-manipulation ${FOCUS_RING} ${
+                                  editingEyeIrisMask
+                                    ? 'bg-cyan-400 text-slate-950 shadow-sm'
+                                    : 'border border-cyan-400/45 bg-cyan-500/20 text-cyan-100 hover:bg-cyan-500/35'
+                                }`}
+                              >
+                                <Paintbrush className="h-3.5 w-3.5 shrink-0" />
+                                <span>
+                                  {editingEyeIrisMask ? '完成画笔精修' : '涂抹补全眼珠'}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onToggleEditingEyeIrisMask(true, 'eraser')}
+                                className={`inline-flex min-h-[34px] shrink-0 items-center justify-center gap-1 rounded-lg border border-rose-400/45 bg-rose-500/20 px-2.5 py-1 text-[11px] font-bold text-rose-200 hover:bg-rose-500/35 cursor-pointer transition-colors touch-manipulation ${FOCUS_RING}`}
+                              >
+                                <Eraser className="h-3.5 w-3.5 shrink-0" />
+                                <span>擦除多余边</span>
+                              </button>
+                            </div>
+                          )}
+
                           {onUpdateSymmetricPupilPosition && (
                             <div className="grid grid-cols-[96px_1fr] gap-2.5 items-center rounded-lg border border-white/10 bg-slate-950/60 p-2">
                               <div className="flex flex-col items-center gap-1">
@@ -886,12 +959,40 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                           >
                             <div className="flex flex-wrap items-center justify-between gap-1.5">
                               <span className="text-[10.5px] font-bold text-cyan-200">
-                                眼底色（挖出眼珠后的底色）
+                                眼底色（眼眶内眼珠以外区域）
                               </span>
-                              <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9.5px] text-slate-200">
-                                {scleraHex === 'auto' ? '自动采样' : scleraHex.toUpperCase()}
-                              </span>
+                              <div className="flex items-center gap-1">
+                                {activeEyeCfg.scleraUniform && (
+                                  <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9.5px] font-semibold text-emerald-300 border border-emerald-400/35">
+                                    全眼眶已统一
+                                  </span>
+                                )}
+                                <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[9.5px] text-slate-200">
+                                  {scleraHex === 'auto' ? '自动采样' : scleraHex.toUpperCase()}
+                                </span>
+                              </div>
                             </div>
+
+                            {onUnifyScleraColor && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onUnifyScleraColor(!activeEyeCfg.scleraUniform, effectiveEyeSide)
+                                }
+                                className={`flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold cursor-pointer touch-manipulation transition-colors ${FOCUS_RING} ${
+                                  activeEyeCfg.scleraUniform
+                                    ? 'border-emerald-400/70 bg-emerald-500/25 text-emerald-100 hover:bg-emerald-500/35'
+                                    : 'border-cyan-400/60 bg-gradient-to-r from-cyan-500/25 to-emerald-500/20 text-cyan-100 hover:from-cyan-500/35 hover:to-emerald-500/30'
+                                }`}
+                              >
+                                <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                                <span>
+                                  {activeEyeCfg.scleraUniform
+                                    ? '✓ 已统一为原图眼底色（再次点击可恢复原样）'
+                                    : '一键统一眼底色（全眼眶无缝融为原图眼白）'}
+                                </span>
+                              </button>
+                            )}
 
                             <div className="flex flex-wrap items-center gap-1.5">
                               <button
@@ -899,12 +1000,12 @@ export const EyesRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                                 onClick={() => {
                                   setPickingScleraFromCanvas(false);
                                   onUpdateEyeCustomConfig(
-                                    (cur) => ({ ...cur, scleraColor: 'auto' }),
+                                    (cur) => ({ ...cur, scleraColor: 'auto', scleraUniform: false }),
                                     effectiveEyeSide
                                   );
                                 }}
                                 className={`min-h-[34px] rounded-lg px-2 py-1 text-[10.5px] font-semibold cursor-pointer touch-manipulation ${FOCUS_RING} ${
-                                  scleraHex === 'auto'
+                                  scleraHex === 'auto' && !activeEyeCfg.scleraUniform
                                     ? 'bg-cyan-500 text-slate-950'
                                     : 'bg-white/10 text-slate-200 hover:bg-white/15'
                                 }`}

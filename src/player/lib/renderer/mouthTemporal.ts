@@ -220,18 +220,20 @@ export function stepMouthTemporalPredictor(
   buf.lastTimeSec = timeSec;
 
   if (isResting) {
-    buf.hfEnergy *= 0.72;
-    const restDecay = Math.pow(0.55, Math.min(3, dt * 60));
+    buf.hfEnergy *= Math.exp(-dt * 19.7);
+    const restDecay = Math.exp(-dt * 35.9);
+    const restChanAlpha = 1 - Math.exp(-dt * 52.0);
+    const restVelDecay = Math.exp(-dt * 55.0);
     if (buf.filtered[0] > 0.025) {
       buf.filtered[0] = buf.filtered[0] * restDecay + rawOpenness * (1 - restDecay);
     } else {
       buf.filtered[0] = rawOpenness;
     }
     for (let c = 1; c < TEMPORAL_CHANNELS; c++) {
-      buf.filtered[c] += (buf.samples[base + c] - buf.filtered[c]) * 0.58;
-      buf.velocities[c] *= 0.4;
+      buf.filtered[c] += (buf.samples[base + c] - buf.filtered[c]) * restChanAlpha;
+      buf.velocities[c] *= restVelDecay;
     }
-    buf.velocities[0] *= 0.4;
+    buf.velocities[0] *= restVelDecay;
     _temporalOut.openness = buf.filtered[0];
     _temporalOut.spread = buf.filtered[1];
     _temporalOut.roundness = buf.filtered[2];
@@ -282,7 +284,8 @@ export function stepMouthTemporalPredictor(
   const rateDrive = Math.max(0, Math.min(1, (speechRate - 1.02) / 0.72));
   const cadenceDrive = Math.max(0, Math.min(1, (instCadence - 1.25) / 3.6));
   const rawHf = Math.min(1, Math.max(rateDrive, cadenceDrive * 0.92));
-  buf.hfEnergy += (rawHf - buf.hfEnergy) * (rawHf > buf.hfEnergy ? 0.38 : 0.14);
+  const hfAlpha = 1 - Math.exp(-dt * (rawHf > buf.hfEnergy ? 28.7 : 9.05));
+  buf.hfEnergy += (rawHf - buf.hfEnergy) * hfAlpha;
   const hfCrispness = buf.hfEnergy;
 
   const prevSampleSlot = ((wIdx - 1 + TEMPORAL_BUF_CAP) % TEMPORAL_BUF_CAP) * TEMPORAL_CHANNELS;
@@ -350,14 +353,16 @@ export function stepMouthTemporalPredictor(
       cutMult *
       tongueCutScale;
     let alpha = 1 - Math.exp(-dt * baseCutoff);
-    // Preserve crisp bilabial M/B/P closure & labiodental F/V tuck with smooth progressive alpha ramp
+    // Preserve crisp bilabial M/B/P closure & labiodental F/V tuck with dt-independent alpha ramp
     const rawLipPress = buf.samples[newOff + 3];
     if ((c === 3 || c === 4) && rawVal > buf.filtered[c]) {
       const targetGain = smoothstep(0.18, 0.52, rawVal);
-      alpha = Math.max(alpha, 0.84 * targetGain);
+      const fastSealAlpha = 1 - Math.exp(-dt * 110.0);
+      alpha = Math.max(alpha, fastSealAlpha * targetGain);
     } else if (c === 0 && rawLipPress > 0.36 && rawVal < buf.filtered[0]) {
       const sealGain = smoothstep(0.36, 0.72, rawLipPress);
-      alpha = Math.max(alpha, 0.80 * sealGain);
+      const fastCloseAlpha = 1 - Math.exp(-dt * 96.6);
+      alpha = Math.max(alpha, fastCloseAlpha * sealGain);
     }
 
     let delta = (predTarget - buf.filtered[c]) * alpha;

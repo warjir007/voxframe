@@ -19,6 +19,55 @@ import { sampleSubtitleAt, drawCanvasSubtitles } from '../api/subtitleEngine';
 import { useEffect } from 'react';
 import type { AfterPortraitBufferAudioLogic } from './usePortraitBufferAudioLogic';
 
+// Module-level zero-allocation helpers for the 60fps render loop
+const _oneEuroOut = { next: 0, vel: 0 };
+
+function smoothstep01(t: number): number {
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  return t * t * (3 - 2 * t);
+}
+
+// Strictly C1-continuous velocity clamp: exact identity up to 68% of maxStep,
+// then smoothly tapers toward maxStep via tanh (slope = 1 at the knee).
+function softClampStep(step: number, maxStep: number): number {
+  if (maxStep <= 1e-6) return 0;
+  const abs = Math.abs(step);
+  const knee = maxStep * 0.68;
+  if (abs <= knee) return step;
+  const head = maxStep - knee;
+  const clamped = knee + head * Math.tanh((abs - knee) / head);
+  return step >= 0 ? clamped : -clamped;
+}
+
+function stepOneEuroInto(
+  cur: number,
+  target: number,
+  prevTarget: number,
+  prevVel: number,
+  velDtSec: number,
+  dtSec: number,
+  dtFrames: number,
+  dAlpha: number,
+  reversalVelScale: number,
+  minCutoff: number,
+  beta: number,
+  maxStepPerFrame: number
+): void {
+  const rawVel = (target - prevTarget) / velDtSec;
+  const isReversing = rawVel * prevVel < -0.15;
+  const filtVel = prevVel + dAlpha * (rawVel - prevVel);
+  const effectiveVelMag = isReversing
+    ? Math.abs(filtVel) * reversalVelScale
+    : Math.abs(filtVel);
+  const cutoff = minCutoff + beta * effectiveVelMag;
+  const r = 2 * Math.PI * cutoff * dtSec;
+  const alpha = r / (r + 1);
+  const step = softClampStep((target - cur) * alpha, maxStepPerFrame * dtFrames);
+  _oneEuroOut.next = cur + step;
+  _oneEuroOut.vel = filtVel;
+}
+
 export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
   const { closedEyeCanvasRef, faceRigWireRef, previewSpeakingDeformRef, showAnchorMeshOverlayRef, setAvatarExpression, setAvatarEmotionIntensity, setActiveSubtitle, customBgImgRef, telemetryDbRef, telemetryHzRef, telemetryOpenPctRef, telemetryBarRef, stageMicMeterBarRef, stageMicDbRef, liveBpmTextRef, activeGestureLabelRef, liveUiCacheRef, headTurnDebugRef, setActiveAnimationId, animationLoopModeRef, characterAnimationsRef, activeAnimationIdRef, animationStartTimeRef, evaluatedAnimationRef, canvasRef, pipVideoTrackRef, pipMirrorCtxRef, forceTickRef, isPipActiveRef, syncBackgroundLoopRef, bufferRef, audioCtxRef, analyserRef, micActiveRef, micNoiseFloorRef, micVoicedHoldUntilRef, micVocalGateRef, activeBufferSourceRef, playbackTimelineRef, speechSynthRef, speechGestureScheduleRef, speechExpressionScheduleRef, speechSubtitleScheduleRef, subtitlesEnabledRef, subtitleStyleRef, activeSubtitleRef, audioModeRef, liveCallStatusRef, liveCallLastAudioEndTimeRef, liveCallChunksRef, liveCallTurnJustEndedRef, isLiveRef, editingAnchorsRef, freezeAnchorSwayRef, placingEyeStepRef, previewEyeInEditorRef, landmarksRef, mouthStyleRef, sensitivityRef, verticalSensitivityRef, horizontalSensitivityRef, teethBalanceRef, teethGapRef, smoothingRef, mouthResponseRef, mouthDampingRef, visualLeadFramesRef, heartbeatEnabledRef, heartbeatBpmRef, gesturesEnabledRef, gestureIntensityRef, bodyMotionEnabledRef, bodyMotionModeRef, bodyMotionIntensityRef, vfxModeRef, bodyRigRef, bodySegCacheRef, showBodySkeletonRef, manualGestureOverrideRef, externalDriveFrameRef, avatarExpressionRef, avatarEmotionIntensityRef, targetEmotionIntensityRef, lastEmotionUpdateTimeRef, liveCallToolEmotionTurnRef, prevOpennessForEmphasisRef, vocalEmphasisUntilMsRef, autoExpressionRef, eyebrowRaiseRef, browLidCouplingRef, emotionTransitionMsRef, standbyOcularVersionRef, dentalConfigRef, mouthExpressiveConfigRef, oralDebugActiveRef, oralDebugAutoCycleRef, oralDebugParamsRef, oralDebugVersionRef, avatarScaleRef, avatarOffsetYRef, backdropModeRef, isolateSubjectCutoutRef, smoothOpenRef, smoothOpenOutRef, smoothSpreadRef, smoothRoundRef, smoothTongueLiftRef, smoothTongueCurlRef, smoothTongueBladeRef, smoothTongueProtrusionRef, smoothLipPressRef, smoothLabiodentalRef, oralAutoCycleScratchRef, smoothVelRef, smoothPrevTargetRef, micStopHoldRef, micPrevOpenRef, micPrevRmsRef, micOpenEnvRef, micRateRef, lastVocalActivityMsRef, breathStateRef, lastAcousticExprChangeMsRef, cachedCanvasCtxRef, bodyMotionObjRef, liveOcularSmootherRef, smoothGestureRef, rigParamsRef } = appCtx;
 
@@ -26,6 +75,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
   useEffect(() => {
     let rafId = 0;
     let lastTickMs = performance.now();
+    let smoothedVelDtSec = 1 / 60;
     let lastRenderedMs = 0;
     let lastRafMs = 0;
     let lastTelemetryPush = 0;
@@ -448,15 +498,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               micOpenEnvRef.current += micEnvDiff * micEnvAlpha;
             }
             const baseMicOpen = micOpenEnvRef.current;
-            const spreadMask =
-              baseMicOpen <= 0.025
-                ? 0
-                : baseMicOpen >= 0.11
-                  ? 1
-                  : (() => {
-                      const t = (baseMicOpen - 0.025) / 0.085;
-                      return t * t * (3 - 2 * t);
-                    })();
+            const spreadMask = smoothstep01((baseMicOpen - 0.025) / 0.085);
             const micFormantDenom = Math.max(0.05, lowNorm + f1OpenNorm + f2BackNorm + f2FrontNorm);
             const rawSpreadEst =
               spreadMask > 0
@@ -493,15 +535,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               )
             );
             const shapeOpen = Math.max(targetOpen, baseMicOpen * 0.72);
-            const shapeFade =
-              shapeOpen <= 0.025
-                ? 0
-                : shapeOpen >= 0.12
-                  ? 1
-                  : (() => {
-                      const t = (shapeOpen - 0.025) / 0.095;
-                      return t * t * (3 - 2 * t);
-                    })();
+            const shapeFade = smoothstep01((shapeOpen - 0.025) / 0.095);
             const hMicSens = Math.max(0, horizontalSensitivityRef.current);
             targetSpread = Math.max(-1.25, Math.min(1.25, rawSpreadEst * shapeFade * hMicSens));
             targetRound = Math.max(0, Math.min(1.25, rawRoundEst * shapeFade * hMicSens));
@@ -625,6 +659,8 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
           const damp = Math.max(0, Math.min(1, mouthDampingRef.current));
           const rateGain = Math.max(0.65, Math.min(1.85, targetSpeechRate));
           const dtSec = dtMs / 1000;
+          const clampedVelDt = Math.max(0.008, Math.min(0.042, dtSec));
+          smoothedVelDtSec += (clampedVelDt - smoothedVelDtSec) * 0.25;
           const baseEffS = isPrecomputedSource ? s * 0.32 : s * 0.78;
           const effS = Math.max(0, baseEffS / Math.pow(rateGain, 0.85));
           const dtAlpha = (alpha60: number) =>
@@ -649,31 +685,6 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
           const reversalVelScale = isPrecomputedSource
             ? 1 - damp * 0.36
             : 1 - damp * 0.44;
-
-          const stepOneEuro = (
-            cur: number,
-            target: number,
-            prevTarget: number,
-            prevVel: number,
-            minCutoff: number,
-            beta: number,
-            maxStepPerFrame: number
-          ): { next: number; vel: number } => {
-            const rawVel = (target - prevTarget) / dtSec;
-            const isReversing = rawVel * prevVel < -0.15;
-            const filtVel = prevVel + dAlpha * (rawVel - prevVel);
-            const effectiveVelMag = isReversing
-              ? Math.abs(filtVel) * reversalVelScale
-              : Math.abs(filtVel);
-            const cutoff = minCutoff + beta * effectiveVelMag;
-            const alpha = oneEuroAlpha(cutoff);
-            let step = (target - cur) * alpha;
-            const maxStep = maxStepPerFrame * dtFrames;
-            if (Math.abs(step) > maxStep) {
-              step = Math.sign(step) * maxStep;
-            }
-            return { next: cur + step, vel: filtVel };
-          };
 
           const smoothGain = Math.max(
             0.48,
@@ -738,13 +749,8 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             Math.max(0.32, Math.min(0.80, (0.62 - effS * 0.22) * (0.88 + 0.12 * resp)))
           );
           const maxTongueStep = Math.min(0.4, 0.22 * rateGain * (0.65 + 0.38 * resp) * dtFrames);
-          const dampLimited = (cur: number, target: number, alpha: number) => {
-            const step = (target - cur) * alpha;
-            if (Math.abs(step) > maxTongueStep) {
-              return cur + Math.sign(step) * maxTongueStep;
-            }
-            return cur + step;
-          };
+          const dampLimited = (cur: number, target: number, alpha: number) =>
+            cur + softClampStep((target - cur) * alpha, maxTongueStep);
 
           if (isLiveRef.current) {
             // Only bypass muscular C1 smoothing when explicitly set to raw 0-smoothing / 0-damping / ultra-response;
@@ -771,29 +777,34 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               prevTgt.lipPress = targetLipPress;
               prevTgt.labiodental = targetLabiodental;
             } else {
-              const openRes = stepOneEuro(
+              stepOneEuroInto(
                 smoothOpenRef.current,
                 targetOpen,
                 prevTgt.open,
                 velState.open,
+                smoothedVelDtSec,
+                dtSec,
+                dtFrames,
+                dAlpha,
+                reversalVelScale,
                 openMinCut * openClosingCutoffScale,
                 openBeta,
                 openMaxStep
               );
-              smoothOpenRef.current = openRes.next;
-              velState.open = openRes.vel;
+              smoothOpenRef.current = _oneEuroOut.next;
+              velState.open = _oneEuroOut.vel;
               prevTgt.open = targetOpen;
               // Critically-damped stage-2 polish with gentle soft fade when closing toward pauses
               const openStage2Alpha = dtAlpha(
                 Math.max(
                   0.48,
                   Math.min(
-                    0.94,
+                    0.96,
                     isBilabialClose
-                      ? 0.92 - damp * 0.14
+                      ? 0.94 - damp * 0.14
                       : isSoftClosing
                         ? 0.72 - damp * 0.2
-                        : (isPrecomputedSource ? 0.86 : 0.84) - damp * 0.2
+                        : (isPrecomputedSource ? 0.90 : 0.85) - damp * 0.18
                   )
                 )
               );
@@ -802,31 +813,41 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
 
               const cornerCutoffMul = isPrecomputedSource ? 1.0 : 0.82;
               const cornerBeta = isPrecomputedSource ? 1.75 : 1.15;
-              const spreadRes = stepOneEuro(
+              stepOneEuroInto(
                 smoothSpreadRef.current,
                 adjTargetSpread,
                 prevTgt.spread,
                 velState.spread,
+                smoothedVelDtSec,
+                dtSec,
+                dtFrames,
+                dAlpha,
+                reversalVelScale,
                 shapeMinCut * (isBilabialClose ? 1.15 : 0.9) * cornerCutoffMul,
                 cornerBeta,
                 spreadMaxStep
               );
-              smoothSpreadRef.current = spreadRes.next;
-              velState.spread = spreadRes.vel;
+              smoothSpreadRef.current = _oneEuroOut.next;
+              velState.spread = _oneEuroOut.vel;
               prevTgt.spread = adjTargetSpread;
 
               const isUnrounding = adjTargetRound < smoothRoundRef.current - 0.04;
-              const roundRes = stepOneEuro(
+              stepOneEuroInto(
                 smoothRoundRef.current,
                 adjTargetRound,
                 prevTgt.round,
                 velState.round,
+                smoothedVelDtSec,
+                dtSec,
+                dtFrames,
+                dAlpha,
+                reversalVelScale,
                 shapeMinCut * cornerCutoffMul * (isUnrounding ? 1.12 : 1.0),
                 isUnrounding ? cornerBeta * 1.15 : cornerBeta,
                 shapeMaxStep * (isUnrounding ? 1.10 : 1.0)
               );
-              smoothRoundRef.current = roundRes.next;
-              velState.round = roundRes.vel;
+              smoothRoundRef.current = _oneEuroOut.next;
+              velState.round = _oneEuroOut.vel;
               prevTgt.round = adjTargetRound;
 
               smoothTongueLiftRef.current = dampLimited(
@@ -850,30 +871,40 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
                 tongueProtAlpha
               );
 
-              const lpRes = stepOneEuro(
+              stepOneEuroInto(
                 smoothLipPressRef.current,
                 targetLipPress,
                 prevTgt.lipPress,
                 velState.lipPress,
+                smoothedVelDtSec,
+                dtSec,
+                dtFrames,
+                dAlpha,
+                reversalVelScale,
                 openMinCut * 1.15,
                 3.0,
                 0.44 + 0.1 * rateGain
               );
-              smoothLipPressRef.current = lpRes.next;
-              velState.lipPress = lpRes.vel;
+              smoothLipPressRef.current = _oneEuroOut.next;
+              velState.lipPress = _oneEuroOut.vel;
               prevTgt.lipPress = targetLipPress;
 
-              const labioRes = stepOneEuro(
+              stepOneEuroInto(
                 smoothLabiodentalRef.current,
                 targetLabiodental,
                 prevTgt.labiodental,
                 velState.labiodental,
+                smoothedVelDtSec,
+                dtSec,
+                dtFrames,
+                dAlpha,
+                reversalVelScale,
                 openMinCut * 1.1,
                 2.6,
                 0.4 + 0.1 * rateGain
               );
-              smoothLabiodentalRef.current = labioRes.next;
-              velState.labiodental = labioRes.vel;
+              smoothLabiodentalRef.current = _oneEuroOut.next;
+              velState.labiodental = _oneEuroOut.vel;
               prevTgt.labiodental = targetLabiodental;
             }
           } else if (oralDebugActiveRef.current) {

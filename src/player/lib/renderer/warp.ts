@@ -6,6 +6,7 @@ import { smoothstep } from './math';
 import { rgbDist } from './mouth';
 import { R } from './state';
 import { BodyMotionConfig } from '../../../core/types';
+import { sampleChinProtectMask01, type ChinProtectMaskRaster } from './chinProtectMask';
 
 export function getReusableRoiBuffers(w: number, h: number) {
   if (!R.cachedRoiCanvas) {
@@ -576,7 +577,8 @@ export function applyThroatMicroWarp(
   labiodental: number,
   peakHz: number,
   breathPhase: number,
-  timeSec: number
+  timeSec: number,
+  chinProtectRaster?: ChinProtectMaskRaster | null
 ): void {
   const voiceActive = Math.min(1.25, openness * 1.15 + lipPress * 0.45 + labiodental * 0.40);
   const breathAbs = Math.abs(breathPhase);
@@ -662,6 +664,11 @@ export function applyThroatMicroWarp(
   const maxSrcX = width - 1.001;
   const maxSrcY = height - 1.001;
   const srcStride = width * 4;
+  const protAlpha = chinProtectRaster ? chinProtectRaster.alpha : null;
+  const protW = chinProtectRaster ? chinProtectRaster.width : 0;
+  const protH = chinProtectRaster ? chinProtectRaster.height : 0;
+  const protScaleX = protW > 0 ? protW / Math.max(1, width) : 0;
+  const protScaleY = protH > 0 ? protH / Math.max(1, height) : 0;
 
   let hasWritten = false;
   for (let py = 0; py < roiH; py++) {
@@ -687,6 +694,20 @@ export function applyThroatMicroWarp(
       if (sourcePixels[sIdx + 3] < 24) continue;
 
       let skinGuard = topPin;
+      if (protAlpha) {
+        const prot01 = sampleChinProtectMask01(
+          protAlpha,
+          protW,
+          protH,
+          gx,
+          gy,
+          protScaleX,
+          protScaleY
+        );
+        if (prot01 >= 0.996) continue;
+        skinGuard *= 1 - prot01;
+        if (skinGuard <= 0.01) continue;
+      }
       if (hasSkinRef) {
         const colDiff =
           Math.abs(sourcePixels[sIdx] - refR) +

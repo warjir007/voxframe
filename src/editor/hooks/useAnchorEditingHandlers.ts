@@ -419,17 +419,20 @@ export function useAnchorEditingHandlers(appCtx: AfterRecordingStageHandlers) {
 
   const handleAutoFitHeadCapsuleMediaPipe = useCallback(async () => {
     if (mediaPipeFitting) return;
-    const srcCanvas = bufferRef.current?.buffer;
-    if (!srcCanvas) {
+    const prep = bufferRef.current;
+    if (!prep?.buffer) {
       setMediaPipeStatus('请先加载或上传头像图片');
       return;
     }
+    const mpSource = prep.sourceImage
+      ? { canvas: prep.buffer, sourceImage: prep.sourceImage, crop: prep.crop }
+      : prep.buffer;
     setMediaPipeFitting(true);
     setMediaPipeStatus('正在启动 MediaPipe...');
     try {
       const { detectHeadCapsuleWithMediaPipe } = await import('../lib/mediapipeHeadFit');
       const result = await detectHeadCapsuleWithMediaPipe(
-        srcCanvas,
+        mpSource,
         landmarksRef.current,
         (msg) => setMediaPipeStatus(msg)
       );
@@ -452,17 +455,20 @@ export function useAnchorEditingHandlers(appCtx: AfterRecordingStageHandlers) {
 
   const handleAutoDetectEyesMediaPipe = useCallback(async () => {
     if (mediaPipeEyeFitting) return;
-    const srcCanvas = bufferRef.current?.buffer;
-    if (!srcCanvas) {
+    const prep = bufferRef.current;
+    if (!prep?.buffer) {
       setMediaPipeEyeStatus('请先加载或上传头像图片');
       return;
     }
+    const mpSource = prep.sourceImage
+      ? { canvas: prep.buffer, sourceImage: prep.sourceImage, crop: prep.crop }
+      : prep.buffer;
     setMediaPipeEyeFitting(true);
     setMediaPipeEyeStatus('正在启动 MediaPipe 眼部检测...');
     try {
       const { detectEyeContoursWithMediaPipe } = await import('../lib/mediapipeHeadFit');
       const result = await detectEyeContoursWithMediaPipe(
-        srcCanvas,
+        mpSource,
         landmarksRef.current,
         (msg) => setMediaPipeEyeStatus(msg)
       );
@@ -486,17 +492,20 @@ export function useAnchorEditingHandlers(appCtx: AfterRecordingStageHandlers) {
 
   const handleAutoDetectPupilsMediaPipe = useCallback(async () => {
     if (mediaPipeEyeFitting) return;
-    const srcCanvas = bufferRef.current?.buffer;
-    if (!srcCanvas) {
+    const prep = bufferRef.current;
+    if (!prep?.buffer) {
       setMediaPipeEyeStatus('请先加载或上传头像图片');
       return;
     }
+    const mpSource = prep.sourceImage
+      ? { canvas: prep.buffer, sourceImage: prep.sourceImage, crop: prep.crop }
+      : prep.buffer;
     setMediaPipeEyeFitting(true);
-    setMediaPipeEyeStatus('正在启动 MediaPipe 眼珠精准识别...');
+    setMediaPipeEyeStatus('正在启动 MediaPipe 高清局部裁剪眼珠识别...');
     try {
       const { detectPupilsWithMediaPipe } = await import('../lib/mediapipeHeadFit');
       const result = await detectPupilsWithMediaPipe(
-        srcCanvas,
+        mpSource,
         landmarksRef.current,
         (msg) => setMediaPipeEyeStatus(msg)
       );

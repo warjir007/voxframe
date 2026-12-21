@@ -91,6 +91,7 @@ export function preparePortraitBuffer(
     sourceWidth,
     sourceHeight,
     crop,
+    sourceImage: img,
   };
 }
 

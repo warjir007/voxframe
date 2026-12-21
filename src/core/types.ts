@@ -135,6 +135,7 @@ export interface EyeCustomConfig {
   eyelidShadow?: number;  // 0.0..1.5 upper-lid crease shadow intensity multiplier (default 1.0)
   irisColor?: string;     // 'auto' (default, sampled from portrait) or '#rrggbb' custom iris tint
   scleraColor?: string;   // 'auto' (default, natural shaded white) or '#rrggbb' custom eyeball sclera base color
+  scleraUniform?: boolean; // When true, fills the entire open eye aperture outside the eyeball with the uniform sclera color
   eyeRenderMode?: 'overlay' | 'native-lid'; // 'overlay' replaces eyeball; 'native-lid' preserves portrait eye & animates blink via visible+hidden lid anchors
 }
 
@@ -251,6 +252,8 @@ export interface FaceLandmarks {
   rightIrisLeft?: Point2D;
   rightIrisRight?: Point2D;
   rightIrisContourActive?: boolean; // True when user edits 4-point iris/eyeball oval contour
+  eyeIrisMaskDataUrl?: string;    // Custom hand-painted eyeball/iris mask PNG data URL in 1000x1000 coordinate space
+  eyeIrisMaskEnabled?: boolean;   // Whether hand-painted eyeball/iris mask overrides analytical ellipses (defaults to true)
   rightBrow?: Point2D;       // Primary brow arch peak
   rightBrowInner?: Point2D;
   rightBrowPeak?: Point2D;
@@ -305,8 +308,12 @@ export interface FaceLandmarks {
 export interface HeadFaceMeshData {
   /** Flat 468 * 3 coordinates [x0, y0, z0, ...] in 0..1000 space (+z protrudes toward viewer). */
   verts: number[];
-  /** Optional 256x256 PNG alpha mask from MediaPipe ImageSegmenter (head + hair + ears, no collar/shoulders). */
+  /** Optional 256x256 (or 512x512 painted) PNG alpha mask covering head + hair + ears, no collar/shoulders. */
   hairMaskDataUrl?: string;
+  /** Original auto-detected MediaPipe mask preserved so users can restore after manual brush edits. */
+  autoHairMaskDataUrl?: string;
+  /** True when user manually brushed or erased the mask; tells renderer not to re-fill erased contour pixels. */
+  manualMaskEdited?: boolean;
 }
 
 export interface HeadSphereConfig {
@@ -336,6 +343,8 @@ export interface ThroatMotionConfig {
   radiusScale: number;    // 0.5..1.8 throat muscle deformation radius multiplier (default 1.0)
   submentalPull: number;  // 0.0..1.5 floor-of-mouth / hyoid tension coupling (default 0.85)
   pitchFollow: number;    // 0.0..1.5 voice pitch / resonance larynx lift coupling (default 1.0)
+  chinProtectMaskDataUrl?: string; // Hand-painted PNG alpha mask (0..1000 space) locking chin/submental pixels against distortion
+  chinProtectMaskEnabled?: boolean; // Toggle hand-painted chin protection mask on/off (default true when mask exists)
 }
 
 export interface FaceAnalysisResult {

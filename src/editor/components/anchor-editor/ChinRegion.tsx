@@ -6,6 +6,7 @@ import {
   ArrowUp,
   Check,
   Crosshair,
+  Eraser,
   Eye,
   FileUp,
   Glasses,
@@ -13,6 +14,7 @@ import {
   Hand,
   Lock,
   Mic,
+  Paintbrush,
   Pause,
   PersonStanding,
   Play,
@@ -22,6 +24,8 @@ import {
   RotateCw,
   Save,
   Shield,
+  ShieldCheck,
+  ShieldOff,
   Smile,
   Sparkles,
   Square,
@@ -230,6 +234,8 @@ export const ChinRegion: React.FC<AnchorEditorRegionProps> = (props) => {
     onToggleShowMeshOverlay,
     previewSpeakingDeform = false,
     onTogglePreviewSpeakingDeform,
+    editingChinProtectMask = false,
+    onToggleEditingChinProtectMask,
     onImportAvatarJson,
     isLive,
     liveCallStatus,
@@ -261,86 +267,185 @@ export const ChinRegion: React.FC<AnchorEditorRegionProps> = (props) => {
         {anchorOrganTab === 'chin' &&
           (() => {
             const throatCfg = getThroatConfig(landmarks);
+            const hasChinMask = Boolean(throatCfg.chinProtectMaskDataUrl);
+            const chinMaskActive = throatCfg.chinProtectMaskEnabled !== false;
             return (
-              <div className="rounded-xl border border-purple-500/25 bg-slate-950/55 p-2.5 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-slate-300 text-[11px]">
-                    张嘴颌骨开合基准 · 拖拽紫点调下巴或青绿点定位喉结
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => onUpdateThroatConfig?.({ enabled: !throatCfg.enabled })}
-                      aria-pressed={throatCfg.enabled}
-                      className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
-                        throatCfg.enabled ? 'bg-teal-500 text-slate-950 font-bold' : 'bg-white/10 text-slate-300'
-                      }`}
-                    >
-                      喉咙微动 {throatCfg.enabled ? '开' : '关'}
-                    </button>
-                  </div>
-                </div>
+              <div className="space-y-2.5">
+                {/* Painted Chin Anti-Distortion Protection Region */}
+                {onToggleEditingChinProtectMask && (
+                  <div className="rounded-xl border border-amber-400/35 bg-gradient-to-br from-amber-500/12 via-slate-950/70 to-slate-950/60 p-2.5 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <Shield className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                        <span className="text-[11.5px] font-bold text-amber-100 truncate">
+                          下巴像素防扭曲保护区
+                        </span>
+                        {hasChinMask && (
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[9.5px] font-semibold ${
+                              chinMaskActive
+                                ? 'bg-amber-400/20 text-amber-200 border border-amber-400/35'
+                                : 'bg-white/10 text-slate-400'
+                            }`}
+                          >
+                            {chinMaskActive ? '锁定生效中' : '已暂停'}
+                          </span>
+                        )}
+                      </div>
+                      {hasChinMask && (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateThroatConfig?.({
+                                chinProtectMaskEnabled: !chinMaskActive,
+                              })
+                            }
+                            aria-pressed={chinMaskActive}
+                            className={`inline-flex min-h-[30px] items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
+                              chinMaskActive
+                                ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40'
+                                : 'bg-white/10 text-slate-300 hover:bg-white/20'
+                            }`}
+                          >
+                            {chinMaskActive ? (
+                              <ShieldCheck className="h-3 w-3" />
+                            ) : (
+                              <ShieldOff className="h-3 w-3" />
+                            )}
+                            <span>{chinMaskActive ? '开启中' : '已关闭'}</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
 
-                {throatCfg.enabled && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1.5 border-t border-white/10">
-                    <SliderRow
-                      label="喉咙微动幅度"
-                      value={throatCfg.intensity}
-                      min={0}
-                      max={2.0}
-                      step={0.05}
-                      onChange={(v) => onUpdateThroatConfig?.({ intensity: v })}
-                      editable
-                      valueCls="text-teal-300"
-                      sliderCls="accent-teal-400"
-                    />
-                    <SliderRow
-                      label="影响半径范围"
-                      value={throatCfg.radiusScale}
-                      min={0.5}
-                      max={1.8}
-                      step={0.05}
-                      onChange={(v) => onUpdateThroatConfig?.({ radiusScale: v })}
-                      editable
-                      valueCls="text-teal-300"
-                      sliderCls="accent-teal-400"
-                    />
-                    <SliderRow
-                      label="舌骨/颌底牵引"
-                      value={throatCfg.submentalPull}
-                      min={0}
-                      max={1.5}
-                      step={0.05}
-                      onChange={(v) => onUpdateThroatConfig?.({ submentalPull: v })}
-                      editable
-                      valueCls="text-teal-300"
-                      sliderCls="accent-teal-400"
-                    />
-                    <SliderRow
-                      label="音高随动升降"
-                      value={throatCfg.pitchFollow}
-                      min={0}
-                      max={1.5}
-                      step={0.05}
-                      onChange={(v) => onUpdateThroatConfig?.({ pitchFollow: v })}
-                      editable
-                      valueCls="text-teal-300"
-                      sliderCls="accent-teal-400"
-                    />
-                    <div className="sm:col-span-2 flex items-center justify-between pt-0.5">
-                      <span className="text-[10px] text-slate-400">
-                        随音高、舌根发声与张口联动，青绿点可拖至颈部喉结处
-                      </span>
+                    <p className="text-[10.5px] leading-snug text-slate-300/90">
+                      在画面上涂抹需要绝对锁定的下巴、下颌线或衣领区域；说话张嘴、喉咙微动或启用 3D 网格时，保护区内像素将保持静止不被扭曲。
+                    </p>
+
+                    {editingChinProtectMask ? (
                       <button
                         type="button"
-                        onClick={() => onUpdateThroatConfig?.(DEFAULT_THROAT_CONFIG, true)}
-                        className="min-h-[44px] sm:min-h-[38px] rounded-md bg-white/10 hover:bg-white/20 px-2 py-0.5 text-[10.5px] text-slate-200 cursor-pointer"
+                        onClick={() => onToggleEditingChinProtectMask(false)}
+                        aria-pressed={true}
+                        className="flex w-full min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-amber-400 px-3 py-1.5 text-[11px] font-bold text-slate-950 shadow-sm cursor-pointer transition-colors"
                       >
-                        重置喉咙参数
+                        <Check className="h-3.5 w-3.5 shrink-0" />
+                        <span>正在涂抹下巴保护区（点此完成）</span>
+                      </button>
+                    ) : (
+                      <div className={`grid gap-1.5 ${hasChinMask ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                        <button
+                          type="button"
+                          onClick={() => onToggleEditingChinProtectMask(true, 'brush')}
+                          className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-500/20 px-2.5 py-1.5 text-[11px] font-bold text-amber-100 hover:bg-amber-500/30 cursor-pointer transition-colors"
+                        >
+                          <Paintbrush className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                          <span>{hasChinMask ? '继续涂抹保护区' : '涂抹定义下巴保护区'}</span>
+                        </button>
+                        {hasChinMask && (
+                          <button
+                            type="button"
+                            onClick={() => onToggleEditingChinProtectMask(true, 'eraser')}
+                            className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-rose-400/45 bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-rose-100 hover:bg-rose-500/25 cursor-pointer transition-colors"
+                          >
+                            <Eraser className="h-3.5 w-3.5 shrink-0 text-rose-300" />
+                            <span>擦除修改保护区</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="rounded-xl border border-purple-500/25 bg-slate-950/55 p-2.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-slate-300 text-[11px]">
+                      张嘴颌骨开合基准 · 拖拽紫点调下巴或青绿点定位喉结
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onUpdateThroatConfig?.({ enabled: !throatCfg.enabled })}
+                        aria-pressed={throatCfg.enabled}
+                        className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                          throatCfg.enabled ? 'bg-teal-500 text-slate-950 font-bold' : 'bg-white/10 text-slate-300'
+                        }`}
+                      >
+                        喉咙微动 {throatCfg.enabled ? '开' : '关'}
                       </button>
                     </div>
                   </div>
-                )}
+
+                  {throatCfg.enabled && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1.5 border-t border-white/10">
+                      <SliderRow
+                        label="喉咙微动幅度"
+                        value={throatCfg.intensity}
+                        min={0}
+                        max={2.0}
+                        step={0.05}
+                        onChange={(v) => onUpdateThroatConfig?.({ intensity: v })}
+                        editable
+                        valueCls="text-teal-300"
+                        sliderCls="accent-teal-400"
+                      />
+                      <SliderRow
+                        label="影响半径范围"
+                        value={throatCfg.radiusScale}
+                        min={0.5}
+                        max={1.8}
+                        step={0.05}
+                        onChange={(v) => onUpdateThroatConfig?.({ radiusScale: v })}
+                        editable
+                        valueCls="text-teal-300"
+                        sliderCls="accent-teal-400"
+                      />
+                      <SliderRow
+                        label="舌骨/颌底牵引"
+                        value={throatCfg.submentalPull}
+                        min={0}
+                        max={1.5}
+                        step={0.05}
+                        onChange={(v) => onUpdateThroatConfig?.({ submentalPull: v })}
+                        editable
+                        valueCls="text-teal-300"
+                        sliderCls="accent-teal-400"
+                      />
+                      <SliderRow
+                        label="音高随动升降"
+                        value={throatCfg.pitchFollow}
+                        min={0}
+                        max={1.5}
+                        step={0.05}
+                        onChange={(v) => onUpdateThroatConfig?.({ pitchFollow: v })}
+                        editable
+                        valueCls="text-teal-300"
+                        sliderCls="accent-teal-400"
+                      />
+                      <div className="sm:col-span-2 flex items-center justify-between pt-0.5">
+                        <span className="text-[10px] text-slate-400">
+                          随音高、舌根发声与张口联动，青绿点可拖至颈部喉结处
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateThroatConfig?.({
+                              enabled: DEFAULT_THROAT_CONFIG.enabled,
+                              intensity: DEFAULT_THROAT_CONFIG.intensity,
+                              radiusScale: DEFAULT_THROAT_CONFIG.radiusScale,
+                              submentalPull: DEFAULT_THROAT_CONFIG.submentalPull,
+                              pitchFollow: DEFAULT_THROAT_CONFIG.pitchFollow,
+                            })
+                          }
+                          className="min-h-[44px] sm:min-h-[38px] rounded-md bg-white/10 hover:bg-white/20 px-2 py-0.5 text-[10.5px] text-slate-200 cursor-pointer"
+                        >
+                          重置喉咙参数
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             );
           })()}

@@ -304,6 +304,11 @@ export function resolveFullLandmarks(
     throat: deriveThroatAnchor(lm),
     throatConfig: getThroatConfig(lm),
     headSphere: lm.headSphere,
+    eyeIrisMaskDataUrl:
+      typeof lm.eyeIrisMaskDataUrl === 'string' && lm.eyeIrisMaskDataUrl.startsWith('data:image/')
+        ? lm.eyeIrisMaskDataUrl
+        : '',
+    eyeIrisMaskEnabled: lm.eyeIrisMaskEnabled !== false,
   };
 }
 
@@ -374,7 +379,7 @@ export function cloneLandmarks(lm: FaceLandmarks): FaceLandmarks {
     out.throatConfig = clampThroatConfig(lm.throatConfig);
   }
 
-  const optionalKeys: Array<Exclude<keyof FaceLandmarks, keyof Pick<FaceLandmarks, 'leftEye' | 'rightEye' | 'leftEyeRadius' | 'rightEyeRadius' | 'leftIrisScale' | 'rightIrisScale' | 'leftEyeConfig' | 'rightEyeConfig' | 'syncBothEyes' | 'eyeMotionConfig' | 'eyebrowConfig' | 'glassesConfig' | 'mouthPerspective' | 'throatConfig' | 'mouthLeft' | 'mouthRight' | 'upperLip' | 'lowerLip' | 'chinBottom' | 'upperLipExtra' | 'lowerLipExtra' | 'leftUpperLidExtra' | 'leftLowerLidExtra' | 'rightUpperLidExtra' | 'rightLowerLidExtra' | 'leftHiddenLidExtra' | 'rightHiddenLidExtra' | 'leftBrowExtra' | 'rightBrowExtra' | 'leftEyeContourActive' | 'rightEyeContourActive' | 'leftIrisContourActive' | 'rightIrisContourActive'>>> = [
+  const optionalKeys: Array<Exclude<keyof FaceLandmarks, keyof Pick<FaceLandmarks, 'leftEye' | 'rightEye' | 'leftEyeRadius' | 'rightEyeRadius' | 'leftIrisScale' | 'rightIrisScale' | 'leftEyeConfig' | 'rightEyeConfig' | 'syncBothEyes' | 'eyeMotionConfig' | 'eyebrowConfig' | 'glassesConfig' | 'mouthPerspective' | 'throatConfig' | 'mouthLeft' | 'mouthRight' | 'upperLip' | 'lowerLip' | 'chinBottom' | 'upperLipExtra' | 'lowerLipExtra' | 'leftUpperLidExtra' | 'leftLowerLidExtra' | 'rightUpperLidExtra' | 'rightLowerLidExtra' | 'leftHiddenLidExtra' | 'rightHiddenLidExtra' | 'leftBrowExtra' | 'rightBrowExtra' | 'leftEyeContourActive' | 'rightEyeContourActive' | 'leftIrisContourActive' | 'rightIrisContourActive' | 'eyeIrisMaskDataUrl' | 'eyeIrisMaskEnabled'>>> = [
     'leftEyeInner',
     'leftEyeOuter',
     'leftEyeTop',
@@ -472,6 +477,12 @@ export function cloneLandmarks(lm: FaceLandmarks): FaceLandmarks {
   if (rhExtra.length > 0) out.rightHiddenLidExtra = rhExtra;
   if (lm.rightEyeContourActive) out.rightEyeContourActive = true;
   if (lm.rightIrisContourActive) out.rightIrisContourActive = true;
+  if (typeof lm.eyeIrisMaskDataUrl === 'string' && lm.eyeIrisMaskDataUrl.startsWith('data:image/')) {
+    out.eyeIrisMaskDataUrl = lm.eyeIrisMaskDataUrl;
+  }
+  if (typeof lm.eyeIrisMaskEnabled === 'boolean') {
+    out.eyeIrisMaskEnabled = lm.eyeIrisMaskEnabled;
+  }
 
   const maxBrowExtra = MAX_BROW_ANCHORS_PER_BROW - 3;
   const lbExtra = sanitizeLipExtraPoints(lm.leftBrowExtra, maxBrowExtra);

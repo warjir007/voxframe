@@ -427,6 +427,7 @@ export function clampEyeCustomConfig(raw: unknown): EyeCustomConfig {
     eyelidShadow,
     irisColor,
     scleraColor,
+    ...(src.scleraUniform ? { scleraUniform: true } : {}),
     eyeRenderMode: src.eyeRenderMode === 'native-lid' ? 'native-lid' : 'overlay',
     ...(src.perspectiveOcclusion
       ? { perspectiveOcclusion: clampEyePerspectiveOcclusion(src.perspectiveOcclusion) }
