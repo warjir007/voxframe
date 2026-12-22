@@ -8,6 +8,8 @@ import { arrayBufferToBase64, base64ToArrayBuffer } from '../../core/audioCodec'
 import { CANVAS_SIZE } from '../../core/options';
 import { type AvatarChatMessage, type AvatarExpression, type SearchSource, type GesturePoseState } from '../../core/types';
 import { isNeutralTimbre, applyTimbreToAudioBuffer } from '../../core/voiceTimbre';
+import { extractAiPhonemeAnchorPatch } from '../../core/phoneme/aiAnchors';
+import { applyAiPhonemeAnchorsClient } from '../../player/api/phonemeVisemes';
 import { encodeAudioBufferToWav, parsePcm16Wav, EXPORT_FPS, computeSegmentedVisemeTrack } from '../../editor/lib/segmentedExport';
 import { type PrecomputedAudioTimeline } from '../../player/api/audioFeatures';
 import { stripEmotionTags, buildExpressionSchedule, inferAcousticExpression, sampleExpressionFromSchedule } from '../../player/api/expressionDetector';
@@ -78,6 +80,13 @@ export function useChatExportHandlers(appCtx: AfterEmotionSpeechHandlers) {
         throw new Error(data.error || 'Avatar could not generate a reply.');
       }
 
+      // AI may customize per-phoneme fine anchors via a ```json patch block:
+      // apply + persist + log it, and never speak/show the raw block.
+      const anchorPatch = extractAiPhonemeAnchorPatch(data.reply);
+      if (anchorPatch) {
+        applyAiPhonemeAnchorsClient(anchorPatch, 'chat');
+        data.reply = data.reply.replace(/```json[\s\S]*?```/i, '').trim() || '已按你的要求调整音素口型锚点。';
+      }
       const replyExpr = data.expression || 'neutral';
       if (autoExpressionRef.current) {
         avatarExpressionRef.current = replyExpr;

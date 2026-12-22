@@ -6,3 +6,4 @@ export * from './phoneme/english';
 export * from './phoneme/core';
 export * from './phoneme/customLibrary';
 export * from './phoneme/sentenceAnalyzer';
+export * from './phoneme/aiAnchorApply';

@@ -14,6 +14,7 @@ import {
   type PhonemeLibraryStore,
 } from '../../core/phoneme';
 import { hasDirtyVisemeEdgeAnchors } from '../../core/anchors/mouthConfig';
+import { PHONEME_ANCHORS_AI_EVENT } from '../../core/phoneme/aiAnchors';
 import type { VisemeEdgeAnchorKey, VisemeEdgeAnchors } from '../../core/types';
 import {
   setPreviewPhonemeEdgeAnchors,
@@ -38,7 +39,18 @@ let _persistTimer: number | null = null;
 let _pendingPersistStore: PhonemeLibraryStore | null = null;
 const _listeners = new Set<() => void>();
 
+let _aiListenerBound = false;
 function ensureInit(): PhonemeLibraryStore {
+  if (!_aiListenerBound && typeof window !== 'undefined') {
+    _aiListenerBound = true;
+    // AI (Live tool / chat) applied a phoneme-anchor patch and persisted it;
+    // reload so every editor surface shows the AI-customized anchors.
+    window.addEventListener(PHONEME_ANCHORS_AI_EVENT, () => {
+      _store = loadPhonemeLibraryStore();
+      setRuntimePhonemeLibraryStore(_store);
+      emitChange();
+    });
+  }
   if (!_initialized || !_store) {
     _initialized = true;
     const loaded = loadPhonemeLibraryStore();

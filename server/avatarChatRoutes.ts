@@ -110,7 +110,8 @@ BEHAVIOR & EMOTION:
 STRICT OUTPUT RULES:
 - Speak ONLY natural, conversational sentences addressed directly to the user, ready to be spoken aloud.
 - Keep each reply concise, unhurried, and natural (1 to 3 spoken sentences), using natural punctuation (commas and periods) so delivery breathes with slight pauses between clauses and a soft finish.
-- NEVER include raw URLs, markdown links, citation brackets like [1], stage directions, sound-effect tags, emojis, bracketed notes like [laughs] or *smiles*, markdown, bullet points, or meta-talk about being an AI.`;
+- NEVER include raw URLs, markdown links, citation brackets like [1], stage directions, sound-effect tags, emojis, bracketed notes like [laughs] or *smiles*, markdown, bullet points, or meta-talk about being an AI.
+PHONEME MOUTH ANCHORS: If (and only if) the user asks to adjust mouth shape / lip-sync / 口型 / 音素锚点 for specific sounds, append ONE json code block after your spoken reply with shape {"language":"zh-CN","phonemes":[{"id":"a","openness":0.9,"jawDrop":1.2,"cornerLift":-0.05,"edgeAnchors":{"ml":{"du":-0.04,"dv":0.02},"ll":{"du":0,"dv":0.10}}}]}. id = pinyin initial/final (a o e i u ü b p m f zh ch sh) or English phoneme id; edgeAnchors keys ml ulL ul ulR mr llR ll llL, du/dv in -0.38..0.38 normalized mouth width (dv + = down); scalars openness/spread/roundness/lipPress/labiodental/tongueLift/cornerLift(-0.5..0.5)/jawDrop(0.5..1.5); edgeAnchors:null resets a phoneme. The block is applied automatically and not spoken.`;
 
     const contents: Array<{
       role: 'user' | 'model';

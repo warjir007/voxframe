@@ -9,7 +9,7 @@ import { synthesizeElevenLabs } from '../../core/elevenlabs';
 import { type SearchSource, type AvatarExpression, type AudioInputMode } from '../../core/types';
 import { buildAudioTimeline } from '../api/audioFeatures';
 import { classifyTextExpression } from '../api/expressionDetector';
-import { applyPhonemesToAudioTimeline } from '../api/phonemeVisemes';
+import { applyAiPhonemeAnchorsClient, applyPhonemesToAudioTimeline } from '../api/phonemeVisemes';
 import { formatLiveSubtitleWindow } from '../api/subtitleEngine';
 import { useEffect, useCallback } from 'react';
 import type { AfterStageRenderLoop } from './useStageRenderLoop';
@@ -583,6 +583,7 @@ export function useLiveCallLogic(appCtx: AfterStageRenderLoop & { stopRecording:
             sources?: SearchSource[];
             expression?: AvatarExpression;
             intensity?: number;
+            phonemeAnchors?: unknown;
             fromTool?: boolean;
             error?: string;
             quotaExceeded?: boolean;
@@ -651,6 +652,13 @@ export function useLiveCallLogic(appCtx: AfterStageRenderLoop & { stopRecording:
               setAvatarEmotionIntensity(rawInt);
               lastEmotionUpdateTimeRef.current = performance.now();
             }
+            return;
+          }
+
+          if (msg.type === 'phonemeAnchors' && msg.phonemeAnchors) {
+            // AI customized per-phoneme fine anchors: validate, persist,
+            // sync runtime, log JSON for the phoneme panel to display.
+            applyAiPhonemeAnchorsClient(msg.phonemeAnchors, 'live-tool');
             return;
           }
 

@@ -155,6 +155,54 @@ export function attachLiveCallWebSocket(httpServer: http.Server, ctx: ServerCont
         },
       };
 
+
+      const anchorOffsetSchema = {
+        type: Type.OBJECT,
+        properties: {
+          du: { type: Type.NUMBER, description: 'Horizontal offset -0.38..0.38 of mouth width (+ right)' },
+          dv: { type: Type.NUMBER, description: 'Vertical offset -0.38..0.38 of mouth width (+ down)' },
+        },
+      };
+      const setPhonemeAnchorsDecl: FunctionDeclaration = {
+        name: 'set_phoneme_anchors',
+        behavior: Behavior.NON_BLOCKING,
+        description:
+          'Customize fine mouth-shape anchors for specific phonemes when the user asks to adjust mouth shape/lip-sync/口型 for certain sounds. Each phoneme gets 8-point lip-contour offsets (ml left corner, ulL/ul/ulR upper lip, mr right corner, llR/ll/llL lower lip) plus scalar articulation. Changes apply immediately, persist locally, and are reused in later speech.',
+        parameters: {
+          type: Type.OBJECT,
+          properties: {
+            language: { type: Type.STRING, description: 'zh-CN or en-US' },
+            phonemes: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  id: { type: Type.STRING, description: 'Pinyin initial/final (a o e i u ü b p m f zh ch sh...) or English phoneme id' },
+                  openness: { type: Type.NUMBER, description: '0..1 jaw/lip opening' },
+                  spread: { type: Type.NUMBER, description: '-1 pursed .. 1 retracted' },
+                  roundness: { type: Type.NUMBER, description: '0..1 lip rounding' },
+                  lipPress: { type: Type.NUMBER, description: '0..1 bilabial seal' },
+                  labiodental: { type: Type.NUMBER, description: '0..1 lower-lip tuck (f/v)' },
+                  tongueLift: { type: Type.NUMBER, description: '0..1 tongue tip lift' },
+                  cornerLift: { type: Type.NUMBER, description: '-0.5..0.5 corner lift' },
+                  jawDrop: { type: Type.NUMBER, description: '0.5..1.5 jaw opening multiplier' },
+                  edgeAnchors: {
+                    type: Type.OBJECT,
+                    properties: {
+                      ml: anchorOffsetSchema, ulL: anchorOffsetSchema, ul: anchorOffsetSchema,
+                      ulR: anchorOffsetSchema, mr: anchorOffsetSchema, llR: anchorOffsetSchema,
+                      ll: anchorOffsetSchema, llL: anchorOffsetSchema,
+                    },
+                  },
+                },
+                required: ['id'],
+              },
+            },
+          },
+          required: ['phonemes'],
+        },
+      };
+
       const webSearchRule = webSearchEnabled
         ? `\nLIVE WEB KNOWLEDGE:\n- Today's date (UTC): ${todayUtc}.\n- Use searchWeb ONLY when the user specifically asks for live or up-to-date real-world data (such as today's weather, breaking news, current prices/markets, live sports scores, or recent post-cutoff events). NEVER call searchWeb for greetings, casual banter, opinions, general knowledge, or camera conversation—answer those directly and immediately.`
         : `\n- Today's date (UTC): ${todayUtc}.`;
@@ -168,7 +216,8 @@ STRICT OUTPUT RULES:
 - Speak ONLY natural, conversational sentences addressed directly to the user.
 - Keep each response concise and unhurried (1 to 3 spoken sentences per turn) at a relaxed, natural cadence with a brief pause after initial phrases and a soft finish at the end of thoughts.
 - EMOTION FUNCTION CALL: Whenever your emotional state changes (or at the beginning of an expressive reply), call set_emotion(emotion, intensity) silently in the background while speaking—for example, intensity 0.30 when mildly pleased vs. 0.92 when overjoyed.
-- NEVER output text tags like [emotion:happy] or [happy] or markdown in speech or transcripts.`;
+- NEVER output text tags like [emotion:happy] or [happy] or markdown in speech or transcripts.
+- PHONEME ANCHORS: When the user asks to adjust mouth shape/lip-sync/口型 for specific sounds, call set_phoneme_anchors with per-phoneme fine lip-contour offsets and scalars, then briefly confirm in speech. Do not call it unprompted.`;
 
       clientWs.on('message', (raw) => {
         if (closed) return;
@@ -262,6 +311,7 @@ STRICT OUTPUT RULES:
                 functionDeclarations: [
                   ...(webSearchEnabled ? [searchToolDecl] : []),
                   setEmotionDecl,
+                  setPhonemeAnchorsDecl,
                 ],
               },
             ],
@@ -397,6 +447,20 @@ STRICT OUTPUT RULES:
                             name: call.name,
                             scheduling: FunctionResponseScheduling.SILENT,
                             response: { status: 'ok', emotion: safeExpr, intensity: intensityArg },
+                          },
+                        ],
+                      });
+                    }
+                  } else if (call.name === 'set_phoneme_anchors') {
+                    safeSend({ type: 'phonemeAnchors', phonemeAnchors: call.args ?? {} });
+                    if (!closed && session) {
+                      session.sendToolResponse({
+                        functionResponses: [
+                          {
+                            id: call.id,
+                            name: call.name,
+                            scheduling: FunctionResponseScheduling.SILENT,
+                            response: { status: 'ok' },
                           },
                         ],
                       });

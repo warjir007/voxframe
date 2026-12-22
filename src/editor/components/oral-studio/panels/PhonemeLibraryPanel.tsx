@@ -27,7 +27,12 @@ import {
 } from 'lucide-react';
 import {
   BUILTIN_PHONEME_PRESETS,
+  applyAiPhonemeAnchorPatch,
+  appendAiPhonemeAnchorLog,
   buildExternalAiPhonemeLibraryPrompt,
+  extractAiPhonemeAnchorPatch,
+  loadAiPhonemeAnchorLog,
+  PHONEME_ANCHORS_AI_EVENT,
   buildSinglePhonemeAiPrompt,
   createDefaultLanguageLibrary,
   getOrCreateLanguageLibrary,
@@ -217,6 +222,14 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
   const [copiedJson, setCopiedJson] = useState(false);
   const [copiedAiPrompt, setCopiedAiPrompt] = useState(false);
   const [copiedSingleAiPrompt, setCopiedSingleAiPrompt] = useState(false);
+  const [showAiAnchorBox, setShowAiAnchorBox] = useState(false);
+  const [aiAnchorText, setAiAnchorText] = useState('');
+  const [aiAnchorLog, setAiAnchorLog] = useState(() => loadAiPhonemeAnchorLog());
+  useEffect(() => {
+    const onAi = () => setAiAnchorLog(loadAiPhonemeAnchorLog());
+    window.addEventListener(PHONEME_ANCHORS_AI_EVENT, onAi);
+    return () => window.removeEventListener(PHONEME_ANCHORS_AI_EVENT, onAi);
+  }, []);
   const [showAddForm, setShowAddForm] = useState(false);
   const [newSymbol, setNewSymbol] = useState('');
   const [newIpa, setNewIpa] = useState('');
@@ -561,6 +574,40 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
     }
   };
 
+
+  const handleApplyAiAnchors = () => {
+    const patch = extractAiPhonemeAnchorPatch(aiAnchorText) ?? (() => {
+      try { return JSON.parse(aiAnchorText) as unknown; } catch { return null; }
+    })();
+    if (!patch) {
+      setJsonStatus({ kind: 'err', msg: 'AI 锚点 JSON 解析失败：需要 {"language":"zh-CN","phonemes":[...]}' });
+      return;
+    }
+    const result = applyAiPhonemeAnchorPatch(store, patch);
+    appendAiPhonemeAnchorLog({
+      at: new Date().toISOString(), source: 'panel',
+      applied: result.applied, skipped: result.skipped, json: result.appliedJson,
+    });
+    setAiAnchorLog(loadAiPhonemeAnchorLog());
+    if (result.applied.length > 0) {
+      commitStore(result.store);
+      setJsonStatus({ kind: 'ok', msg: `AI 已自定义 ${result.applied.length} 个音素精细锚点（${result.applied.join(', ')}）并实时生效${result.skipped.length ? `；跳过未知音素 ${result.skipped.join(', ')}` : ''}。` });
+    } else {
+      setJsonStatus({ kind: 'err', msg: `没有可应用的音素${result.skipped.length ? `（未知：${result.skipped.join(', ')}）` : ''}。` });
+    }
+  };
+
+  const handleResetAllAnchors = () => {
+    commitActiveLibrary({
+      ...activeLibrary,
+      phonemes: activeLibrary.phonemes.map((p) => {
+        const { edgeAnchors: _drop, ...rest } = p;
+        return rest as PhonemeEntry;
+      }),
+    });
+    setJsonStatus({ kind: 'ok', msg: '已清除当前语言全部音素的精细锚点，恢复内置口型。' });
+  };
+
   const handleApplyJson = (mode: 'merge' | 'replace') => {
     const parsed = parsePhonemeLibraryJson(jsonText);
     if (!parsed.ok) {
@@ -803,6 +850,42 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
             重置
           </button>
         </div>
+      </div>
+
+
+      {/* AI per-phoneme fine anchors: paste patch / view last AI JSON / reset */}
+      <div className="rounded-lg border border-purple-100 bg-purple-50/60 px-2.5 py-2 space-y-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-semibold text-purple-800">AI 音素精细锚点</span>
+          <button type="button" onClick={() => setShowAiAnchorBox((v) => !v)}
+            className="min-h-[30px] rounded-md border border-purple-200 bg-white px-2 py-0.5 text-[11px] text-purple-700 cursor-pointer">
+            {showAiAnchorBox ? '收起' : '粘贴 AI JSON 应用'}
+          </button>
+          <button type="button" onClick={handleResetAllAnchors}
+            className="min-h-[30px] rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-600 cursor-pointer">
+            清除全部锚点
+          </button>
+          <span className="text-[10px] text-purple-500">Live 通话/聊天里让 AI 调口型也会自动应用到这里</span>
+        </div>
+        {showAiAnchorBox && (
+          <div className="space-y-1.5">
+            <textarea value={aiAnchorText} onChange={(e) => setAiAnchorText(e.target.value)} rows={4}
+              placeholder='{"language":"zh-CN","phonemes":[{"id":"a","jawDrop":1.2,"edgeAnchors":{"ll":{"du":0,"dv":0.1}}}]}'
+              className="w-full rounded-md border border-purple-200 bg-white px-2 py-1.5 font-mono text-[11px]" />
+            <button type="button" onClick={handleApplyAiAnchors}
+              className="min-h-[32px] rounded-md bg-purple-600 px-3 py-1 text-[11px] font-medium text-white cursor-pointer">
+              应用 AI 锚点
+            </button>
+          </div>
+        )}
+        {aiAnchorLog[0] && (
+          <details className="text-[10px] text-purple-700">
+            <summary className="cursor-pointer">
+              最近 AI 锚点 JSON（{aiAnchorLog[0].source} · {aiAnchorLog[0].applied.join(', ') || '无'}）
+            </summary>
+            <pre className="mt-1 max-h-40 overflow-auto rounded-md bg-white p-2 font-mono text-[10px] text-slate-700">{aiAnchorLog[0].json}</pre>
+          </details>
+        )}
       </div>
 
       {/* Language Tabs */}
