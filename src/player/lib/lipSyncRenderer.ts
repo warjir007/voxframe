@@ -40,6 +40,7 @@ import { resolveMouthGeometry } from './renderer/mouthGeometry';
 import { compositeBackdropBehind, prepareBackdrop } from './renderer/backdrop';
 import { renderBodyComposite } from './renderer/bodyComposite';
 import { resolveHeadPose, resolveRestingHeadSphereGeometry, renderThroatMicroLayer } from './renderer/headPose';
+import { renderHeadArticulation2D } from './renderer/headArticulationStage';
 import { getHeadTextureCanvas, renderHeadSphere3D } from './renderer/headSphere3D';
 import { renderHeadFaceMesh3D } from './renderer/headFaceMesh3D';
 import { renderMouthStage } from './renderer/mouthStage';
@@ -123,6 +124,7 @@ export function renderLipSyncFrame({
   isolateSubjectCutout = true,
   headTurnDebug = null,
   showMeshDeformOverlay = false,
+  headArticulation2DGain = 1,
   faceRigWire = null,
   closedEyeCanvas = null,
   photoBlinkLeft,
@@ -291,6 +293,37 @@ export function renderLipSyncFrame({
       });
     }
   }
+
+  // 6b. 2D neck articulation: when the 3D head layer is not driving the head, show the ocular /
+  //     animation head choreography by bending the head about the neck (eyes, mouth and brows
+  //     move with it, so the eyes' VOR compensation finally matches a visible head motion).
+  renderHeadArticulation2D({
+    outCtx,
+    width,
+    height,
+    landmarks,
+    timeSec,
+    editingAnchors,
+    use3DSphere,
+    allowEyeOverlay,
+    activeOcular,
+    evaluatedAnimation,
+    externalMotionDrive,
+    effIsLive,
+    cg,
+    chin,
+    le,
+    re,
+    mouthCenterX,
+    throat,
+    bodyRig,
+    perspEnabled,
+    perspYawDeg,
+    chinSpan,
+    size,
+    sourcePixels,
+    gain: headArticulation2DGain,
+  });
 
   // 7. Front-of-torso arms, body wireframe & skeleton (drawn after the 3D head sphere)
   renderBodyFinishOverlays(overlayCtx);

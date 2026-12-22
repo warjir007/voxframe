@@ -71,6 +71,32 @@ export interface HeadPoseResolved {
 
 const NOOP_AFFINE: ApplyHeadAffine = () => {};
 
+/**
+ * Raw head drive (radians) from the three sources that move the head: the ocular
+ * choreography (idle wander, speech nods, expressive tilt), the evaluated rig
+ * animation, and live external tilt. Shared by the 3D head layer and the 2D neck
+ * articulation so both react to exactly the same signals.
+ */
+export function resolveRawHeadDrive(frame: {
+  activeOcular: OcularFrameState | null;
+  evaluatedAnimation: EvaluatedRigAnimation | null | undefined;
+  externalMotionDrive: ExternalMotionDriveFrame | null | undefined;
+  effIsLive: boolean;
+}): { yaw: number; pitch: number; roll: number } {
+  const { activeOcular, evaluatedAnimation, externalMotionDrive, effIsLive } = frame;
+  const animHeadPitch = evaluatedAnimation?.active ? evaluatedAnimation.headPitch : 0;
+  const animHeadYaw = evaluatedAnimation?.active ? evaluatedAnimation.headYaw : 0;
+  const animHeadRoll = evaluatedAnimation?.active ? evaluatedAnimation.headRollRad : 0;
+  return {
+    pitch: (activeOcular ? (activeOcular.headPitch ?? 0) : 0) + animHeadPitch,
+    yaw: (activeOcular ? (activeOcular.headYaw ?? 0) : 0) + animHeadYaw,
+    roll:
+      (activeOcular ? (activeOcular.headTiltRad ?? 0) : 0) +
+      animHeadRoll +
+      (effIsLive && externalMotionDrive?.headTiltRad ? externalMotionDrive.headTiltRad : 0),
+  };
+}
+
 export function resolveRestingHeadSphereGeometry(
   frame: Pick<
     HeadPoseContext,
@@ -199,20 +225,14 @@ export function resolveHeadPose(frame: HeadPoseContext): HeadPoseResolved {
     evaluatedAnimation,
   } = frame;
 
-  const animHeadPitch = evaluatedAnimation?.active ? evaluatedAnimation.headPitch : 0;
-  const animHeadYaw = evaluatedAnimation?.active ? evaluatedAnimation.headYaw : 0;
-  const animHeadRoll = evaluatedAnimation?.active ? evaluatedAnimation.headRollRad : 0;
+  const drive = resolveRawHeadDrive({ activeOcular, evaluatedAnimation, externalMotionDrive, effIsLive });
   const htd = headTurnDebug;
   const htdPitch = htd ? htd.pitch * 1.05 : 0;
   const htdYaw = htd ? htd.yaw * 0.92 : 0;
   const htdRoll = htd ? htd.rollRad : 0;
-  const rawHeadPitch = (activeOcular ? (activeOcular.headPitch ?? 0) : 0) + animHeadPitch + htdPitch;
-  const rawHeadYaw = (activeOcular ? (activeOcular.headYaw ?? 0) : 0) + animHeadYaw + htdYaw;
-  const rawHeadRoll =
-    (activeOcular ? (activeOcular.headTiltRad ?? 0) : 0) +
-    animHeadRoll +
-    (effIsLive && externalMotionDrive?.headTiltRad ? externalMotionDrive.headTiltRad : 0) +
-    htdRoll;
+  const rawHeadPitch = drive.pitch + htdPitch;
+  const rawHeadYaw = drive.yaw + htdYaw;
+  const rawHeadRoll = drive.roll + htdRoll;
 
   const rigidHeadEnabled = Boolean(landmarks.headSphere?.enabled);
   const htdActive = Boolean(htd && (htd.yaw !== 0 || htd.pitch !== 0 || htd.rollRad !== 0));

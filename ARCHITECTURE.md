@@ -104,6 +104,27 @@ imports for state). Pure helpers (math, codecs) have no state and no DOM.
   depth-only bulge on the lower-front surface so pitch/yaw foreshortening of
   the jaw reads as a real mandible. Rest-pose silhouette is unchanged, so the
   2D head mask stays an exact match.
+- 2D neck articulation (head motion with the 3D head layer OFF):
+  `renderer/headArticulation2D.ts` (pure maths + canvas post-pass) and
+  `renderer/headArticulationStage.ts` (frame stage, step 6b in
+  `lipSyncRenderer.ts`). The ocular system already generates the head
+  choreography (idle wander, speech nods, expressive tilt) as
+  `headYaw/headPitch/headTiltRad`, and the eyes counter-rotate against it (VOR),
+  but with `headSphere.enabled` false that drive was discarded and the grounded
+  body transform has no rotation, so the head could not move or tilt. The stage
+  now takes the same drive (`resolveRawHeadDrive`, shared with the 3D path),
+  maps it with the legacy `headPoseTransform` calibration (yaw -> slide, pitch
+  -> slide with `VERTICAL_GAIN`, roll -> true tilt about the neck, all soft
+  limited), smooths it, and bends the finished subject composite: rows above the
+  jaw move rigidly, rows down the neck follow a smootherstep-decaying fraction,
+  rows below the shoulders do not move. Because it works on the composite, eyes,
+  mouth and brows move with the head. It uses the same cervical pivot as the 3D
+  path (`computeArticulationPivot`, parity-tested, honours `headSphere.pivotX/Y`).
+  It stays out of the way when the 3D head layer is active, in the anchor
+  editor, for rotated (macro close-up) body transforms, and below ~0.2px.
+  `RenderFrameParams.headArticulation2DGain` (default 1, 0 disables) is the only
+  switch; it is not persisted in profiles yet. This is a slide + tilt, not a
+  perspective turn: that remains the job of the 3D head layer.
 
 ## Speech skin dynamics (2026-12-19)
 - `src/player/lib/renderer/mouthSkin.ts` — pure perioral micro-crease sampler
