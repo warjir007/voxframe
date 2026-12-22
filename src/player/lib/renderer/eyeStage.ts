@@ -230,8 +230,37 @@ export function renderEyeStage(frame: EyeStageContext): void {
             );
 
       const pupilActive = Math.abs(lookX) > 0.018 || Math.abs(lookY) > 0.018;
-      const needBlink = effectiveClosure > 0.008 || eyeLowerLidDrv > 0.015;
       const uniformSclera = Boolean(cfg.scleraUniform);
+
+      // Expression-linked aperture shaping for the preserved portrait eye.
+      // Same drivers, gating and blink taper as the cover-&-redraw path's brow-linked
+      // eye mask (inner/peak/tail brow, furrow, procerus, squint), but expressed as
+      // per-position lid closure because the native eye can only close the lids over
+      // the photographed eyeball (it cannot synthesise extra eyeball). Without this,
+      // native-lid eyes only blinked/gazed and ignored every other expression.
+      const shInnerDrv = liveGazeActive ? ((isLeftSide ? oc.innerBrowLeft : oc.innerBrowRight) ?? 0) : 0;
+      const shPeakDrv = liveGazeActive ? ((isLeftSide ? oc.browPeakLeft : oc.browPeakRight) ?? 0) : 0;
+      const shTailDrv = liveGazeActive ? ((isLeftSide ? oc.browTailLeft : oc.browTailRight) ?? 0) : 0;
+      const shAvgBrow = 0.3 * shInnerDrv + 0.48 * shPeakDrv + 0.22 * shTailDrv;
+      const shBlinkTaper = 1 - smoothstep(0.12, 0.72, Math.max(0, effectiveClosure));
+      const shLink = eyeMuscleLinkScale * (subBrowDeformActive ? 1.0 : 0.42) * shBlinkTaper;
+      const shOuterSquint = liveGazeActive ? Math.min(0.14, Math.max(0, oc.squint ?? 0) * 0.1 * perioTension) : 0;
+      // Closure deltas (+ = lid closes more) in 0.02 steps so the sprite cache stays effective.
+      const q02 = (v: number) => Math.round(Math.max(-0.5, Math.min(0.5, v)) * 50);
+      const qShIn = q02(
+        (browFurrowNow * 0.1 + procerusNow * 0.08 * perioTension + Math.max(0, shInnerDrv - shPeakDrv) * 0.06) * shLink
+      );
+      const qShOut = q02(Math.max(0, -shTailDrv) * 0.08 * shLink);
+      const qShMid = q02(
+        (procerusNow * 0.04 * perioTension - Math.max(0, shAvgBrow) * 0.08) * shLink
+      );
+      const qShLow = q02(shOuterSquint * 1.2);
+      const shapeActive = qShIn !== 0 || qShOut !== 0 || qShMid !== 0 || qShLow !== 0;
+      const shIn = qShIn / 50;
+      const shOut = qShOut / 50;
+      const shMid = qShMid / 50;
+      const shLow = qShLow / 50;
+      const needBlink = effectiveClosure > 0.008 || eyeLowerLidDrv > 0.015 || shapeActive;
 
       // Fast path: When eye is open, gaze is centered, and uniform sclera isn't active, keep portrait untouched
       if (!needBlink && !pupilActive && !uniformSclera) {
@@ -308,6 +337,7 @@ export function renderEyeStage(frame: EyeStageContext): void {
           (hasCustomSclera ? 1 + (scleraR << 16) + (scleraG << 8) + scleraB : 0) +
           (uniformSclera ? 2 : 0)) |
           0);
+      qNativeHash = (qNativeHash * 131 + qShIn * 7 + qShOut * 31 + qShMid * 131 + qShLow * 1021) | 0;
 
       if (
         cache.nativeValid &&
@@ -443,8 +473,17 @@ export function renderEyeStage(frame: EyeStageContext): void {
         const vLo = _natLoV[s];
         const vHid = _natHidV[s];
         const meetV = vUp * 0.22 + vLo * 0.78;
-        const curUp = vUp + (meetV - vUp) * clNorm;
-        const rawCurLo = vLo + (meetV - vLo) * Math.min(1.0, clNorm * 0.92 + eyeLowerLidDrv * 0.35);
+        // Position-dependent closure: inner third (furrow / worried), outer third
+        // (brow-tail droop), middle (brow raise relief / procerus) + outer lower-lid
+        // squint push (Duchenne crow's-feet). Bells vanish at the canthi.
+        const uF = s / (NUM_NAT_SAMPLES - 1);
+        const bIn = Math.max(0, 1 - ((uF - 0.22) / 0.26) * ((uF - 0.22) / 0.26));
+        const bOut = Math.max(0, 1 - ((uF - 0.8) / 0.26) * ((uF - 0.8) / 0.26));
+        const bMid = Math.max(0, 1 - ((uF - 0.5) / 0.34) * ((uF - 0.5) / 0.34));
+        const clS = Math.max(0, Math.min(1.0, clNorm + shIn * bIn + shOut * bOut + shMid * bMid));
+        const curUp = vUp + (meetV - vUp) * clS;
+        const rawCurLo =
+          vLo + (meetV - vLo) * Math.min(1.0, clS * 0.92 + eyeLowerLidDrv * 0.35 + shLow * bOut);
         const curLo = Math.max(curUp, rawCurLo);
         _natCurUpV[s] = curUp;
         _natCurLoV[s] = curLo;
@@ -458,7 +497,7 @@ export function renderEyeStage(frame: EyeStageContext): void {
         // Anchor vStart safely above original and moving crease so the fold unfolds downward seamlessly without overlapping brow warp
         const rawSupraBand = Math.max(2.2 * sy, (vUp - vHid) * 0.34) * cornerTaper;
         const supraBand = Math.min(rawSupraBand, chordLen * 0.085);
-        const vStart = vHid - supraBand * (0.28 + 0.72 * clNorm);
+        const vStart = vHid - supraBand * (0.28 + 0.72 * clS);
         _natStartV[s] = vStart;
 
         const ptsToCheck = [vStart, vHid, curHid, curUp, curLo, vLo];
