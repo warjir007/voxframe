@@ -4,6 +4,7 @@
 // AppContext (ctx). Forward references to later logic modules read ctx.* at
 // call time, matching the original closure over later declarations.
 
+import { DEFAULT_EYE_MOTION_CONFIG } from '../../core/anchorStorage';
 import { CANVAS_SIZE } from '../../core/options';
 import { sampleNaturalOralAutoCycleInto } from '../../core/oralPresets';
 import { type AvatarExpression, type AvatarVfxMode, type GesturePoseState, type BodyMotionConfig, type EvaluatedRigAnimation } from '../../core/types';
@@ -12,8 +13,17 @@ import { sampleRigAnimationClip } from '../api/bodyRigEngine';
 import { sampleExpressionFromSchedule, inferAcousticExpression } from '../api/expressionDetector';
 import { sampleLiveGesturePose, sampleGesturePoseFromSchedule } from '../api/gestureEngine';
 import { type PreparedPortrait, renderLipSyncFrame } from '../api/lipSyncRenderer';
-import { createEmptyOcularFrameState, computeOcularTargetsInto } from '../api/ocularExpression';
-import { sampleSpeechScheduleInto } from '../api/phonemeVisemes';
+import {
+  activeEmotionOcularMap,
+  computeNaturalBlinkInto,
+  createEmptyOcularFrameState,
+  computeOcularTargetsInto,
+} from '../api/ocularExpression';
+import {
+  clearActiveSpeechPhonemeEdgeAnchors,
+  sampleSpeechScheduleInto,
+  setActiveSpeechPhonemeEdgeAnchors,
+} from '../api/phonemeVisemes';
 import { computeHeartbeatState } from '../api/physiologyMotion';
 import { sampleSubtitleAt, drawCanvasSubtitles } from '../api/subtitleEngine';
 import { useEffect } from 'react';
@@ -69,7 +79,7 @@ function stepOneEuroInto(
 }
 
 export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
-  const { closedEyeCanvasRef, faceRigWireRef, previewSpeakingDeformRef, showAnchorMeshOverlayRef, setAvatarExpression, setAvatarEmotionIntensity, setActiveSubtitle, customBgImgRef, telemetryDbRef, telemetryHzRef, telemetryOpenPctRef, telemetryBarRef, stageMicMeterBarRef, stageMicDbRef, liveBpmTextRef, activeGestureLabelRef, liveUiCacheRef, headTurnDebugRef, setActiveAnimationId, animationLoopModeRef, characterAnimationsRef, activeAnimationIdRef, animationStartTimeRef, evaluatedAnimationRef, canvasRef, pipVideoTrackRef, pipMirrorCtxRef, forceTickRef, isPipActiveRef, syncBackgroundLoopRef, bufferRef, audioCtxRef, analyserRef, micActiveRef, micNoiseFloorRef, micVoicedHoldUntilRef, micVocalGateRef, activeBufferSourceRef, playbackTimelineRef, speechSynthRef, speechGestureScheduleRef, speechExpressionScheduleRef, speechSubtitleScheduleRef, subtitlesEnabledRef, subtitleStyleRef, activeSubtitleRef, audioModeRef, liveCallStatusRef, liveCallLastAudioEndTimeRef, liveCallChunksRef, liveCallTurnJustEndedRef, isLiveRef, editingAnchorsRef, freezeAnchorSwayRef, placingEyeStepRef, previewEyeInEditorRef, landmarksRef, mouthStyleRef, sensitivityRef, verticalSensitivityRef, horizontalSensitivityRef, teethBalanceRef, teethGapRef, smoothingRef, mouthResponseRef, mouthDampingRef, visualLeadFramesRef, heartbeatEnabledRef, heartbeatBpmRef, gesturesEnabledRef, gestureIntensityRef, bodyMotionEnabledRef, bodyMotionModeRef, bodyMotionIntensityRef, vfxModeRef, bodyRigRef, bodySegCacheRef, showBodySkeletonRef, manualGestureOverrideRef, externalDriveFrameRef, avatarExpressionRef, avatarEmotionIntensityRef, targetEmotionIntensityRef, lastEmotionUpdateTimeRef, liveCallToolEmotionTurnRef, prevOpennessForEmphasisRef, vocalEmphasisUntilMsRef, autoExpressionRef, eyebrowRaiseRef, browLidCouplingRef, emotionTransitionMsRef, standbyOcularVersionRef, dentalConfigRef, mouthExpressiveConfigRef, oralDebugActiveRef, oralDebugAutoCycleRef, oralDebugParamsRef, oralDebugVersionRef, avatarScaleRef, avatarOffsetYRef, backdropModeRef, isolateSubjectCutoutRef, smoothOpenRef, smoothOpenOutRef, smoothSpreadRef, smoothRoundRef, smoothTongueLiftRef, smoothTongueCurlRef, smoothTongueBladeRef, smoothTongueProtrusionRef, smoothLipPressRef, smoothLabiodentalRef, oralAutoCycleScratchRef, smoothVelRef, smoothPrevTargetRef, micStopHoldRef, micPrevOpenRef, micPrevRmsRef, micOpenEnvRef, micRateRef, lastVocalActivityMsRef, breathStateRef, lastAcousticExprChangeMsRef, cachedCanvasCtxRef, bodyMotionObjRef, liveOcularSmootherRef, smoothGestureRef, rigParamsRef } = appCtx;
+  const { canvasRenderSeqRef, closedEyeCanvasRef, faceRigWireRef, previewSpeakingDeformRef, showAnchorMeshOverlayRef, setAvatarExpression, setAvatarEmotionIntensity, setActiveSubtitle, customBgImgRef, telemetryDbRef, telemetryHzRef, telemetryOpenPctRef, telemetryBarRef, stageMicMeterBarRef, stageMicDbRef, liveBpmTextRef, activeGestureLabelRef, liveUiCacheRef, headTurnDebugRef, setActiveAnimationId, animationLoopModeRef, characterAnimationsRef, activeAnimationIdRef, animationStartTimeRef, evaluatedAnimationRef, canvasRef, pipVideoTrackRef, pipMirrorCtxRef, forceTickRef, isPipActiveRef, syncBackgroundLoopRef, bufferRef, audioCtxRef, analyserRef, micActiveRef, micNoiseFloorRef, micVoicedHoldUntilRef, micVocalGateRef, activeBufferSourceRef, playbackTimelineRef, speechSynthRef, speechGestureScheduleRef, speechExpressionScheduleRef, speechSubtitleScheduleRef, subtitlesEnabledRef, subtitleStyleRef, activeSubtitleRef, audioModeRef, liveCallStatusRef, liveCallLastAudioEndTimeRef, liveCallChunksRef, liveCallTurnJustEndedRef, isLiveRef, editingAnchorsRef, freezeAnchorSwayRef, placingEyeStepRef, previewEyeInEditorRef, landmarksRef, mouthStyleRef, sensitivityRef, verticalSensitivityRef, horizontalSensitivityRef, teethBalanceRef, teethGapRef, smoothingRef, mouthResponseRef, mouthDampingRef, visualLeadFramesRef, heartbeatEnabledRef, heartbeatBpmRef, gesturesEnabledRef, gestureIntensityRef, bodyMotionEnabledRef, bodyMotionModeRef, bodyMotionIntensityRef, vfxModeRef, bodyRigRef, bodySegCacheRef, showBodySkeletonRef, manualGestureOverrideRef, externalDriveFrameRef, avatarExpressionRef, avatarEmotionIntensityRef, targetEmotionIntensityRef, lastEmotionUpdateTimeRef, liveCallToolEmotionTurnRef, prevOpennessForEmphasisRef, vocalEmphasisUntilMsRef, autoExpressionRef, eyebrowRaiseRef, browLidCouplingRef, emotionTransitionMsRef, standbyOcularVersionRef, dentalConfigRef, mouthExpressiveConfigRef, oralDebugActiveRef, oralDebugAutoCycleRef, oralDebugParamsRef, oralDebugVersionRef, avatarScaleRef, avatarOffsetYRef, backdropModeRef, isolateSubjectCutoutRef, smoothOpenRef, smoothOpenOutRef, smoothSpreadRef, smoothRoundRef, smoothTongueLiftRef, smoothTongueCurlRef, smoothTongueBladeRef, smoothTongueProtrusionRef, smoothLipPressRef, smoothLabiodentalRef, oralAutoCycleScratchRef, smoothVelRef, smoothPrevTargetRef, micStopHoldRef, micPrevOpenRef, micPrevRmsRef, micOpenEnvRef, micRateRef, lastVocalActivityMsRef, breathStateRef, lastAcousticExprChangeMsRef, cachedCanvasCtxRef, bodyMotionObjRef, liveOcularSmootherRef, smoothGestureRef, rigParamsRef } = appCtx;
 
   // 60fps Animation & Sample-Accurate Audio-Viseme Loop (with 30fps background Web Worker fallback for PiP)
   useEffect(() => {
@@ -84,6 +94,8 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
     const timeData = new Float32Array(1024);
     const visemeScratch = createEmptyVisemeState();
     const ocularScratch = createEmptyOcularFrameState();
+    const standbyBlinkProbe = { left: 0, right: 0 };
+    let lastStandbyBlinking = false;
     let wasLiveInTick = false;
     let lastStandbyPrepared: PreparedPortrait | null = null;
     let lastStandbyExpr: AvatarExpression = avatarExpressionRef.current;
@@ -108,9 +120,6 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
       // Guard against 120Hz/144Hz saturation without ever dropping 60Hz frames from rAF jitter
       const isLiveNow = isLiveRef.current;
       const isEditingAnchorsNow = editingAnchorsRef.current;
-      const minFrameIntervalMs = isLiveNow || isPipActiveRef.current ? 10.5 : 27;
-      if (nowMs - lastRenderedMs < minFrameIntervalMs) return;
-
       const prepared = bufferRef.current;
       const curExpr = avatarExpressionRef.current;
       const curVfx = vfxModeRef.current;
@@ -126,6 +135,13 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
       // animation so the loop keeps redrawing while the yaw/pitch/roll sliders move.
       const isHeadSweeping =
         !freezeSwayNow && headTurnDebugRef.current.enabled;
+      const hasHairWind = Boolean(
+        !isEditingAnchorsNow &&
+          landmarksRef.current.hairRegionMaskEnabled &&
+          landmarksRef.current.hairRegionMaskDataUrl &&
+          landmarksRef.current.hairWindConfig?.enabled !== false &&
+          (landmarksRef.current.hairWindConfig?.strength ?? 0) > 0.004
+      );
       const hasStandbyAnim =
         prepared !== null &&
         (!isEditingAnchorsNow ||
@@ -134,18 +150,51 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
           (!freezeSwayNow && Boolean(activeAnimationIdRef.current)) ||
           isOcularSettling);
 
-      if (
+      const standbyDirty =
         !isLiveNow &&
-        !hasStandbyAnim &&
-        !wasLiveInTick &&
-        lastStandbyEditingAnchors === isEditingAnchorsNow &&
-        lastStandbyPrepared === prepared &&
-        lastStandbyExpr === curExpr &&
-        lastStandbyVfx === curVfx &&
-        lastStandbyMouthStyle === curMouthStyle &&
-        lastStandbyOcularVer === curOcularVer &&
-        lastStandbyOralVer === curOralVer
-      ) {
+        (wasLiveInTick ||
+          lastStandbyEditingAnchors !== isEditingAnchorsNow ||
+          lastStandbyPrepared !== prepared ||
+          lastStandbyExpr !== curExpr ||
+          lastStandbyVfx !== curVfx ||
+          lastStandbyMouthStyle !== curMouthStyle ||
+          lastStandbyOcularVer !== curOcularVer ||
+          lastStandbyOralVer !== curOralVer);
+
+      let minFrameIntervalMs = isLiveNow || isPipActiveRef.current ? 10.5 : 27;
+      if (!isLiveNow && !isPipActiveRef.current && hasStandbyAnim && !standbyDirty) {
+        const highRateStandby =
+          isOralAutoCycling ||
+          isHeadSweeping ||
+          Boolean(!freezeSwayNow && activeAnimationIdRef.current) ||
+          Boolean(!freezeSwayNow && externalDriveFrameRef.current) ||
+          isOcularSettling ||
+          Boolean(previewSpeakingDeformRef.current && isEditingAnchorsNow) ||
+          hasHairWind;
+        if (!highRateStandby && !lastStandbyBlinking) {
+          const eyeCfg = landmarksRef.current.eyeMotionConfig ?? DEFAULT_EYE_MOTION_CONFIG;
+          const emoBlinkMul =
+            (activeEmotionOcularMap[curExpr] ?? activeEmotionOcularMap.neutral)?.blinkCadence ?? 1.0;
+          const blinkRateMul =
+            eyeCfg.enabled !== false ? Math.max(0.2, Math.min(2.5, eyeCfg.blinkRate)) : 1.0;
+          computeNaturalBlinkInto(
+            nowMs / 1000,
+            curExpr,
+            emoBlinkMul * blinkRateMul,
+            standbyBlinkProbe,
+            Math.max(0, nowMs - lastVocalActivityMsRef.current),
+            false,
+            false
+          );
+          if (standbyBlinkProbe.left <= 0.004 && standbyBlinkProbe.right <= 0.004) {
+            minFrameIntervalMs = 95;
+          }
+        }
+      }
+
+      if (!standbyDirty && nowMs - lastRenderedMs < minFrameIntervalMs) return;
+
+      if (!isLiveNow && !hasStandbyAnim && !standbyDirty) {
         lastTickMs = nowMs;
         return;
       }
@@ -201,6 +250,8 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             Math.min(0.6, visualLeadFramesRef.current / 25)
           );
 
+          clearActiveSpeechPhonemeEdgeAnchors();
+
           if (isLiveRef.current && activePlayback && audioCtx) {
             isPrecomputedSource = true;
             // Compensate hardware speaker buffer latency + natural anticipatory articulation lead
@@ -244,6 +295,12 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               volumeDb = viseme.volumeDb;
               peakHz = viseme.peakHz;
               f0Hz = viseme.f0Hz ?? 0;
+              setActiveSpeechPhonemeEdgeAnchors(
+                viseme.phonemeEdgeA,
+                viseme.phonemeEdgeWA,
+                viseme.phonemeEdgeB,
+                viseme.phonemeEdgeWB
+              );
             }
           } else if (isLiveRef.current && liveCallChunksRef.current.length > 0 && audioCtx) {
             isPrecomputedSource = true;
@@ -284,6 +341,12 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               volumeDb = viseme.volumeDb;
               peakHz = viseme.peakHz;
               f0Hz = viseme.f0Hz ?? 0;
+              setActiveSpeechPhonemeEdgeAnchors(
+                viseme.phonemeEdgeA,
+                viseme.phonemeEdgeWA,
+                viseme.phonemeEdgeB,
+                viseme.phonemeEdgeWB
+              );
             }
           } else if (isLiveRef.current && speechSynthRef.current.active) {
             isPrecomputedSource = true;
@@ -503,12 +566,12 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             const rawSpreadEst =
               spreadMask > 0
                 ? Math.max(
-                    -0.32,
+                    -0.92,
                     Math.min(
-                      0.42,
-                      ((f2FrontNorm - f2BackNorm * 0.65) / micFormantDenom) * 1.25 +
-                        (highNorm - lowNorm * 0.45) * 0.65 +
-                        (zcrHz - 1400) / 4800
+                      0.92,
+                      ((f2FrontNorm - f2BackNorm * 0.55) / micFormantDenom) * 1.55 +
+                        (highNorm - lowNorm * 0.40) * 0.78 +
+                        (zcrHz - 1300) / 4200
                     )
                   ) * spreadMask
                 : 0;
@@ -1604,6 +1667,10 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             faceRigWire: isEditingAnchorsNow && showAnchorMeshOverlayRef.current ? faceRigWireRef.current : null,
             headTurnDebug: poseComposed.headTurnDebug,
           });
+          lastStandbyBlinking =
+            (renderOcular?.blinkLeft ?? 0) > 0.004 ||
+            (renderOcular?.blinkRight ?? 0) > 0.004;
+          canvasRenderSeqRef.current += 1;
 
 
           if (

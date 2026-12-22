@@ -14,6 +14,7 @@ import {
   clampMouthPerspectiveConfig,
   clampThroatConfig,
   clearDerivedInnerLipAnchors,
+  clampVisemeEdgeAnchors,
   cloneLandmarks,
   DEFAULT_EYE_CUSTOM_CONFIG,
   DEFAULT_EYE_MOTION_CONFIG,
@@ -21,11 +22,13 @@ import {
   DEFAULT_MOUTH_PERSPECTIVE_CONFIG,
   DEFAULT_PERSPECTIVE_OCCLUSION,
   DEFAULT_THROAT_CONFIG,
+  DEFAULT_VISEME_TUNING_ENTRY,
   deriveDefaultGlassesConfig,
-  estimateMouthPerspectiveFromLandmarks,
   EYE_MASK_PRESETS,
   EYE_MOTION_PRESETS,
   EYEBROW_STYLE_PRESETS,
+  estimateMouthPerspectiveFromLandmarks,
+  findMirrorExtraEdgeAnchor,
   getEyebrowConfig,
   getEyeCustomConfig,
   getEyeMotionConfig,
@@ -55,6 +58,7 @@ import {
   setLipAnchorPointInPlace,
   syncEyeConfigsConsistent,
   syncSymmetricPupils,
+  VISEME_EDGE_ANCHOR_MIRROR,
 } from '../../core/anchorStorage';
 import {
   type AnchorOrganTab,
@@ -89,10 +93,20 @@ import {
   type FaceLandmarks,
   type GlassesFrameConfig,
   type GlassesFrameShapePreset,
+  type MouthExpressiveConfig,
   type Point2D,
   type PupilSymmetryMode,
   type ThroatMotionConfig,
+  type VisemeEdgeAnchors,
+  type VisemeTuningId,
 } from '../../core/types';
+import { getOrCreateLanguageLibrary } from '../../core/phoneme';
+import type { AnchorUndoSnapshot } from '../../app/state/useAudioLiveRefs';
+import {
+  getSharedPhonemeSnapshot,
+  type MouthEdgeEditMode,
+  updateSharedPhonemeEdgeAnchors,
+} from './useSharedPhonemeLibrary';
 
 export interface UseAnchorConfigHandlersDeps {
   anchorEditTarget: 'face' | 'body';
@@ -103,16 +117,21 @@ export interface UseAnchorConfigHandlersDeps {
   isPlayingGeneratedAudio: boolean;
   landmarksRef: { current: FaceLandmarks };
   lastNudgeTimeRef: { current: number };
+  mouthEdgeEditMode: MouthEdgeEditMode;
+  mouthExpressiveConfigRef: { current: MouthExpressiveConfig };
+  oralDebugVersionRef: { current: number };
   previewEyeInEditorRef: { current: boolean };
   pupilSymmetry: PupilSymmetryMode;
-  pushUndoSnapshot: (explicitSnapshot?: { landmarks: FaceLandmarks; bodyRig: BodyRigState }) => any;
+  pushUndoSnapshot: (explicitSnapshot?: AnchorUndoSnapshot) => any;
   selectedAnchorKey: string | null;
   selectedBodyAnchorId: string | null;
+  selectedVisemeInEditor: VisemeTuningId;
   setAnalyzeError: Dispatch<SetStateAction<string | null>>;
   setAnchorSaveNotice: Dispatch<SetStateAction<string | null>>;
   setBodyRig: Dispatch<SetStateAction<BodyRigState>>;
   setIrisScaleTarget: Dispatch<SetStateAction<'both' | 'left' | 'right'>>;
   setLandmarks: Dispatch<SetStateAction<FaceLandmarks>>;
+  setMouthExpressiveConfig: Dispatch<SetStateAction<MouthExpressiveConfig>>;
   setOcclusionEditSide: Dispatch<SetStateAction<'left' | 'right'>>;
   setPreviewEyeInEditor: Dispatch<SetStateAction<boolean>>;
   setPupilSymmetry: Dispatch<SetStateAction<PupilSymmetryMode>>;
@@ -139,9 +158,10 @@ export function useAnchorConfigHandlers(deps: UseAnchorConfigHandlersDeps) {
   const {
     anchorEditTarget, anchorNudgeTarget, anchorOrganTab, bodyRigRef,
     chatVoiceMode, isPlayingGeneratedAudio, landmarksRef, lastNudgeTimeRef,
+    mouthEdgeEditMode, mouthExpressiveConfigRef, oralDebugVersionRef,
     previewEyeInEditorRef, pupilSymmetry, pushUndoSnapshot, selectedAnchorKey,
-    selectedBodyAnchorId, setAnalyzeError, setAnchorSaveNotice, setBodyRig,
-    setIrisScaleTarget, setLandmarks, setOcclusionEditSide, setPreviewEyeInEditor,
+    selectedBodyAnchorId, selectedVisemeInEditor, setAnalyzeError, setAnchorSaveNotice, setBodyRig,
+    setIrisScaleTarget, setLandmarks, setMouthExpressiveConfig, setOcclusionEditSide, setPreviewEyeInEditor,
     setPupilSymmetry, setSelectedAnchorKey, setShowDetailedLipAnchors, setShowEyeRigAnchors,
     setShowFineBrowContour, setShowFineEyeContour, showDetailedLipAnchors, speakTextWithAvatar,
     standbyOcularVersionRef, stopGeneratedAudioPlayback, syncBrowWithEyes, syncJawWithMouth,
@@ -535,6 +555,84 @@ export function useAnchorConfigHandlers(deps: UseAnchorConfigHandlersDeps) {
         pushUndoSnapshot();
       }
       lastNudgeTimeRef.current = now;
+
+      if ((anchorOrganTab === 'mouth' || anchorOrganTab === 'all') && mouthEdgeEditMode !== 'off') {
+        const snap = getSharedPhonemeSnapshot();
+        const target = snap.selectedEdgeTarget;
+        const sym = snap.edgeSymmetry;
+        const dDu = dx * 0.01;
+        const dDv = dy * 0.01;
+        const clampEdgeDelta = (v: number) => Math.max(-0.38, Math.min(0.38, v));
+
+        const applyEdgeNudge = (curEdges: VisemeEdgeAnchors | undefined): VisemeEdgeAnchors | undefined => {
+          const extraList = curEdges?.extraPoints ?? [];
+          if (target.kind === 'extra') {
+            const curPt = extraList.find((p) => p.id === target.id);
+            if (!curPt) return curEdges;
+            const nextDu = clampEdgeDelta(curPt.du + dDu);
+            const nextDv = clampEdgeDelta(curPt.dv + dDv);
+            const mirrorPt = sym ? findMirrorExtraEdgeAnchor(extraList, curPt) : undefined;
+            const nextList = extraList.map((pt) => {
+              if (pt.id === curPt.id) return { ...pt, du: nextDu, dv: nextDv };
+              if (mirrorPt && pt.id === mirrorPt.id) return { ...pt, du: -nextDu, dv: nextDv };
+              return pt;
+            });
+            return clampVisemeEdgeAnchors({
+              ...(curEdges ?? {}),
+              extraPoints: nextList,
+            });
+          }
+          const cKey = target.key;
+          const curOff = curEdges?.[cKey];
+          const nextDu = clampEdgeDelta((curOff?.du ?? 0) + dDu);
+          const nextDv = clampEdgeDelta((curOff?.dv ?? 0) + dDv);
+          const draft: VisemeEdgeAnchors = {
+            ...(curEdges ?? {}),
+            [cKey]: { du: nextDu, dv: nextDv },
+          };
+          if (sym) {
+            const mKey = VISEME_EDGE_ANCHOR_MIRROR[cKey];
+            if (mKey !== cKey) {
+              draft[mKey] = { du: -nextDu, dv: nextDv };
+            }
+          }
+          return clampVisemeEdgeAnchors(draft);
+        };
+
+        if (mouthEdgeEditMode === 'phoneme') {
+          const activeLib = getOrCreateLanguageLibrary(snap.store, snap.store.activeLanguage);
+          const activeEntry =
+            activeLib.phonemes.find((p) => p.id === snap.selectedId) ?? activeLib.phonemes[0];
+          if (!activeEntry) return;
+          const nextEdges = applyEdgeNudge(activeEntry.edgeAnchors);
+          updateSharedPhonemeEdgeAnchors(activeEntry.id, nextEdges, false);
+          return;
+        }
+
+        if (mouthEdgeEditMode === 'viseme') {
+          const curConfig = mouthExpressiveConfigRef.current;
+          const prevEntry = {
+            ...DEFAULT_VISEME_TUNING_ENTRY,
+            ...(curConfig.visemeTuning?.[selectedVisemeInEditor] ?? {}),
+          };
+          const nextEdges = applyEdgeNudge(prevEntry.edgeAnchors);
+          const nextConfig: MouthExpressiveConfig = {
+            ...curConfig,
+            visemeTuning: {
+              ...(curConfig.visemeTuning ?? {}),
+              [selectedVisemeInEditor]: {
+                ...prevEntry,
+                edgeAnchors: nextEdges,
+              },
+            },
+          };
+          mouthExpressiveConfigRef.current = nextConfig;
+          oralDebugVersionRef.current += 1;
+          standbyOcularVersionRef.current += 1;
+          setMouthExpressiveConfig(nextConfig);
+          return;
+        }
+      }
 
       const clampCoord = (v: number) => Math.max(10, Math.min(990, Math.round(v * 100) / 100));
       const shiftPt = (p: Point2D): Point2D => ({ x: clampCoord(p.x + dx), y: clampCoord(p.y + dy) });

@@ -8,6 +8,8 @@
  * - Default built-in presets match VoxFrame's baseline tables, so speech sync is unchanged
  *   until a user explicitly modifies a phoneme.
  */
+import { hasDirtyVisemeEdgeAnchors } from '../../../core/anchors/mouthConfig';
+import type { VisemeEdgeAnchors } from '../../../core/types';
 import {
   PRESET_ARPABET_EN_US,
   PRESET_PINYIN_ZH_CN,
@@ -28,6 +30,7 @@ function isEntryModifiedFromPreset(
 ): boolean {
   if (!baseline) return true;
   if (entry.sourcePreset === 'custom') return true;
+  if (hasDirtyVisemeEdgeAnchors(entry.edgeAnchors)) return true;
   return (
     differs(entry.openness, baseline.openness) ||
     differs(entry.spread, baseline.spread) ||
@@ -36,9 +39,15 @@ function isEntryModifiedFromPreset(
     differs(entry.tongueCurl, baseline.tongueCurl) ||
     differs(entry.tongueBlade, baseline.tongueBlade) ||
     differs(entry.tongueProtrusion, baseline.tongueProtrusion) ||
+    differs(entry.tongueRetract, baseline.tongueRetract) ||
     differs(entry.lipPress, baseline.lipPress) ||
     differs(entry.labiodental, baseline.labiodental) ||
     differs(entry.weight, baseline.weight) ||
+    differs(entry.holdRatio, baseline.holdRatio) ||
+    differs(entry.transitionRatio, baseline.transitionRatio) ||
+    differs(entry.minDurationMs, baseline.minDurationMs) ||
+    differs(entry.cornerLift, baseline.cornerLift) ||
+    differs(entry.jawDrop, baseline.jawDrop) ||
     (entry.soundSensitivity !== undefined &&
       differs(entry.soundSensitivity, baseline.soundSensitivity))
   );
@@ -57,6 +66,7 @@ export function phonemeEntryToViseme(
   entry: PhonemeEntry,
   isCustom = false
 ): PhonemeViseme {
+  const hasEdge = hasDirtyVisemeEdgeAnchors(entry.edgeAnchors);
   const vis: PhonemeViseme = {
     openness: entry.openness,
     spread: entry.spread,
@@ -68,7 +78,14 @@ export function phonemeEntryToViseme(
     lipPress: entry.lipPress,
     labiodental: entry.labiodental,
     weight: entry.weight,
+    ...(entry.holdRatio !== undefined ? { holdRatio: entry.holdRatio } : {}),
+    ...(entry.transitionRatio !== undefined ? { transitionRatio: entry.transitionRatio } : {}),
+    ...(entry.minDurationMs !== undefined ? { minDurationMs: entry.minDurationMs } : {}),
+    ...(entry.cornerLift !== undefined ? { cornerLift: entry.cornerLift } : {}),
+    ...(entry.jawDrop !== undefined ? { jawDrop: entry.jawDrop } : {}),
+    ...(entry.tongueRetract !== undefined ? { tongueRetract: entry.tongueRetract } : {}),
     ...(isCustom ? { isCustom: true, customMix: 1 } : {}),
+    ...(hasEdge ? { edgeAnchors: entry.edgeAnchors } : {}),
   };
   vis.soundSensitivity =
     entry.soundSensitivity !== undefined
@@ -192,4 +209,71 @@ export function resolveEnglishPhoneme(
 export function getCustomEnglishPhoneme(key: string): PhonemeViseme | undefined {
   const hit = enOverrides.get(key.toLowerCase());
   return hit?.isCustom ? hit : undefined;
+}
+
+// ============================================================================
+// Zero-allocation runtime slots for per-phoneme sculpted lip-edge anchors
+// ============================================================================
+
+let _previewPhonemeEdgeActive = false;
+let _previewPhonemeEdgeAnchors: VisemeEdgeAnchors | null = null;
+
+/**
+ * Activates or clears the live phoneme-sculpting preview slot used by OralDebugStudio.
+ * Passing `active = true` with `edgeAnchors = null` explicitly isolates the previewed
+ * phoneme from coarse visemeTuning edge offsets so the user sees the exact phoneme contour.
+ */
+export function setPreviewPhonemeEdgeAnchors(
+  edgeAnchors: VisemeEdgeAnchors | null | undefined,
+  active = Boolean(edgeAnchors)
+): void {
+  _previewPhonemeEdgeActive = active;
+  _previewPhonemeEdgeAnchors = edgeAnchors && hasDirtyVisemeEdgeAnchors(edgeAnchors) ? edgeAnchors : null;
+}
+
+export function isPreviewPhonemeEdgeActive(): boolean {
+  return _previewPhonemeEdgeActive;
+}
+
+export function getPreviewPhonemeEdgeAnchors(): VisemeEdgeAnchors | null {
+  return _previewPhonemeEdgeActive ? _previewPhonemeEdgeAnchors : null;
+}
+
+export interface ActiveSpeechPhonemeEdgeState {
+  a: VisemeEdgeAnchors | null;
+  wA: number;
+  b: VisemeEdgeAnchors | null;
+  wB: number;
+}
+
+const _activeSpeechEdgeState: ActiveSpeechPhonemeEdgeState = {
+  a: null,
+  wA: 0,
+  b: null,
+  wB: 0,
+};
+
+export function setActiveSpeechPhonemeEdgeAnchors(
+  a: VisemeEdgeAnchors | null | undefined,
+  wA: number | undefined,
+  b: VisemeEdgeAnchors | null | undefined,
+  wB: number | undefined
+): void {
+  const safeA = a && (wA ?? 0) > 0.001 ? a : null;
+  const safeB = b && (wB ?? 0) > 0.001 ? b : null;
+  _activeSpeechEdgeState.a = safeA;
+  _activeSpeechEdgeState.wA = safeA ? (wA ?? 0) : 0;
+  _activeSpeechEdgeState.b = safeB;
+  _activeSpeechEdgeState.wB = safeB ? (wB ?? 0) : 0;
+}
+
+export function clearActiveSpeechPhonemeEdgeAnchors(): void {
+  _activeSpeechEdgeState.a = null;
+  _activeSpeechEdgeState.wA = 0;
+  _activeSpeechEdgeState.b = null;
+  _activeSpeechEdgeState.wB = 0;
+}
+
+export function getActiveSpeechPhonemeEdgeState(): ActiveSpeechPhonemeEdgeState {
+  return _activeSpeechEdgeState;
 }

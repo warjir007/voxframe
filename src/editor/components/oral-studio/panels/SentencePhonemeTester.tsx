@@ -5,19 +5,27 @@
  * or sequence-play every phoneme directly on the real digital-human preview.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Play, Square, Volume2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, Crosshair, Maximize2, Play, Plus, Square, Volume2 } from 'lucide-react';
 import type { LanguagePhonemeLibrary } from '../../../../core/phoneme';
 import {
   analyzeSentencePhonemes,
   type SentencePhonemeToken,
 } from '../../../../player/api/phonemeVisemes';
+import {
+  setSharedTestSentence,
+  useSharedPhonemeLibrary,
+} from '../../../hooks/useSharedPhonemeLibrary';
 
 interface SentencePhonemeTesterProps {
   activeLibrary: LanguagePhonemeLibrary;
   defaultSampleText: string;
   isLive: boolean;
+  entryEdgeAnchorCounts?: Record<string, number>;
   onPreviewToken: (token: SentencePhonemeToken, stepLabel: string) => void;
   onSelectLibraryEntry?: (entryId: string) => void;
+  onEditTokenAnchors?: (token: SentencePhonemeToken) => void;
+  onCreateEntryFromToken?: (token: SentencePhonemeToken) => void;
+  onOpenFullscreenTokenAnchors?: (token: SentencePhonemeToken) => void;
   onSpeakSampleText?: (text: string) => void;
 }
 
@@ -40,12 +48,17 @@ export const SentencePhonemeTester: React.FC<SentencePhonemeTesterProps> = ({
   activeLibrary,
   defaultSampleText,
   isLive,
+  entryEdgeAnchorCounts,
   onPreviewToken,
   onSelectLibraryEntry,
+  onEditTokenAnchors,
+  onCreateEntryFromToken,
+  onOpenFullscreenTokenAnchors,
   onSpeakSampleText,
 }) => {
+  const { testSentence } = useSharedPhonemeLibrary();
   const [expanded, setExpanded] = useState(true);
-  const [sentence, setSentence] = useState(defaultSampleText);
+  const [sentence, setSentence] = useState(() => testSentence.trim() ? testSentence : defaultSampleText);
   const [viewMode, setViewMode] = useState<'grouped' | 'stream'>('grouped');
   const [speedIdx, setSpeedIdx] = useState(1);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
@@ -54,6 +67,10 @@ export const SentencePhonemeTester: React.FC<SentencePhonemeTesterProps> = ({
   const timerRef = useRef<number | null>(null);
   const activeChipRef = useRef<HTMLButtonElement | null>(null);
   const prevLangRef = useRef(activeLibrary.language);
+
+  useEffect(() => {
+    setSharedTestSentence(sentence);
+  }, [sentence]);
 
   // Sync default sample text smoothly when user switches language tabs
   useEffect(() => {
@@ -168,21 +185,34 @@ export const SentencePhonemeTester: React.FC<SentencePhonemeTesterProps> = ({
     );
   }, [activeLibrary.language, defaultSampleText]);
 
+  const activeToken =
+    activeIndex !== null ? (analysis.tokens[activeIndex] ?? null) : null;
+  const activeTokenAnchorCount =
+    activeToken?.matchedEntryId && entryEdgeAnchorCounts
+      ? (entryEdgeAnchorCounts[activeToken.matchedEntryId] ?? 0)
+      : 0;
+
   const renderTokenChip = (tok: SentencePhonemeToken) => {
     const isAct = activeIndex === tok.index;
+    const anchorCount =
+      tok.matchedEntryId && entryEdgeAnchorCounts
+        ? (entryEdgeAnchorCounts[tok.matchedEntryId] ?? 0)
+        : 0;
     return (
       <button
         key={`${tok.index}-${tok.key}`}
         ref={isAct ? activeChipRef : undefined}
         type="button"
         onClick={() => handleTapToken(tok)}
-        title={`${tok.sourceToken}${tok.pinyin ? ` (${tok.pinyin})` : ''} · ${ROLE_LABEL[tok.role]} · PB:${tok.prestonBlair}${tok.isCustom ? ' · 自定义音素' : ''}`}
+        title={`${tok.sourceToken}${tok.pinyin ? ` (${tok.pinyin})` : ''} · ${ROLE_LABEL[tok.role]} · PB:${tok.prestonBlair}${tok.isCustom ? ' · 自定义音素' : ''}${anchorCount > 0 ? ` · 已调 ${anchorCount} 个锚点` : ''}`}
         className={`snap-start shrink-0 inline-flex min-h-[40px] sm:min-h-[34px] flex-col items-start justify-center rounded-lg border px-2 py-1 text-left transition-all cursor-pointer ${
           isAct
             ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs scale-[1.03]'
-            : tok.isCustom
-              ? 'border-amber-300 bg-amber-50 text-amber-950 hover:border-amber-400'
-              : 'border-slate-200 bg-white text-slate-800 hover:border-indigo-300 hover:bg-indigo-50/40'
+            : anchorCount > 0
+              ? 'border-teal-300 bg-teal-50/80 text-teal-950 hover:border-teal-400'
+              : tok.isCustom
+                ? 'border-amber-300 bg-amber-50 text-amber-950 hover:border-amber-400'
+                : 'border-slate-200 bg-white text-slate-800 hover:border-indigo-300 hover:bg-indigo-50/40'
         }`}
       >
         <div className="flex items-center gap-1 leading-none">
@@ -194,6 +224,15 @@ export const SentencePhonemeTester: React.FC<SentencePhonemeTesterProps> = ({
           >
             {tok.prestonBlair}
           </span>
+          {anchorCount > 0 && (
+            <span
+              className={`rounded px-1 py-0.5 text-[8px] font-semibold leading-none ${
+                isAct ? 'bg-teal-300 text-teal-950' : 'bg-teal-200/80 text-teal-900'
+              }`}
+            >
+              锚{anchorCount}
+            </span>
+          )}
           {tok.isCustom && (
             <span
               className={`rounded px-1 py-0.5 text-[8px] font-semibold leading-none ${
@@ -384,12 +423,88 @@ export const SentencePhonemeTester: React.FC<SentencePhonemeTesterProps> = ({
             </div>
           )}
 
+          {/* Selected Token Anchor Action Bar */}
+          {activeToken && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-teal-200/90 bg-teal-50/75 px-2.5 py-2">
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0 text-[11px] text-teal-950">
+                <span className="rounded bg-indigo-600 px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-white">
+                  {activeToken.symbol}
+                </span>
+                <span className="font-medium truncate max-w-[140px]">
+                  {activeToken.sourceToken}
+                  {activeToken.pinyin ? ` (${activeToken.pinyin})` : ''}
+                </span>
+                <span className="rounded bg-white border border-teal-200 px-1 py-0.5 font-mono text-[9.5px] font-semibold text-teal-800">
+                  PB:{activeToken.prestonBlair}
+                </span>
+                {activeTokenAnchorCount > 0 ? (
+                  <span className="rounded bg-teal-200/80 px-1.5 py-0.5 text-[10px] font-semibold text-teal-900">
+                    已调 {activeTokenAnchorCount} 锚点
+                  </span>
+                ) : (
+                  <span className="text-[10.5px] text-teal-700">
+                    {activeToken.matchedEntryId
+                      ? '可直接拖真人预览唇边锚点'
+                      : '当前音素未入库，可一键建为自定义并调锚点'}
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                {activeToken.matchedEntryId && onEditTokenAnchors ? (
+                  <button
+                    type="button"
+                    disabled={isLive}
+                    onClick={() => {
+                      stopSequence();
+                      onEditTokenAnchors(activeToken);
+                    }}
+                    className="inline-flex min-h-[28px] items-center gap-1 rounded-md bg-teal-600 px-2.5 py-1 text-[10.5px] font-medium text-white hover:bg-teal-700 cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                  >
+                    <Crosshair className="h-3 w-3" />
+                    调口型锚点
+                  </button>
+                ) : (
+                  !activeToken.matchedEntryId &&
+                  onCreateEntryFromToken && (
+                    <button
+                      type="button"
+                      disabled={isLive}
+                      onClick={() => {
+                        stopSequence();
+                        onCreateEntryFromToken(activeToken);
+                      }}
+                      className="inline-flex min-h-[28px] items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[10.5px] font-medium text-white hover:bg-emerald-700 cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                    >
+                      <Plus className="h-3 w-3" />
+                      建为音素并调锚点
+                    </button>
+                  )
+                )}
+                {onOpenFullscreenTokenAnchors && (
+                  <button
+                    type="button"
+                    disabled={isLive}
+                    onClick={() => {
+                      stopSequence();
+                      onOpenFullscreenTokenAnchors(activeToken);
+                    }}
+                    title="在全屏锚点工作台放大精调该音素的唇边锚点与口型参数（支持撤销、快捷键、多点雕塑）"
+                    className="inline-flex min-h-[28px] items-center gap-1 rounded-md bg-indigo-600 px-2.5 py-1 text-[10.5px] font-medium text-white hover:bg-indigo-700 cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                  >
+                    <Maximize2 className="h-3 w-3" />
+                    全屏编辑锚点
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Summary Footnote */}
           {analysis.tokens.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px] text-slate-500">
               <span>
                 共 <strong className="text-slate-800">{analysis.tokens.length}</strong> 个音素 ·{' '}
-                <strong className="text-slate-800">{analysis.uniqueKeys.length}</strong> 种不重复（点击任意音素可真人预览并定位编辑）
+                <strong className="text-slate-800">{analysis.uniqueKeys.length}</strong> 种不重复（点击任意音素可真人预览并调锚点，改动立即生效）
               </span>
               {analysis.uniqueKeys.length > 0 && (
                 <span className="font-mono text-[10px] text-slate-400 truncate max-w-full">

@@ -24,6 +24,7 @@ import {
   Square,
   Undo2,
   Unlock,
+  Volume2,
 } from 'lucide-react';
 import {
   BASE_LIP_CONTOUR_ANCHORS,
@@ -51,6 +52,7 @@ import {
   MIN_IRIS_SCALE,
   resolveContourPointByKey,
   resolveFullLandmarks,
+  VISEME_EDGE_ANCHOR_LABELS,
   VISEME_TUNING_IDS,
 } from '../../core/anchorStorage';
 import {
@@ -78,6 +80,11 @@ import type { AnchorEditorPanelProps, AnchorEditorDerived } from './anchor-edito
 import { AnchorChips, AnchorNudgePad, AnchorFadeStrip } from './anchor-editor';
 import { AnchorBeginnerPanel } from './anchor-editor/AnchorBeginnerPanel';
 import { MobileSheet } from './anchor-editor/MobileSheet';
+import { PhonemeAnchorWorkspace } from './anchor-editor/PhonemeAnchorWorkspace';
+import {
+  flushSharedPhonemeStore,
+  useSharedPhonemeLibrary,
+} from '../hooks/useSharedPhonemeLibrary';
 import { ChevronDown } from 'lucide-react';
 import {
   MouthRegion,
@@ -277,6 +284,14 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
     }
   }, [uiMode]);
 
+  useEffect(() => {
+    if (props.mouthEdgeEditMode && props.mouthEdgeEditMode !== 'off') {
+      setUiMode('pro');
+    }
+  }, [props.mouthEdgeEditMode]);
+
+  const sharedPhoneme = useSharedPhonemeLibrary();
+
   const fullLm = useMemo(() => resolveFullLandmarks(landmarks), [landmarks]);
   const lipPairSummary = useMemo(() => getCoincidentLipPairsSummary(fullLm), [fullLm]);
   const effectiveEyeSide: 'both' | 'left' | 'right' =
@@ -360,18 +375,62 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
   const subAnchorChipsDrag = useDragScroll<HTMLDivElement>();
 
   const activeTabLabel = organTabs.find((t) => t.id === anchorOrganTab)?.label ?? '';
+  const isPhonemeWorkspace =
+    (anchorOrganTab === 'mouth' || anchorOrganTab === 'all') &&
+    props.mouthEdgeEditMode === 'phoneme';
+  const isEdgeSculptActive =
+    (anchorOrganTab === 'mouth' || anchorOrganTab === 'all') &&
+    Boolean(props.mouthEdgeEditMode && props.mouthEdgeEditMode !== 'off');
+  const activeEdgeSummaryLabel = (() => {
+    if (!isEdgeSculptActive) return null;
+    const t = sharedPhoneme.selectedEdgeTarget;
+    const ptName =
+      t.kind === 'canon'
+        ? VISEME_EDGE_ANCHOR_LABELS[t.key]
+        : `自定义唇边点`;
+    if (props.mouthEdgeEditMode === 'phoneme') {
+      const sym = sharedPhoneme.selectedEntry?.symbol ?? '音素';
+      return `音素「${sym}」· ${ptName}`;
+    }
+    return `音素微调 · ${ptName}`;
+  })();
   const selectedSummary =
-    anchorOrganTab === 'body' && selectedBodyAnchorId
+    activeEdgeSummaryLabel
       ? {
-          label: BODY_JOINT_LABELS[selectedBodyAnchorId] || selectedBodyAnchorId,
-          clear: () => onSelectBodyAnchorId?.(null),
+          label: activeEdgeSummaryLabel,
+          clear: () => sharedPhoneme.setSelectedEdgeTarget({ kind: 'canon', key: 'ul' }),
         }
-      : selectedAnchorKey
+      : anchorOrganTab === 'body' && selectedBodyAnchorId
         ? {
-            label: selectedMeta?.zh || getAnchorDisplayLabel(selectedAnchorKey),
-            clear: () => onSelectAnchorKey(null),
+            label: BODY_JOINT_LABELS[selectedBodyAnchorId] || selectedBodyAnchorId,
+            clear: () => onSelectBodyAnchorId?.(null),
           }
-        : null;
+        : selectedAnchorKey
+          ? {
+              label: selectedMeta?.zh || getAnchorDisplayLabel(selectedAnchorKey),
+              clear: () => onSelectAnchorKey(null),
+            }
+          : null;
+
+  const handleHeaderPhonemeTest = () => {
+    flushSharedPhonemeStore();
+    if (isPlayingGeneratedAudio) {
+      props.onStopPhonemeTestAudio?.();
+      if (!props.onStopPhonemeTestAudio) onPlayStopSampleVoice();
+      return;
+    }
+    const entry = sharedPhoneme.selectedEntry;
+    const langSample =
+      entry && entry.examples.length > 0
+        ? entry.examples.join('，')
+        : sharedPhoneme.testSentence.trim() ||
+          '你好，我现在正在做音素口型测试！';
+    if (props.onSpeakPhonemeTestText) {
+      props.onSpeakPhonemeTestText(langSample);
+    } else {
+      onPlayStopSampleVoice();
+    }
+  };
 
   const derived: AnchorEditorDerived = {
     fullLm, lipPairSummary, effectiveEyeSide, activeEyeCfg, isNativeLid,
@@ -423,8 +482,13 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
       >
         <div className="flex items-center gap-2 shrink-0">
           <span className="text-sm font-bold tracking-tight text-white whitespace-nowrap">
-            锚点精调工作台
+            {isPhonemeWorkspace ? '音素口型锚点精调' : '锚点精调工作台'}
           </span>
+          {isPhonemeWorkspace && sharedPhoneme.selectedEntry && (
+            <span className="inline-flex items-center gap-1 rounded bg-teal-400/20 border border-teal-400/40 px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-teal-200 whitespace-nowrap">
+              {sharedPhoneme.selectedEntry.symbol}
+            </span>
+          )}
           {(isLive || liveCallStatus !== 'idle') && (
             <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300 whitespace-nowrap">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
@@ -433,7 +497,49 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
           )}
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
-          {uiMode === 'pro' && (
+          {isPhonemeWorkspace ? (
+            <>
+              <button
+                type="button"
+                disabled={isLive}
+                onClick={handleHeaderPhonemeTest}
+                title={isPlayingGeneratedAudio ? '停止当前音素语音测试' : '朗读当前音素例词或测试句，检验唇边锚点与口型效果'}
+                className={`inline-flex min-h-[38px] items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 transition-colors ${
+                  isPlayingGeneratedAudio
+                    ? 'bg-rose-500 text-white hover:bg-rose-600'
+                    : 'bg-sky-500 text-white hover:bg-sky-400'
+                }`}
+              >
+                {isPlayingGeneratedAudio ? (
+                  <Square className="h-3 w-3 fill-current" />
+                ) : (
+                  <Volume2 className="h-3.5 w-3.5" />
+                )}
+                <span>{isPlayingGeneratedAudio ? '停止测试' : '音素测试'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onToggleLoopAudio}
+                title="循环播放测试语音"
+                aria-pressed={loopAudio}
+                className={`inline-flex min-h-[38px] items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  loopAudio ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-slate-200 hover:bg-white/20'
+                }`}
+              >
+                <Repeat className="h-3 w-3" />
+                <span>循环</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => props.onSetMouthEdgeEditMode?.('off')}
+                title="返回常规面部/全身锚点精调工作台"
+                className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-white/10 px-2 py-1 text-[11px] font-semibold text-slate-200 hover:bg-white/20 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              >
+                <Crosshair className="h-3 w-3" />
+                <span>全身锚点</span>
+              </button>
+            </>
+          ) : uiMode === 'pro' && (
             <>
           <button
             type="button"
@@ -497,7 +603,7 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
             <Redo2 className="h-3 w-3" />
             <span>重做</span>
           </button>
-          {uiMode === 'pro' && (
+          {!isPhonemeWorkspace && uiMode === 'pro' && (
             <button
               type="button"
               onClick={onResetToOrigin || onResetPresetAnchors}
@@ -551,127 +657,170 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
         </div>
       )}
 
-      {/* Beginner / Professional mode switch (visible on every screen size) */}
-      <div
-        style={{
-          paddingLeft: 'max(0.5rem, env(safe-area-inset-left))',
-          paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
-        }}
-        className="flex items-center justify-between gap-1.5 border-b border-white/10 bg-slate-950/80 py-1 sm:py-2 shrink-0"
-      >
-        <div className="flex items-center gap-1 sm:gap-1.5">
-          <span className="hidden sm:inline text-[10.5px] text-slate-400">界面</span>
-          <button
-            type="button"
-            onClick={() => setUiMode('simple')}
-            aria-pressed={uiMode === 'simple'}
-            className={`min-h-[28px] sm:min-h-[36px] rounded-md sm:rounded-lg px-2 sm:px-3 text-[10.5px] sm:text-[11.5px] font-semibold cursor-pointer touch-manipulation ${
-              uiMode === 'simple'
-                ? 'bg-sky-500 text-white shadow-sm shadow-sky-500/30'
-                : 'bg-white/10 text-slate-300 hover:bg-white/20'
-            }`}
+      {!isPhonemeWorkspace && (
+        <>
+          {/* Beginner / Professional mode switch (visible on every screen size) */}
+          <div
+            style={{
+              paddingLeft: 'max(0.5rem, env(safe-area-inset-left))',
+              paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
+            }}
+            className="flex items-center justify-between gap-1.5 border-b border-white/10 bg-slate-950/80 py-1 sm:py-2 shrink-0"
           >
-            新手模式
-          </button>
-          <button
-            type="button"
-            onClick={() => setUiMode('pro')}
-            aria-pressed={uiMode === 'pro'}
-            className={`min-h-[28px] sm:min-h-[36px] rounded-md sm:rounded-lg px-2 sm:px-3 text-[10.5px] sm:text-[11.5px] font-semibold cursor-pointer touch-manipulation ${
-              uiMode === 'pro'
-                ? 'bg-sky-500 text-white shadow-sm shadow-sky-500/30'
-                : 'bg-white/10 text-slate-300 hover:bg-white/20'
-            }`}
-          >
-            专业模式
-          </button>
-        </div>
-        <span className="hidden sm:block min-w-0 truncate text-right text-[10.5px] text-slate-500">
-          {uiMode === 'simple' ? '常用操作，一步步来' : '按部位编辑锚点'}
-        </span>
-        <button
-          type="button"
-          onClick={() => setRegionSheetOpen(true)}
-          aria-haspopup="dialog"
-          className="ml-auto inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-md bg-sky-500/20 px-2 text-[11px] font-bold text-sky-200 cursor-pointer touch-manipulation sm:hidden"
-        >
-          {activeTabLabel}
-          <ChevronDown className="h-3 w-3" />
-        </button>
-      </div>
-      <MobileSheet open={regionSheetOpen} title="选择编辑部位" onClose={() => setRegionSheetOpen(false)}>
-        <div className="grid grid-cols-3 gap-1.5 py-1" role="tablist" aria-label="编辑部位">
-          {organTabs.map((tab) => {
-            const active = anchorOrganTab === tab.id;
-            const Icon = tab.icon;
-            return (
+            <div className="flex items-center gap-1 sm:gap-1.5">
+              <span className="hidden sm:inline text-[10.5px] text-slate-400">界面</span>
               <button
-                key={tab.id}
                 type="button"
-                role="tab"
-                aria-selected={active}
-                data-organ-tab={tab.id}
-                onClick={() => { onSelectOrganTab(tab.id); setRegionSheetOpen(false); }}
-                onTouchStart={() => preloadAnchorRegion(tab.id)}
-                className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg border px-1 py-1.5 text-[11px] font-semibold cursor-pointer touch-manipulation ${active ? 'border-sky-300/70 bg-sky-500 text-white' : 'border-white/10 bg-white/5 text-slate-200'}`}
+                onClick={() => setUiMode('simple')}
+                aria-pressed={uiMode === 'simple'}
+                className={`min-h-[28px] sm:min-h-[36px] rounded-md sm:rounded-lg px-2 sm:px-3 text-[10.5px] sm:text-[11.5px] font-semibold cursor-pointer touch-manipulation ${
+                  uiMode === 'simple'
+                    ? 'bg-sky-500 text-white shadow-sm shadow-sky-500/30'
+                    : 'bg-white/10 text-slate-300 hover:bg-white/20'
+                }`}
               >
-                <Icon className="h-3.5 w-3.5 shrink-0" />
-                {tab.label}
+                新手模式
               </button>
-            );
-          })}
-        </div>
-      </MobileSheet>
+              <button
+                type="button"
+                onClick={() => setUiMode('pro')}
+                aria-pressed={uiMode === 'pro'}
+                className={`min-h-[28px] sm:min-h-[36px] rounded-md sm:rounded-lg px-2 sm:px-3 text-[10.5px] sm:text-[11.5px] font-semibold cursor-pointer touch-manipulation ${
+                  uiMode === 'pro'
+                    ? 'bg-sky-500 text-white shadow-sm shadow-sky-500/30'
+                    : 'bg-white/10 text-slate-300 hover:bg-white/20'
+                }`}
+              >
+                专业模式
+              </button>
+            </div>
+            <span className="hidden sm:block min-w-0 truncate text-right text-[10.5px] text-slate-500">
+              {uiMode === 'simple' ? '常用操作，一步步来' : '按部位编辑锚点'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setRegionSheetOpen(true)}
+              aria-haspopup="dialog"
+              className="ml-auto inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-md bg-sky-500/20 px-2 text-[11px] font-bold text-sky-200 cursor-pointer touch-manipulation sm:hidden"
+            >
+              {activeTabLabel}
+              <ChevronDown className="h-3 w-3" />
+            </button>
+          </div>
+          <MobileSheet open={regionSheetOpen} title="选择编辑部位" onClose={() => setRegionSheetOpen(false)}>
+            <div className="grid grid-cols-3 gap-1.5 py-1" role="tablist" aria-label="编辑部位">
+              {organTabs.map((tab) => {
+                const active = anchorOrganTab === tab.id;
+                const Icon = tab.icon;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    data-organ-tab={tab.id}
+                    onClick={() => { onSelectOrganTab(tab.id); setRegionSheetOpen(false); }}
+                    onTouchStart={() => preloadAnchorRegion(tab.id)}
+                    className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg border px-1 py-1.5 text-[11px] font-semibold cursor-pointer touch-manipulation ${active ? 'border-sky-300/70 bg-sky-500 text-white' : 'border-white/10 bg-white/5 text-slate-200'}`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+          </MobileSheet>
 
-      {uiMode === 'simple' && (
-        <div
-          style={{ paddingLeft: 'max(0.5rem, env(safe-area-inset-left))' }}
-          className="hidden sm:block shrink-0 pt-2 text-[10.5px] font-medium text-slate-400"
-        >
-          ① 先选你想改的部位
-        </div>
+          {uiMode === 'simple' && (
+            <div
+              style={{ paddingLeft: 'max(0.5rem, env(safe-area-inset-left))' }}
+              className="hidden sm:block shrink-0 pt-2 text-[10.5px] font-medium text-slate-400"
+            >
+              ① 先选你想改的部位
+            </div>
+          )}
+
+          {/* Organ tabs as a compact 5-col wrapped grid */}
+          <div
+            role="tablist"
+            aria-label="编辑部位"
+            style={{
+              paddingLeft: 'max(0.5rem, env(safe-area-inset-left))',
+              paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
+            }}
+            className="hidden sm:grid grid-cols-5 gap-1.5 border-b border-white/10 bg-slate-950/70 py-2 shrink-0"
+          >
+            {organTabs.map((tab) => {
+              const active = anchorOrganTab === tab.id;
+              const Icon = tab.icon;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-organ-tab={tab.id}
+                  title={`编辑${tab.label}锚点`}
+                  onClick={() => onSelectOrganTab(tab.id)}
+                  onPointerEnter={() => preloadAnchorRegion(tab.id)}
+                  onTouchStart={() => preloadAnchorRegion(tab.id)}
+                  onFocus={() => preloadAnchorRegion(tab.id)}
+                  className={`flex min-h-[36px] sm:min-h-[46px] w-full flex-col items-center justify-center gap-0.5 rounded-lg sm:rounded-xl border px-0.5 py-1 sm:px-1.5 sm:py-1.5 text-center text-[9.5px] sm:text-[11.5px] font-semibold leading-tight transition-colors cursor-pointer touch-manipulation active:scale-[0.98] ${
+                    active
+                      ? 'border-sky-300/70 bg-sky-500 text-white shadow-sm shadow-sky-500/30'
+                      : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white active:bg-white/15'
+                  }`}
+                >
+                  <Icon className={`h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 ${active ? 'opacity-100' : 'text-slate-400'}`} />
+                  <span className="truncate max-w-full">{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </>
       )}
 
-      {/* Organ tabs as a compact 5-col wrapped grid (2 rows instead of 3 tall
-          rows on phones, so every part is visible while saving ~90px height). */}
-      <div
-        role="tablist"
-        aria-label="编辑部位"
-        style={{
-          paddingLeft: 'max(0.5rem, env(safe-area-inset-left))',
-          paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
-        }}
-        className="hidden sm:grid grid-cols-5 gap-1.5 border-b border-white/10 bg-slate-950/70 py-2 shrink-0"
-      >
-        {organTabs.map((tab) => {
-          const active = anchorOrganTab === tab.id;
-          const Icon = tab.icon;
-          return (
+      {isPhonemeWorkspace ? (
+        <div
+          aria-live="polite"
+          style={{
+            paddingLeft: 'max(0.5rem, env(safe-area-inset-left))',
+            paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
+          }}
+          className="flex min-h-[32px] sm:min-h-[38px] shrink-0 items-center justify-between gap-2 border-b border-teal-500/25 bg-teal-950/35 py-1 text-[10.5px] sm:text-[11.5px]"
+        >
+          <div className="flex min-w-0 items-center gap-1.5">
+            {canUndo && (
+              <span
+                title="本轮已有修改，可用撤销回退"
+                className="h-2 w-2 shrink-0 rounded-full bg-amber-400"
+              />
+            )}
+            <Crosshair className="h-3.5 w-3.5 shrink-0 text-teal-300" />
+            <span className="min-w-0 truncate font-bold text-teal-100">
+              {activeEdgeSummaryLabel ?? '音素唇边锚点'}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
-              key={tab.id}
               type="button"
-              role="tab"
-              aria-selected={active}
-              data-organ-tab={tab.id}
-              title={`编辑${tab.label}锚点`}
-              onClick={() => onSelectOrganTab(tab.id)}
-              onPointerEnter={() => preloadAnchorRegion(tab.id)}
-              onTouchStart={() => preloadAnchorRegion(tab.id)}
-              onFocus={() => preloadAnchorRegion(tab.id)}
-              className={`flex min-h-[36px] sm:min-h-[46px] w-full flex-col items-center justify-center gap-0.5 rounded-lg sm:rounded-xl border px-0.5 py-1 sm:px-1.5 sm:py-1.5 text-center text-[9.5px] sm:text-[11.5px] font-semibold leading-tight transition-colors cursor-pointer touch-manipulation active:scale-[0.98] ${
-                active
-                  ? 'border-sky-300/70 bg-sky-500 text-white shadow-sm shadow-sky-500/30'
-                  : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white active:bg-white/15'
-              }`}
+              onClick={handleHeaderPhonemeTest}
+              disabled={isLive}
+              className="inline-flex min-h-[26px] items-center gap-1 rounded-md bg-sky-500/25 px-2 text-[10px] font-semibold text-sky-200 hover:bg-sky-500/40 cursor-pointer lg:hidden disabled:opacity-40"
             >
-              <Icon className={`h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 ${active ? 'opacity-100' : 'text-slate-400'}`} />
-              <span className="truncate max-w-full">{tab.label}</span>
+              <Volume2 className="h-3 w-3" />
+              {isPlayingGeneratedAudio ? '停止' : '音素测试'}
             </button>
-          );
-        })}
-      </div>
-
-      {uiMode === 'pro' && (
+            <button
+              type="button"
+              onClick={() => props.onSetMouthEdgeEditMode?.('off')}
+              className="inline-flex min-h-[26px] items-center rounded-md bg-white/10 px-2 text-[10px] font-semibold text-slate-300 hover:bg-white/20 cursor-pointer"
+            >
+              切换全身锚点
+            </button>
+          </div>
+        </div>
+      ) : uiMode === 'pro' && (
       <>
       {/* Always-visible selected-anchor summary (stays put while the
           controls below scroll; primary actions live in the app top bar
@@ -723,7 +872,7 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
       {/* Independently Scrollable Workbench Content */}
       <div
         role="region"
-        aria-label="锚点编辑控件"
+        aria-label={isPhonemeWorkspace ? '音素口型锚点编辑控件' : '锚点编辑控件'}
         style={{
           paddingLeft: 'max(0.5rem, env(safe-area-inset-left))',
           paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
@@ -731,7 +880,9 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
         }}
         className="anchor-editor-scroll flex-1 min-h-0 overflow-y-auto overscroll-contain py-1.5 sm:py-2.5 space-y-2 sm:space-y-2.5"
       >
-        {uiMode === 'simple' ? (
+        {isPhonemeWorkspace ? (
+          <PhonemeAnchorWorkspace {...props} {...derived} />
+        ) : uiMode === 'simple' ? (
           <AnchorBeginnerPanel {...props} {...derived} />
         ) : (
         <>

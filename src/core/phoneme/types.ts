@@ -1,3 +1,5 @@
+import type { VisemeEdgeAnchors } from '../types';
+
 /**
  * Configurable per-language phoneme-to-viseme & tongue parameter contracts.
  * Combines IPA notation, Preston Blair mouth classification (A-X), and
@@ -51,10 +53,24 @@ export interface PhonemeEntry {
   lipPress: number;
   /** Labiodental lower-lip tuck under upper teeth (F/V): 0..1 */
   labiodental: number;
-  /** Relative duration weight inside a syllable/word: 0.1..2.0 */
+  /** Relative duration weight inside a syllable/word: 0.1..3.0 */
   weight: number;
-  /** Optional explicit per-phoneme jaw sensitivity multiplier: 0.12..1.45 */
+  /** Optional explicit per-phoneme jaw sensitivity multiplier: 0.12..1.80 */
   soundSensitivity?: number;
+
+  // --- Timing & Dynamics (Fine-grained Articulation Curves) ---
+  /** Plateau hold ratio before departing to next phoneme: 0.0..0.85 (higher = clearer enunciation) */
+  holdRatio?: number;
+  /** Transition blend speed / attack into next sound: 0.1..0.9 (lower = sharper snap, higher = softer glide) */
+  transitionRatio?: number;
+  /** Minimum duration in milliseconds (0..300ms) to guarantee clarity during rapid speech */
+  minDurationMs?: number;
+
+  // --- Fine Morphological Offsets ---
+  /** Commissure corner lift/smile offset: -0.5 (pout/down) .. +0.5 (smile/lift) */
+  cornerLift?: number;
+  /** Extra mandibular jaw opening headroom multiplier: 0.5 .. 1.5 */
+  jawDrop?: number;
 
   // --- Parametric Tongue Parameters ---
   /** Alveolar tongue-tip lift toward upper teeth/ridge: 0..1 */
@@ -65,6 +81,11 @@ export interface PhonemeEntry {
   tongueBlade: number;
   /** Interdental tip protrusion forward between teeth (th): 0..1 */
   tongueProtrusion: number;
+  /** Pharyngeal root / tongue base retraction for gutturals and back vowels: 0..1 */
+  tongueRetract?: number;
+
+  /** Optional per-phoneme sculpted lip-edge anchor offsets (in normalized mouth coords). */
+  edgeAnchors?: VisemeEdgeAnchors;
 
   /** Tracks origin preset pack ID when imported, or 'custom' for user-created entries. */
   sourcePreset?: string;

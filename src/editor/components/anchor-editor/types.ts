@@ -134,6 +134,11 @@ export interface AnchorEditorPanelProps {
   onAutoEstimateMouthPerspective: () => void;
   showVisemeTuneInEditor: boolean;
   onToggleVisemeTuneInEditor: () => void;
+  mouthEdgeEditMode?: 'off' | 'phoneme' | 'viseme';
+  onSetMouthEdgeEditMode?: (mode: 'off' | 'phoneme' | 'viseme') => void;
+  onPushUndoSnapshot?: () => void;
+  onSpeakPhonemeTestText?: (text: string) => void;
+  onStopPhonemeTestAudio?: () => void;
   selectedVisemeInEditor: VisemeTuningId;
   onSelectVisemeInEditor: (vid: VisemeTuningId) => void;
   mouthExpressiveConfig: MouthExpressiveConfig;

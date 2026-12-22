@@ -54,6 +54,7 @@ import {
   MIN_IRIS_SCALE,
   resolveContourPointByKey,
   resolveFullLandmarks,
+  VISEME_EDGE_ANCHOR_LABELS,
   VISEME_TUNING_IDS,
 } from '../../../core/anchorStorage';
 import {
@@ -77,6 +78,7 @@ import type {
   VisemeTuningId,
 } from '../../../core/types';
 import { clampTongueShapeConfig } from '../../../core/dentalConfig';
+import { useSharedPhonemeLibrary } from '../../hooks/useSharedPhonemeLibrary';
 import type { AnchorEditorRegionProps } from './types';
 import {
   CollapsibleSection,
@@ -140,6 +142,7 @@ export const AnchorNudgePad: React.FC<AnchorEditorRegionProps> = (props) => {
     onAutoEstimateMouthPerspective,
     showVisemeTuneInEditor,
     onToggleVisemeTuneInEditor,
+    mouthEdgeEditMode = 'off',
     selectedVisemeInEditor,
     onSelectVisemeInEditor,
     mouthExpressiveConfig,
@@ -258,6 +261,27 @@ export const AnchorNudgePad: React.FC<AnchorEditorRegionProps> = (props) => {
     leftBrowCnt, rightBrowCnt, eyeSizeSide, eyeRadiusNorm, irisScaleVal,
     eyeEditSide, setEyeEditSide, browEditSide, setBrowEditSide, subAnchorChipsDrag,
   } = props;
+  const sharedPhoneme = useSharedPhonemeLibrary();
+  const isEdgeSculptActive =
+    (anchorOrganTab === 'mouth' || anchorOrganTab === 'all') && mouthEdgeEditMode !== 'off';
+  const activeEdgeAnchors =
+    mouthEdgeEditMode === 'phoneme'
+      ? sharedPhoneme.selectedEntry?.edgeAnchors
+      : mouthExpressiveConfig.visemeTuning?.[selectedVisemeInEditor]?.edgeAnchors;
+  const activeEdgeTarget = sharedPhoneme.selectedEdgeTarget;
+  const activeEdgePt =
+    activeEdgeTarget.kind === 'extra'
+      ? activeEdgeAnchors?.extraPoints?.find((p) => p.id === activeEdgeTarget.id)
+      : undefined;
+  const activeEdgeCanon =
+    activeEdgeTarget.kind === 'canon' ? activeEdgeAnchors?.[activeEdgeTarget.key] : undefined;
+  const activeEdgeDu = activeEdgePt ? activeEdgePt.du : (activeEdgeCanon?.du ?? 0);
+  const activeEdgeDv = activeEdgePt ? activeEdgePt.dv : (activeEdgeCanon?.dv ?? 0);
+  const activeEdgeTitle = activeEdgePt
+    ? `${activeEdgePt.rim === 'upper' ? '上唇加点' : '下唇加点'} ${Math.round(activeEdgePt.t * 100)}%`
+    : activeEdgeTarget.kind === 'canon'
+      ? VISEME_EDGE_ANCHOR_LABELS[activeEdgeTarget.key]
+      : '唇边点';
   // Direction pad: tap once or press-and-hold to repeat.
   // (Keyboard arrows are handled globally by App while editing anchors —
   // Shift = coarse step — so no duplicate key handler is registered here,
@@ -329,7 +353,49 @@ export const AnchorNudgePad: React.FC<AnchorEditorRegionProps> = (props) => {
           </div>
 
           <div className="flex-1 min-w-0">
-            {anchorOrganTab === 'body' ? (
+            {isEdgeSculptActive ? (
+              <div className="rounded-lg border border-teal-400/50 bg-teal-950/45 p-1.5 sm:p-2 space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="truncate text-[11px] font-bold text-teal-200">
+                    {mouthEdgeEditMode === 'phoneme'
+                      ? `音素「${sharedPhoneme.selectedEntry?.symbol ?? ''}」`
+                      : `音素微调 (${selectedVisemeInEditor.toUpperCase()})`}
+                    {' · '}
+                    {activeEdgeTitle}
+                  </span>
+                  {onResetSelectedAnchorToOrigin && mouthEdgeEditMode === 'phoneme' && (
+                    <button
+                      type="button"
+                      onClick={onResetSelectedAnchorToOrigin}
+                      title="将当前选中的唇边锚点偏移归零"
+                      className={`inline-flex min-h-[26px] items-center gap-1 rounded-md bg-amber-500/20 px-2 text-[10px] font-semibold text-amber-200 hover:bg-amber-500/35 shrink-0 cursor-pointer ${FOCUS_RING}`}
+                    >
+                      <RotateCcw className="h-2.5 w-2.5" />
+                      归零
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 rounded bg-white/5 px-2 py-1 font-mono text-[10.5px] tabular-nums">
+                  <span>
+                    <span className="text-slate-400">ΔU </span>
+                    <span className="font-bold text-white">
+                      {activeEdgeDu >= 0 ? '+' : ''}
+                      {Math.round(activeEdgeDu * 100)}%
+                    </span>
+                  </span>
+                  <span>
+                    <span className="text-slate-400">ΔV </span>
+                    <span className="font-bold text-white">
+                      {activeEdgeDv >= 0 ? '+' : ''}
+                      {Math.round(activeEdgeDv * 100)}%
+                    </span>
+                  </span>
+                  <span className="text-[10px] text-teal-300">
+                    {sharedPhoneme.edgeSymmetry ? '对称开' : '单侧调'}
+                  </span>
+                </div>
+              </div>
+            ) : anchorOrganTab === 'body' ? (
               selectedBodyAnchorId ? (
                 <div
                   className={`rounded-lg border p-2 space-y-1.5 ${
@@ -478,7 +544,7 @@ export const AnchorNudgePad: React.FC<AnchorEditorRegionProps> = (props) => {
           {/* Rotation pair (canonical home, next to D-pad/step).
               onRotateSelected rotates mouth/eyes by tab/target, so only
               show it on the tabs that previously offered it. */}
-          {(anchorOrganTab === 'mouth' || anchorOrganTab === 'eyes' || anchorOrganTab === 'all') && (
+          {(anchorOrganTab === 'mouth' || anchorOrganTab === 'eyes' || anchorOrganTab === 'all') && !isEdgeSculptActive && (
           <div className="flex items-center gap-1.5 sm:gap-2">
             <span className="shrink-0 text-[10px] sm:text-[11px] font-medium text-slate-400" title="按步长角度旋转当前选中目标（长按连续 · [ ] 快捷键）">
               旋转
@@ -523,7 +589,7 @@ export const AnchorNudgePad: React.FC<AnchorEditorRegionProps> = (props) => {
         </div>
 
         {/* 2.5) Two-Point Multi-Anchor Batch Insertion Card */}
-        {(anchorOrganTab === 'mouth' ||
+        {!isEdgeSculptActive && (anchorOrganTab === 'mouth' ||
           anchorOrganTab === 'eyes' ||
           anchorOrganTab === 'eyebrows' ||
           anchorOrganTab === 'face' ||

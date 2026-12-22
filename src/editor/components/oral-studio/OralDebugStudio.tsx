@@ -41,7 +41,11 @@ import { BigLaughCard } from './panels/BigLaughCard';
 import { OPuckerCard } from './panels/OPuckerCard';
 import { SpeechSkinCard } from './panels/SpeechSkinCard';
 import { VisemeTuningPanel } from './panels/VisemeTuningPanel';
-import { PhonemeLibraryPanel } from './panels/PhonemeLibraryPanel';
+import {
+  PhonemeLibraryPanel,
+  type ActivePhonemeEdgeEditorState,
+} from './panels/PhonemeLibraryPanel';
+import { setPreviewPhonemeEdgeAnchors } from '../../../player/api/phonemeVisemes';
 import { EnamelBalanceSection } from './panels/EnamelBalanceSection';
 import { LipSyncShapeModal } from './panels/LipSyncShapeModal';
 import { EmotionMouthShapePanel } from './panels/EmotionMouthShapePanel';
@@ -76,6 +80,7 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
   emotionOcularMap,
   onPreviewExpression,
   focusRequest,
+  onOpenPhonemeAnchorFullscreen,
 }) => {
   const canRealPreview = Boolean(sourceCanvasRef && landmarks);
   const [activeTab, setActiveTab] = useState<OralWorkbenchTab>(focusRequest?.tab ?? 'visemes');
@@ -87,6 +92,7 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
   );
   const [mobilePreviewCollapsed, setMobilePreviewCollapsed] = useState(false);
   const [phonemePreviewLabel, setPhonemePreviewLabel] = useState<string | null>(null);
+  const [phonemeEdgeState, setPhonemeEdgeState] = useState<ActivePhonemeEdgeEditorState | null>(null);
   const [showPoseDebugger, setShowPoseDebugger] = useState(false);
   const [showExpressionCards, setShowExpressionCards] = useState(false);
   const [shapeModalState, setShapeModalState] = useState<{
@@ -250,6 +256,8 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
     }
     if (tab !== 'phonemes') {
       setPhonemePreviewLabel(null);
+      setPhonemeEdgeState(null);
+      setPreviewPhonemeEdgeAnchors(null, false);
     }
   };
 
@@ -274,6 +282,8 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
 
   const isVisemeEdgeInteractive = activeTab === 'visemes' && previewMode === 'real';
   const isEmotionEdgeInteractive = activeTab === 'emotionMouth' && previewMode === 'real';
+  const isPhonemeEdgeInteractive =
+    activeTab === 'phonemes' && previewMode === 'real' && Boolean(phonemeEdgeState);
 
   return (
     <div className="vf-studio vf-safe-b p-3 sm:p-4 space-y-3.5">
@@ -394,14 +404,23 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
                     ? selectedVisemeEntry.edgeAnchors
                     : isEmotionEdgeInteractive
                       ? selectedEmotionMouthEntry?.edgeAnchors
-                      : undefined
+                      : isPhonemeEdgeInteractive
+                        ? phonemeEdgeState?.edgeAnchors
+                        : undefined
                 }
                 onChangeEdgeAnchors={
                   isVisemeEdgeInteractive
                     ? handleChangeSelectedEdgeAnchors
                     : isEmotionEdgeInteractive
                       ? handleChangeEmotionEdgeAnchors
-                      : undefined
+                      : isPhonemeEdgeInteractive
+                        ? phonemeEdgeState?.onChange
+                        : undefined
+                }
+                onOpenFullscreen={
+                  activeTab === 'phonemes' && onOpenPhonemeAnchorFullscreen
+                    ? () => onOpenPhonemeAnchorFullscreen(phonemeEdgeState?.entryId)
+                    : undefined
                 }
               />
             ) : (
@@ -519,6 +538,8 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
               isLive={isLive}
               onSpeakSampleText={onSpeakSampleText}
               onActivePhonemePreviewChange={setPhonemePreviewLabel}
+              onActivePhonemeEdgeChange={setPhonemeEdgeState}
+              onOpenFullscreenAnchorEditor={onOpenPhonemeAnchorFullscreen}
             />
           )}
 

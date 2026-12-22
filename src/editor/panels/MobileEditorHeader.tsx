@@ -38,6 +38,7 @@ import {
   MoreHorizontal,
   Square,
   Undo2,
+  Volume2,
 } from 'lucide-react';
 
 export interface MobileEditorHeaderProps {
@@ -112,6 +113,8 @@ export interface MobileEditorHeaderProps {
   setLoopAudio: Dispatch<SetStateAction<boolean>>;
   setMobileEditorExpandedStage: Dispatch<SetStateAction<boolean>>;
   showAnchorMeshOverlay: boolean;
+  isPhonemeEdgeMode?: boolean;
+  onPhonemeQuickTest?: () => void;
 }
 
 export function MobileEditorHeader(props: MobileEditorHeaderProps) {
@@ -121,7 +124,7 @@ export function MobileEditorHeader(props: MobileEditorHeaderProps) {
     handleResetToOrigin, handleSaveAnchorConfig, handleToggleEditingAnchors, handleToggleFreezeAnchorSway,
     handleToggleShowAnchorMeshOverlay, handleUndoAnchor, isPlayingGeneratedAudio, loopAudio,
     mobileEditorExpandedStage, mobileTopHeaderDragRef, setLoopAudio, setMobileEditorExpandedStage,
-    showAnchorMeshOverlay,
+    showAnchorMeshOverlay, isPhonemeEdgeMode, onPhonemeQuickTest,
   } = props;
   const [moreOpen, setMoreOpen] = useState(false);
   const sheetBtn = 'flex min-h-[40px] flex-col items-center justify-center gap-1 rounded-lg bg-white/8 px-1 py-1.5 text-[10.5px] font-semibold text-slate-200 cursor-pointer';
@@ -188,6 +191,25 @@ export function MobileEditorHeader(props: MobileEditorHeaderProps) {
         >
           <Redo2 className="h-3 w-3" />
         </button>
+        {isPhonemeEdgeMode && onPhonemeQuickTest && (
+          <button
+            type="button"
+            onClick={onPhonemeQuickTest}
+            title="语音测试当前音素口型效果"
+            className={`inline-flex h-7 items-center gap-0.5 rounded-md px-1.5 font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              isPlayingGeneratedAudio
+                ? 'bg-rose-500 text-white'
+                : 'bg-sky-500 text-white hover:bg-sky-400'
+            }`}
+          >
+            {isPlayingGeneratedAudio ? (
+              <Square className="h-2.5 w-2.5 fill-current" />
+            ) : (
+              <Volume2 className="h-3 w-3" />
+            )}
+            <span>{isPlayingGeneratedAudio ? '停测' : '音素测试'}</span>
+          </button>
+        )}
       </div>
 
       <button

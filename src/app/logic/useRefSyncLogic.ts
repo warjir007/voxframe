@@ -59,11 +59,11 @@ export function useRefSyncLogic(appCtx: AfterUndoPlaybackLogic) {
     standbyOcularVersionRef.current += 1;
   }, [landmarks]);
 
-  // Keep the unified binding mesh in sync. The rest lattice is snapshotted at the
-  // moment anchor editing begins (so displacements are relative to the pose the
-  // user started from), and rebuilt per portrait. Each landmarks change recomputes
-  // the anchor-driven vertex displacements for the Rig/Wire overlay.
+  // Keep the unified binding mesh in sync only when the Rig/Wire overlay is visible.
+  // The rest lattice is snapshotted at the moment anchor editing begins (so displacements
+  // are relative to the pose the user started from), and rebuilt per portrait.
   useEffect(() => {
+    if (!showAnchorMeshOverlay) return;
     const restKey = portraitSrc.length + ':' + portraitSrc.slice(0, 64) + ':' + (editingAnchors ? 1 : 0);
     const needRebuild =
       !faceRigMeshRef.current ||
@@ -81,7 +81,7 @@ export function useRefSyncLogic(appCtx: AfterUndoPlaybackLogic) {
       deformFaceRigMesh(mesh, landmarks, state);
       faceRigWireRef.current = { mesh, state };
     }
-  }, [landmarks, portraitSrc, editingAnchors]);
+  }, [landmarks, portraitSrc, editingAnchors, showAnchorMeshOverlay]);
 
   useEffect(() => {
     mouthStyleRef.current = analysis.mouthStyle;

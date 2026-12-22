@@ -5,6 +5,7 @@ import {
   ArrowRight,
   ArrowUp,
   FlipHorizontal2,
+  Maximize2,
   MousePointerClick,
   Plus,
   RotateCcw,
@@ -42,6 +43,7 @@ interface RealMouthPreviewProps {
   visemeLabel?: string;
   edgeAnchors?: VisemeEdgeAnchors;
   onChangeEdgeAnchors?: (next: VisemeEdgeAnchors | undefined) => void;
+  onOpenFullscreen?: () => void;
 }
 
 type SelectedEdgeTarget =
@@ -152,6 +154,7 @@ export const RealMouthPreview: React.FC<RealMouthPreviewProps> = ({
   visemeLabel,
   edgeAnchors,
   onChangeEdgeAnchors,
+  onOpenFullscreen,
 }) => {
   const [zoomIdx, setZoomIdx] = useState<number>(compact ? 2 : 1);
   const [hasSourceFrame, setHasSourceFrame] = useState(false);
@@ -711,6 +714,17 @@ export const RealMouthPreview: React.FC<RealMouthPreviewProps> = ({
               <MousePointerClick className="h-3 w-3" />
               边缘锚点
               {dirtyEdgeCount > 0 ? `(${dirtyEdgeCount})` : ''}
+            </button>
+          )}
+          {edgeInteractive && onOpenFullscreen && (
+            <button
+              type="button"
+              onClick={onOpenFullscreen}
+              title="在全屏锚点工作台放大编辑当前音素口型与锚点（支持撤销、快捷键、多点雕塑等全部功能）"
+              className="inline-flex shrink-0 items-center gap-1 rounded border border-indigo-400/60 bg-indigo-500/25 px-1.5 py-0.5 text-[10px] font-medium text-indigo-100 hover:bg-indigo-500/40 cursor-pointer transition-colors"
+            >
+              <Maximize2 className="h-3 w-3" />
+              全屏精调
             </button>
           )}
           <button

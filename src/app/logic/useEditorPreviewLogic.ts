@@ -12,15 +12,16 @@ import { useEffect } from 'react';
 import type { AfterEditorAuxState } from '../state/useEditorAuxState';
 
 export function useEditorPreviewLogic(appCtx: AfterEditorAuxState & { buildStandbyHeadTurnDebug: (freezeSway: boolean, tSec: number) => { yaw: number; pitch: number; rollRad: number } | null }) {
-  const { autoDetectMouth, autoDetectMouthRef, editingAnchors, faceRigWireRef, previewSpeakingDeform, previewSpeakingDeformRef, showAnchorMeshOverlay, showAnchorMeshOverlayRef, customBgImgRef, evaluatedAnimationRef, canvasRef, bufferRef, isLiveRef, editingAnchorsRef, freezeAnchorSwayRef, landmarksRef, mouthStyleRef, teethBalanceRef, teethGapRef, mouthResponseRef, mouthDampingRef, vfxModeRef, bodyRigRef, bodySegCacheRef, showBodySkeletonRef, externalDriveFrameRef, avatarExpressionRef, avatarEmotionIntensityRef, eyebrowRaiseRef, browLidCouplingRef, dentalConfigRef, mouthExpressiveConfigRef, avatarScaleRef, avatarOffsetYRef, backdropModeRef, isolateSubjectCutoutRef, previewSpeakingDeformScratchRef, cachedCanvasCtxRef, liveOcularSmootherRef } = appCtx;
+  const { stageMode, canvasRenderSeqRef, autoDetectMouth, autoDetectMouthRef, editingAnchors, faceRigWireRef, previewSpeakingDeform, previewSpeakingDeformRef, showAnchorMeshOverlay, showAnchorMeshOverlayRef, customBgImgRef, evaluatedAnimationRef, canvasRef, bufferRef, isLiveRef, editingAnchorsRef, freezeAnchorSwayRef, landmarksRef, mouthStyleRef, teethBalanceRef, teethGapRef, mouthResponseRef, mouthDampingRef, vfxModeRef, bodyRigRef, bodySegCacheRef, showBodySkeletonRef, externalDriveFrameRef, avatarExpressionRef, avatarEmotionIntensityRef, eyebrowRaiseRef, browLidCouplingRef, dentalConfigRef, mouthExpressiveConfigRef, avatarScaleRef, avatarOffsetYRef, backdropModeRef, isolateSubjectCutoutRef, previewSpeakingDeformScratchRef, cachedCanvasCtxRef, liveOcularSmootherRef } = appCtx;
 
   useEffect(() => {
     autoDetectMouthRef.current = autoDetectMouth;
   }, [autoDetectMouth]);
 
-  // Warm anchor-workbench chunks during idle time so first open is instant;
-  // they stay out of the initial bundle (on-demand loading).
+  // Warm anchor-workbench chunks during idle time in Setup mode so first open is instant;
+  // they stay out of the initial bundle and never download in Clean Stage mode.
   useEffect(() => {
+    if (stageMode !== 'setup') return;
     const ric = (window as any).requestIdleCallback as
       | ((cb: () => void, opts?: { timeout: number }) => number)
       | undefined;
@@ -30,7 +31,7 @@ export function useEditorPreviewLogic(appCtx: AfterEditorAuxState & { buildStand
     }
     const t = window.setTimeout(preloadAnchorWorkbench, 2500);
     return () => window.clearTimeout(t);
-  }, []);
+  }, [stageMode]);
 
   previewSpeakingDeformRef.current = previewSpeakingDeform;
 
@@ -113,6 +114,7 @@ export function useEditorPreviewLogic(appCtx: AfterEditorAuxState & { buildStand
               t
             ),
           });
+          canvasRenderSeqRef.current += 1;
         }
       }
       rafId = requestAnimationFrame(loop);

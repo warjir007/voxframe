@@ -1,3 +1,5 @@
+import type { VisemeEdgeAnchors } from '../../core/types';
+
 export interface VisemeState {
   openness: number;         // 0..1 vertical jaw drop
   spread: number;           // -1..1 horizontal lip width (-1 rounded/pursed .. +1 retracted/spread)
@@ -14,6 +16,13 @@ export interface VisemeState {
   volumeDb: number;
   peakHz: number;          // spectral brightness (ZCR-based), kept for legacy cues
   f0Hz?: number;           // smoothed fundamental frequency, 0 when unvoiced
+  phonemeEdgeA?: VisemeEdgeAnchors;
+  phonemeEdgeWA?: number;
+  phonemeEdgeB?: VisemeEdgeAnchors;
+  phonemeEdgeWB?: number;
+  cornerLift?: number;       // -0.5..+0.5 fine commissure corner lift
+  jawDrop?: number;          // 0.5..1.5 mandibular jaw drop headroom multiplier
+  tongueRetract?: number;    // 0..1 pharyngeal root retraction
 }
 
 export interface PrecomputedAudioTimeline {
@@ -947,6 +956,10 @@ export function sampleTimelineAtInto(
     out.volumeDb = -60;
     out.peakHz = 0;
     out.f0Hz = 0;
+    out.phonemeEdgeA = undefined;
+    out.phonemeEdgeWA = 0;
+    out.phonemeEdgeB = undefined;
+    out.phonemeEdgeWB = 0;
     return out;
   }
   const n = timeline.frames.length;
@@ -1004,6 +1017,28 @@ export function sampleTimelineAtInto(
     f0A > 0 && f0B > 0
       ? Math.round(f0A + (f0B - f0A) * t)
       : Math.round(t < 0.5 ? f0A : f0B);
+  const pEa = a.phonemeEdgeA ?? a.phonemeEdgeB;
+  const pEb = b.phonemeEdgeA ?? b.phonemeEdgeB;
+  if (pEa || pEb) {
+    const wa = (pEa ? Math.max(a.phonemeEdgeWA ?? 0, a.phonemeEdgeWB ?? 0) * (1 - t) : 0);
+    const wb = (pEb ? Math.max(b.phonemeEdgeWA ?? 0, b.phonemeEdgeWB ?? 0) * t : 0);
+    if (pEa && pEb && pEa === pEb) {
+      out.phonemeEdgeA = pEa;
+      out.phonemeEdgeWA = Math.min(1, wa + wb);
+      out.phonemeEdgeB = undefined;
+      out.phonemeEdgeWB = 0;
+    } else {
+      out.phonemeEdgeA = wa > 0.001 ? pEa : undefined;
+      out.phonemeEdgeWA = wa > 0.001 ? wa : 0;
+      out.phonemeEdgeB = wb > 0.001 ? pEb : undefined;
+      out.phonemeEdgeWB = wb > 0.001 ? wb : 0;
+    }
+  } else {
+    out.phonemeEdgeA = undefined;
+    out.phonemeEdgeWA = 0;
+    out.phonemeEdgeB = undefined;
+    out.phonemeEdgeWB = 0;
+  }
   return out;
 }
 

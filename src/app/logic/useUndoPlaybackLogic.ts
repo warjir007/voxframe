@@ -5,13 +5,17 @@
 // call time, matching the original closure over later declarations.
 
 import { cloneLandmarks } from '../../core/anchorStorage';
-import { type FaceLandmarks, type BodyRigState } from '../../core/types';
+import { type AnchorUndoSnapshot } from '../state/useAudioLiveRefs';
 import { cloneBodyRig } from '../../editor/lib/defaults';
+import {
+  clonePhonemeLibraryStore,
+  getSharedPhonemeSnapshot,
+} from '../../editor/hooks/useSharedPhonemeLibrary';
 import { useCallback } from 'react';
 import type { AfterBodyStageLogic } from './useBodyStageLogic';
 
 export function useUndoPlaybackLogic(appCtx: AfterBodyStageLogic) {
-  const { setSpeechPlaybackSpeed, speechPlaybackSpeedRef, audioCtxRef, activeBufferSourceRef, playbackTimelineRef, landmarksRef, bodyRigRef, setCanUndoAnchor, setCanRedoAnchor, undoAnchorStackRef, redoAnchorStackRef } = appCtx;
+  const { setSpeechPlaybackSpeed, speechPlaybackSpeedRef, audioCtxRef, activeBufferSourceRef, playbackTimelineRef, landmarksRef, bodyRigRef, mouthExpressiveConfigRef, setCanUndoAnchor, setCanRedoAnchor, undoAnchorStackRef, redoAnchorStackRef } = appCtx;
 
   const handleSelectPlaybackSpeed = useCallback((nextSpeed: 0.25 | 0.5 | 1.0) => {
     setSpeechPlaybackSpeed(nextSpeed);
@@ -44,10 +48,21 @@ export function useUndoPlaybackLogic(appCtx: AfterBodyStageLogic) {
   }, []);
 
   const pushUndoSnapshot = useCallback(
-    (explicitSnapshot?: { landmarks: FaceLandmarks; bodyRig: BodyRigState }) => {
-      const snap = explicitSnapshot ?? {
+    (explicitSnapshot?: AnchorUndoSnapshot) => {
+      const phSnap = getSharedPhonemeSnapshot();
+      const snap: AnchorUndoSnapshot = explicitSnapshot ?? {
         landmarks: cloneLandmarks(landmarksRef.current),
         bodyRig: cloneBodyRig(bodyRigRef.current),
+        phonemeStore: clonePhonemeLibraryStore(phSnap.store),
+        phonemeSelectedId: phSnap.selectedId,
+        mouthExpressiveConfig: mouthExpressiveConfigRef.current
+          ? {
+              ...mouthExpressiveConfigRef.current,
+              ...(mouthExpressiveConfigRef.current.visemeTuning
+                ? { visemeTuning: { ...mouthExpressiveConfigRef.current.visemeTuning } }
+                : {}),
+            }
+          : undefined,
       };
       undoAnchorStackRef.current.push(snap);
       if (undoAnchorStackRef.current.length > 50) {

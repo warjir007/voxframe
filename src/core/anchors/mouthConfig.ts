@@ -72,30 +72,92 @@ export const VISEME_EDGE_ANCHOR_MIRROR: Record<VisemeEdgeAnchorKey, VisemeEdgeAn
 export const MAX_VISEME_EXTRA_EDGE_ANCHORS = 16;
 
 export function clampVisemeEdgeAnchors(raw: unknown): VisemeEdgeAnchors | undefined {
-  if (!raw || typeof raw !== 'object') return undefined;
-  const src = raw as Partial<Record<VisemeEdgeAnchorKey, unknown>> & { extraPoints?: unknown };
+  if (!raw) return undefined;
+
   let out: VisemeEdgeAnchors | undefined;
+
+  // Case 1: Array of numbers (e.g. 16 floats [mlU, mlV, ulLU, ulLV, ulU, ulV, ulRU, ulRV, mrU, mrV, llRU, llRV, llU, llV, llLU, llLV])
+  if (Array.isArray(raw)) {
+    if (raw.length >= 16 && typeof raw[0] === 'number') {
+      for (let i = 0; i < VISEME_EDGE_ANCHOR_KEYS.length; i++) {
+        const key = VISEME_EDGE_ANCHOR_KEYS[i];
+        const du = clampNum(raw[i * 2], -0.38, 0.38, 0, 1000);
+        const dv = clampNum(raw[i * 2 + 1], -0.38, 0.38, 0, 1000);
+        if (Math.abs(du) >= 0.002 || Math.abs(dv) >= 0.002) {
+          if (!out) out = {};
+          out[key] = { du, dv };
+        }
+      }
+      return out;
+    }
+    // Case 1b: Array of point objects [{ key: 'ml', du: ..., dv: ... }, ...]
+    for (let i = 0; i < raw.length; i++) {
+      const item = raw[i];
+      if (!item || typeof item !== 'object') continue;
+      const k = (item.key || item.id || item.name) as VisemeEdgeAnchorKey;
+      if (VISEME_EDGE_ANCHOR_KEYS.includes(k)) {
+        const du = clampNum(item.du ?? item.x ?? item.u, -0.38, 0.38, 0, 1000);
+        const dv = clampNum(item.dv ?? item.y ?? item.v, -0.38, 0.38, 0, 1000);
+        if (Math.abs(du) >= 0.002 || Math.abs(dv) >= 0.002) {
+          if (!out) out = {};
+          out[k] = { du, dv };
+        }
+      }
+    }
+    return out;
+  }
+
+  if (typeof raw !== 'object') return undefined;
+
+  const src = raw as Record<string, unknown>;
+
+  // Case 2: Object with anchor keys
   for (let i = 0; i < VISEME_EDGE_ANCHOR_KEYS.length; i++) {
     const key = VISEME_EDGE_ANCHOR_KEYS[i];
-    const item = src[key] as { du?: unknown; dv?: unknown } | undefined;
-    if (!item || typeof item !== 'object') continue;
-    const du = clampNum(item.du, -0.38, 0.38, 0, 1000);
-    const dv = clampNum(item.dv, -0.38, 0.38, 0, 1000);
-    if (Math.abs(du) >= 0.002 || Math.abs(dv) >= 0.002) {
-      if (!out) out = {};
-      out[key] = { du, dv };
+    const item = src[key];
+    if (item && typeof item === 'object') {
+      if (Array.isArray(item)) {
+        // [du, dv]
+        const du = clampNum(item[0], -0.38, 0.38, 0, 1000);
+        const dv = clampNum(item[1], -0.38, 0.38, 0, 1000);
+        if (Math.abs(du) >= 0.002 || Math.abs(dv) >= 0.002) {
+          if (!out) out = {};
+          out[key] = { du, dv };
+        }
+      } else {
+        const obj = item as { du?: unknown; dv?: unknown; x?: unknown; y?: unknown; u?: unknown; v?: unknown };
+        const du = clampNum(obj.du ?? obj.x ?? obj.u, -0.38, 0.38, 0, 1000);
+        const dv = clampNum(obj.dv ?? obj.y ?? obj.v, -0.38, 0.38, 0, 1000);
+        if (Math.abs(du) >= 0.002 || Math.abs(dv) >= 0.002) {
+          if (!out) out = {};
+          out[key] = { du, dv };
+        }
+      }
+    } else {
+      // Check for flat keys e.g. src.ml_du / src.ml_dv or src.mlDu / src.mlDv
+      const flatDu = src[`${key}_du`] ?? src[`${key}Du`] ?? src[`${key}_x`];
+      const flatDv = src[`${key}_dv`] ?? src[`${key}Dv`] ?? src[`${key}_y`];
+      if (flatDu !== undefined || flatDv !== undefined) {
+        const du = clampNum(flatDu, -0.38, 0.38, 0, 1000);
+        const dv = clampNum(flatDv, -0.38, 0.38, 0, 1000);
+        if (Math.abs(du) >= 0.002 || Math.abs(dv) >= 0.002) {
+          if (!out) out = {};
+          out[key] = { du, dv };
+        }
+      }
     }
   }
+
   if (Array.isArray(src.extraPoints) && src.extraPoints.length > 0) {
     const cleanExtras: VisemeExtraEdgeAnchor[] = [];
     const seenIds = new Set<string>();
     for (let i = 0; i < src.extraPoints.length && cleanExtras.length < MAX_VISEME_EXTRA_EDGE_ANCHORS; i++) {
       const rawPt = src.extraPoints[i] as Partial<VisemeExtraEdgeAnchor> | null | undefined;
       if (!rawPt || typeof rawPt !== 'object') continue;
-      const rim: VisemeEdgeRim = rawPt.rim === 'lower' ? 'lower' : rawPt.rim === 'upper' ? 'upper' : 'upper';
+      const rim: VisemeEdgeRim = rawPt.rim === 'lower' ? 'lower' : 'upper';
       const t = clampNum(rawPt.t, 0.04, 0.96, 0.5, 1000);
-      const du = clampNum(rawPt.du, -0.38, 0.38, 0, 1000);
-      const dv = clampNum(rawPt.dv, -0.38, 0.38, 0, 1000);
+      const du = clampNum(rawPt.du ?? (rawPt as any).x, -0.38, 0.38, 0, 1000);
+      const dv = clampNum(rawPt.dv ?? (rawPt as any).y, -0.38, 0.38, 0, 1000);
       const rawId = typeof rawPt.id === 'string' && rawPt.id.trim() ? rawPt.id.trim() : `${rim}-${Math.round(t * 1000)}-${i}`;
       let id = rawId;
       let suffix = 1;

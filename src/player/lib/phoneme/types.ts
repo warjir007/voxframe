@@ -1,3 +1,5 @@
+import type { VisemeEdgeAnchors } from '../../../core/types';
+
 // Split from phonemeVisemes.ts (behaviour-preserving modularization): types responsibility.
 export interface PhonemeViseme {
   openness: number;          // 0..1
@@ -7,12 +9,24 @@ export interface PhonemeViseme {
   tongueCurl?: number;       // 0..1 retroflex backward curl (zh/ch/sh/r/er)
   tongueBlade?: number;      // 0..1 palatal dorsal/blade arch (j/q/x/i/y)
   tongueProtrusion?: number; // 0..1 gentle interdental tip forward (th only; 0 otherwise)
+  tongueRetract?: number;    // 0..1 pharyngeal root retraction
   lipPress: number;          // 0..1 bilabial B/P/M complete seal compression
   labiodental?: number;      // 0..1 lower lip gently tucked against upper teeth (F/V/PH)
-  soundSensitivity?: number; // ~0.12..1.45 dynamic per-sound sensitivity multiplier
+  cornerLift?: number;       // -0.5..+0.5 fine commissure corner raise/lower
+  jawDrop?: number;          // 0.5..1.5 mandibular jaw drop multiplier
+  holdRatio?: number;        // 0.0..0.85 plateau hold ratio
+  transitionRatio?: number;  // 0.1..0.9 blend speed
+  minDurationMs?: number;    // 0..300ms minimum duration floor
+  soundSensitivity?: number; // ~0.12..1.80 dynamic per-sound sensitivity multiplier
   weight: number;            // relative duration weight inside a word
   isCustom?: boolean;        // true when user modified or added this phoneme relative to built-in presets
   customMix?: number;        // 0..1 interpolated weight of user customization for audio-timeline fusion
+  edgeAnchors?: VisemeEdgeAnchors; // optional per-phoneme sculpted lip-edge anchor offsets
+  // Zero-allocation scratch fields filled during interpolation for real-time speech blending
+  edgeA?: VisemeEdgeAnchors;
+  edgeWA?: number;
+  edgeB?: VisemeEdgeAnchors;
+  edgeWB?: number;
 }
 
 export interface WordVisemeEntry {

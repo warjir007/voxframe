@@ -346,6 +346,16 @@ export function renderThroatMicroLayer(
     return;
   }
 
+  const poseMag = pose.hasHeadPose
+    ? Math.hypot(pose.yaw, pose.pitch) + Math.abs(pose.roll) * 0.7
+    : 0;
+  // The throat micro-warp samples stationary sourcePixels; fade it out smoothly as
+  // soon as the head/neck rotates so it never misaligns or forms a crescent seam.
+  const throatTurnFade = pose.hasHeadPose ? 1 - smoothstep(0.006, 0.055, poseMag) : 1;
+  if (throatTurnFade <= 0.01) {
+    return;
+  }
+
   const eyeMidYHead = (le.y + re.y) * 0.5;
   const faceHHead = Math.max(36, chin.y - eyeMidYHead, cg.eyeSpan * 0.85);
   const throatFollow = pose.hasHeadPose
@@ -354,6 +364,10 @@ export function renderThroatMicroLayer(
   const followX = pose.hasHeadPose && pose.sphere ? Math.sin(pose.yaw) * pose.sphere.rz * 0.14 * throatFollow : 0;
   const followY = pose.hasHeadPose && pose.sphere ? -Math.sin(pose.pitch) * pose.sphere.rz * 0.14 * throatFollow : 0;
 
+  if (throatTurnFade < 0.999) {
+    ctx.save();
+    ctx.globalAlpha *= throatTurnFade;
+  }
   applyThroatMicroWarp(
     ctx,
     sourcePixels,
@@ -376,6 +390,9 @@ export function renderThroatMicroLayer(
     timeSec,
     getChinProtectMaskRaster(landmarks)
   );
+  if (throatTurnFade < 0.999) {
+    ctx.restore();
+  }
 }
 
 const _poseSmooth = { pitch: 0, yaw: 0, roll: 0, t: -1, init: false };

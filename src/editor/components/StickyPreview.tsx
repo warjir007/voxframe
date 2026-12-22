@@ -7,6 +7,7 @@ type Corner = 0 | 1 | 2 | 3; // 0: bottom-right, 1: bottom-left, 2: top-right, 3
 
 interface StickyPreviewProps {
   sourceCanvasRef: { current: HTMLCanvasElement | null };
+  renderSeqRef?: { current: number };
   landmarks: FaceLandmarks;
   /** Hide the widget entirely (e.g. fullscreen clean stage). */
   hidden?: boolean;
@@ -134,7 +135,7 @@ function cornerPosition(corner: Corner, w: number, h: number) {
   };
 }
 
-export default function StickyPreview({ sourceCanvasRef, landmarks, hidden }: StickyPreviewProps) {
+export default function StickyPreview({ sourceCanvasRef, renderSeqRef, landmarks, hidden }: StickyPreviewProps) {
   const [prefs, setPrefs] = useState<Prefs>(readPrefs);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -202,34 +203,57 @@ export default function StickyPreview({ sourceCanvasRef, landmarks, hidden }: St
     });
   }, [persist]);
 
-  // Live mirror: copy the real render canvas every frame so every parameter change is visible instantly.
+  // Live mirror: copy the real render canvas whenever the source frame or crop settings change.
   useEffect(() => {
     if (hidden || prefs.minimized) return;
     let raf = 0;
     let cachedDst: HTMLCanvasElement | null = null;
     let cachedCtx: CanvasRenderingContext2D | null = null;
+    let lastDrawnSeq = -1;
+    let lastRegion: PreviewRegion | null = null;
+    let lastZoomIdx = -1;
+    let lastDstW = -1;
+    let lastDstH = -1;
+    let lastLandmarks: FaceLandmarks | null = null;
     const draw = () => {
       if (!document.hidden) {
         const src = sourceCanvasRef.current;
         const dst = canvasRef.current;
         if (src && dst && src.width > 0 && src.height > 0) {
-          if (cachedDst !== dst) {
-            cachedDst = dst;
-            cachedCtx = dst.getContext('2d');
-          }
-          const ctx = cachedCtx;
-          if (ctx) {
-            const rect = getRegionRect(
-              regionRef.current,
-              landmarksRef.current,
-              src.width,
-              src.height,
-              ZOOM_STEPS[zoomRef.current]
-            );
-            ctx.clearRect(0, 0, dst.width, dst.height);
-            ctx.imageSmoothingEnabled = true;
-            ctx.imageSmoothingQuality = 'high';
-            ctx.drawImage(src, rect.x, rect.y, rect.w, rect.h, 0, 0, dst.width, dst.height);
+          const curSeq = renderSeqRef ? renderSeqRef.current : -1;
+          const dirty =
+            !renderSeqRef ||
+            curSeq !== lastDrawnSeq ||
+            lastRegion !== regionRef.current ||
+            lastZoomIdx !== zoomRef.current ||
+            lastDstW !== dst.width ||
+            lastDstH !== dst.height ||
+            lastLandmarks !== landmarksRef.current;
+          if (dirty) {
+            if (cachedDst !== dst) {
+              cachedDst = dst;
+              cachedCtx = dst.getContext('2d');
+            }
+            const ctx = cachedCtx;
+            if (ctx) {
+              const rect = getRegionRect(
+                regionRef.current,
+                landmarksRef.current,
+                src.width,
+                src.height,
+                ZOOM_STEPS[zoomRef.current]
+              );
+              ctx.clearRect(0, 0, dst.width, dst.height);
+              ctx.imageSmoothingEnabled = true;
+              ctx.imageSmoothingQuality = 'high';
+              ctx.drawImage(src, rect.x, rect.y, rect.w, rect.h, 0, 0, dst.width, dst.height);
+              lastDrawnSeq = curSeq;
+              lastRegion = regionRef.current;
+              lastZoomIdx = zoomRef.current;
+              lastDstW = dst.width;
+              lastDstH = dst.height;
+              lastLandmarks = landmarksRef.current;
+            }
           }
         }
       }
@@ -237,7 +261,7 @@ export default function StickyPreview({ sourceCanvasRef, landmarks, hidden }: St
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [hidden, prefs.minimized, sourceCanvasRef]);
+  }, [hidden, prefs.minimized, sourceCanvasRef, renderSeqRef]);
 
   // Initial / corner / size docking position.
   useEffect(() => {

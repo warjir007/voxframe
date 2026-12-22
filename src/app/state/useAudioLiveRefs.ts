@@ -5,7 +5,16 @@
 // call time, matching the original closure over later declarations.
 
 import { type OralDebugPoseParams, DEFAULT_ORAL_DEBUG_POSE } from '../../core/oralPresets';
+import { type PhonemeLibraryStore } from '../../core/phoneme';
 import { type BodyRigState, type GestureIntent, type ExternalMotionDriveFrame, type DentalArchConfig, type MouthExpressiveConfig, type FaceLandmarks, type GesturePoseState } from '../../core/types';
+
+export interface AnchorUndoSnapshot {
+  landmarks: FaceLandmarks;
+  bodyRig: BodyRigState;
+  phonemeStore?: PhonemeLibraryStore;
+  phonemeSelectedId?: string;
+  mouthExpressiveConfig?: MouthExpressiveConfig;
+}
 import { type VoiceTimbreChain, type VoiceTimbreSettings } from '../../core/voiceTimbre';
 import { type PrecomputedAudioTimeline } from '../../player/api/audioFeatures';
 import { type BodySegRigCache } from '../../player/api/bodyRigEngine';
@@ -24,6 +33,8 @@ export function useAudioLiveRefs(appCtx: AfterBodyStageState) {
   const { analysis, landmarks, editingAnchors, placingEyeStep, previewEyeInEditor, previewMaxClosure, previewBlinkHold, freezeAnchorSway, isLive, sensitivity, verticalSensitivity, horizontalSensitivity, teethBalance, teethGap, smoothing, mouthResponse, mouthDamping, visualLeadFrames, audioMode, avatarScale, avatarOffsetY, backdropMode, isolateSubjectCutout, defaultLanguage, loopAudio, voiceTimbre, avatarExpression, avatarEmotionIntensity, autoExpression, eyebrowRaise, browLidCoupling, dentalConfig, mouthExpressiveConfig, oralDebugActive, oralDebugAutoCycle, oralDebugParams, emotionTransitionMs, subtitlesEnabled, subtitleStyle, activeSubtitle, liveCallStatus, liveCallMuted, cameraActive, heartbeatEnabled, heartbeatBpm, gesturesEnabled, gestureIntensity, bodyMotionEnabled, bodyMotionMode, bodyMotionIntensity, vfxMode, bodyRig, showBodySkeleton, manualGestureOverride, externalDriveFrame } = appCtx;
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const canvasRenderSeqRef = useRef(0);
 
   const pipVideoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -336,15 +347,15 @@ export function useAudioLiveRefs(appCtx: AfterBodyStageState) {
 
   const [canRedoAnchor, setCanRedoAnchor] = useState<boolean>(false);
 
-  const undoAnchorStackRef = useRef<Array<{ landmarks: FaceLandmarks; bodyRig: BodyRigState }>>([]);
+  const undoAnchorStackRef = useRef<AnchorUndoSnapshot[]>([]);
 
-  const redoAnchorStackRef = useRef<Array<{ landmarks: FaceLandmarks; bodyRig: BodyRigState }>>([]);
+  const redoAnchorStackRef = useRef<AnchorUndoSnapshot[]>([]);
 
   const initialAnchorLandmarksRef = useRef<FaceLandmarks | null>(null);
 
   const initialAnchorBodyRigRef = useRef<BodyRigState | null>(null);
 
-  const dragStartSnapshotRef = useRef<{ landmarks: FaceLandmarks; bodyRig: BodyRigState } | null>(null);
+  const dragStartSnapshotRef = useRef<AnchorUndoSnapshot | null>(null);
 
   const lastNudgeTimeRef = useRef<number>(0);
 
@@ -445,7 +456,7 @@ export function useAudioLiveRefs(appCtx: AfterBodyStageState) {
     rightHandInFront: true,
     countDigit: 5,
   });
-  return { canvasRef, pipVideoRef, pipStreamRef, pipVideoTrackRef, pipWindowRef, pipMirrorCanvasRef, pipMirrorCtxRef, pipMirrorRafRef, forceTickRef, isPipActiveRef, syncBackgroundLoopRef, bufferRef, loadedPortraitSrcRef, portraitLoadTokenRef, audioCtxRef, analyserRef, micAnalysisInputRef, recordDestRef, pipKeepaliveDestRef, micRecordGainRef, recordKeepaliveRef, timbreChainRef, voiceTimbreRef, micStreamRef, micSourceRef, micActiveRef, micNoiseFloorRef, micVoicedHoldUntilRef, micVocalGateRef, activeBufferSourceRef, playbackTimelineRef, loopAudioRef, browserLoopTimerRef, speechLoopAllowedRef, speechSynthRef, speechGestureScheduleRef, speechExpressionScheduleRef, speechSubtitleScheduleRef, subtitlesEnabledRef, subtitleStyleRef, activeSubtitleRef, audioSubtitleCacheRef, defaultLanguageRef, liveMicSubtitleTimerRef, ttsClientCacheRef, latestAudioSourceRef, mediaRecorderRef, recordedChunksRef, audioModeRef, liveCallStatusRef, liveCallMutedRef, liveCallWsRef, liveCallInputCtxRef, liveCallMicStreamRef, liveCallRecordSourceRef, liveCallRecordGainRef, liveCallSilentSinkRef, liveCallMicSourceRef, liveCallMicSilentGainRef, liveCallProcessorRef, liveCallWorkletNodeRef, liveCallWorkletUrlRef, liveCallWorkletLoadedCtxRef, liveCallMicMeterBarRef, liveCallMicRmsLastUpdateRef, liveCallNextStartTimeRef, liveCallLastAudioEndTimeRef, liveCallActiveSourcesRef, liveCallChunksRef, liveCallPeakRmsRef, liveCallSentenceAccumRef, liveCallTurnJustEndedRef, elevenLiveBufferRef, elevenLiveQueueRef, elevenLiveBusyRef, elevenLiveAbortRef, elevenLiveFailedRef, elevenLiveGenRef, cameraActiveRef, cameraStreamRef, cameraVideoRef, cameraCaptureCanvasRef, isLiveRef, editingAnchorsRef, freezeAnchorSwayRef, placingEyeStepRef, previewEyeInEditorRef, previewMaxClosureRef, previewBlinkHoldRef, landmarksRef, mouthStyleRef, sensitivityRef, verticalSensitivityRef, horizontalSensitivityRef, teethBalanceRef, teethGapRef, smoothingRef, mouthResponseRef, mouthDampingRef, visualLeadFramesRef, heartbeatEnabledRef, heartbeatBpmRef, gesturesEnabledRef, gestureIntensityRef, bodyMotionEnabledRef, bodyMotionModeRef, bodyMotionIntensityRef, vfxModeRef, bodyRigRef, bodySegCacheRef, showBodySkeletonRef, manualGestureOverrideRef, externalDriveFrameRef, avatarExpressionRef, avatarEmotionIntensityRef, targetEmotionIntensityRef, lastEmotionUpdateTimeRef, liveCallToolEmotionTurnRef, prevOpennessForEmphasisRef, vocalEmphasisUntilMsRef, autoExpressionRef, eyebrowRaiseRef, browLidCouplingRef, emotionTransitionMsRef, standbyOcularVersionRef, dentalConfigRef, mouthExpressiveConfigRef, oralDebugActiveRef, oralDebugAutoCycleRef, oralDebugParamsRef, oralDebugVersionRef, avatarScaleRef, avatarOffsetYRef, backdropModeRef, isolateSubjectCutoutRef, canUndoAnchor, setCanUndoAnchor, canRedoAnchor, setCanRedoAnchor, undoAnchorStackRef, redoAnchorStackRef, initialAnchorLandmarksRef, initialAnchorBodyRigRef, dragStartSnapshotRef, lastNudgeTimeRef, smoothOpenRef, smoothOpenOutRef, smoothSpreadRef, smoothRoundRef, smoothTongueLiftRef, smoothTongueCurlRef, smoothTongueBladeRef, smoothTongueProtrusionRef, smoothLipPressRef, smoothLabiodentalRef, previewSpeakingDeformScratchRef, oralAutoCycleScratchRef, smoothVelRef, smoothPrevTargetRef, micStopHoldRef, micPrevOpenRef, micPrevRmsRef, micOpenEnvRef, micRateRef, lastVocalActivityMsRef, breathStateRef, lastAcousticExprChangeMsRef, cachedCanvasCtxRef, bodyMotionObjRef, liveOcularSmootherRef, smoothGestureRef, rigParamsRef };
+  return { canvasRef, canvasRenderSeqRef, pipVideoRef, pipStreamRef, pipVideoTrackRef, pipWindowRef, pipMirrorCanvasRef, pipMirrorCtxRef, pipMirrorRafRef, forceTickRef, isPipActiveRef, syncBackgroundLoopRef, bufferRef, loadedPortraitSrcRef, portraitLoadTokenRef, audioCtxRef, analyserRef, micAnalysisInputRef, recordDestRef, pipKeepaliveDestRef, micRecordGainRef, recordKeepaliveRef, timbreChainRef, voiceTimbreRef, micStreamRef, micSourceRef, micActiveRef, micNoiseFloorRef, micVoicedHoldUntilRef, micVocalGateRef, activeBufferSourceRef, playbackTimelineRef, loopAudioRef, browserLoopTimerRef, speechLoopAllowedRef, speechSynthRef, speechGestureScheduleRef, speechExpressionScheduleRef, speechSubtitleScheduleRef, subtitlesEnabledRef, subtitleStyleRef, activeSubtitleRef, audioSubtitleCacheRef, defaultLanguageRef, liveMicSubtitleTimerRef, ttsClientCacheRef, latestAudioSourceRef, mediaRecorderRef, recordedChunksRef, audioModeRef, liveCallStatusRef, liveCallMutedRef, liveCallWsRef, liveCallInputCtxRef, liveCallMicStreamRef, liveCallRecordSourceRef, liveCallRecordGainRef, liveCallSilentSinkRef, liveCallMicSourceRef, liveCallMicSilentGainRef, liveCallProcessorRef, liveCallWorkletNodeRef, liveCallWorkletUrlRef, liveCallWorkletLoadedCtxRef, liveCallMicMeterBarRef, liveCallMicRmsLastUpdateRef, liveCallNextStartTimeRef, liveCallLastAudioEndTimeRef, liveCallActiveSourcesRef, liveCallChunksRef, liveCallPeakRmsRef, liveCallSentenceAccumRef, liveCallTurnJustEndedRef, elevenLiveBufferRef, elevenLiveQueueRef, elevenLiveBusyRef, elevenLiveAbortRef, elevenLiveFailedRef, elevenLiveGenRef, cameraActiveRef, cameraStreamRef, cameraVideoRef, cameraCaptureCanvasRef, isLiveRef, editingAnchorsRef, freezeAnchorSwayRef, placingEyeStepRef, previewEyeInEditorRef, previewMaxClosureRef, previewBlinkHoldRef, landmarksRef, mouthStyleRef, sensitivityRef, verticalSensitivityRef, horizontalSensitivityRef, teethBalanceRef, teethGapRef, smoothingRef, mouthResponseRef, mouthDampingRef, visualLeadFramesRef, heartbeatEnabledRef, heartbeatBpmRef, gesturesEnabledRef, gestureIntensityRef, bodyMotionEnabledRef, bodyMotionModeRef, bodyMotionIntensityRef, vfxModeRef, bodyRigRef, bodySegCacheRef, showBodySkeletonRef, manualGestureOverrideRef, externalDriveFrameRef, avatarExpressionRef, avatarEmotionIntensityRef, targetEmotionIntensityRef, lastEmotionUpdateTimeRef, liveCallToolEmotionTurnRef, prevOpennessForEmphasisRef, vocalEmphasisUntilMsRef, autoExpressionRef, eyebrowRaiseRef, browLidCouplingRef, emotionTransitionMsRef, standbyOcularVersionRef, dentalConfigRef, mouthExpressiveConfigRef, oralDebugActiveRef, oralDebugAutoCycleRef, oralDebugParamsRef, oralDebugVersionRef, avatarScaleRef, avatarOffsetYRef, backdropModeRef, isolateSubjectCutoutRef, canUndoAnchor, setCanUndoAnchor, canRedoAnchor, setCanRedoAnchor, undoAnchorStackRef, redoAnchorStackRef, initialAnchorLandmarksRef, initialAnchorBodyRigRef, dragStartSnapshotRef, lastNudgeTimeRef, smoothOpenRef, smoothOpenOutRef, smoothSpreadRef, smoothRoundRef, smoothTongueLiftRef, smoothTongueCurlRef, smoothTongueBladeRef, smoothTongueProtrusionRef, smoothLipPressRef, smoothLabiodentalRef, previewSpeakingDeformScratchRef, oralAutoCycleScratchRef, smoothVelRef, smoothPrevTargetRef, micStopHoldRef, micPrevOpenRef, micPrevRmsRef, micOpenEnvRef, micRateRef, lastVocalActivityMsRef, breathStateRef, lastAcousticExprChangeMsRef, cachedCanvasCtxRef, bodyMotionObjRef, liveOcularSmootherRef, smoothGestureRef, rigParamsRef };
 }
 
 export type AfterAudioLiveRefs = AfterBodyStageState & ReturnType<typeof useAudioLiveRefs>;

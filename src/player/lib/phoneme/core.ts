@@ -110,6 +110,12 @@ export const _emptyPhVis: PhonemeViseme = {
   soundSensitivity: 1.0,
   weight: 1,
   customMix: 0,
+  cornerLift: 0,
+  jawDrop: 1.0,
+  tongueRetract: 0,
+  holdRatio: 0.35,
+  transitionRatio: 0.40,
+  minDurationMs: 0,
 };
 
 function fastInEase01(t: number): number {
@@ -285,12 +291,55 @@ export function interpArticulationInto(
     (a.tongueProtrusion ?? 0) + ((b.tongueProtrusion ?? 0) - (a.tongueProtrusion ?? 0)) * sTip;
   out.lipPress = nextLipPress;
   out.labiodental = (a.labiodental ?? 0) + ((b.labiodental ?? 0) - (a.labiodental ?? 0)) * sLabio;
+  const aCornerLift = a.cornerLift ?? 0;
+  const bCornerLift = b.cornerLift ?? 0;
+  out.cornerLift = aCornerLift + (bCornerLift - aCornerLift) * effSpreadSmooth;
+  const aJawDrop = a.jawDrop ?? 1.0;
+  const bJawDrop = b.jawDrop ?? 1.0;
+  out.jawDrop = aJawDrop + (bJawDrop - aJawDrop) * sOpen;
+  const aTongueRetract = a.tongueRetract ?? 0;
+  const bTongueRetract = b.tongueRetract ?? 0;
+  out.tongueRetract = aTongueRetract + (bTongueRetract - aTongueRetract) * sBlade;
+  const aHold = a.holdRatio ?? 0.35;
+  const bHold = b.holdRatio ?? 0.35;
+  out.holdRatio = aHold + (bHold - aHold) * s;
+  const aTrans = a.transitionRatio ?? 0.40;
+  const bTrans = b.transitionRatio ?? 0.40;
+  out.transitionRatio = aTrans + (bTrans - aTrans) * s;
+  const aMinDur = a.minDurationMs ?? 0;
+  const bMinDur = b.minDurationMs ?? 0;
+  out.minDurationMs = Math.round(aMinDur + (bMinDur - aMinDur) * s);
   const aSens = a.soundSensitivity ?? computePhonemeSoundSensitivity(a);
   const bSens = b.soundSensitivity ?? computePhonemeSoundSensitivity(b);
   out.soundSensitivity = aSens + (bSens - aSens) * sOpen;
   out.customMix = outCustomMix;
   out.isCustom = outCustomMix > 0.05;
   out.weight = 1;
+  // Zero-allocation per-phoneme lip-edge anchor blending
+  const ea = a.edgeAnchors ?? (a.edgeA && (a.edgeWA ?? 0) >= (a.edgeWB ?? 0) ? a.edgeA : a.edgeB);
+  const eb = b.edgeAnchors ?? (b.edgeA && (b.edgeWA ?? 0) >= (b.edgeWB ?? 0) ? b.edgeA : b.edgeB);
+  if (ea || eb) {
+    const wa = ea ? (a.edgeAnchors ? 1 - s : Math.max(a.edgeWA ?? 0, a.edgeWB ?? 0) * (1 - s)) : 0;
+    const wb = eb ? (b.edgeAnchors ? s : Math.max(b.edgeWA ?? 0, b.edgeWB ?? 0) * s) : 0;
+    if (ea && eb && ea === eb) {
+      out.edgeA = ea;
+      out.edgeWA = Math.min(1, wa + wb);
+      out.edgeB = undefined;
+      out.edgeWB = 0;
+    } else {
+      out.edgeA = wa > 0.001 ? ea : undefined;
+      out.edgeWA = wa > 0.001 ? wa : 0;
+      out.edgeB = wb > 0.001 ? eb : undefined;
+      out.edgeWB = wb > 0.001 ? wb : 0;
+    }
+    out.edgeAnchors = undefined;
+  } else {
+    out.edgeAnchors = undefined;
+    out.edgeA = undefined;
+    out.edgeWA = 0;
+    out.edgeB = undefined;
+    out.edgeWB = 0;
+  }
   return out;
 }
 

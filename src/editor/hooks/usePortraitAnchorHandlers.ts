@@ -19,6 +19,7 @@ import { fitClosedEyeAlignment, warpClosedEyeCanvas } from '../closedEyeAlign';
 import { refineVisibleHandsOnSquareCanvas } from '../helpers/handRefinement';
 import { DEFAULT_MANUAL_LANDMARKS } from '../lib/defaults';
 import { renderFittedCompletePortrait, type FitPortraitOptions } from '../../core/helpers/fullPortraitFitter';
+import { flushSharedPhonemeStore } from './useSharedPhonemeLibrary';
 import { useEffect } from 'react';
 import type { AfterLiveCallLogic } from '../../player/hooks/useLiveCallLogic';
 
@@ -821,6 +822,7 @@ export function usePortraitAnchorHandlers(appCtx: AfterLiveCallLogic) {
       saveToCurrentProfile?: boolean;
     }
   ) => {
+    flushSharedPhonemeStore();
     const baseLabel =
       (selectedPresetId === 'custom'
         ? portraitSaveName.trim() ||

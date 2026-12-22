@@ -8,38 +8,49 @@ import { handleDownloadFile } from '../core/helpers/downloadFile';
 import { CANVAS_SIZE } from '../core/options';
 import { AVATAR_PRESETS } from '../core/presets';
 import { type AvatarExpression, type HandPoseClass, type DentalArchConfig } from '../core/types';
-import StickyPreview from '../editor/components/StickyPreview';
 import type { OralStudioFocusRequest } from '../editor/components/oral-studio/types';
-import { AnchorOverlay, AnchorEditorPanel, OralDebugStudio, AvatarProfileStudioModal, HandAnchorStudioModal, MotionChoreographyStudioModal, AvatarStageQuickSwitcherModal } from '../editor/lazyPanels';
+import {
+  AnchorOverlay,
+  AnchorEditorPanel,
+  OralDebugStudio,
+  AvatarProfileStudioModal,
+  HandAnchorStudioModal,
+  MotionChoreographyStudioModal,
+  AvatarStageQuickSwitcherModal,
+  CastTab,
+  VoiceTab,
+  PerformanceTab,
+  ExportTab,
+  MeetSection,
+  StudioHeader,
+  MobileBottomNav,
+  MobileEditorHeader,
+  AnchorCanvasHud,
+  WorkbenchSwitcher,
+  SetupAuthModal,
+  StageTelemetry,
+  StageTransport,
+  GlobalSearchModal,
+  StickyPreview,
+  StageMouthEdgeBridge,
+  HeadMeshMaskPainter,
+  ChinProtectMaskPainter,
+  HairRegionMaskPainter,
+  NeckRegionMaskPainter,
+  EyeIrisMaskPainter,
+} from '../editor/lazyPanels';
 import { formatDuration } from '../editor/lib/defaults';
-import { AnchorCanvasHud } from '../editor/panels/AnchorCanvasHud';
-import { CastTab } from '../editor/panels/CastTab';
-import { ExportTab } from '../editor/panels/ExportTab';
-import { MeetSection } from '../editor/panels/MeetSection';
-import { MobileBottomNav } from '../editor/panels/MobileBottomNav';
-import { MobileEditorHeader } from '../editor/panels/MobileEditorHeader';
-import { PerformanceTab } from '../editor/panels/PerformanceTab';
-import { SetupAuthModal } from '../editor/panels/SetupAuthModal';
-import { StudioHeader } from '../editor/panels/StudioHeader';
-import { VoiceTab } from '../editor/panels/VoiceTab';
-import { WorkbenchSwitcher } from '../editor/panels/WorkbenchSwitcher';
-import { GlobalSearchModal } from '../editor/components/GlobalSearchModal';
 import { cloneLandmarks, DEFAULT_EYE_CUSTOM_CONFIG } from '../core/anchorStorage';
-import { HeadMeshMaskPainter } from '../editor/components/HeadMeshMaskPainter';
-import { ChinProtectMaskPainter } from '../editor/components/ChinProtectMaskPainter';
-import { HairRegionMaskPainter } from '../editor/components/HairRegionMaskPainter';
-import { NeckRegionMaskPainter } from '../editor/components/NeckRegionMaskPainter';
-import { EyeIrisMaskPainter } from '../editor/components/EyeIrisMaskPainter';
+import { getOrCreateLanguageLibrary } from '../core/phoneme';
+import { flushSharedPhonemeStore, getSharedPhonemeSnapshot } from '../editor/hooks/useSharedPhonemeLibrary';
 import { samplePortraitScleraHexPair } from '../player/lib/renderer/eyeScleraSampler';
 import { CleanModeControls } from '../player/components/CleanModeControls';
-import { StageTelemetry } from '../player/components/StageTelemetry';
-import { StageTransport } from '../player/components/StageTransport';
 import { Sparkles, SlidersHorizontal, Lock, RefreshCw, Check, Play, Square, Hand, ChevronDown, Share2, Download } from 'lucide-react';
 import { Suspense, useCallback, useState, useEffect } from 'react';
 import type { AppContext } from './appContext';
 
 export function AppShell({ ctx }: { ctx: AppContext }) {
-  const { selectedPresetId, closedEyeName, closedEyeAlignNote, portraitSrc, rawUploadedPortraitSrc, isFittedPortraitApplied, portraitFitScale, setPortraitFitScale, portraitFitFillMode, setPortraitFitFillMode, portraitFitVerticalAlign, setPortraitFitVerticalAlign, portraitFitNotice, handleFitCompletePersonPortrait, handleRestoreOriginalPortrait, analysis, landmarks, setLandmarks, isAnalyzingFace, analyzeError, setAnalyzeError, autoDetectMouth, editingAnchors, setEditingAnchors, placingEyeStep, previewEyeInEditor, setPreviewEyeInEditor, setPreviewMaxClosure, previewSpeakingDeform, setPreviewSpeakingDeform, showAnchorMeshOverlay, stageMode, setupUnlocked, showSetupAuthModal, setShowSetupAuthModal, setupAuthAnswer, setSetupAuthAnswer, setupAuthError, setSetupAuthError, anchorFullscreen, anchorOrganTab, setAnchorOrganTab, anchorNudgeTarget, setAnchorNudgeTarget, selectedAnchorKey, setSelectedAnchorKey, isolateGlassesLayer, setIsolateGlassesLayer, glassesSymmetric, setGlassesSymmetric, irisScaleTarget, setIrisScaleTarget, pupilSymmetry, nudgeMouthStep, setNudgeMouthStep, syncJawWithMouth, syncBrowWithEyes, showEyeRigAnchors, showDetailedLipAnchors, insertLipPointMode, showFineEyeContour, insertEyePointMode, insertHiddenLidPointMode, previewBlinkHold, showFineBrowContour, insertBrowPointMode, insertFacePointMode, freezeAnchorSway, mobileEditorExpandedStage, setMobileEditorExpandedStage, anchorZoom, anchorPan, isPanningStage, anchorCanvasTool, setAnchorCanvasTool, spacePanHeld, isPinchingStage, marqueeZoomRect, isDraggingFile, setIsDraggingFile, portraitGeometry, autoFocusAnchor, fadeMode, setFadeMode, protagonistOpacity, setProtagonistOpacity, anchorFadeOpacity, setAnchorFadeOpacity, fadeEyes, fadeMouth, anchorAutoFade, setAnchorAutoFade, anchorAutoFadeDelayMs, setAnchorAutoFadeDelayMs, anchorPreviewHold, setAnchorPreviewHold, showVisemeTuneInEditor, selectedVisemeInEditor, setSelectedVisemeInEditor, showOcclusionInEditor, occlusionEditSide, setOcclusionEditSide, selectedBodyAnchorId, anchorSelectionLocked, secondaryAnchorKey, pickingSecondaryMode, multiInsertCount, setMultiInsertCount, isDraggingAnchorOverlay, isLive, sensitivity, setSensitivity, sensitivityInput, setSensitivityInput, verticalSensitivity, setVerticalSensitivity, verticalSensitivityInput, setVerticalSensitivityInput, horizontalSensitivity, setHorizontalSensitivity, horizontalSensitivityInput, setHorizontalSensitivityInput, teethBalance, setTeethBalance, teethGap, setTeethGap, smoothing, setSmoothing, mouthResponse, setMouthResponse, mouthDamping, setMouthDamping, visualLeadFrames, setVisualLeadFrames, visualLeadInput, setVisualLeadInput, audioMode, setAudioMode, micActive, micError, avatarScale, setAvatarScale, avatarScaleInput, setAvatarScaleInput, avatarOffsetY, setAvatarOffsetY, backdropMode, setBackdropMode, isolateSubjectCutout, setIsolateSubjectCutout, showQuickSwitcherModal, setShowQuickSwitcherModal, defaultLanguage, ttsText, setTtsText, ttsVoice, setTtsVoice, ttsStyle, setTtsStyle, voiceProvider, elevenLabsSettings, handleVoiceProviderChange, handleElevenLabsSettingsChange, isGeneratingTts, ttsError, setTtsError, isPlayingGeneratedAudio, loopAudio, setLoopAudio, browserVoices, selectedBrowserVoiceUri, setSelectedBrowserVoiceUri, browserPitch, setBrowserPitch, browserRate, setBrowserRate, speechPlaybackSpeed, voiceTimbre, setVoiceTimbre, handleDefaultLanguageChange, injectHesitationScript, audioFileName, audioFileUrl, isRecording, recordingSec, recordedClipUrl, recordedClipMime, recordedClipExt, isConvertingRecording, videoShareNotice, isPipActive, avatarExpression, setAvatarExpression, setAvatarEmotionIntensity, autoExpression, setAutoExpression, eyebrowRaise, setEyebrowRaise, browLidCoupling, setBrowLidCoupling, dentalConfig, setDentalConfig, mouthExpressiveConfig, oralDebugActive, setOralDebugActive, oralDebugAutoCycle, oralDebugParams, emotionOcularMap, setEmotionOcularMap, emotionTransitionMs, setEmotionTransitionMs, configEmotionId, setConfigEmotionId, previewEmotionMappingOnStage, setPreviewEmotionMappingOnStage, showEmotionJsonAiPanel, setShowEmotionJsonAiPanel, showEmotionRealismAdvanced, setShowEmotionRealismAdvanced, emotionJsonText, setEmotionJsonText, emotionJsonError, setEmotionJsonError, emotionJsonNotice, setEmotionJsonNotice, emotionAiContext, setEmotionAiContext, emotionAiRule, setEmotionAiRule, emotionAiScope, setEmotionAiScope, emotionAiSummary, isGeneratingEmotionJson, copiedRules, showPromptPreview, setShowPromptPreview, emotionJsonFileInputRef, subtitlesEnabled, setSubtitlesEnabled, subtitleStyle, setSubtitleStyle, uploadedSubtitleSchedule, isTranscribingSubtitles, subtitleGenError, liveCallStatus, liveCallMuted, setLiveCallMuted, liveCallError, networkPingMs, isNetworkDegraded, liveCallSearchingQuery, liveCallSources, avatarSentences, liveCallTextInput, setLiveCallTextInput, cameraActive, cameraFacing, cameraError, webSearchEnabled, setWebSearchEnabled, chatMessages, setChatMessages, chatInput, setChatInput, isChatThinking, chatError, setChatError, chatVoiceMode, setChatVoiceMode, chatScrollRef, audioOffsetSec, setAudioOffsetSec, segmentFrames, setSegmentFrames, overlapFrames, setOverlapFrames, hasExportableAudio, isSyncExporting, syncExportProgress, syncExportError, syncExportResult, isCheckingSync, savedAnchors, defaultAnchorId, activeAnchorConfigId, activeAnchorConfig, anchorConfigName, setAnchorConfigName, anchorSaveNotice, studioInspectorTab, setStudioInspectorTab, showSavedAnchors, setShowSavedAnchors, showVoiceTimbre, setShowVoiceTimbre, showAvatarProfileModal, setShowAvatarProfileModal, avatarProfileModalTab, setAvatarProfileModalTab, anchorImportInputRef, savedPortraits, activeSavedPortraitId, portraitSaveName, setPortraitSaveName, portraitSaveNotice, isSavingPortrait, heartbeatEnabled, setHeartbeatEnabled, heartbeatBpm, setHeartbeatBpm, gesturesEnabled, setGesturesEnabled, gestureIntensity, setGestureIntensity, bodyMotionEnabled, setBodyMotionEnabled, bodyMotionMode, setBodyMotionMode, bodyMotionIntensity, setBodyMotionIntensity, vfxMode, setVfxMode, customStageBgUrl, setCustomStageBgUrl, modalBorderTransparency, setModalBorderTransparency, telemetryDbRef, telemetryHzRef, telemetryOpenPctRef, telemetryBarRef, stageMicMeterBarRef, stageMicDbRef, liveBpmTextRef, activeGestureLabelRef, bodyRig, setBodyRig, isDetectingBodyRig, bodyRigNotice, anchorEditTarget, setAnchorEditTarget, bodyDragMode, setBodyDragMode, headTurnDebug, handleUpdateHeadTurnDebug, handleAddHairAnchor, handleRemoveHairAnchor, handleResetHairAnchors, handleUpdateHairSway, compatibleSecondaryKeys, maxMultiInsertable, handleInsertMultipleBetweenPoints, showBodySkeleton, setShowBodySkeleton, showHandAnchorStudio, setShowHandAnchorStudio, showMotionStudio, setShowMotionStudio, handAnchorStudioSide, setHandAnchorStudioSide, manualGestureOverride, setManualGestureOverride, showExternalDrivePanel, setShowExternalDrivePanel, externalDriveFrame, setExternalDriveFrame, externalDriveJson, setExternalDriveJson, externalDriveError, characterAnimations, setCharacterAnimations, activeAnimationId, setActiveAnimationId, animationLoopMode, setAnimationLoopMode, stageViewportRef, stageInnerTransformRef, zoomPctBadgeRef, marqueeBoxElRef, anchorZoomRef, canvasRef, pipVideoRef, bufferRef, playbackTimelineRef, handleSelectPlaybackSpeed, latestAudioSourceRef, liveCallMicMeterBarRef, cameraVideoRef, isLiveRef, previewMaxClosureRef, landmarksRef, bodySegCacheRef, avatarExpressionRef, avatarEmotionIntensityRef, targetEmotionIntensityRef, lastEmotionUpdateTimeRef, standbyOcularVersionRef, dentalConfigRef, oralDebugVersionRef, canUndoAnchor, canRedoAnchor, handleLandmarksChange, stopMicrophone, startMicrophone, stopGeneratedAudioPlayback, stopCameraStream, toggleCameraStream, flipCameraFacing, stopLiveAudioCall, startLiveAudioCall, handleToggleLiveVideo, handleModeChange, handleSendLiveCallText, handleDetectBodyRig, applyPresetHandPoseToRig, handleExportBodyRigJson, handleApplyExternalDriveJson, handleClosedEyeUpload, handlePhotoUpload, handleChangeMouthStyle, handleToggleAutoDetectMouth, handleSelectPreset, handleSaveUploadedPortrait, handleApplySavedPortrait, handleDeleteSavedPortrait, handleDownloadCurrentPic, handleSaveAnchorConfig, handleQuickSaveFullProfile, handleApplySavedAnchor, handleToggleDefaultAnchor, handleDeleteSavedAnchor, buildCurrentAvatarProfilePayload, handleExportAnchorJson, applyParsedAvatarProfile, handleDownloadCroppedSquareImage, buildCurrentLipSyncShapePayload, handleDownloadLipSyncShapeJson, applyParsedLipSyncShape, handleResetLipSyncShapeToDefault, handleImportAnchorJson, handleReanalyzeCurrent, applyEmotionOcularJsonText, handleEmotionOcularJsonFile, handleExportEmotionOcularJson, handleGenerateEmotionOcularWithAi, handleCopyPromptRules, speakWithBrowserFallback, speakTextWithAvatar, handleSpeakTts, handleTestElevenLabsVoice, handleSendChatMessage, transcribeAudioForSubtitles, handleAudioFileUpload, handlePlayUploadedAudio, handleApplyEditedUploadedSubtitles, handleDownloadUploadedSrt, handleExportSynced25fpsMp4, handleReMuxWithOffset, handleRunSyncCheck, startRecording, stopRecording, handleShareVideo, handleTogglePip, updateAnchorZoom, zoomAtViewportClientPoint, handleBackdropDoubleClick, handleFocusActiveTarget, handleToggleEditingAnchors, handleUndoAnchor, handleRedoAnchor, handleResetViewportToOrigin, handleResetToOrigin, handleResetBodyRigToFace, handlePlaceEyeClick, handleToggleAnchorFullscreen, handleOpenFullscreenAnchorEditor, mobileTopHeaderDragRef, handleMobileTopHeaderPointerDown, handleMobileTopHeaderClickCapture, handleScaleMouth, handleInsertFacePoint, handlePanelAddFaceAnchor, handleRemoveFaceAnchor, handleResetFaceAnchors, handleScaleFace, handleUpdateFaceWarpParams, handleUpdateHeadSphere, handleToggleMouthPerspective, handleUpdateMouthPerspective, handleAutoEstimateMouthPerspective, handleUpdateThroatConfig, handleAddLipAnchorPair, handleAddSingleLipAnchor, handleAddPresetOuterLipAnchors, handleResetOuterLipAnchors, handleRemoveLipAnchorPair, handleAlignLipSingleLine, handleSeparateCoincidentLips, handleAddEyeContourAnchor, handleRemoveEyeContourAnchor, handleAddHiddenLidAnchor, handleRemoveHiddenLidAnchor, handleResetEyeFineContour, handleAddBrowContourAnchor, handleRemoveBrowContourAnchor, handlePlaySampleVoiceInEditor, handleNudgeSelectedAnchors, handleScaleEyes, handleScaleIris, handleSetIrisScale, handleSetEyeRadius, handleUpdateEyeCustomConfig, handleUpdateEyePerspectiveOcclusion, handleAutoAdaptEyeOcclusionFromPerspective, handleToggleSyncBothEyes, handleUpdateEyeMaskShape, handleApplyEyeMaskPreset, handleUpdateSymmetricPupilPosition, handleChangePupilSymmetry, handleResetEyeCustomization, handleUpdateEyebrowConfig, handleApplyEyebrowPreset, handleResetEyebrowConfig, handleUpdateEyeMotionConfig, handleApplyEyeMotionPreset, handleResetEyeMotionConfig, handleUpdateGlassesConfig, handleApplyGlassesPreset, handleResetGlassesConfig, handleRotateSelectedAnchors, mediaPipeFitting, mediaPipeStatus, mediaPipeEyeFitting, mediaPipeEyeStatus, handleAutoFitHeadCapsuleMediaPipe, handleAutoDetectEyesMediaPipe, handleAutoDetectPupilsMediaPipe, handleStagePointerDownCapture, handleStagePointerMoveCapture, handleStagePointerUpCapture, handleStagePointerDown, handleStagePointerMove, handleStagePointerUp, handleStagePointerLeave, handleOpenAvatarSetup, handleSubmitSetupAuth, handleReturnToCleanFullscreen, handleOverlayDragStateChange, handleOverlayFocusPoint, handleOverlayPickSecondaryKey, handleOverlaySelectAnchorKey, handleOverlaySelectBodyAnchor, handlePanelSelectOrganTab, handlePanelSelectAnchorKey, handlePanelSelectBodyAnchorId, handlePanelAddLipPair, handlePanelAddEyeAnchor, handlePanelAddBrowAnchor, handleToggleAutoFocus, handleToggleFreezeAnchorSway, handleToggleShowAnchorMeshOverlay, handleTogglePreviewSpeakingDeform, handleToggleFadeEyes, handleToggleFadeMouth, handleToggleSyncJawWithMouth, handleToggleDetailedLipAnchors, handleToggleInsertLipPointMode, handleToggleInsertFacePointMode, handleToggleVisemeTuneInEditor, handleToggleSyncBrowWithEyes, handleToggleEyeRigAnchors, handleToggleFineEyeContour, handleToggleInsertEyePointMode, handleToggleInsertHiddenLidPointMode, handleHoldPreviewBlink, handleToggleOcclusionInEditor, handleToggleFineBrowContour, handleToggleInsertBrowPointMode, handleToggleGlassesSymmetric, handleToggleIsolateGlassesLayer, handleResetBodyIk, handleOpenHandStudioFromPanel, handleToggleSelectionLocked, handleSelectSecondaryAnchorFromPanel, handleTogglePickingSecondary, handleToggleLoopAudio, handleSaveAnchorFromPanel, handleResetToOriginFromPanel, handleResetSelectedAnchorFromPanel, handleUndoFromPanel, handleRedoFromPanel, handlePlaySampleFromPanel, handleDoneEditingFromPanel, handleFocusMouthZoomStable, handleFocusEyesZoomStable, handleFocusBrowsZoomStable, handleStartPlaceEyesStable, handleStartPlaceLeftEyeStable, handleStartPlaceRightEyeStable, handleChangeMouthExpressiveConfig, handleToggleOralDebugActive, handleToggleOralDebugAutoCycle, handleChangeOralParams } = ctx;
+  const { selectedPresetId, closedEyeName, closedEyeAlignNote, portraitSrc, rawUploadedPortraitSrc, isFittedPortraitApplied, portraitFitScale, setPortraitFitScale, portraitFitFillMode, setPortraitFitFillMode, portraitFitVerticalAlign, setPortraitFitVerticalAlign, portraitFitNotice, handleFitCompletePersonPortrait, handleRestoreOriginalPortrait, analysis, landmarks, setLandmarks, isAnalyzingFace, analyzeError, setAnalyzeError, autoDetectMouth, editingAnchors, setEditingAnchors, placingEyeStep, previewEyeInEditor, setPreviewEyeInEditor, setPreviewMaxClosure, previewSpeakingDeform, setPreviewSpeakingDeform, showAnchorMeshOverlay, stageMode, setupUnlocked, showSetupAuthModal, setShowSetupAuthModal, setupAuthAnswer, setSetupAuthAnswer, setupAuthError, setSetupAuthError, anchorFullscreen, anchorOrganTab, setAnchorOrganTab, anchorNudgeTarget, setAnchorNudgeTarget, selectedAnchorKey, setSelectedAnchorKey, isolateGlassesLayer, setIsolateGlassesLayer, glassesSymmetric, setGlassesSymmetric, irisScaleTarget, setIrisScaleTarget, pupilSymmetry, nudgeMouthStep, setNudgeMouthStep, syncJawWithMouth, syncBrowWithEyes, showEyeRigAnchors, showDetailedLipAnchors, insertLipPointMode, showFineEyeContour, insertEyePointMode, insertHiddenLidPointMode, previewBlinkHold, showFineBrowContour, insertBrowPointMode, insertFacePointMode, freezeAnchorSway, mobileEditorExpandedStage, setMobileEditorExpandedStage, anchorZoom, anchorPan, isPanningStage, anchorCanvasTool, setAnchorCanvasTool, spacePanHeld, isPinchingStage, marqueeZoomRect, isDraggingFile, setIsDraggingFile, portraitGeometry, autoFocusAnchor, fadeMode, setFadeMode, protagonistOpacity, setProtagonistOpacity, anchorFadeOpacity, setAnchorFadeOpacity, fadeEyes, fadeMouth, anchorAutoFade, setAnchorAutoFade, anchorAutoFadeDelayMs, setAnchorAutoFadeDelayMs, anchorPreviewHold, setAnchorPreviewHold, showVisemeTuneInEditor, selectedVisemeInEditor, setSelectedVisemeInEditor, showOcclusionInEditor, occlusionEditSide, setOcclusionEditSide, selectedBodyAnchorId, anchorSelectionLocked, secondaryAnchorKey, pickingSecondaryMode, multiInsertCount, setMultiInsertCount, isDraggingAnchorOverlay, isLive, sensitivity, setSensitivity, sensitivityInput, setSensitivityInput, verticalSensitivity, setVerticalSensitivity, verticalSensitivityInput, setVerticalSensitivityInput, horizontalSensitivity, setHorizontalSensitivity, horizontalSensitivityInput, setHorizontalSensitivityInput, teethBalance, setTeethBalance, teethGap, setTeethGap, smoothing, setSmoothing, mouthResponse, setMouthResponse, mouthDamping, setMouthDamping, visualLeadFrames, setVisualLeadFrames, visualLeadInput, setVisualLeadInput, audioMode, setAudioMode, micActive, micError, avatarScale, setAvatarScale, avatarScaleInput, setAvatarScaleInput, avatarOffsetY, setAvatarOffsetY, backdropMode, setBackdropMode, isolateSubjectCutout, setIsolateSubjectCutout, showQuickSwitcherModal, setShowQuickSwitcherModal, defaultLanguage, ttsText, setTtsText, ttsVoice, setTtsVoice, ttsStyle, setTtsStyle, voiceProvider, elevenLabsSettings, handleVoiceProviderChange, handleElevenLabsSettingsChange, isGeneratingTts, ttsError, setTtsError, isPlayingGeneratedAudio, loopAudio, setLoopAudio, browserVoices, selectedBrowserVoiceUri, setSelectedBrowserVoiceUri, browserPitch, setBrowserPitch, browserRate, setBrowserRate, speechPlaybackSpeed, voiceTimbre, setVoiceTimbre, handleDefaultLanguageChange, injectHesitationScript, audioFileName, audioFileUrl, isRecording, recordingSec, recordedClipUrl, recordedClipMime, recordedClipExt, isConvertingRecording, videoShareNotice, isPipActive, avatarExpression, setAvatarExpression, setAvatarEmotionIntensity, autoExpression, setAutoExpression, eyebrowRaise, setEyebrowRaise, browLidCoupling, setBrowLidCoupling, dentalConfig, setDentalConfig, mouthExpressiveConfig, oralDebugActive, setOralDebugActive, oralDebugAutoCycle, oralDebugParams, emotionOcularMap, setEmotionOcularMap, emotionTransitionMs, setEmotionTransitionMs, configEmotionId, setConfigEmotionId, previewEmotionMappingOnStage, setPreviewEmotionMappingOnStage, showEmotionJsonAiPanel, setShowEmotionJsonAiPanel, showEmotionRealismAdvanced, setShowEmotionRealismAdvanced, emotionJsonText, setEmotionJsonText, emotionJsonError, setEmotionJsonError, emotionJsonNotice, setEmotionJsonNotice, emotionAiContext, setEmotionAiContext, emotionAiRule, setEmotionAiRule, emotionAiScope, setEmotionAiScope, emotionAiSummary, isGeneratingEmotionJson, copiedRules, showPromptPreview, setShowPromptPreview, emotionJsonFileInputRef, subtitlesEnabled, setSubtitlesEnabled, subtitleStyle, setSubtitleStyle, uploadedSubtitleSchedule, isTranscribingSubtitles, subtitleGenError, liveCallStatus, liveCallMuted, setLiveCallMuted, liveCallError, networkPingMs, isNetworkDegraded, liveCallSearchingQuery, liveCallSources, avatarSentences, liveCallTextInput, setLiveCallTextInput, cameraActive, cameraFacing, cameraError, webSearchEnabled, setWebSearchEnabled, chatMessages, setChatMessages, chatInput, setChatInput, isChatThinking, chatError, setChatError, chatVoiceMode, setChatVoiceMode, chatScrollRef, audioOffsetSec, setAudioOffsetSec, segmentFrames, setSegmentFrames, overlapFrames, setOverlapFrames, hasExportableAudio, isSyncExporting, syncExportProgress, syncExportError, syncExportResult, isCheckingSync, savedAnchors, defaultAnchorId, activeAnchorConfigId, activeAnchorConfig, anchorConfigName, setAnchorConfigName, anchorSaveNotice, studioInspectorTab, setStudioInspectorTab, showSavedAnchors, setShowSavedAnchors, showVoiceTimbre, setShowVoiceTimbre, showAvatarProfileModal, setShowAvatarProfileModal, avatarProfileModalTab, setAvatarProfileModalTab, anchorImportInputRef, savedPortraits, activeSavedPortraitId, portraitSaveName, setPortraitSaveName, portraitSaveNotice, isSavingPortrait, heartbeatEnabled, setHeartbeatEnabled, heartbeatBpm, setHeartbeatBpm, gesturesEnabled, setGesturesEnabled, gestureIntensity, setGestureIntensity, bodyMotionEnabled, setBodyMotionEnabled, bodyMotionMode, setBodyMotionMode, bodyMotionIntensity, setBodyMotionIntensity, vfxMode, setVfxMode, customStageBgUrl, setCustomStageBgUrl, modalBorderTransparency, setModalBorderTransparency, telemetryDbRef, telemetryHzRef, telemetryOpenPctRef, telemetryBarRef, stageMicMeterBarRef, stageMicDbRef, liveBpmTextRef, activeGestureLabelRef, bodyRig, setBodyRig, isDetectingBodyRig, bodyRigNotice, anchorEditTarget, setAnchorEditTarget, bodyDragMode, setBodyDragMode, headTurnDebug, handleUpdateHeadTurnDebug, handleAddHairAnchor, handleRemoveHairAnchor, handleResetHairAnchors, handleUpdateHairSway, compatibleSecondaryKeys, maxMultiInsertable, handleInsertMultipleBetweenPoints, showBodySkeleton, setShowBodySkeleton, showHandAnchorStudio, setShowHandAnchorStudio, showMotionStudio, setShowMotionStudio, handAnchorStudioSide, setHandAnchorStudioSide, manualGestureOverride, setManualGestureOverride, showExternalDrivePanel, setShowExternalDrivePanel, externalDriveFrame, setExternalDriveFrame, externalDriveJson, setExternalDriveJson, externalDriveError, characterAnimations, setCharacterAnimations, activeAnimationId, setActiveAnimationId, animationLoopMode, setAnimationLoopMode, stageViewportRef, stageInnerTransformRef, zoomPctBadgeRef, marqueeBoxElRef, anchorZoomRef, canvasRef, canvasRenderSeqRef, pipVideoRef, bufferRef, playbackTimelineRef, handleSelectPlaybackSpeed, latestAudioSourceRef, liveCallMicMeterBarRef, cameraVideoRef, isLiveRef, previewMaxClosureRef, landmarksRef, bodySegCacheRef, avatarExpressionRef, avatarEmotionIntensityRef, targetEmotionIntensityRef, lastEmotionUpdateTimeRef, standbyOcularVersionRef, dentalConfigRef, oralDebugVersionRef, canUndoAnchor, canRedoAnchor, pushUndoSnapshot, handleLandmarksChange, stopMicrophone, startMicrophone, stopGeneratedAudioPlayback, stopCameraStream, toggleCameraStream, flipCameraFacing, stopLiveAudioCall, startLiveAudioCall, handleToggleLiveVideo, handleModeChange, handleSendLiveCallText, handleDetectBodyRig, applyPresetHandPoseToRig, handleExportBodyRigJson, handleApplyExternalDriveJson, handleClosedEyeUpload, handlePhotoUpload, handleChangeMouthStyle, handleToggleAutoDetectMouth, handleSelectPreset, handleSaveUploadedPortrait, handleApplySavedPortrait, handleDeleteSavedPortrait, handleDownloadCurrentPic, handleSaveAnchorConfig, handleQuickSaveFullProfile, handleApplySavedAnchor, handleToggleDefaultAnchor, handleDeleteSavedAnchor, buildCurrentAvatarProfilePayload, handleExportAnchorJson, applyParsedAvatarProfile, handleDownloadCroppedSquareImage, buildCurrentLipSyncShapePayload, handleDownloadLipSyncShapeJson, applyParsedLipSyncShape, handleResetLipSyncShapeToDefault, handleImportAnchorJson, handleReanalyzeCurrent, applyEmotionOcularJsonText, handleEmotionOcularJsonFile, handleExportEmotionOcularJson, handleGenerateEmotionOcularWithAi, handleCopyPromptRules, speakWithBrowserFallback, speakTextWithAvatar, handleSpeakTts, handleTestElevenLabsVoice, handleSendChatMessage, transcribeAudioForSubtitles, handleAudioFileUpload, handlePlayUploadedAudio, handleApplyEditedUploadedSubtitles, handleDownloadUploadedSrt, handleExportSynced25fpsMp4, handleReMuxWithOffset, handleRunSyncCheck, startRecording, stopRecording, handleShareVideo, handleTogglePip, updateAnchorZoom, zoomAtViewportClientPoint, handleBackdropDoubleClick, handleFocusActiveTarget, handleToggleEditingAnchors, handleUndoAnchor, handleRedoAnchor, handleResetViewportToOrigin, handleResetToOrigin, handleResetBodyRigToFace, handlePlaceEyeClick, handleToggleAnchorFullscreen, handleOpenFullscreenAnchorEditor, handleOpenPhonemeAnchorFullscreen, mouthEdgeEditMode, setMouthEdgeEditMode, mobileTopHeaderDragRef, handleMobileTopHeaderPointerDown, handleMobileTopHeaderClickCapture, handleScaleMouth, handleInsertFacePoint, handlePanelAddFaceAnchor, handleRemoveFaceAnchor, handleResetFaceAnchors, handleScaleFace, handleUpdateFaceWarpParams, handleUpdateHeadSphere, handleToggleMouthPerspective, handleUpdateMouthPerspective, handleAutoEstimateMouthPerspective, handleUpdateThroatConfig, handleAddLipAnchorPair, handleAddSingleLipAnchor, handleAddPresetOuterLipAnchors, handleResetOuterLipAnchors, handleRemoveLipAnchorPair, handleAlignLipSingleLine, handleSeparateCoincidentLips, handleAddEyeContourAnchor, handleRemoveEyeContourAnchor, handleAddHiddenLidAnchor, handleRemoveHiddenLidAnchor, handleResetEyeFineContour, handleAddBrowContourAnchor, handleRemoveBrowContourAnchor, handlePlaySampleVoiceInEditor, handleNudgeSelectedAnchors, handleScaleEyes, handleScaleIris, handleSetIrisScale, handleSetEyeRadius, handleUpdateEyeCustomConfig, handleUpdateEyePerspectiveOcclusion, handleAutoAdaptEyeOcclusionFromPerspective, handleToggleSyncBothEyes, handleUpdateEyeMaskShape, handleApplyEyeMaskPreset, handleUpdateSymmetricPupilPosition, handleChangePupilSymmetry, handleResetEyeCustomization, handleUpdateEyebrowConfig, handleApplyEyebrowPreset, handleResetEyebrowConfig, handleUpdateEyeMotionConfig, handleApplyEyeMotionPreset, handleResetEyeMotionConfig, handleUpdateGlassesConfig, handleApplyGlassesPreset, handleResetGlassesConfig, handleRotateSelectedAnchors, mediaPipeFitting, mediaPipeStatus, mediaPipeEyeFitting, mediaPipeEyeStatus, handleAutoFitHeadCapsuleMediaPipe, handleAutoDetectEyesMediaPipe, handleAutoDetectPupilsMediaPipe, handleStagePointerDownCapture, handleStagePointerMoveCapture, handleStagePointerUpCapture, handleStagePointerDown, handleStagePointerMove, handleStagePointerUp, handleStagePointerLeave, handleOpenAvatarSetup, handleSubmitSetupAuth, handleReturnToCleanFullscreen, handleOverlayDragStateChange, handleOverlayFocusPoint, handleOverlayPickSecondaryKey, handleOverlaySelectAnchorKey, handleOverlaySelectBodyAnchor, handlePanelSelectOrganTab, handlePanelSelectAnchorKey, handlePanelSelectBodyAnchorId, handlePanelAddLipPair, handlePanelAddEyeAnchor, handlePanelAddBrowAnchor, handleToggleAutoFocus, handleToggleFreezeAnchorSway, handleToggleShowAnchorMeshOverlay, handleTogglePreviewSpeakingDeform, handleToggleFadeEyes, handleToggleFadeMouth, handleToggleSyncJawWithMouth, handleToggleDetailedLipAnchors, handleToggleInsertLipPointMode, handleToggleInsertFacePointMode, handleToggleVisemeTuneInEditor, handleToggleSyncBrowWithEyes, handleToggleEyeRigAnchors, handleToggleFineEyeContour, handleToggleInsertEyePointMode, handleToggleInsertHiddenLidPointMode, handleHoldPreviewBlink, handleToggleOcclusionInEditor, handleToggleFineBrowContour, handleToggleInsertBrowPointMode, handleToggleGlassesSymmetric, handleToggleIsolateGlassesLayer, handleResetBodyIk, handleOpenHandStudioFromPanel, handleToggleSelectionLocked, handleSelectSecondaryAnchorFromPanel, handleTogglePickingSecondary, handleToggleLoopAudio, handleSaveAnchorFromPanel, handleResetToOriginFromPanel, handleResetSelectedAnchorFromPanel, handleUndoFromPanel, handleRedoFromPanel, handlePlaySampleFromPanel, handleDoneEditingFromPanel, handleFocusMouthZoomStable, handleFocusEyesZoomStable, handleFocusBrowsZoomStable, handleStartPlaceEyesStable, handleStartPlaceLeftEyeStable, handleStartPlaceRightEyeStable, handleChangeMouthExpressiveConfig, handleToggleOralDebugActive, handleToggleOralDebugAutoCycle, handleChangeOralParams } = ctx;
   const [oralStudioFocusRequest, setOralStudioFocusRequest] = useState<OralStudioFocusRequest | null>(null);
   const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
   const [editingHeadMask, setEditingHeadMask] = useState(false);
@@ -78,6 +89,16 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
       setEditingEyeIrisMask(false);
     }
   }, [editingAnchors]);
+
+  useEffect(() => {
+    if (mouthEdgeEditMode !== 'off') {
+      setEditingHeadMask(false);
+      setEditingChinProtectMask(false);
+      setEditingHairRegionMask(false);
+      setEditingNeckRegionMask(false);
+      setEditingEyeIrisMask(false);
+    }
+  }, [mouthEdgeEditMode]);
 
   const handleToggleEditingHeadMask = useCallback((force?: boolean, initialTool?: 'brush' | 'eraser') => {
     const next = typeof force === 'boolean' ? force : !editingHeadMask;
@@ -416,17 +437,19 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
       <h1 className="sr-only">VoxFrame — Lip-Sync Avatar Studio</h1>
       {/* Top Studio Bar (Setup Mode only) */}
       {stageMode === 'setup' && (
-      <StudioHeader
-        analysis={analysis}
-        handleReturnToCleanFullscreen={handleReturnToCleanFullscreen}
-        handleToggleLiveVideo={handleToggleLiveVideo}
-        isLive={isLive}
-        isLiveRef={isLiveRef}
-        setOralDebugActive={setOralDebugActive}
-        setStudioInspectorTab={setStudioInspectorTab}
-        studioInspectorTab={studioInspectorTab}
-        onOpenGlobalSearch={() => setIsGlobalSearchOpen(true)}
-      />
+      <Suspense fallback={null}>
+        <StudioHeader
+          analysis={analysis}
+          handleReturnToCleanFullscreen={handleReturnToCleanFullscreen}
+          handleToggleLiveVideo={handleToggleLiveVideo}
+          isLive={isLive}
+          isLiveRef={isLiveRef}
+          setOralDebugActive={setOralDebugActive}
+          setStudioInspectorTab={setStudioInspectorTab}
+          studioInspectorTab={studioInspectorTab}
+          onOpenGlobalSearch={() => setIsGlobalSearchOpen(true)}
+        />
+      </Suspense>
       )}
 
       <main
@@ -513,29 +536,60 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
               >
                 {/* Mobile Slim Top Header while editing anchors */}
                 {stageMode === 'setup' && editingAnchors && (
-                  <MobileEditorHeader
-                    anchorSaveNotice={anchorSaveNotice}
-                    canRedoAnchor={canRedoAnchor}
-                    canUndoAnchor={canUndoAnchor}
-                    freezeAnchorSway={freezeAnchorSway}
-                    handleMobileTopHeaderClickCapture={handleMobileTopHeaderClickCapture}
-                    handleMobileTopHeaderPointerDown={handleMobileTopHeaderPointerDown}
-                    handlePlaySampleVoiceInEditor={handlePlaySampleVoiceInEditor}
-                    handleRedoAnchor={handleRedoAnchor}
-                    handleResetToOrigin={handleResetToOrigin}
-                    handleSaveAnchorConfig={handleSaveAnchorConfig}
-                    handleToggleEditingAnchors={handleToggleEditingAnchors}
-                    handleToggleFreezeAnchorSway={handleToggleFreezeAnchorSway}
-                    handleToggleShowAnchorMeshOverlay={handleToggleShowAnchorMeshOverlay}
-                    handleUndoAnchor={handleUndoAnchor}
-                    isPlayingGeneratedAudio={isPlayingGeneratedAudio}
-                    loopAudio={loopAudio}
-                    mobileEditorExpandedStage={mobileEditorExpandedStage}
-                    mobileTopHeaderDragRef={mobileTopHeaderDragRef}
-                    setLoopAudio={setLoopAudio}
-                    setMobileEditorExpandedStage={setMobileEditorExpandedStage}
-                    showAnchorMeshOverlay={showAnchorMeshOverlay}
-                  />
+                  <Suspense fallback={null}>
+                    <MobileEditorHeader
+                      anchorSaveNotice={anchorSaveNotice}
+                      canRedoAnchor={canRedoAnchor}
+                      canUndoAnchor={canUndoAnchor}
+                      freezeAnchorSway={freezeAnchorSway}
+                      handleMobileTopHeaderClickCapture={handleMobileTopHeaderClickCapture}
+                      handleMobileTopHeaderPointerDown={handleMobileTopHeaderPointerDown}
+                      handlePlaySampleVoiceInEditor={handlePlaySampleVoiceInEditor}
+                      handleRedoAnchor={handleRedoAnchor}
+                      handleResetToOrigin={handleResetToOrigin}
+                      handleSaveAnchorConfig={handleSaveAnchorConfig}
+                      handleToggleEditingAnchors={handleToggleEditingAnchors}
+                      handleToggleFreezeAnchorSway={handleToggleFreezeAnchorSway}
+                      handleToggleShowAnchorMeshOverlay={handleToggleShowAnchorMeshOverlay}
+                      handleUndoAnchor={handleUndoAnchor}
+                      isPlayingGeneratedAudio={isPlayingGeneratedAudio}
+                      loopAudio={loopAudio}
+                      mobileEditorExpandedStage={mobileEditorExpandedStage}
+                      mobileTopHeaderDragRef={mobileTopHeaderDragRef}
+                      setLoopAudio={setLoopAudio}
+                      setMobileEditorExpandedStage={setMobileEditorExpandedStage}
+                      showAnchorMeshOverlay={showAnchorMeshOverlay}
+                      isPhonemeEdgeMode={mouthEdgeEditMode === 'phoneme'}
+                      onPhonemeQuickTest={() => {
+                        if (isPlayingGeneratedAudio) {
+                          stopGeneratedAudioPlayback();
+                          return;
+                        }
+                        flushSharedPhonemeStore();
+                        const snap = getSharedPhonemeSnapshot();
+                        const activeLib = getOrCreateLanguageLibrary(
+                          snap.store,
+                          snap.store.activeLanguage
+                        );
+                        const entry =
+                          activeLib.phonemes.find((p) => p.id === snap.selectedId) ??
+                          activeLib.phonemes[0] ??
+                          null;
+                        const testText =
+                          (entry && entry.examples.length > 0
+                            ? entry.examples.join('，')
+                            : snap.testSentence.trim()) ||
+                          '你好，我现在正在做音素口型测试！';
+                        void speakTextWithAvatar(testText, {
+                          browserOnly: chatVoiceMode === 'browser',
+                          label: '音素口型测试',
+                          onNotice: setAnalyzeError,
+                        }).catch(() => {
+                          speakWithBrowserFallback(testText);
+                        });
+                      }}
+                    />
+                  </Suspense>
                 )}
 
               <div
@@ -618,7 +672,7 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
                     }}
                   />
 
-                  {editingAnchors && !editingChinProtectMask && !editingHairRegionMask && !editingNeckRegionMask && !editingEyeIrisMask && !(editingHeadMask && landmarks.headSphere?.enabled && landmarks.headSphere?.meshData) && (
+                  {editingAnchors && !((anchorOrganTab === 'mouth' || anchorOrganTab === 'all') && mouthEdgeEditMode !== 'off') && !editingChinProtectMask && !editingHairRegionMask && !editingNeckRegionMask && !editingEyeIrisMask && !(editingHeadMask && landmarks.headSphere?.enabled && landmarks.headSphere?.meshData) && (
                     <Suspense fallback={null}>
                       <AnchorOverlay
                         landmarks={landmarks}
@@ -675,130 +729,167 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
                     </Suspense>
                   )}
 
+                  {editingAnchors &&
+                    (anchorOrganTab === 'mouth' || anchorOrganTab === 'all') &&
+                    mouthEdgeEditMode !== 'off' &&
+                    !editingChinProtectMask &&
+                    !editingHairRegionMask &&
+                    !editingNeckRegionMask &&
+                    !editingEyeIrisMask &&
+                    !(editingHeadMask && landmarks.headSphere?.enabled && landmarks.headSphere?.meshData) && (
+                      <Suspense fallback={null}>
+                        <StageMouthEdgeBridge
+                          zoom={anchorZoom}
+                          mouthEdgeEditMode={mouthEdgeEditMode}
+                          mouthExpressiveConfig={mouthExpressiveConfig}
+                          selectedVisemeInEditor={selectedVisemeInEditor}
+                          onChangeMouthExpressiveConfig={handleChangeMouthExpressiveConfig}
+                          onBeforeEdit={pushUndoSnapshot}
+                          onDragStateChange={handleOverlayDragStateChange}
+                          suppressDrag={
+                            isPinchingStage || spacePanHeld || anchorCanvasTool !== 'edit'
+                          }
+                          activePartOpacity={fadeMode === 'anchors' ? anchorFadeOpacity : 1}
+                          previewHold={anchorPreviewHold}
+                          onBackdropDoubleClick={handleBackdropDoubleClick}
+                        />
+                      </Suspense>
+                    )}
+
                   {editingAnchors && editingHeadMask && landmarks.headSphere?.enabled && landmarks.headSphere?.meshData && (
-                    <HeadMeshMaskPainter
-                      landmarks={landmarks}
-                      headSphere={landmarks.headSphere}
-                      zoom={anchorZoom}
-                      dockContainer={headMaskDockEl}
-                      suppressPaint={isPinchingStage || spacePanHeld || anchorCanvasTool !== 'edit'}
-                      initialTool={headMaskTool}
-                      onUpdateHeadSphere={(next) => handleUpdateHeadSphere(next)}
-                      onClose={() => setEditingHeadMask(false)}
-                    />
+                    <Suspense fallback={null}>
+                      <HeadMeshMaskPainter
+                        landmarks={landmarks}
+                        headSphere={landmarks.headSphere}
+                        zoom={anchorZoom}
+                        dockContainer={headMaskDockEl}
+                        suppressPaint={isPinchingStage || spacePanHeld || anchorCanvasTool !== 'edit'}
+                        initialTool={headMaskTool}
+                        onUpdateHeadSphere={(next) => handleUpdateHeadSphere(next)}
+                        onClose={() => setEditingHeadMask(false)}
+                      />
+                    </Suspense>
                   )}
 
                   {editingAnchors && editingChinProtectMask && (
-                    <ChinProtectMaskPainter
-                      landmarks={landmarks}
-                      zoom={anchorZoom}
-                      dockContainer={chinProtectDockEl}
-                      suppressPaint={isPinchingStage || spacePanHeld || anchorCanvasTool !== 'edit'}
-                      initialTool={chinProtectTool}
-                      previewSpeakingDeform={previewSpeakingDeform}
-                      onTogglePreviewSpeakingDeform={handleTogglePreviewSpeakingDeform}
-                      onUpdateThroatConfig={(patch) => handleUpdateThroatConfig(patch)}
-                      onClose={() => setEditingChinProtectMask(false)}
-                    />
+                    <Suspense fallback={null}>
+                      <ChinProtectMaskPainter
+                        landmarks={landmarks}
+                        zoom={anchorZoom}
+                        dockContainer={chinProtectDockEl}
+                        suppressPaint={isPinchingStage || spacePanHeld || anchorCanvasTool !== 'edit'}
+                        initialTool={chinProtectTool}
+                        previewSpeakingDeform={previewSpeakingDeform}
+                        onTogglePreviewSpeakingDeform={handleTogglePreviewSpeakingDeform}
+                        onUpdateThroatConfig={(patch) => handleUpdateThroatConfig(patch)}
+                        onClose={() => setEditingChinProtectMask(false)}
+                      />
+                    </Suspense>
                   )}
 
                   {editingAnchors && editingHairRegionMask && (
-                    <HairRegionMaskPainter
-                      landmarks={landmarks}
-                      zoom={anchorZoom}
-                      dockContainer={hairRegionDockEl}
-                      suppressPaint={isPinchingStage || spacePanHeld || anchorCanvasTool !== 'edit'}
-                      initialTool={hairRegionTool}
-                      onUpdateHairRegion={(patch) => {
-                        const nextLm = cloneLandmarks(landmarksRef.current);
-                        if ('hairRegionMaskDataUrl' in patch) {
-                          if (patch.hairRegionMaskDataUrl) {
-                            nextLm.hairRegionMaskDataUrl = patch.hairRegionMaskDataUrl;
-                          } else {
-                            delete nextLm.hairRegionMaskDataUrl;
+                    <Suspense fallback={null}>
+                      <HairRegionMaskPainter
+                        landmarks={landmarks}
+                        zoom={anchorZoom}
+                        dockContainer={hairRegionDockEl}
+                        suppressPaint={isPinchingStage || spacePanHeld || anchorCanvasTool !== 'edit'}
+                        initialTool={hairRegionTool}
+                        onUpdateHairRegion={(patch) => {
+                          const nextLm = cloneLandmarks(landmarksRef.current);
+                          if ('hairRegionMaskDataUrl' in patch) {
+                            if (patch.hairRegionMaskDataUrl) {
+                              nextLm.hairRegionMaskDataUrl = patch.hairRegionMaskDataUrl;
+                            } else {
+                              delete nextLm.hairRegionMaskDataUrl;
+                            }
                           }
-                        }
-                        if ('hairRegionMaskEnabled' in patch) {
-                          if (typeof patch.hairRegionMaskEnabled === 'boolean') {
-                            nextLm.hairRegionMaskEnabled = patch.hairRegionMaskEnabled;
-                          } else {
-                            delete nextLm.hairRegionMaskEnabled;
+                          if ('hairRegionMaskEnabled' in patch) {
+                            if (typeof patch.hairRegionMaskEnabled === 'boolean') {
+                              nextLm.hairRegionMaskEnabled = patch.hairRegionMaskEnabled;
+                            } else {
+                              delete nextLm.hairRegionMaskEnabled;
+                            }
                           }
-                        }
-                        if ('hairWindConfig' in patch && patch.hairWindConfig) {
-                          nextLm.hairWindConfig = patch.hairWindConfig;
-                        }
-                        handleLandmarksChange(nextLm);
-                      }}
-                      onAutoDetectHairMediaPipe={handleAutoDetectHairMediaPipe}
-                      mediaPipeHairFitting={mediaPipeHairFitting}
-                      mediaPipeHairStatus={mediaPipeHairStatus}
-                      onClose={() => setEditingHairRegionMask(false)}
-                    />
+                          if ('hairWindConfig' in patch && patch.hairWindConfig) {
+                            nextLm.hairWindConfig = patch.hairWindConfig;
+                          }
+                          handleLandmarksChange(nextLm);
+                        }}
+                        onAutoDetectHairMediaPipe={handleAutoDetectHairMediaPipe}
+                        mediaPipeHairFitting={mediaPipeHairFitting}
+                        mediaPipeHairStatus={mediaPipeHairStatus}
+                        onClose={() => setEditingHairRegionMask(false)}
+                      />
+                    </Suspense>
                   )}
 
                   {editingAnchors && editingNeckRegionMask && (
-                    <NeckRegionMaskPainter
-                      landmarks={landmarks}
-                      zoom={anchorZoom}
-                      dockContainer={neckRegionDockEl}
-                      suppressPaint={isPinchingStage || spacePanHeld || anchorCanvasTool !== 'edit'}
-                      initialTool={neckRegionTool}
-                      onUpdateNeckRegion={(patch) => {
-                        const nextLm = cloneLandmarks(landmarksRef.current);
-                        if ('neckRegionMaskDataUrl' in patch) {
-                          if (patch.neckRegionMaskDataUrl) {
-                            nextLm.neckRegionMaskDataUrl = patch.neckRegionMaskDataUrl;
-                          } else {
-                            delete nextLm.neckRegionMaskDataUrl;
+                    <Suspense fallback={null}>
+                      <NeckRegionMaskPainter
+                        landmarks={landmarks}
+                        zoom={anchorZoom}
+                        dockContainer={neckRegionDockEl}
+                        suppressPaint={isPinchingStage || spacePanHeld || anchorCanvasTool !== 'edit'}
+                        initialTool={neckRegionTool}
+                        onUpdateNeckRegion={(patch) => {
+                          const nextLm = cloneLandmarks(landmarksRef.current);
+                          if ('neckRegionMaskDataUrl' in patch) {
+                            if (patch.neckRegionMaskDataUrl) {
+                              nextLm.neckRegionMaskDataUrl = patch.neckRegionMaskDataUrl;
+                            } else {
+                              delete nextLm.neckRegionMaskDataUrl;
+                            }
                           }
-                        }
-                        if ('neckRegionMaskEnabled' in patch) {
-                          if (typeof patch.neckRegionMaskEnabled === 'boolean') {
-                            nextLm.neckRegionMaskEnabled = patch.neckRegionMaskEnabled;
-                          } else {
-                            delete nextLm.neckRegionMaskEnabled;
+                          if ('neckRegionMaskEnabled' in patch) {
+                            if (typeof patch.neckRegionMaskEnabled === 'boolean') {
+                              nextLm.neckRegionMaskEnabled = patch.neckRegionMaskEnabled;
+                            } else {
+                              delete nextLm.neckRegionMaskEnabled;
+                            }
                           }
-                        }
-                        handleLandmarksChange(nextLm);
-                      }}
-                      onAutoDetectNeckMediaPipe={handleAutoDetectNeckMediaPipe}
-                      mediaPipeNeckFitting={mediaPipeNeckFitting}
-                      mediaPipeNeckStatus={mediaPipeNeckStatus}
-                      onClose={() => setEditingNeckRegionMask(false)}
-                    />
+                          handleLandmarksChange(nextLm);
+                        }}
+                        onAutoDetectNeckMediaPipe={handleAutoDetectNeckMediaPipe}
+                        mediaPipeNeckFitting={mediaPipeNeckFitting}
+                        mediaPipeNeckStatus={mediaPipeNeckStatus}
+                        onClose={() => setEditingNeckRegionMask(false)}
+                      />
+                    </Suspense>
                   )}
 
                   {editingAnchors && editingEyeIrisMask && (
-                    <EyeIrisMaskPainter
-                      landmarks={landmarks}
-                      zoom={anchorZoom}
-                      dockContainer={eyeIrisDockEl}
-                      suppressPaint={isPinchingStage || spacePanHeld || anchorCanvasTool !== 'edit'}
-                      initialTool={eyeIrisTool}
-                      onFocusEyesZoom={handleFocusEyesZoomStable}
-                      onUpdateSymmetricPupilPosition={handleUpdateSymmetricPupilPosition}
-                      onUpdateIrisMask={(patch) => {
-                        const nextLm = cloneLandmarks(landmarksRef.current);
-                        if ('eyeIrisMaskDataUrl' in patch) {
-                          if (patch.eyeIrisMaskDataUrl) {
-                            nextLm.eyeIrisMaskDataUrl = patch.eyeIrisMaskDataUrl;
-                          } else {
-                            delete nextLm.eyeIrisMaskDataUrl;
+                    <Suspense fallback={null}>
+                      <EyeIrisMaskPainter
+                        landmarks={landmarks}
+                        zoom={anchorZoom}
+                        dockContainer={eyeIrisDockEl}
+                        suppressPaint={isPinchingStage || spacePanHeld || anchorCanvasTool !== 'edit'}
+                        initialTool={eyeIrisTool}
+                        onFocusEyesZoom={handleFocusEyesZoomStable}
+                        onUpdateSymmetricPupilPosition={handleUpdateSymmetricPupilPosition}
+                        onUpdateIrisMask={(patch) => {
+                          const nextLm = cloneLandmarks(landmarksRef.current);
+                          if ('eyeIrisMaskDataUrl' in patch) {
+                            if (patch.eyeIrisMaskDataUrl) {
+                              nextLm.eyeIrisMaskDataUrl = patch.eyeIrisMaskDataUrl;
+                            } else {
+                              delete nextLm.eyeIrisMaskDataUrl;
+                            }
                           }
-                        }
-                        if ('eyeIrisMaskEnabled' in patch) {
-                          if (typeof patch.eyeIrisMaskEnabled === 'boolean') {
-                            nextLm.eyeIrisMaskEnabled = patch.eyeIrisMaskEnabled;
-                          } else {
-                            delete nextLm.eyeIrisMaskEnabled;
+                          if ('eyeIrisMaskEnabled' in patch) {
+                            if (typeof patch.eyeIrisMaskEnabled === 'boolean') {
+                              nextLm.eyeIrisMaskEnabled = patch.eyeIrisMaskEnabled;
+                            } else {
+                              delete nextLm.eyeIrisMaskEnabled;
+                            }
                           }
-                        }
-                        handleLandmarksChange(nextLm);
-                      }}
-                      onUnifyScleraBase={(enable) => handleUnifyScleraColor(enable, 'both')}
-                      onClose={() => setEditingEyeIrisMask(false)}
-                    />
+                          handleLandmarksChange(nextLm);
+                        }}
+                        onUnifyScleraBase={(enable) => handleUnifyScleraColor(enable, 'both')}
+                        onClose={() => setEditingEyeIrisMask(false)}
+                      />
+                    </Suspense>
                   )}
                 </div>
 
@@ -870,22 +961,24 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
 
                 {/* Minimal Bottom-Corner Floating Canvas HUD while editing anchors */}
                 {stageMode === 'setup' && editingAnchors && !editingHeadMask && !editingChinProtectMask && !editingHairRegionMask && !editingNeckRegionMask && !editingEyeIrisMask && (
-                  <AnchorCanvasHud
-                    anchorCanvasTool={anchorCanvasTool}
-                    anchorZoom={anchorZoom}
-                    canUndoAnchor={canUndoAnchor}
-                    freezeAnchorSway={freezeAnchorSway}
-                    handleFocusActiveTarget={handleFocusActiveTarget}
-                    handleResetViewportToOrigin={handleResetViewportToOrigin}
-                    handleToggleFreezeAnchorSway={handleToggleFreezeAnchorSway}
-                    handleToggleShowAnchorMeshOverlay={handleToggleShowAnchorMeshOverlay}
-                    handleUndoAnchor={handleUndoAnchor}
-                    setAnchorCanvasTool={setAnchorCanvasTool}
-                    showAnchorMeshOverlay={showAnchorMeshOverlay}
-                    spacePanHeld={spacePanHeld}
-                    updateAnchorZoom={updateAnchorZoom}
-                    zoomPctBadgeRef={zoomPctBadgeRef}
-                  />
+                  <Suspense fallback={null}>
+                    <AnchorCanvasHud
+                      anchorCanvasTool={anchorCanvasTool}
+                      anchorZoom={anchorZoom}
+                      canUndoAnchor={canUndoAnchor}
+                      freezeAnchorSway={freezeAnchorSway}
+                      handleFocusActiveTarget={handleFocusActiveTarget}
+                      handleResetViewportToOrigin={handleResetViewportToOrigin}
+                      handleToggleFreezeAnchorSway={handleToggleFreezeAnchorSway}
+                      handleToggleShowAnchorMeshOverlay={handleToggleShowAnchorMeshOverlay}
+                      handleUndoAnchor={handleUndoAnchor}
+                      setAnchorCanvasTool={setAnchorCanvasTool}
+                      showAnchorMeshOverlay={showAnchorMeshOverlay}
+                      spacePanHeld={spacePanHeld}
+                      updateAnchorZoom={updateAnchorZoom}
+                      zoomPctBadgeRef={zoomPctBadgeRef}
+                    />
+                  </Suspense>
                 )}
 
                 {/* Bottom Scrim Status Bar inside Video Frame (hidden while editing anchors) */}
@@ -1042,6 +1135,21 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
                       onToggleVisemeTuneInEditor={handleToggleVisemeTuneInEditor}
                       selectedVisemeInEditor={selectedVisemeInEditor}
                       onSelectVisemeInEditor={setSelectedVisemeInEditor}
+                      mouthEdgeEditMode={mouthEdgeEditMode}
+                      onSetMouthEdgeEditMode={setMouthEdgeEditMode}
+                      onPushUndoSnapshot={pushUndoSnapshot}
+                      onSpeakPhonemeTestText={(text) => {
+                        flushSharedPhonemeStore();
+                        stopGeneratedAudioPlayback();
+                        void speakTextWithAvatar(text, {
+                          browserOnly: chatVoiceMode === 'browser',
+                          label: '音素口型测试',
+                          onNotice: setAnalyzeError,
+                        }).catch(() => {
+                          speakWithBrowserFallback(text);
+                        });
+                      }}
+                      onStopPhonemeTestAudio={stopGeneratedAudioPlayback}
                       mouthExpressiveConfig={mouthExpressiveConfig}
                       onUpdateMouthExpressiveConfig={handleChangeMouthExpressiveConfig}
                       oralDebugActive={oralDebugActive}
@@ -1238,6 +1346,7 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
             {/* Live Signal, Mic Input Meter & Mouth Aperture Telemetry (Setup Mode only) */}
             {stageMode === 'setup' && (
             <>
+            <Suspense fallback={null}>
             <StageTelemetry
               audioMode={audioMode}
               liveCallMuted={liveCallMuted}
@@ -1284,6 +1393,7 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
               subtitleStyle={subtitleStyle}
               subtitlesEnabled={subtitlesEnabled}
             />
+            </Suspense>
 
             {/* Compact Quick Speech Test + Expandable Hand Poses */}
             <details className="group mt-3 border-t border-slate-100 pt-2.5">
@@ -1408,6 +1518,7 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
           {/* Right Column: Unified Domain-First Studio Workbench (7 cols, Setup Mode only) */}
           {stageMode === 'setup' && (
           <div id="studio-workbench" className="lg:col-span-7 scroll-mt-14">
+            <Suspense fallback={<div className="h-96 rounded-xl border border-slate-200/90 bg-white/80" />}>
             <div className="overflow-hidden rounded-xl border border-slate-200/90 bg-white">
               {/* Workbench Workspace Switcher */}
               <WorkbenchSwitcher
@@ -1600,6 +1711,7 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
                   emotionOcularMap={emotionOcularMap}
                   onPreviewExpression={handlePreviewExpressionFromOral}
                   focusRequest={oralStudioFocusRequest}
+                  onOpenPhonemeAnchorFullscreen={handleOpenPhonemeAnchorFullscreen}
                 />
               </Suspense>
             )}
@@ -1842,38 +1954,45 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
                 />
               )}
             </div>
+            </Suspense>
           </div>
           )}
         </section>
 
         {/* Google Meet Broadcast Workspace & Guide (Setup Mode only) */}
         {stageMode === 'setup' && (
-        <MeetSection
-          handleTogglePip={handleTogglePip}
-          isLive={isLive}
-          isPipActive={isPipActive}
-        />
+        <Suspense fallback={null}>
+          <MeetSection
+            handleTogglePip={handleTogglePip}
+            isLive={isLive}
+            isPipActive={isPipActive}
+          />
+        </Suspense>
         )}
       </main>
 
       {/* Fixed Mobile Bottom Thumb-Zone Navigation Bar (Setup Mode only) */}
       {stageMode === 'setup' && (
-      <MobileBottomNav
-        isLiveRef={isLiveRef}
-        setOralDebugActive={setOralDebugActive}
-        setStudioInspectorTab={setStudioInspectorTab}
-        studioInspectorTab={studioInspectorTab}
-      />
+      <Suspense fallback={null}>
+        <MobileBottomNav
+          isLiveRef={isLiveRef}
+          setOralDebugActive={setOralDebugActive}
+          setStudioInspectorTab={setStudioInspectorTab}
+          studioInspectorTab={studioInspectorTab}
+        />
+      </Suspense>
       )}
       {showSetupAuthModal && (
-        <SetupAuthModal
-          handleSubmitSetupAuth={handleSubmitSetupAuth}
-          setSetupAuthAnswer={setSetupAuthAnswer}
-          setSetupAuthError={setSetupAuthError}
-          setShowSetupAuthModal={setShowSetupAuthModal}
-          setupAuthAnswer={setupAuthAnswer}
-          setupAuthError={setupAuthError}
-        />
+        <Suspense fallback={null}>
+          <SetupAuthModal
+            handleSubmitSetupAuth={handleSubmitSetupAuth}
+            setSetupAuthAnswer={setSetupAuthAnswer}
+            setSetupAuthError={setSetupAuthError}
+            setShowSetupAuthModal={setShowSetupAuthModal}
+            setupAuthAnswer={setupAuthAnswer}
+            setupAuthError={setupAuthError}
+          />
+        </Suspense>
       )}
       {showAvatarProfileModal && (
         <Suspense fallback={null}>
@@ -1986,21 +2105,33 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
         </Suspense>
       )}
 
-      <GlobalSearchModal
-        isOpen={isGlobalSearchOpen}
-        onClose={() => setIsGlobalSearchOpen(false)}
-        setStudioInspectorTab={setStudioInspectorTab}
-        handleReturnToCleanFullscreen={handleReturnToCleanFullscreen}
-        handleToggleLiveVideo={handleToggleLiveVideo}
-        isLive={isLive}
-        handleChangeMouthStyle={handleChangeMouthStyle}
-        setOralDebugActive={setOralDebugActive}
-        setShowQuickSwitcherModal={setShowQuickSwitcherModal}
-        setShowAvatarProfileModal={setShowAvatarProfileModal}
-      />
+      {isGlobalSearchOpen && (
+        <Suspense fallback={null}>
+          <GlobalSearchModal
+            isOpen={isGlobalSearchOpen}
+            onClose={() => setIsGlobalSearchOpen(false)}
+            setStudioInspectorTab={setStudioInspectorTab}
+            handleReturnToCleanFullscreen={handleReturnToCleanFullscreen}
+            handleToggleLiveVideo={handleToggleLiveVideo}
+            isLive={isLive}
+            handleChangeMouthStyle={handleChangeMouthStyle}
+            setOralDebugActive={setOralDebugActive}
+            setShowQuickSwitcherModal={setShowQuickSwitcherModal}
+            setShowAvatarProfileModal={setShowAvatarProfileModal}
+          />
+        </Suspense>
+      )}
 
-      {/* Always-visible live mirror of the real render canvas while tuning any parameter */}
-      <StickyPreview sourceCanvasRef={canvasRef} landmarks={landmarks} />
+      {/* Live mirror of the real render canvas while tuning parameters in setup mode */}
+      {stageMode !== 'clean' && (
+        <Suspense fallback={null}>
+          <StickyPreview
+            sourceCanvasRef={canvasRef}
+            renderSeqRef={canvasRenderSeqRef}
+            landmarks={landmarks}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

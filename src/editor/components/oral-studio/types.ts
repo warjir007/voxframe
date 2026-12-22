@@ -56,6 +56,7 @@ export interface OralDebugStudioProps {
   emotionOcularMap?: EmotionOcularConfigMap;
   onPreviewExpression?: (expr: AvatarExpression) => void;
   focusRequest?: OralStudioFocusRequest | null;
+  onOpenPhonemeAnchorFullscreen?: (entryId?: string, poseOverride?: OralDebugPoseParams) => void;
 }
 
 /**

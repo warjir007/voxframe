@@ -2,6 +2,7 @@
  * Validation, localStorage persistence, CRUD, preset import (merge/replace),
  * and JSON import/export helpers for per-language phoneme libraries.
  */
+import { clampVisemeEdgeAnchors } from '../anchors/mouthConfig';
 import { clonePhonemes, getDefaultPresetForLanguage } from './presets';
 import {
   PRESTON_BLAIR_ORDER,
@@ -63,8 +64,40 @@ export function clampPhonemeEntry(raw: unknown, fallbackId = 'custom'): PhonemeE
 
   const soundSensitivity =
     typeof src.soundSensitivity === 'number' && Number.isFinite(src.soundSensitivity)
-      ? clamp(src.soundSensitivity, 0.12, 1.45, 1.0)
+      ? clamp(src.soundSensitivity, 0.12, 1.80, 1.0)
       : undefined;
+
+  const holdRatio =
+    typeof src.holdRatio === 'number' && Number.isFinite(src.holdRatio)
+      ? clamp(src.holdRatio, 0, 0.85, 0.45)
+      : undefined;
+
+  const transitionRatio =
+    typeof src.transitionRatio === 'number' && Number.isFinite(src.transitionRatio)
+      ? clamp(src.transitionRatio, 0.1, 0.9, 0.4)
+      : undefined;
+
+  const minDurationMs =
+    typeof src.minDurationMs === 'number' && Number.isFinite(src.minDurationMs)
+      ? clamp(src.minDurationMs, 0, 300, 0)
+      : undefined;
+
+  const cornerLift =
+    typeof src.cornerLift === 'number' && Number.isFinite(src.cornerLift)
+      ? clamp(src.cornerLift, -0.5, 0.5, 0)
+      : undefined;
+
+  const jawDrop =
+    typeof src.jawDrop === 'number' && Number.isFinite(src.jawDrop)
+      ? clamp(src.jawDrop, 0.5, 1.5, 1.0)
+      : undefined;
+
+  const tongueRetract =
+    typeof src.tongueRetract === 'number' && Number.isFinite(src.tongueRetract)
+      ? clamp(src.tongueRetract, 0, 1, 0)
+      : undefined;
+
+  const edgeAnchors = clampVisemeEdgeAnchors(src.edgeAnchors);
 
   return {
     id: rawId.slice(0, 40),
@@ -80,12 +113,19 @@ export function clampPhonemeEntry(raw: unknown, fallbackId = 'custom'): PhonemeE
     roundness: clamp(src.roundness, 0, 1, 0),
     lipPress: clamp(src.lipPress, 0, 1, 0),
     labiodental: clamp(src.labiodental, 0, 1, 0),
-    weight: clamp(src.weight, 0.1, 2.0, 1.0),
+    weight: clamp(src.weight, 0.1, 3.0, 1.0),
     ...(soundSensitivity !== undefined ? { soundSensitivity } : {}),
+    ...(holdRatio !== undefined ? { holdRatio } : {}),
+    ...(transitionRatio !== undefined ? { transitionRatio } : {}),
+    ...(minDurationMs !== undefined ? { minDurationMs } : {}),
+    ...(cornerLift !== undefined ? { cornerLift } : {}),
+    ...(jawDrop !== undefined ? { jawDrop } : {}),
     tongueLift: clamp(src.tongueLift, 0, 1, 0.04),
     tongueCurl: clamp(src.tongueCurl, -1, 1, 0),
     tongueBlade: clamp(src.tongueBlade, 0, 1, 0),
     tongueProtrusion: clamp(src.tongueProtrusion, 0, 1, 0),
+    ...(tongueRetract !== undefined ? { tongueRetract } : {}),
+    ...(edgeAnchors ? { edgeAnchors } : {}),
     sourcePreset:
       typeof src.sourcePreset === 'string' ? src.sourcePreset.slice(0, 40) : 'custom',
   };

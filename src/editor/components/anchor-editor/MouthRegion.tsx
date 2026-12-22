@@ -92,6 +92,13 @@ import type {
   VisemeTuningId,
 } from '../../../core/types';
 import { clampTongueShapeConfig } from '../../../core/dentalConfig';
+import { PHONEME_LANGUAGE_META, type PhonemeEntry } from '../../../core/phoneme';
+import { setPreviewPhonemeEdgeAnchors } from '../../../player/api/phonemeVisemes';
+import {
+  useSharedPhonemeLibrary,
+  updateSharedPhonemeEntry,
+  updateSharedPhonemeEdgeAnchors,
+} from '../../hooks/useSharedPhonemeLibrary';
 import type { AnchorEditorRegionProps } from './types';
 import {
   BODY_JOINT_LABELS,
@@ -108,10 +115,25 @@ import {
 /** 嘴巴 Mouth/lips region controls.
  *  Owns only this region's controls; state is lifted via AnchorEditorRegionProps. */
 export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
-  const [selectedEdgeTarget, setSelectedEdgeTarget] = useState<
-    { kind: 'canon'; key: VisemeEdgeAnchorKey } | { kind: 'extra'; id: string }
-  >({ kind: 'canon', key: 'ul' });
-  const [edgeSymmetry, setEdgeSymmetry] = useState(true);
+  const {
+    selectedEdgeTarget,
+    setSelectedEdgeTarget,
+    edgeSymmetry,
+    setEdgeSymmetry,
+    edgeAddMode,
+    setEdgeAddMode,
+    activeLanguage,
+    activeLibrary,
+    selectedEntry: selectedPhonemeEntry,
+    setSelectedId: setSelectedPhonemeId,
+    commitStore: commitPhonemeStore,
+  } = (() => {
+    const shared = useSharedPhonemeLibrary();
+    return {
+      ...shared,
+      activeLanguage: shared.activeLang,
+    };
+  })();
   const {
     landmarks,
     anchorOrganTab,
@@ -157,6 +179,9 @@ export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
     onAutoEstimateMouthPerspective,
     showVisemeTuneInEditor,
     onToggleVisemeTuneInEditor,
+    mouthEdgeEditMode = 'off',
+    onSetMouthEdgeEditMode,
+    onPushUndoSnapshot,
     selectedVisemeInEditor,
     onSelectVisemeInEditor,
     mouthExpressiveConfig,
@@ -516,6 +541,43 @@ export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                 >
                   音素微调 {showVisemeTuneInEditor ? '开' : '关'}
                 </button>
+                {onSetMouthEdgeEditMode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = mouthEdgeEditMode === 'phoneme' ? 'off' : 'phoneme';
+                      if (next === 'phoneme' && showVisemeTuneInEditor) {
+                        onToggleVisemeTuneInEditor();
+                      }
+                      onSetMouthEdgeEditMode(next);
+                      if (next === 'phoneme' && selectedPhonemeEntry && !isLive) {
+                        setPreviewPhonemeEdgeAnchors(selectedPhonemeEntry.edgeAnchors ?? null, true);
+                        onSetOralDebugActive(true);
+                        onSetOralDebugAutoCycle(false);
+                        onSetOralDebugParams({
+                          openness: selectedPhonemeEntry.openness,
+                          spread: selectedPhonemeEntry.spread,
+                          roundness: selectedPhonemeEntry.roundness,
+                          lipPress: selectedPhonemeEntry.lipPress,
+                          labiodental: selectedPhonemeEntry.labiodental,
+                          tongueLift: selectedPhonemeEntry.tongueLift,
+                          tongueCurl: selectedPhonemeEntry.tongueCurl,
+                          tongueBlade: selectedPhonemeEntry.tongueBlade,
+                          tongueProtrusion: selectedPhonemeEntry.tongueProtrusion,
+                        });
+                      }
+                    }}
+                    aria-pressed={mouthEdgeEditMode === 'phoneme'}
+                    title="直接在全屏主舞台上拖拽与调整音素口型唇边锚点与舌齿参数"
+                    className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                      mouthEdgeEditMode === 'phoneme'
+                        ? 'bg-teal-400 text-slate-950 font-bold'
+                        : 'bg-white/10 text-teal-200 hover:bg-teal-500/20'
+                    }`}
+                  >
+                    音素库锚点 {mouthEdgeEditMode === 'phoneme' ? '开' : '关'}
+                  </button>
+                )}
               </div>
             </div>
 
@@ -679,6 +741,560 @@ export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                       valueCls="text-cyan-300"
                       sliderCls="accent-cyan-400"
                     />
+                  </div>
+                </CollapsibleSection>
+              );
+            })()}
+
+            {mouthEdgeEditMode === 'phoneme' && selectedPhonemeEntry && (() => {
+              const phEntry = selectedPhonemeEntry;
+              const phEdges = phEntry.edgeAnchors;
+              const phExtraList = phEdges?.extraPoints ?? [];
+              const phDirtyEdgeCount = countDirtyVisemeEdgeAnchors(phEdges);
+              const phSelectedExtraPt =
+                selectedEdgeTarget.kind === 'extra'
+                  ? phExtraList.find((p) => p.id === selectedEdgeTarget.id)
+                  : undefined;
+              const phResolvedCanonKey: VisemeEdgeAnchorKey =
+                selectedEdgeTarget.kind === 'canon' ? selectedEdgeTarget.key : 'ul';
+              const phCurCanonPt = phEdges?.[phResolvedCanonKey];
+              const phActiveLabel = phSelectedExtraPt
+                ? `${phSelectedExtraPt.rim === 'upper' ? '上唇加点' : '下唇加点'} ${Math.round(phSelectedExtraPt.t * 100)}%`
+                : VISEME_EDGE_ANCHOR_LABELS[phResolvedCanonKey];
+              const phActiveDu = phSelectedExtraPt ? phSelectedExtraPt.du : (phCurCanonPt?.du ?? 0);
+              const phActiveDv = phSelectedExtraPt ? phSelectedExtraPt.dv : (phCurCanonPt?.dv ?? 0);
+              const phHasActiveOffset =
+                Math.abs(phActiveDu) >= 0.002 || Math.abs(phActiveDv) >= 0.002;
+              const phCanAddMore = phExtraList.length < MAX_VISEME_EXTRA_EDGE_ANCHORS;
+              const curLangMeta =
+                PHONEME_LANGUAGE_META.find((l) => l.code === activeLanguage) ??
+                PHONEME_LANGUAGE_META[0];
+
+              const syncEntryToStage = (entry: PhonemeEntry) => {
+                setPreviewPhonemeEdgeAnchors(entry.edgeAnchors ?? null, true);
+                if (!isLive) {
+                  onSetOralDebugActive(true);
+                  onSetOralDebugAutoCycle(false);
+                  const effOpenness = Math.min(1, entry.openness * (entry.jawDrop ?? 1.0));
+                  const effSpread = Math.max(-1.25, Math.min(1.25, entry.spread + (entry.cornerLift ?? 0) * 0.30));
+                  const retract = entry.tongueRetract ?? 0;
+                  onSetOralDebugParams({
+                    openness: effOpenness,
+                    spread: effSpread,
+                    roundness: entry.roundness,
+                    lipPress: entry.lipPress,
+                    labiodental: entry.labiodental,
+                    tongueLift: entry.tongueLift,
+                    tongueCurl: entry.tongueCurl,
+                    tongueBlade: Math.min(1, entry.tongueBlade + retract * 0.30),
+                    tongueProtrusion: Math.max(0, entry.tongueProtrusion * (1 - retract * 0.85)),
+                  });
+                }
+              };
+
+              const updatePhonemeField = (patch: Partial<PhonemeEntry>, recordUndo = false) => {
+                if (recordUndo) onPushUndoSnapshot?.();
+                const updated = updateSharedPhonemeEntry(phEntry.id, patch, false);
+                if (updated) syncEntryToStage(updated);
+              };
+
+              const commitPhonemeEdges = (nextEdges: VisemeEdgeAnchors | undefined) => {
+                const updated = updateSharedPhonemeEdgeAnchors(phEntry.id, nextEdges, false);
+                if (updated) syncEntryToStage(updated);
+              };
+
+              const addPhExtraEdgeAnchor = (rim: VisemeEdgeRim) => {
+                if (!phCanAddMore) return;
+                onPushUndoSnapshot?.();
+                const t = suggestNextVisemeExtraT(phExtraList, rim);
+                const id = `ea_${rim === 'upper' ? 'u' : 'l'}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+                const nextPt: VisemeExtraEdgeAnchor = { id, rim, t, du: 0, dv: 0 };
+                const nextList = [...phExtraList, nextPt];
+                if (
+                  edgeSymmetry &&
+                  Math.abs(t - 0.5) >= 0.04 &&
+                  nextList.length < MAX_VISEME_EXTRA_EDGE_ANCHORS &&
+                  !findMirrorExtraEdgeAnchor(nextList, nextPt)
+                ) {
+                  const mt = Math.round((1 - t) * 1000) / 1000;
+                  const mId = `ea_${rim === 'upper' ? 'u' : 'l'}_${Date.now().toString(36)}m_${Math.random().toString(36).slice(2, 4)}`;
+                  nextList.push({ id: mId, rim, t: mt, du: 0, dv: 0 });
+                }
+                commitPhonemeEdges(
+                  clampVisemeEdgeAnchors({
+                    ...(phEdges ?? {}),
+                    extraPoints: nextList,
+                  })
+                );
+                setSelectedEdgeTarget({ kind: 'extra', id });
+              };
+
+              const nudgePhEdgePoint = (dDu: number, dDv: number) => {
+                onPushUndoSnapshot?.();
+                const nextDu = Math.max(-0.38, Math.min(0.38, phActiveDu + dDu));
+                const nextDv = Math.max(-0.38, Math.min(0.38, phActiveDv + dDv));
+                if (phSelectedExtraPt) {
+                  const mirrorPt = edgeSymmetry
+                    ? findMirrorExtraEdgeAnchor(phExtraList, phSelectedExtraPt)
+                    : undefined;
+                  const nextList = phExtraList.map((pt) => {
+                    if (pt.id === phSelectedExtraPt.id) return { ...pt, du: nextDu, dv: nextDv };
+                    if (mirrorPt && pt.id === mirrorPt.id) return { ...pt, du: -nextDu, dv: nextDv };
+                    return pt;
+                  });
+                  commitPhonemeEdges(
+                    clampVisemeEdgeAnchors({
+                      ...(phEdges ?? {}),
+                      extraPoints: nextList,
+                    })
+                  );
+                  return;
+                }
+                const draft: VisemeEdgeAnchors = {
+                  ...(phEdges ?? {}),
+                  [phResolvedCanonKey]: { du: nextDu, dv: nextDv },
+                };
+                if (edgeSymmetry) {
+                  const mKey = VISEME_EDGE_ANCHOR_MIRROR[phResolvedCanonKey];
+                  if (mKey !== phResolvedCanonKey) {
+                    draft[mKey] = { du: -nextDu, dv: nextDv };
+                  }
+                }
+                commitPhonemeEdges(clampVisemeEdgeAnchors(draft));
+              };
+
+              const zeroPhSelectedEdgePoint = () => {
+                onPushUndoSnapshot?.();
+                if (phSelectedExtraPt) {
+                  const mirrorPt = edgeSymmetry
+                    ? findMirrorExtraEdgeAnchor(phExtraList, phSelectedExtraPt)
+                    : undefined;
+                  const nextList = phExtraList.map((pt) => {
+                    if (pt.id === phSelectedExtraPt.id) return { ...pt, du: 0, dv: 0 };
+                    if (mirrorPt && pt.id === mirrorPt.id) return { ...pt, du: 0, dv: 0 };
+                    return pt;
+                  });
+                  commitPhonemeEdges(
+                    clampVisemeEdgeAnchors({
+                      ...(phEdges ?? {}),
+                      extraPoints: nextList,
+                    })
+                  );
+                  return;
+                }
+                const draft: VisemeEdgeAnchors = { ...(phEdges ?? {}) };
+                delete draft[phResolvedCanonKey];
+                if (edgeSymmetry) {
+                  const mKey = VISEME_EDGE_ANCHOR_MIRROR[phResolvedCanonKey];
+                  delete draft[mKey];
+                }
+                commitPhonemeEdges(clampVisemeEdgeAnchors(draft));
+              };
+
+              const removePhSelectedExtraPoint = () => {
+                if (!phSelectedExtraPt) return;
+                onPushUndoSnapshot?.();
+                const mirrorPt = edgeSymmetry
+                  ? findMirrorExtraEdgeAnchor(phExtraList, phSelectedExtraPt)
+                  : undefined;
+                const filtered = phExtraList.filter(
+                  (pt) => pt.id !== phSelectedExtraPt.id && (!mirrorPt || pt.id !== mirrorPt.id)
+                );
+                commitPhonemeEdges(
+                  clampVisemeEdgeAnchors({
+                    ...(phEdges ?? {}),
+                    extraPoints: filtered,
+                  })
+                );
+                setSelectedEdgeTarget({ kind: 'canon', key: 'ul' });
+              };
+
+              return (
+                <CollapsibleSection
+                  title={`音素口型全屏精调 · ${phEntry.symbol} ${phEntry.ipa || ''}`}
+                  forceOpen
+                  className="rounded-xl border border-teal-400/45 bg-teal-950/35 p-2.5"
+                  titleCls="text-teal-200"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="rounded bg-teal-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-teal-200">
+                      {curLangMeta.label} · {phEntry.label}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextActive = !oralDebugActive;
+                          onSetOralDebugActive(nextActive);
+                          if (nextActive) syncEntryToStage(phEntry);
+                        }}
+                        className={`min-h-[36px] rounded-lg px-2 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
+                          oralDebugActive ? 'bg-emerald-400 text-slate-950 font-bold' : 'bg-white/10 text-emerald-200'
+                        }`}
+                      >
+                        {oralDebugActive ? '真人口型预览中' : '真人口型预览'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onFocusMouthZoom}
+                        className="min-h-[36px] rounded-lg bg-white/10 px-2 py-0.5 text-[10.5px] text-slate-200 hover:bg-white/20 cursor-pointer"
+                      >
+                        对焦嘴部
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Quick Phoneme Strip within Active Language */}
+                  <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
+                    {activeLibrary.phonemes.map((p) => {
+                      const dirty = countDirtyVisemeEdgeAnchors(p.edgeAnchors);
+                      const isSel = p.id === phEntry.id;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedPhonemeId(p.id);
+                            syncEntryToStage(p);
+                          }}
+                          className={`min-h-[34px] rounded-lg px-2 py-0.5 text-[10.5px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                            isSel
+                              ? 'bg-teal-400 text-slate-950 font-bold'
+                              : dirty > 0
+                                ? 'bg-teal-500/25 text-teal-100 ring-1 ring-teal-400/50'
+                                : 'bg-white/10 text-slate-200 hover:bg-white/15'
+                          }`}
+                        >
+                          {p.symbol}
+                          {dirty > 0 ? ` ·${dirty}` : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Phoneme Mouth & Tongue Parameters (Live Effect) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <SliderRow
+                      label="张口 Openness"
+                      value={phEntry.openness}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      onChange={(v) => updatePhonemeField({ openness: v })}
+                      editable
+                      unit="%"
+                      toDisplay={(v) => Math.round(v * 100)}
+                      fromDisplay={(n) => n / 100}
+                      valueCls="text-teal-300"
+                      sliderCls="accent-teal-400"
+                    />
+                    <SliderRow
+                      label="展合 Spread"
+                      value={phEntry.spread}
+                      min={-1}
+                      max={1}
+                      step={0.02}
+                      onChange={(v) => updatePhonemeField({ spread: v })}
+                      editable
+                      unit="%"
+                      toDisplay={(v) => Math.round(v * 100)}
+                      fromDisplay={(n) => n / 100}
+                      valueCls="text-teal-300"
+                      sliderCls="accent-teal-400"
+                    />
+                    <SliderRow
+                      label="圆拢 Roundness"
+                      value={phEntry.roundness}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      onChange={(v) => updatePhonemeField({ roundness: v })}
+                      editable
+                      unit="%"
+                      toDisplay={(v) => Math.round(v * 100)}
+                      fromDisplay={(n) => n / 100}
+                      valueCls="text-teal-300"
+                      sliderCls="accent-teal-400"
+                    />
+                    <SliderRow
+                      label="双唇压紧 LipPress"
+                      value={phEntry.lipPress}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      onChange={(v) => updatePhonemeField({ lipPress: v })}
+                      editable
+                      unit="%"
+                      toDisplay={(v) => Math.round(v * 100)}
+                      fromDisplay={(n) => n / 100}
+                      valueCls="text-teal-300"
+                      sliderCls="accent-teal-400"
+                    />
+                    <SliderRow
+                      label="唇齿咬合 F/V"
+                      value={phEntry.labiodental}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      onChange={(v) => updatePhonemeField({ labiodental: v })}
+                      editable
+                      unit="%"
+                      toDisplay={(v) => Math.round(v * 100)}
+                      fromDisplay={(n) => n / 100}
+                      valueCls="text-teal-300"
+                      sliderCls="accent-teal-400"
+                    />
+                    <SliderRow
+                      label="舌尖抬升 Lift"
+                      value={phEntry.tongueLift}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      onChange={(v) => updatePhonemeField({ tongueLift: v })}
+                      editable
+                      unit="%"
+                      toDisplay={(v) => Math.round(v * 100)}
+                      fromDisplay={(n) => n / 100}
+                      valueCls="text-rose-300"
+                      sliderCls="accent-rose-400"
+                    />
+                    <SliderRow
+                      label="卷舌曲度 Curl"
+                      value={phEntry.tongueCurl}
+                      min={-1}
+                      max={1}
+                      step={0.02}
+                      onChange={(v) => updatePhonemeField({ tongueCurl: v })}
+                      editable
+                      unit="%"
+                      toDisplay={(v) => Math.round(v * 100)}
+                      fromDisplay={(n) => n / 100}
+                      valueCls="text-rose-300"
+                      sliderCls="accent-rose-400"
+                    />
+                    <SliderRow
+                      label="舌面贴腭 Blade"
+                      value={phEntry.tongueBlade}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      onChange={(v) => updatePhonemeField({ tongueBlade: v })}
+                      editable
+                      unit="%"
+                      toDisplay={(v) => Math.round(v * 100)}
+                      fromDisplay={(n) => n / 100}
+                      valueCls="text-rose-300"
+                      sliderCls="accent-rose-400"
+                    />
+                    <SliderRow
+                      label="吐舌前伸 Protrusion"
+                      value={phEntry.tongueProtrusion}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      onChange={(v) => updatePhonemeField({ tongueProtrusion: v })}
+                      editable
+                      unit="%"
+                      toDisplay={(v) => Math.round(v * 100)}
+                      fromDisplay={(n) => n / 100}
+                      valueCls="text-rose-300"
+                      sliderCls="accent-rose-400"
+                      className="sm:col-span-2"
+                    />
+                  </div>
+
+                  {/* Phoneme Edge-Contour Sculptor Controls */}
+                  <div className="mt-1.5 rounded-lg border border-teal-400/30 bg-slate-950/55 p-2 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="text-[11px] font-semibold text-teal-200">
+                        唇边锚点精调（可直接在左图全屏拖拽）
+                        {phDirtyEdgeCount > 0 && (
+                          <span className="ml-1 font-mono text-[10px] text-teal-300">
+                            ({phDirtyEdgeCount})
+                          </span>
+                        )}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={!phCanAddMore}
+                          onClick={() => addPhExtraEdgeAnchor('upper')}
+                          title="在上唇缘追加一个可调锚点"
+                          className="inline-flex items-center gap-0.5 rounded bg-sky-500/20 px-2 py-0.5 text-[10px] text-sky-200 hover:bg-sky-500/30 disabled:opacity-40 cursor-pointer"
+                        >
+                          <Plus className="h-2.5 w-2.5" />
+                          上唇点
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!phCanAddMore}
+                          onClick={() => addPhExtraEdgeAnchor('lower')}
+                          title="在下唇缘追加一个可调锚点"
+                          className="inline-flex items-center gap-0.5 rounded bg-pink-500/20 px-2 py-0.5 text-[10px] text-pink-200 hover:bg-pink-500/30 disabled:opacity-40 cursor-pointer"
+                        >
+                          <Plus className="h-2.5 w-2.5" />
+                          下唇点
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEdgeAddMode(!edgeAddMode)}
+                          aria-pressed={edgeAddMode}
+                          title="开启后直接点击画布上的唇缘轮廓即可加点"
+                          className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium cursor-pointer ${
+                            edgeAddMode
+                              ? 'bg-sky-500 text-white'
+                              : 'bg-white/10 text-sky-200 hover:bg-sky-500/20'
+                          }`}
+                        >
+                          {edgeAddMode ? '点线加点中' : '画布加点'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEdgeSymmetry(!edgeSymmetry)}
+                          aria-pressed={edgeSymmetry}
+                          className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium cursor-pointer ${
+                            edgeSymmetry
+                              ? 'bg-indigo-500 text-white'
+                              : 'bg-white/10 text-slate-300'
+                          }`}
+                        >
+                          <FlipHorizontal2 className="h-3 w-3" />
+                          对称
+                        </button>
+                        {phDirtyEdgeCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onPushUndoSnapshot?.();
+                              commitPhonemeEdges(undefined);
+                            }}
+                            className="inline-flex items-center gap-1 rounded bg-rose-500/20 px-2 py-0.5 text-[10px] text-rose-200 hover:bg-rose-500/30 cursor-pointer"
+                          >
+                            <RotateCcw className="h-2.5 w-2.5" />
+                            重置边缘
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1">
+                      {VISEME_EDGE_ANCHOR_KEYS.map((key) => {
+                        const off = phEdges?.[key];
+                        const hasOff = Boolean(
+                          off && (Math.abs(off.du) >= 0.002 || Math.abs(off.dv) >= 0.002)
+                        );
+                        const isSel =
+                          selectedEdgeTarget.kind === 'canon' &&
+                          selectedEdgeTarget.key === key;
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => setSelectedEdgeTarget({ kind: 'canon', key })}
+                            className={`rounded px-2 py-1 text-[10px] font-medium cursor-pointer transition-colors ${
+                              isSel
+                                ? 'bg-teal-400 text-slate-950 font-bold'
+                                : hasOff
+                                  ? 'bg-teal-500/25 text-teal-100 ring-1 ring-teal-400/50'
+                                  : 'bg-white/10 text-slate-300 hover:bg-white/15'
+                            }`}
+                          >
+                            {VISEME_EDGE_ANCHOR_LABELS[key]}
+                            {hasOff ? ' •' : ''}
+                          </button>
+                        );
+                      })}
+                      {phExtraList.map((pt) => {
+                        const hasOff =
+                          Math.abs(pt.du) >= 0.002 || Math.abs(pt.dv) >= 0.002;
+                        const isSel =
+                          selectedEdgeTarget.kind === 'extra' &&
+                          selectedEdgeTarget.id === pt.id;
+                        return (
+                          <button
+                            key={pt.id}
+                            type="button"
+                            onClick={() =>
+                              setSelectedEdgeTarget({ kind: 'extra', id: pt.id })
+                            }
+                            className={`rounded px-2 py-1 text-[10px] font-medium cursor-pointer transition-colors ${
+                              isSel
+                                ? 'bg-sky-400 text-slate-950 font-bold'
+                                : hasOff
+                                  ? 'bg-sky-500/25 text-sky-100 ring-1 ring-sky-400/50'
+                                  : 'bg-white/10 text-sky-200/80 hover:bg-white/15'
+                            }`}
+                          >
+                            {pt.rim === 'upper' ? '上' : '下'}·{Math.round(pt.t * 100)}%
+                            {hasOff ? ' •' : ''}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                      <span className="font-mono text-[10px] text-slate-300">
+                        {phActiveLabel}:{' '}
+                        {phActiveDu >= 0 ? '+' : ''}
+                        {Math.round(phActiveDu * 100)}%,{' '}
+                        {phActiveDv >= 0 ? '+' : ''}
+                        {Math.round(phActiveDv * 100)}%
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => nudgePhEdgePoint(-0.02, 0)}
+                          title="向左 (-2%)"
+                          className="rounded bg-white/10 p-1.5 text-slate-100 hover:bg-white/20 cursor-pointer"
+                        >
+                          <ArrowLeft className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => nudgePhEdgePoint(0, -0.02)}
+                          title="向上 (-2%)"
+                          className="rounded bg-white/10 p-1.5 text-slate-100 hover:bg-white/20 cursor-pointer"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => nudgePhEdgePoint(0, 0.02)}
+                          title="向下 (+2%)"
+                          className="rounded bg-white/10 p-1.5 text-slate-100 hover:bg-white/20 cursor-pointer"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => nudgePhEdgePoint(0.02, 0)}
+                          title="向右 (+2%)"
+                          className="rounded bg-white/10 p-1.5 text-slate-100 hover:bg-white/20 cursor-pointer"
+                        >
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </button>
+                        {phHasActiveOffset && (
+                          <button
+                            type="button"
+                            onClick={zeroPhSelectedEdgePoint}
+                            className="rounded bg-white/10 px-2 py-1 text-[10px] text-slate-200 hover:bg-white/20 cursor-pointer"
+                          >
+                            归零
+                          </button>
+                        )}
+                        {phSelectedExtraPt && (
+                          <button
+                            type="button"
+                            onClick={removePhSelectedExtraPoint}
+                            title="删除当前加点"
+                            className="inline-flex items-center gap-0.5 rounded bg-rose-500/20 px-2 py-1 text-[10px] text-rose-200 hover:bg-rose-500/30 cursor-pointer"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            删点
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 </CollapsibleSection>
               );
@@ -906,6 +1522,7 @@ export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
 
                     const addExtraEdgeAnchor = (rim: VisemeEdgeRim) => {
                       if (!canAddMore) return;
+                      onPushUndoSnapshot?.();
                       const t = suggestNextVisemeExtraT(extraList, rim);
                       const id = `ea_${rim === 'upper' ? 'u' : 'l'}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
                       const nextPt: VisemeExtraEdgeAnchor = { id, rim, t, du: 0, dv: 0 };
@@ -930,6 +1547,7 @@ export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                     };
 
                     const nudgeEdgePoint = (dDu: number, dDv: number) => {
+                      onPushUndoSnapshot?.();
                       const nextDu = Math.max(-0.38, Math.min(0.38, activeDu + dDu));
                       const nextDv = Math.max(-0.38, Math.min(0.38, activeDv + dDv));
                       if (selectedExtraPt) {
@@ -963,6 +1581,7 @@ export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                     };
 
                     const zeroSelectedEdgePoint = () => {
+                      onPushUndoSnapshot?.();
                       if (selectedExtraPt) {
                         const mirrorPt = edgeSymmetry
                           ? findMirrorExtraEdgeAnchor(extraList, selectedExtraPt)
@@ -991,6 +1610,7 @@ export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
 
                     const removeSelectedExtraPoint = () => {
                       if (!selectedExtraPt) return;
+                      onPushUndoSnapshot?.();
                       const mirrorPt = edgeSymmetry
                         ? findMirrorExtraEdgeAnchor(extraList, selectedExtraPt)
                         : undefined;
@@ -1040,7 +1660,20 @@ export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                             </button>
                             <button
                               type="button"
-                              onClick={() => setEdgeSymmetry((s) => !s)}
+                              onClick={() => setEdgeAddMode(!edgeAddMode)}
+                              aria-pressed={edgeAddMode}
+                              title="开启后直接点击画布上的唇缘轮廓即可加点"
+                              className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium cursor-pointer ${
+                                edgeAddMode
+                                  ? 'bg-sky-500 text-white'
+                                  : 'bg-white/10 text-sky-200 hover:bg-sky-500/20'
+                              }`}
+                            >
+                              {edgeAddMode ? '点线加点中' : '画布加点'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEdgeSymmetry(!edgeSymmetry)}
                               aria-pressed={edgeSymmetry}
                               className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium cursor-pointer ${
                                 edgeSymmetry
@@ -1054,7 +1687,10 @@ export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                             {dirtyEdgeCount > 0 && (
                               <button
                                 type="button"
-                                onClick={() => updateVt({ edgeAnchors: undefined })}
+                                onClick={() => {
+                                  onPushUndoSnapshot?.();
+                                  updateVt({ edgeAnchors: undefined });
+                                }}
                                 className="inline-flex items-center gap-1 rounded bg-rose-500/20 px-2 py-0.5 text-[10px] text-rose-200 hover:bg-rose-500/30 cursor-pointer"
                               >
                                 <RotateCcw className="h-2.5 w-2.5" />

@@ -195,6 +195,14 @@ function entryToViseme(entry: PhonemeEntry): PhonemeViseme {
     tongueBlade: entry.tongueBlade,
     tongueProtrusion: entry.tongueProtrusion,
     weight: entry.weight,
+    cornerLift: entry.cornerLift,
+    jawDrop: entry.jawDrop,
+    tongueRetract: entry.tongueRetract,
+    holdRatio: entry.holdRatio,
+    transitionRatio: entry.transitionRatio,
+    minDurationMs: entry.minDurationMs,
+    edgeAnchors: entry.edgeAnchors,
+    soundSensitivity: entry.soundSensitivity,
   };
 }
 

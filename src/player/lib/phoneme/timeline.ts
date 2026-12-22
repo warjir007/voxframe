@@ -3,7 +3,7 @@ import { PhonemeViseme, SpeechPlaybackTracker, SpeechVisemeSchedule, WordVisemeE
 import { ALVEOLAR_TAIL_N, MANDARIN_INITIAL_RULES, MEDIAL_I, MEDIAL_U, MEDIAL_V, NEUTRAL_CJK_PARTICLES, VELAR_TAIL_NG, buildCjkPinyinOverrides, isCjkChar } from './mandarin';
 import { UNSTRESSED_EN_FUNCTION_WORDS, wordToVisemes } from './english';
 import { _emptyPhVis, _visScratch, _visScratchA, _visScratchB, _visScratchCorner, _visScratchJaw, _visScratchLip, _visScratchRound, computePhonemeSoundSensitivity, computeWordSoundGain, interpArticulationInto, quintic01 } from './core';
-import { getCustomMandarinPhoneme, resolveMandarinPhoneme } from './customLibrary';
+import { clearActiveSpeechPhonemeEdgeAnchors, getCustomMandarinPhoneme, resolveMandarinPhoneme, setActiveSpeechPhonemeEdgeAnchors } from './customLibrary';
 import { PrecomputedAudioTimeline, VISUAL_AUDIO_LEAD_SEC, VisemeState, applyDynamicSensitivityCurve, createEmptyVisemeState } from '../audioFeatures';
 
 export function pinyinToVisemes(pinyin: string): PhonemeViseme[] {
@@ -424,6 +424,14 @@ export function buildSpeechVisemeSchedule(text: string): SpeechVisemeSchedule {
       pauseAfterSec = Math.max(pauseAfterSec, 0.34);
     }
 
+    const minPhonemeSec = visemes.reduce(
+      (sum, v) => sum + (v.minDurationMs && v.minDurationMs > 0 ? v.minDurationMs / 1000 : 0),
+      0
+    );
+    if (minPhonemeSec > 0) {
+      estDurationSec = Math.max(estDurationSec, minPhonemeSec);
+    }
+
     words.push({
       charStart,
       charEnd,
@@ -623,6 +631,31 @@ export function copyPhonemeVisemeInto(src: PhonemeViseme, out: PhonemeViseme): P
   out.weight = src.weight;
   out.customMix = src.customMix ?? (src.isCustom ? 1 : 0);
   out.isCustom = out.customMix > 0.05;
+  out.cornerLift = src.cornerLift ?? 0;
+  out.jawDrop = src.jawDrop ?? 1.0;
+  out.tongueRetract = src.tongueRetract ?? 0;
+  out.holdRatio = src.holdRatio ?? 0.35;
+  out.transitionRatio = src.transitionRatio ?? 0.40;
+  out.minDurationMs = src.minDurationMs ?? 0;
+  if (src.edgeAnchors) {
+    out.edgeAnchors = src.edgeAnchors;
+    out.edgeA = src.edgeAnchors;
+    out.edgeWA = 1;
+    out.edgeB = undefined;
+    out.edgeWB = 0;
+  } else if (src.edgeA || src.edgeB) {
+    out.edgeAnchors = undefined;
+    out.edgeA = src.edgeA;
+    out.edgeWA = src.edgeWA ?? 0;
+    out.edgeB = src.edgeB;
+    out.edgeWB = src.edgeWB ?? 0;
+  } else {
+    out.edgeAnchors = undefined;
+    out.edgeA = undefined;
+    out.edgeWA = 0;
+    out.edgeB = undefined;
+    out.edgeWB = 0;
+  }
   return out;
 }
 
@@ -697,7 +730,7 @@ export function sampleVisemesAtProgressInto(
         (v.labiodental ?? 0) < 0.3 &&
         (next.labiodental ?? 0) < 0.3;
 
-      const blendStart = isBilabialHold
+      const defaultBlendStart = isBilabialHold
         ? Math.max(0.49, Math.min(0.67, 0.59 - rateShift))
         : isNextBilabial
           ? Math.max(0.58, Math.min(0.73, 0.67 - rateShift * 0.7))
@@ -714,8 +747,16 @@ export function sampleVisemesAtProgressInto(
                     : isVowelToVowel
                       ? Math.max(0.27, Math.min(0.42, 0.34 - rateShift * 0.6))
                       : Math.max(0.32, Math.min(0.54, 0.43 - rateShift * 0.5));
-      const blendDenom = Math.max(0.14, 1 - blendStart);
-      const rawBlend = localT > blendStart ? (localT - blendStart) / blendDenom : 0;
+      const blendStart =
+        v.holdRatio !== undefined
+          ? Math.max(0.05, Math.min(0.85, v.holdRatio - rateShift * 0.5))
+          : defaultBlendStart;
+      const transRatio =
+        v.transitionRatio !== undefined
+          ? Math.max(0.10, Math.min(0.90, v.transitionRatio))
+          : Math.max(0.14, 1 - blendStart);
+      const blendDenom = Math.max(0.08, transRatio);
+      const rawBlend = localT > blendStart ? Math.min(1, (localT - blendStart) / blendDenom) : 0;
       return interpArticulationInto(v, next, rawBlend, out);
     }
     acc = nextAcc;
@@ -888,6 +929,7 @@ export function sampleSpeechScheduleInto(
     out.soundSensitivity = 1.0;
     out.volumeDb = -60;
     out.peakHz = 0;
+    clearActiveSpeechPhonemeEdgeAnchors();
     return out;
   }
 
@@ -922,6 +964,7 @@ export function sampleSpeechScheduleInto(
     out.soundSensitivity = 1.0;
     out.volumeDb = -60;
     out.peakHz = 0;
+    clearActiveSpeechPhonemeEdgeAnchors();
     return out;
   }
 
@@ -941,7 +984,8 @@ export function sampleSpeechScheduleInto(
   const lipPressVal = _visScratchLip.lipPress * shapeScale;
   const labioVal = (_visScratchLip.labiodental ?? 0) * shapeScale;
   const bilabialGate = 1 - quintic01((lipPressVal - 0.24) / 0.44);
-  const rawOpen = _visScratchJaw.openness * bilabialGate;
+  const jawDropMult = Math.max(0.5, Math.min(1.5, _visScratchJaw.jawDrop ?? 1.0));
+  const rawOpen = _visScratchJaw.openness * jawDropMult * bilabialGate;
   const phonemeSensitivity = Number.isFinite(_visScratchJaw.soundSensitivity)
     ? _visScratchJaw.soundSensitivity!
     : 1.0;
@@ -949,8 +993,10 @@ export function sampleSpeechScheduleInto(
 
   // Smoothly synchronize corners & rounding during M/B/P bilabial press with zero 1-frame snap
   const sealMix = quintic01((lipPressVal - 0.34) / 0.34);
-  const cornerSpread =
+  const rawCornerSpread =
     _visScratchCorner.spread + (_visScratchLip.spread - _visScratchCorner.spread) * sealMix;
+  const cornerLiftVal = (_visScratchCorner.cornerLift ?? 0) * shapeScale;
+  const cornerSpread = rawCornerSpread + cornerLiftVal * 0.30;
   const blendedRound =
     _visScratchRound.roundness > _visScratchLip.roundness
       ? _visScratchRound.roundness * 0.68 + _visScratchLip.roundness * 0.32
@@ -966,8 +1012,12 @@ export function sampleSpeechScheduleInto(
   out.roundness = Math.max(0, Math.min(1.25, roundVal * shapeScale * safeHoriz));
   out.tongueLift = 0.04 + (_visScratchLip.tongueLift - 0.04) * shapeScale;
   out.tongueCurl = (_visScratchLip.tongueCurl ?? 0) * shapeScale;
-  out.tongueBlade = (_visScratchLip.tongueBlade ?? 0) * shapeScale;
-  out.tongueProtrusion = (_visScratchLip.tongueProtrusion ?? 0) * shapeScale;
+  const fineTongueRetract = (_visScratchLip.tongueRetract ?? 0) * shapeScale;
+  out.tongueBlade = Math.max(0, Math.min(1, ((_visScratchLip.tongueBlade ?? 0) + fineTongueRetract * 0.30) * shapeScale));
+  out.tongueProtrusion = Math.max(0, (_visScratchLip.tongueProtrusion ?? 0) * (1 - fineTongueRetract * 0.85) * shapeScale);
+  out.cornerLift = cornerLiftVal;
+  out.jawDrop = jawDropMult;
+  out.tongueRetract = fineTongueRetract;
   out.lipPress = lipPressVal;
   out.labiodental = labioVal;
   out.speechRate = speed;
@@ -978,6 +1028,12 @@ export function sampleSpeechScheduleInto(
     out.openness > 0.04
       ? Math.round(380 + cornerSpread * 650 + _visScratchLip.tongueLift * 450)
       : 0;
+  setActiveSpeechPhonemeEdgeAnchors(
+    _visScratchLip.edgeA ?? _visScratchLip.edgeAnchors ?? null,
+    _visScratchLip.edgeA ? _visScratchLip.edgeWA : _visScratchLip.edgeAnchors ? 1 : 0,
+    _visScratchLip.edgeB ?? null,
+    _visScratchLip.edgeWB ?? 0
+  );
   return out;
 }
 
@@ -1463,6 +1519,14 @@ export function applyPhonemesToAudioTimeline(
       lipPress: fusedLipPress,
       labiodental: fusedLabio,
       soundSensitivity: fusedSoundSens,
+      ...(phon.edgeA || phon.edgeB || phon.edgeAnchors
+        ? {
+            phonemeEdgeA: phon.edgeA ?? phon.edgeAnchors,
+            phonemeEdgeWA: phon.edgeA ? (phon.edgeWA ?? 0) * effFade : phon.edgeAnchors ? effFade : 0,
+            phonemeEdgeB: phon.edgeB,
+            phonemeEdgeWB: (phon.edgeWB ?? 0) * effFade,
+          }
+        : {}),
     };
   }
 

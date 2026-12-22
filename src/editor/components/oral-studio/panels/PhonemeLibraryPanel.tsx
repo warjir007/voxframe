@@ -15,6 +15,7 @@ import {
   Download,
   Eye,
   FileJson2,
+  Maximize2,
   Plus,
   RotateCcw,
   Search,
@@ -26,16 +27,16 @@ import {
 } from 'lucide-react';
 import {
   BUILTIN_PHONEME_PRESETS,
+  buildExternalAiPhonemeLibraryPrompt,
+  buildSinglePhonemeAiPrompt,
   createDefaultLanguageLibrary,
   getOrCreateLanguageLibrary,
   importPresetIntoLibrary,
-  loadPhonemeLibraryStore,
   parsePhonemeLibraryJson,
   PHONEME_CATEGORY_META,
   PHONEME_LANGUAGE_META,
   PRESTON_BLAIR_META,
   PRESTON_BLAIR_ORDER,
-  savePhonemeLibraryStore,
   serializePhonemeLibrary,
   suggestUniquePhonemeId,
   type LanguagePhonemeLibrary,
@@ -47,13 +48,32 @@ import {
   type PrestonBlairShape,
 } from '../../../../core/phoneme';
 import {
+  countDirtyVisemeEdgeAnchors,
+  hasDirtyVisemeEdgeAnchors,
+  VISEME_EDGE_ANCHOR_KEYS,
+  VISEME_EDGE_ANCHOR_LABELS,
+} from '../../../../core/anchors/mouthConfig';
+import type { VisemeEdgeAnchors } from '../../../../core/types';
+import {
   computePhonemeSoundSensitivity,
   phonemeEntryToViseme,
-  setRuntimePhonemeLibraryStore,
+  setPreviewPhonemeEdgeAnchors,
   type SentencePhonemeToken,
 } from '../../../../player/api/phonemeVisemes';
+import type { OralDebugPoseParams } from '../../../../core/oralPresets';
+import {
+  useSharedPhonemeLibrary,
+  updateSharedPhonemeEdgeAnchors,
+} from '../../../hooks/useSharedPhonemeLibrary';
 import type { OralStudioViewModel } from '../types';
 import { SentencePhonemeTester } from './SentencePhonemeTester';
+
+export interface ActivePhonemeEdgeEditorState {
+  entryId: string;
+  label: string;
+  edgeAnchors: VisemeEdgeAnchors | undefined;
+  onChange: (next: VisemeEdgeAnchors | undefined) => void;
+}
 
 type PanelProps = Pick<
   OralStudioViewModel,
@@ -67,9 +87,13 @@ type PanelProps = Pick<
 > & {
   /** Updates the shared real digital-human preview header badge. */
   onActivePhonemePreviewChange?: (label: string | null) => void;
+  /** Exposes the selected phoneme's sculpted edge anchors to the shared RealMouthPreview. */
+  onActivePhonemeEdgeChange?: (state: ActivePhonemeEdgeEditorState | null) => void;
+  /** Launches the fullscreen anchor editor workbench focused on mouth lip-edge sculpting for a phoneme. */
+  onOpenFullscreenAnchorEditor?: (entryId?: string, poseOverride?: OralDebugPoseParams) => void;
 };
 
-type InspectorSubTab = 'mouth' | 'tongue' | 'meta';
+type InspectorSubTab = 'mouth' | 'tongue' | 'anchors' | 'timing' | 'meta';
 type NewPoseTemplate = 'copy' | 'open_aa' | 'closed_m' | 'round_oo' | 'spread_ee' | 'bite_fv';
 
 const NEW_POSE_TEMPLATES: Record<
@@ -162,26 +186,24 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
   isLive,
   onSpeakSampleText,
   onActivePhonemePreviewChange,
+  onActivePhonemeEdgeChange,
+  onOpenFullscreenAnchorEditor,
 }) => {
-  const [store, setStore] = useState<PhonemeLibraryStore>(() => {
-    const loaded = loadPhonemeLibraryStore();
-    setRuntimePhonemeLibraryStore(loaded);
-    return loaded;
-  });
+  const {
+    store,
+    selectedId,
+    activeLang,
+    activeLibrary,
+    setSelectedId,
+    commitStore: commitSharedStore,
+    flushStore,
+  } = useSharedPhonemeLibrary();
 
-  const activeLang = store.activeLanguage;
-  const activeLibrary: LanguagePhonemeLibrary = useMemo(
-    () => getOrCreateLanguageLibrary(store, activeLang),
-    [store, activeLang]
-  );
   const langMeta = useMemo(
     () => PHONEME_LANGUAGE_META.find((l) => l.code === activeLang) ?? PHONEME_LANGUAGE_META[0],
     [activeLang]
   );
 
-  const [selectedId, setSelectedId] = useState<string>(
-    () => activeLibrary.phonemes[0]?.id ?? ''
-  );
   const [autoPreview, setAutoPreview] = useState(true);
   const [inspectorTab, setInspectorTab] = useState<InspectorSubTab>('mouth');
   const [searchQuery, setSearchQuery] = useState('');
@@ -193,6 +215,8 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
   const [jsonText, setJsonText] = useState('');
   const [jsonStatus, setJsonStatus] = useState<{ kind: 'ok' | 'err'; msg: string } | null>(null);
   const [copiedJson, setCopiedJson] = useState(false);
+  const [copiedAiPrompt, setCopiedAiPrompt] = useState(false);
+  const [copiedSingleAiPrompt, setCopiedSingleAiPrompt] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
   const [newSymbol, setNewSymbol] = useState('');
   const [newIpa, setNewIpa] = useState('');
@@ -201,80 +225,68 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
   const [newBlair, setNewBlair] = useState<PrestonBlairShape>('C');
   const [newPoseTemplate, setNewPoseTemplate] = useState<NewPoseTemplate>('open_aa');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const persistTimerRef = useRef<number | null>(null);
-  const pendingStoreRef = useRef<PhonemeLibraryStore | null>(null);
+  const skipUnmountPreviewResetRef = useRef(false);
 
-  const flushPendingStore = () => {
-    if (persistTimerRef.current !== null) {
-      window.clearTimeout(persistTimerRef.current);
-      persistTimerRef.current = null;
-    }
-    if (pendingStoreRef.current) {
-      const toFlush = pendingStoreRef.current;
-      pendingStoreRef.current = null;
-      savePhonemeLibraryStore(toFlush);
-      setRuntimePhonemeLibraryStore(toFlush);
-    }
-  };
+  const flushPendingStore = useCallback(() => {
+    flushStore();
+  }, [flushStore]);
 
   useEffect(() => {
+    skipUnmountPreviewResetRef.current = false;
     return () => {
-      flushPendingStore();
-      onActivePhonemePreviewChange?.(null);
-    };
-  }, [onActivePhonemePreviewChange]);
-
-  const commitStore = (nextStore: PhonemeLibraryStore, immediate = true) => {
-    setStore(nextStore);
-    // Sync runtime lip-sync lookup maps immediately (tiny ~40-entry Map rebuild; zero 60fps cost)
-    // so both SentencePhonemeTester and sample playback reflect slider edits instantaneously.
-    setRuntimePhonemeLibraryStore(nextStore);
-    if (immediate) {
-      if (persistTimerRef.current !== null) {
-        window.clearTimeout(persistTimerRef.current);
-        persistTimerRef.current = null;
+      flushStore();
+      if (!skipUnmountPreviewResetRef.current) {
+        setPreviewPhonemeEdgeAnchors(null, false);
+        onActivePhonemePreviewChange?.(null);
+        onActivePhonemeEdgeChange?.(null);
       }
-      pendingStoreRef.current = null;
-      savePhonemeLibraryStore(nextStore);
-      return;
-    }
-    pendingStoreRef.current = nextStore;
-    if (persistTimerRef.current !== null) {
-      window.clearTimeout(persistTimerRef.current);
-    }
-    persistTimerRef.current = window.setTimeout(flushPendingStore, 180);
-  };
-
-  const commitActiveLibrary = (nextLib: LanguagePhonemeLibrary, immediate = true) => {
-    const nextStore: PhonemeLibraryStore = {
-      ...store,
-      activeLanguage: nextLib.language,
-      languages: {
-        ...store.languages,
-        [nextLib.language]: {
-          ...nextLib,
-          updatedAt: new Date().toISOString(),
-        },
-      },
     };
-    commitStore(nextStore, immediate);
-  };
+  }, [flushStore, onActivePhonemePreviewChange, onActivePhonemeEdgeChange]);
+
+  const commitStore = useCallback(
+    (nextStore: PhonemeLibraryStore, immediate = true) => {
+      commitSharedStore(nextStore, { immediate });
+    },
+    [commitSharedStore]
+  );
+
+  const commitActiveLibrary = useCallback(
+    (nextLib: LanguagePhonemeLibrary, immediate = true) => {
+      const nextStore: PhonemeLibraryStore = {
+        ...store,
+        activeLanguage: nextLib.language,
+        languages: {
+          ...store.languages,
+          [nextLib.language]: {
+            ...nextLib,
+            updatedAt: new Date().toISOString(),
+          },
+        },
+      };
+      commitSharedStore(nextStore, { immediate });
+    },
+    [commitSharedStore, store]
+  );
 
   const pushPoseToAvatar = (entry: PhonemeEntry, force = false) => {
     if (isLive) return;
     if (!force && !autoPreview) return;
+    setPreviewPhonemeEdgeAnchors(entry.edgeAnchors ?? null, true);
     if (!oralDebugActive) onToggleOralDebugActive(true);
     if (oralDebugAutoCycle) onToggleOralDebugAutoCycle(false);
+    const effOpenness = Math.min(1, entry.openness * (entry.jawDrop ?? 1.0));
+    const effSpread = Math.max(-1.25, Math.min(1.25, entry.spread + (entry.cornerLift ?? 0) * 0.30));
+    const retract = entry.tongueRetract ?? 0;
     onChangeOralParams({
-      openness: entry.openness,
-      spread: entry.spread,
+      openness: effOpenness,
+      spread: effSpread,
       roundness: entry.roundness,
       lipPress: entry.lipPress,
       labiodental: entry.labiodental,
       tongueLift: entry.tongueLift,
       tongueCurl: entry.tongueCurl,
-      tongueBlade: entry.tongueBlade,
-      tongueProtrusion: entry.tongueProtrusion,
+      tongueBlade: Math.min(1, entry.tongueBlade + retract * 0.30),
+      tongueProtrusion: Math.max(0, entry.tongueProtrusion * (1 - retract * 0.85)),
     });
     onActivePhonemePreviewChange?.(formatPreviewBadge(entry));
   };
@@ -305,12 +317,45 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
     [activeLibrary.phonemes, filteredPhonemes, selectedId]
   );
 
-  // Sync the shared real-avatar preview badge whenever active selection changes
+  const entryEdgeAnchorCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (let i = 0; i < activeLibrary.phonemes.length; i++) {
+      const p = activeLibrary.phonemes[i];
+      const n = countDirtyVisemeEdgeAnchors(p.edgeAnchors);
+      if (n > 0) counts[p.id] = n;
+    }
+    return counts;
+  }, [activeLibrary.phonemes]);
+
+  const edgeChangeRef = useRef<(next: VisemeEdgeAnchors | undefined) => void>(() => {});
+  const stableOnChangeEdge = useCallback((next: VisemeEdgeAnchors | undefined) => {
+    edgeChangeRef.current(next);
+  }, []);
+
+  // Sync the shared real-avatar preview badge & active sculpted edge anchors whenever selection changes
   useEffect(() => {
     if (selectedEntry) {
+      if (!isLive) {
+        setPreviewPhonemeEdgeAnchors(selectedEntry.edgeAnchors ?? null, true);
+      }
       onActivePhonemePreviewChange?.(formatPreviewBadge(selectedEntry));
+      onActivePhonemeEdgeChange?.({
+        entryId: selectedEntry.id,
+        label: formatPreviewBadge(selectedEntry),
+        edgeAnchors: selectedEntry.edgeAnchors,
+        onChange: stableOnChangeEdge,
+      });
+    } else {
+      setPreviewPhonemeEdgeAnchors(null, false);
+      onActivePhonemeEdgeChange?.(null);
     }
-  }, [selectedEntry?.id, selectedEntry?.symbol, selectedEntry?.ipa, selectedEntry?.sourcePreset, onActivePhonemePreviewChange]);
+  }, [
+    selectedEntry,
+    isLive,
+    onActivePhonemePreviewChange,
+    onActivePhonemeEdgeChange,
+    stableOnChangeEdge,
+  ]);
 
   const handleSelectLanguage = (code: PhonemeLanguageCode) => {
     const lib = getOrCreateLanguageLibrary(store, code);
@@ -331,7 +376,7 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
     setBlairFilter('all');
   };
 
-  const handleUpdateSelected = (patch: Partial<PhonemeEntry>) => {
+  const handleUpdateSelected = (patch: Partial<PhonemeEntry>, forcePreview = false) => {
     if (!selectedEntry) return;
     const updated: PhonemeEntry = {
       ...selectedEntry,
@@ -347,7 +392,17 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
       },
       false
     );
-    pushPoseToAvatar(updated);
+    pushPoseToAvatar(updated, forcePreview);
+  };
+
+  edgeChangeRef.current = (next: VisemeEdgeAnchors | undefined) => {
+    if (!selectedEntry) return;
+    const cleanNext = next && hasDirtyVisemeEdgeAnchors(next) ? next : undefined;
+    // Update runtime preview slot & shared store synchronously for zero-lag dragging feedback
+    updateSharedPhonemeEdgeAnchors(selectedEntry.id, cleanNext, false);
+    if (!isLive && !autoPreview) {
+      pushPoseToAvatar({ ...selectedEntry, edgeAnchors: cleanNext }, true);
+    }
   };
 
   const handleRenameId = (rawNextId: string) => {
@@ -491,6 +546,21 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
     }
   };
 
+  const handleCopyAiPrompt = async () => {
+    try {
+      const prompt = buildExternalAiPhonemeLibraryPrompt(activeLibrary);
+      await navigator.clipboard.writeText(prompt);
+      setCopiedAiPrompt(true);
+      setJsonStatus({
+        kind: 'ok',
+        msg: '已成功复制包含全套可调生理学参数（张口、展合、压唇、舌位、口角微抬、下颌倍率、持阻平台期、过渡速率、最低时长等）的完整 AI 调优 Prompt，可直接粘贴给 ChatGPT / Claude / DeepSeek 运行并导入！',
+      });
+      window.setTimeout(() => setCopiedAiPrompt(false), 2400);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
+
   const handleApplyJson = (mode: 'merge' | 'replace') => {
     const parsed = parsePhonemeLibraryJson(jsonText);
     if (!parsed.ok) {
@@ -533,6 +603,9 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
     }
   };
 
+  const activeLibRef = useRef(activeLibrary);
+  activeLibRef.current = activeLibrary;
+
   const previewPropsRef = useRef({
     oralDebugActive,
     onToggleOralDebugActive,
@@ -556,6 +629,10 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
     (token: SentencePhonemeToken, stepLabel: string) => {
       const p = previewPropsRef.current;
       if (p.isLive) return;
+      const matched = token.matchedEntryId
+        ? activeLibRef.current.phonemes.find((e) => e.id === token.matchedEntryId)
+        : undefined;
+      setPreviewPhonemeEdgeAnchors(matched?.edgeAnchors ?? null, true);
       if (!p.oralDebugActive) p.onToggleOralDebugActive(true);
       if (p.oralDebugAutoCycle) p.onToggleOralDebugAutoCycle(false);
       p.onChangeOralParams({ ...token.pose });
@@ -570,6 +647,94 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
     setCategoryFilter('all');
     setBlairFilter('all');
   }, []);
+
+  const handleEditSentenceTokenAnchors = useCallback((token: SentencePhonemeToken) => {
+    if (!token.matchedEntryId) return;
+    const matched = activeLibRef.current.phonemes.find((e) => e.id === token.matchedEntryId);
+    if (!matched) return;
+    setSelectedId(matched.id);
+    setSearchQuery('');
+    setCategoryFilter('all');
+    setBlairFilter('all');
+    setInspectorTab('mouth');
+    setAutoPreview(true);
+    pushPoseToAvatar(matched, true);
+  }, [isLive, oralDebugActive, oralDebugAutoCycle, onToggleOralDebugActive, onToggleOralDebugAutoCycle, onChangeOralParams, onActivePhonemePreviewChange]);
+
+  const createEntryFromToken = useCallback(
+    (token: SentencePhonemeToken): PhonemeEntry => {
+      const sym = token.symbol.trim() || token.key.trim() || 'PH';
+      const id = suggestUniquePhonemeId(activeLibrary.phonemes, token.key || sym);
+      const isVowel = token.role === 'final' || token.pose.openness >= 0.38;
+      const created: PhonemeEntry = {
+        id,
+        symbol: sym,
+        ipa: token.ipa || `/${token.key.toLowerCase()}/`,
+        label: `${token.sourceToken}${token.pinyin ? ` (${token.pinyin})` : ''} · 自定义`,
+        category: isVowel ? 'vowel' : 'consonant',
+        prestonBlair: token.prestonBlair,
+        examples: token.sourceToken ? [token.sourceToken] : [],
+        aliases: token.key ? [token.key.toLowerCase()] : [sym.toLowerCase()],
+        weight: isVowel ? 1.0 : 0.45,
+        openness: token.pose.openness,
+        spread: token.pose.spread,
+        roundness: token.pose.roundness,
+        lipPress: token.pose.lipPress,
+        labiodental: token.pose.labiodental,
+        tongueLift: token.pose.tongueLift,
+        tongueCurl: token.pose.tongueCurl,
+        tongueBlade: token.pose.tongueBlade,
+        tongueProtrusion: token.pose.tongueProtrusion,
+        sourcePreset: 'custom',
+      };
+      commitActiveLibrary({
+        ...activeLibrary,
+        phonemes: [...activeLibrary.phonemes, created],
+      });
+      setSearchQuery('');
+      setCategoryFilter('all');
+      setBlairFilter('all');
+      setSelectedId(created.id);
+      setInspectorTab('mouth');
+      setAutoPreview(true);
+      pushPoseToAvatar(created, true);
+      return created;
+    },
+    [activeLibrary, commitActiveLibrary, setSelectedId, isLive, oralDebugActive, oralDebugAutoCycle, onToggleOralDebugActive, onToggleOralDebugAutoCycle, onChangeOralParams, onActivePhonemePreviewChange]
+  );
+
+  const handleCreateEntryFromSentenceToken = useCallback(
+    (token: SentencePhonemeToken) => {
+      createEntryFromToken(token);
+    },
+    [createEntryFromToken]
+  );
+
+  const handleOpenFullscreenSentenceTokenAnchors = useCallback(
+    (token: SentencePhonemeToken) => {
+      if (!onOpenFullscreenAnchorEditor) return;
+      flushPendingStore();
+      skipUnmountPreviewResetRef.current = true;
+      setSearchQuery('');
+      setCategoryFilter('all');
+      setBlairFilter('all');
+      setInspectorTab('mouth');
+      setAutoPreview(true);
+      if (token.matchedEntryId) {
+        const matched = activeLibRef.current.phonemes.find(
+          (e) => e.id === token.matchedEntryId
+        );
+        if (matched) {
+          setSelectedId(matched.id);
+          onOpenFullscreenAnchorEditor(matched.id, { ...token.pose });
+          return;
+        }
+      }
+      const created = createEntryFromToken(token);
+      onOpenFullscreenAnchorEditor(created.id, { ...token.pose });
+    },
+    [createEntryFromToken, flushPendingStore, onOpenFullscreenAnchorEditor, setSelectedId]
+  );
 
   const computedSens = selectedEntry
     ? selectedEntry.soundSensitivity !== undefined
@@ -615,6 +780,18 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
           >
             <FileJson2 className="h-3 w-3" />
             JSON
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              openJsonModal();
+              void handleCopyAiPrompt();
+            }}
+            title="一键生成包含完整解剖学参数与当前音素库的 AI 调优 Prompt，可直接发给 ChatGPT/Claude/DeepSeek 优化"
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-purple-200 bg-purple-50 px-2 py-1 text-[11px] font-medium text-purple-700 hover:bg-purple-100 cursor-pointer whitespace-nowrap"
+          >
+            <Sparkles className="h-3 w-3 text-purple-600" />
+            复制 AI 调优 Prompt
           </button>
           <button
             type="button"
@@ -664,8 +841,14 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
         activeLibrary={activeLibrary}
         defaultSampleText={langMeta.sampleText}
         isLive={isLive}
+        entryEdgeAnchorCounts={entryEdgeAnchorCounts}
         onPreviewToken={handlePreviewSentenceToken}
         onSelectLibraryEntry={handleSelectSentenceEntry}
+        onEditTokenAnchors={handleEditSentenceTokenAnchors}
+        onCreateEntryFromToken={handleCreateEntryFromSentenceToken}
+        onOpenFullscreenTokenAnchors={
+          onOpenFullscreenAnchorEditor ? handleOpenFullscreenSentenceTokenAnchors : undefined
+        }
         onSpeakSampleText={
           onSpeakSampleText
             ? (text) => {
@@ -851,6 +1034,7 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
             {filteredPhonemes.map((p) => {
               const isSel = selectedEntry?.id === p.id;
               const isCustom = p.sourcePreset === 'custom';
+              const anchorCnt = entryEdgeAnchorCounts[p.id] ?? 0;
               return (
                 <button
                   key={p.id}
@@ -862,7 +1046,9 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
                   className={`snap-start shrink-0 min-w-[74px] lg:min-w-0 flex flex-col items-start rounded-lg border px-2 py-1.5 text-left transition-colors cursor-pointer ${
                     isSel
                       ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
-                      : 'border-slate-200 bg-white text-slate-800 hover:border-indigo-300 hover:bg-indigo-50/40'
+                      : anchorCnt > 0
+                        ? 'border-teal-300 bg-teal-50/70 text-teal-950 hover:border-teal-400'
+                        : 'border-slate-200 bg-white text-slate-800 hover:border-indigo-300 hover:bg-indigo-50/40'
                   }`}
                 >
                   <div className="flex w-full items-center justify-between gap-1">
@@ -873,17 +1059,30 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
                     >
                       {p.prestonBlair}
                     </span>
-                    {isCustom && (
-                      <span
-                        className={`rounded px-1 py-0.5 text-[8.5px] font-semibold leading-none ${
-                          isSel
-                            ? 'bg-amber-300 text-amber-950'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        自定
-                      </span>
-                    )}
+                    <div className="flex items-center gap-0.5">
+                      {anchorCnt > 0 && (
+                        <span
+                          className={`rounded px-1 py-0.5 text-[8px] font-semibold leading-none ${
+                            isSel
+                              ? 'bg-teal-300 text-teal-950'
+                              : 'bg-teal-200/80 text-teal-900'
+                          }`}
+                        >
+                          锚{anchorCnt}
+                        </span>
+                      )}
+                      {isCustom && (
+                        <span
+                          className={`rounded px-1 py-0.5 text-[8.5px] font-semibold leading-none ${
+                            isSel
+                              ? 'bg-amber-300 text-amber-950'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          自定
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <div className="mt-1 text-xs font-semibold leading-tight truncate w-full">
                     {p.symbol}
@@ -937,6 +1136,22 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-1">
+              {onOpenFullscreenAnchorEditor && (
+                <button
+                  type="button"
+                  disabled={isLive}
+                  onClick={() => {
+                    flushPendingStore();
+                    skipUnmountPreviewResetRef.current = true;
+                    onOpenFullscreenAnchorEditor(selectedEntry.id);
+                  }}
+                  title="进入全屏锚点工作台，缩放画布并重用所有锚点编辑、撤销、快捷键与口型雕塑功能"
+                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[10.5px] font-medium text-white hover:bg-indigo-700 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+                >
+                  <Maximize2 className="h-3 w-3" />
+                  全屏编辑锚点
+                </button>
+              )}
               <button
                 type="button"
                 aria-pressed={autoPreview}
@@ -992,13 +1207,15 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
             </div>
           </div>
 
-          {/* 3-Tab Sub-Switcher */}
-          <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-0.5 text-[11px]">
+          {/* 5-Tab Sub-Switcher */}
+          <div className="grid grid-cols-5 gap-1 rounded-lg bg-slate-100 p-0.5 text-[11px]">
             {(
               [
-                ['mouth', '口型参数'],
-                ['tongue', '舌头参数'],
-                ['meta', '基础信息'],
+                ['mouth', '口型'],
+                ['tongue', '舌位'],
+                ['anchors', '闭环锚点'],
+                ['timing', '时间微调'],
+                ['meta', '信息'],
               ] as const
             ).map(([id, label]) => (
               <button
@@ -1019,11 +1236,24 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
           {/* Sub-Tab Content */}
           {inspectorTab === 'mouth' && (
             <div className="space-y-2.5">
-              <div className="flex items-center justify-between text-[10.5px] text-slate-500">
-                <span>拖动即实时变形上方/左侧数字人真人嘴部</span>
-                <span className="font-mono">
-                  灵敏度 <strong className="text-slate-800">{computedSens.toFixed(2)}x</strong>
+              <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-teal-200/80 bg-teal-50/60 px-2.5 py-1.5 text-[10.5px]">
+                <span className="text-teal-900">
+                  拖动参数或<strong>真人预览唇边锚点</strong>，立即生效于本音素与朗读口型
                 </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  {(entryEdgeAnchorCounts[selectedEntry.id] ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => edgeChangeRef.current(undefined)}
+                      className="rounded border border-teal-300 bg-white px-1.5 py-0.5 text-[10px] font-medium text-teal-800 hover:bg-teal-100 cursor-pointer whitespace-nowrap"
+                    >
+                      清空锚点 ({entryEdgeAnchorCounts[selectedEntry.id]})
+                    </button>
+                  )}
+                  <span className="font-mono text-slate-600">
+                    灵敏度 <strong className="text-slate-900">{computedSens.toFixed(2)}x</strong>
+                  </span>
+                </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">
                 <ParamSlider
@@ -1140,6 +1370,322 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
                   accent="accent-rose-600"
                   hint="TH 齿间轻吐舌尖"
                   onChange={(v) => handleUpdateSelected({ tongueProtrusion: v })}
+                />
+              </div>
+            </div>
+          )}
+
+          {inspectorTab === 'anchors' && (
+            <div className="space-y-3">
+              {/* Status Header */}
+              <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-teal-200/80 bg-teal-50/60 px-2.5 py-1.5 text-[10.5px]">
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold text-teal-950">
+                    8点闭环唇形轮廓微雕
+                  </span>
+                  {(entryEdgeAnchorCounts[selectedEntry.id] ?? 0) > 0 ? (
+                    <span className="rounded bg-teal-600 px-1.5 py-0.5 text-[9.5px] font-bold text-white">
+                      已生效 {entryEdgeAnchorCounts[selectedEntry.id]} 个锚点
+                    </span>
+                  ) : (
+                    <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[9.5px] font-medium text-slate-600">
+                      默认平整唇形
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const prompt = buildSinglePhonemeAiPrompt(selectedEntry, activeLang);
+                        await navigator.clipboard.writeText(prompt);
+                        setCopiedSingleAiPrompt(true);
+                        window.setTimeout(() => setCopiedSingleAiPrompt(false), 2000);
+                      } catch {}
+                    }}
+                    title="复制仅针对本音素的 AI 闭环锚点雕塑 Prompt"
+                    className="inline-flex items-center gap-1 rounded border border-purple-300 bg-white px-2 py-0.5 text-[10px] font-medium text-purple-700 hover:bg-purple-50 cursor-pointer whitespace-nowrap"
+                  >
+                    {copiedSingleAiPrompt ? (
+                      <Check className="h-3 w-3 text-emerald-600" />
+                    ) : (
+                      <Sparkles className="h-3 w-3 text-purple-600" />
+                    )}
+                    {copiedSingleAiPrompt ? '已复制 AI 锚点 Prompt' : '复制本音素 AI 锚点 Prompt'}
+                  </button>
+                  {(entryEdgeAnchorCounts[selectedEntry.id] ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => edgeChangeRef.current(undefined)}
+                      className="rounded border border-red-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-red-600 hover:bg-red-50 cursor-pointer whitespace-nowrap"
+                    >
+                      清空锚点
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Quick AI-Recommended Anchor Presets */}
+              <div className="space-y-1">
+                <div className="text-[10px] font-medium text-slate-500">
+                  快速套用拟真闭环轮廓形态（可随后拖动微调）：
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10.5px]">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      edgeChangeRef.current({
+                        ml: { du: -0.05, dv: -0.02 },
+                        ulL: { du: -0.02, dv: -0.02 },
+                        ul: { du: 0, dv: -0.03 },
+                        ulR: { du: 0.02, dv: -0.02 },
+                        mr: { du: 0.05, dv: -0.02 },
+                        llR: { du: 0.02, dv: 0.02 },
+                        ll: { du: 0, dv: 0.03 },
+                        llL: { du: -0.02, dv: 0.02 },
+                      })
+                    }
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/40 text-center font-medium cursor-pointer"
+                  >
+                    展唇笑意 (i/e)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      edgeChangeRef.current({
+                        ml: { du: 0.04, dv: 0 },
+                        ulL: { du: 0.02, dv: 0.02 },
+                        ul: { du: 0, dv: 0.03 },
+                        ulR: { du: -0.02, dv: 0.02 },
+                        mr: { du: -0.04, dv: 0 },
+                        llR: { du: -0.02, dv: -0.02 },
+                        ll: { du: 0, dv: -0.03 },
+                        llL: { du: 0.02, dv: -0.02 },
+                      })
+                    }
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/40 text-center font-medium cursor-pointer"
+                  >
+                    圆唇嘟聚 (u/o)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      edgeChangeRef.current({
+                        ml: { du: -0.02, dv: 0.01 },
+                        ul: { du: 0, dv: -0.03 },
+                        mr: { du: 0.02, dv: 0.01 },
+                        ll: { du: 0, dv: 0.07 },
+                        llL: { du: -0.02, dv: 0.04 },
+                        llR: { du: 0.02, dv: 0.04 },
+                      })
+                    }
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/40 text-center font-medium cursor-pointer"
+                  >
+                    大张口下颌 (a)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      edgeChangeRef.current({
+                        ul: { du: 0, dv: -0.02 },
+                        ll: { du: 0, dv: -0.05 },
+                      })
+                    }
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/40 text-center font-medium cursor-pointer"
+                  >
+                    唇齿咬合 (f/v)
+                  </button>
+                </div>
+              </div>
+
+              {/* 8 Canonical Points Sliders */}
+              <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-2.5 space-y-2">
+                <div className="flex items-center justify-between text-[10px] font-medium text-slate-500">
+                  <span>8点闭环微调 (归一化嘴宽 ±0.20，实时生效)：</span>
+                  {onOpenFullscreenAnchorEditor && (
+                    <button
+                      type="button"
+                      disabled={isLive}
+                      onClick={() => {
+                        flushPendingStore();
+                        skipUnmountPreviewResetRef.current = true;
+                        onOpenFullscreenAnchorEditor(selectedEntry.id);
+                      }}
+                      className="text-indigo-600 hover:text-indigo-700 font-semibold cursor-pointer underline underline-offset-2"
+                    >
+                      打开全屏交互式拖拽画布 &rarr;
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {VISEME_EDGE_ANCHOR_KEYS.map((k) => {
+                    const pt = selectedEntry.edgeAnchors?.[k];
+                    const du = pt?.du ?? 0;
+                    const dv = pt?.dv ?? 0;
+                    const isDirty = Math.abs(du) >= 0.002 || Math.abs(dv) >= 0.002;
+                    return (
+                      <div
+                        key={k}
+                        className={`rounded-lg border p-1.5 text-[10.5px] transition-colors ${
+                          isDirty
+                            ? 'border-teal-300 bg-white shadow-2xs'
+                            : 'border-slate-200/80 bg-white/70'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between font-medium">
+                          <span className="text-slate-800">{VISEME_EDGE_ANCHOR_LABELS[k]}</span>
+                          <span className="font-mono text-[9.5px] text-slate-400">{k}</span>
+                        </div>
+                        <div className="mt-1 space-y-1">
+                          <div className="flex items-center justify-between text-[10px]">
+                            <span className="text-slate-500">水平 du</span>
+                            <span className="font-mono text-[9px] text-slate-700">
+                              {du > 0 ? `+${du.toFixed(2)}` : du.toFixed(2)}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={-0.2}
+                            max={0.2}
+                            step={0.01}
+                            value={du}
+                            onChange={(e) => {
+                              const nextDu = Number(e.target.value);
+                              const cur = selectedEntry.edgeAnchors ?? {};
+                              edgeChangeRef.current({
+                                ...cur,
+                                [k]: { du: nextDu, dv },
+                              });
+                            }}
+                            className="h-1 w-full accent-teal-600 cursor-pointer"
+                          />
+                          <div className="flex items-center justify-between text-[10px]">
+                            <span className="text-slate-500">垂直 dv</span>
+                            <span className="font-mono text-[9px] text-slate-700">
+                              {dv > 0 ? `+${dv.toFixed(2)}` : dv.toFixed(2)}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={-0.2}
+                            max={0.2}
+                            step={0.01}
+                            value={dv}
+                            onChange={(e) => {
+                              const nextDv = Number(e.target.value);
+                              const cur = selectedEntry.edgeAnchors ?? {};
+                              edgeChangeRef.current({
+                                ...cur,
+                                [k]: { du, dv: nextDv },
+                              });
+                            }}
+                            className="h-1 w-full accent-teal-600 cursor-pointer"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {inspectorTab === 'timing' && (
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-amber-200/80 bg-amber-50/60 px-2.5 py-1.5 text-[10.5px] text-amber-900">
+                <span>
+                  <strong>动力学与形态微调</strong>：控制发音峰值停留时间、连音过渡速率、下颌开口倍率与嘴角微扬
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleUpdateSelected({
+                      holdRatio: 0.35,
+                      transitionRatio: 0.40,
+                      minDurationMs: 0,
+                      cornerLift: 0,
+                      jawDrop: 1.0,
+                      tongueRetract: 0,
+                    })
+                  }
+                  className="rounded border border-amber-300 bg-white px-1.5 py-0.5 text-[10px] font-medium text-amber-800 hover:bg-amber-100 cursor-pointer whitespace-nowrap"
+                >
+                  重置微调
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">
+                <ParamSlider
+                  id="ph-hold-ratio"
+                  label="持阻平台期 Hold Ratio"
+                  value={selectedEntry.holdRatio ?? 0.35}
+                  min={0.05}
+                  max={0.85}
+                  step={0.02}
+                  format={(v) => `${Math.round(v * 100)}%`}
+                  accent="accent-amber-600"
+                  hint="发音峰值停留时长占比：塞音及核心元音建议 50%~75%"
+                  onChange={(v) => handleUpdateSelected({ holdRatio: v })}
+                />
+                <ParamSlider
+                  id="ph-transition-ratio"
+                  label="过渡速率 Blend Speed"
+                  value={selectedEntry.transitionRatio ?? 0.40}
+                  min={0.10}
+                  max={0.90}
+                  step={0.02}
+                  format={(v) => `${Math.round(v * 100)}%`}
+                  accent="accent-amber-600"
+                  hint="与相邻音素混合切入时长：低值利落爆发，高值连音平滑"
+                  onChange={(v) => handleUpdateSelected({ transitionRatio: v })}
+                />
+                <ParamSlider
+                  id="ph-min-duration"
+                  label="保底物理时长 Min Duration"
+                  value={selectedEntry.minDurationMs ?? 0}
+                  min={0}
+                  max={250}
+                  step={5}
+                  format={(v) => `${v}ms`}
+                  accent="accent-amber-600"
+                  hint="该音素在音节中的物理最低毫秒下限，防止急速语速下吞音"
+                  onChange={(v) => handleUpdateSelected({ minDurationMs: v })}
+                />
+                <ParamSlider
+                  id="ph-jaw-drop"
+                  label="下颌张合倍率 Jaw Drop"
+                  value={selectedEntry.jawDrop ?? 1.0}
+                  min={0.5}
+                  max={1.5}
+                  step={0.02}
+                  format={(v) => `${v.toFixed(2)}x`}
+                  accent="accent-purple-600"
+                  hint="下颌垂直下沉幅度倍率：宽开元音可设 1.15~1.25x"
+                  onChange={(v) => handleUpdateSelected({ jawDrop: v })}
+                />
+                <ParamSlider
+                  id="ph-corner-lift"
+                  label="口角微抬 Corner Lift"
+                  value={selectedEntry.cornerLift ?? 0}
+                  min={-0.5}
+                  max={0.5}
+                  step={0.02}
+                  format={(v) => (v > 0 ? `+${v.toFixed(2)}` : v.toFixed(2))}
+                  accent="accent-purple-600"
+                  hint="口角微抬微调：+0.2 自然微笑舒展，-0.1 适度下坠"
+                  onChange={(v) => handleUpdateSelected({ cornerLift: v })}
+                />
+                <ParamSlider
+                  id="ph-tongue-retract"
+                  label="舌根深缩 Tongue Retract"
+                  value={selectedEntry.tongueRetract ?? 0}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  accent="accent-rose-600"
+                  hint="后低元音 a/ang/o/u 舌根向咽壁收缩度"
+                  onChange={(v) => handleUpdateSelected({ tongueRetract: v })}
                 />
               </div>
             </div>
@@ -1364,11 +1910,23 @@ export const PhonemeLibraryPanel: React.FC<PanelProps> = ({
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
+                onClick={() => void handleCopyAiPrompt()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-purple-300 bg-purple-50 px-3 py-1.5 text-xs font-semibold text-purple-700 hover:bg-purple-100 cursor-pointer shadow-xs"
+              >
+                {copiedAiPrompt ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5 text-purple-600" />
+                )}
+                {copiedAiPrompt ? '已复制 AI 调优 Prompt' : '一键复制 AI 调优 Prompt'}
+              </button>
+              <button
+                type="button"
                 onClick={() => void handleCopyJson()}
                 className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
               >
                 {copiedJson ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-                {copiedJson ? '已复制' : '复制'}
+                {copiedJson ? '已复制 JSON' : '复制 JSON'}
               </button>
               <button
                 type="button"

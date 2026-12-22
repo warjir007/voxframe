@@ -11,10 +11,11 @@ import { ANCHOR_META, type AnchorOrganTab } from '../lib/anchorTransforms';
 import { cloneBodyRig } from '../lib/defaults';
 import { useStagePointerHandlers } from './useStagePointerHandlers';
 import { useEffect, useRef, useCallback } from 'react';
+import { flushSharedPhonemeStore } from './useSharedPhonemeLibrary';
 import type { AfterAnchorEditingHandlers } from './useAnchorEditingHandlers';
 
 export function usePanelPointerHandlers(appCtx: AfterAnchorEditingHandlers) {
-  const { editingAnchors, setEditingAnchors, placingEyeStep, setPlacingEyeStep, setPreviewSpeakingDeform, previewSpeakingDeformRef, setShowAnchorMeshOverlay, showAnchorMeshOverlayRef, setStageMode, setupUnlocked, setSetupUnlocked, setShowSetupAuthModal, setupAuthAnswer, setSetupAuthAnswer, setSetupAuthError, anchorFullscreen, setAnchorFullscreen, anchorOrganTab, setAnchorOrganTab, setAnchorNudgeTarget, selectedAnchorKey, setSelectedAnchorKey, setIsolateGlassesLayer, setGlassesSymmetric, nudgeMouthStep, setSyncJawWithMouth, setSyncBrowWithEyes, setShowEyeRigAnchors, setShowDetailedLipAnchors, setInsertLipPointMode, setShowFineEyeContour, setInsertEyePointMode, setInsertHiddenLidPointMode, setPreviewBlinkHold, setShowFineBrowContour, setInsertBrowPointMode, setInsertFacePointMode, setFreezeAnchorSway, setMobileEditorExpandedStage, setAnchorZoom, setAnchorPan, setIsPanningStage, anchorCanvasTool, setAnchorCanvasTool, spacePanHeld, setSpacePanHeld, isPinchingStage, setIsPinchingStage, setMarqueeZoomRect, autoFocusAnchor, setAutoFocusAnchor, setFadeMode, setFadeEyes, setFadeMouth, setShowVisemeTuneInEditor, setShowOcclusionInEditor, selectedBodyAnchorId, setSelectedBodyAnchorId, anchorSelectionLocked, setAnchorSelectionLocked, setSecondaryAnchorKey, pickingSecondaryMode, setPickingSecondaryMode, setIsDraggingAnchorOverlay, setLoopAudio, setMouthExpressiveConfig, setOralDebugActive, setOralDebugAutoCycle, setOralDebugParams, setBodyRig, setAnchorEditTarget, setHeadTurnDebug, setShowHandAnchorStudio, setHandAnchorStudioSide, stageViewportRef, stageInnerTransformRef, marqueeBoxElRef, marqueeRectRef, isDraggingAnchorOverlayRef, wheelCommitTimerRef, anchorZoomRef, anchorPanRef, anchorTouchPtsRef, pinchStartRef, marqueeStartRef, panDragStartRef, bufferRef, loadedPortraitSrcRef, freezeAnchorSwayRef, previewBlinkHoldRef, landmarksRef, bodyRigRef, standbyOcularVersionRef, mouthExpressiveConfigRef, oralDebugActiveRef, oralDebugAutoCycleRef, oralDebugParamsRef, oralDebugVersionRef, dragStartSnapshotRef, pushUndoSnapshot, refreshPortraitBuffer, handleSaveAnchorConfig, clampPan, applyStageTransformDom, updateAnchorZoom, zoomAtViewportClientPoint, handleFocusActiveTarget, handleToggleEditingAnchors, handleUndoAnchor, handleRedoAnchor, handleResetViewportToOrigin, handleResetToOrigin, handleResetPresetAnchors, handleResetSelectedAnchorToOrigin, handleToggleAnchorFullscreen, handleFocusMouthZoom, handleFocusEyesZoom, handleFocusBrowsZoom, handleAddLipAnchorPair, handleAddEyeContourAnchor, handleAddBrowContourAnchor, handlePlaySampleVoiceInEditor, handleNudgeSelectedAnchors, handleUpdateGlassesConfig, handleRotateSelectedAnchors } = appCtx;
+  const { editingAnchors, setEditingAnchors, placingEyeStep, setPlacingEyeStep, setPreviewSpeakingDeform, previewSpeakingDeformRef, setShowAnchorMeshOverlay, showAnchorMeshOverlayRef, setStageMode, setupUnlocked, setSetupUnlocked, setShowSetupAuthModal, setupAuthAnswer, setSetupAuthAnswer, setSetupAuthError, anchorFullscreen, setAnchorFullscreen, anchorOrganTab, setAnchorOrganTab, setAnchorNudgeTarget, selectedAnchorKey, setSelectedAnchorKey, setIsolateGlassesLayer, setGlassesSymmetric, nudgeMouthStep, setSyncJawWithMouth, setSyncBrowWithEyes, setShowEyeRigAnchors, setShowDetailedLipAnchors, setInsertLipPointMode, setShowFineEyeContour, setInsertEyePointMode, setInsertHiddenLidPointMode, setPreviewBlinkHold, setShowFineBrowContour, setInsertBrowPointMode, setInsertFacePointMode, setFreezeAnchorSway, setMobileEditorExpandedStage, setAnchorZoom, setAnchorPan, setIsPanningStage, anchorCanvasTool, setAnchorCanvasTool, spacePanHeld, setSpacePanHeld, isPinchingStage, setIsPinchingStage, setMarqueeZoomRect, autoFocusAnchor, setAutoFocusAnchor, setFadeMode, setFadeEyes, setFadeMouth, setShowVisemeTuneInEditor, setMouthEdgeEditMode, setShowOcclusionInEditor, selectedBodyAnchorId, setSelectedBodyAnchorId, anchorSelectionLocked, setAnchorSelectionLocked, setSecondaryAnchorKey, pickingSecondaryMode, setPickingSecondaryMode, setIsDraggingAnchorOverlay, setLoopAudio, setMouthExpressiveConfig, setOralDebugActive, setOralDebugAutoCycle, setOralDebugParams, setBodyRig, setAnchorEditTarget, setHeadTurnDebug, setShowHandAnchorStudio, setHandAnchorStudioSide, stageViewportRef, stageInnerTransformRef, marqueeBoxElRef, marqueeRectRef, isDraggingAnchorOverlayRef, wheelCommitTimerRef, anchorZoomRef, anchorPanRef, anchorTouchPtsRef, pinchStartRef, marqueeStartRef, panDragStartRef, bufferRef, loadedPortraitSrcRef, freezeAnchorSwayRef, previewBlinkHoldRef, landmarksRef, bodyRigRef, standbyOcularVersionRef, mouthExpressiveConfigRef, oralDebugActiveRef, oralDebugAutoCycleRef, oralDebugParamsRef, oralDebugVersionRef, dragStartSnapshotRef, pushUndoSnapshot, refreshPortraitBuffer, handleSaveAnchorConfig, clampPan, applyStageTransformDom, updateAnchorZoom, zoomAtViewportClientPoint, handleFocusActiveTarget, handleToggleEditingAnchors, handleUndoAnchor, handleRedoAnchor, handleResetViewportToOrigin, handleResetToOrigin, handleResetPresetAnchors, handleResetSelectedAnchorToOrigin, handleToggleAnchorFullscreen, handleFocusMouthZoom, handleFocusEyesZoom, handleFocusBrowsZoom, handleAddLipAnchorPair, handleAddEyeContourAnchor, handleAddBrowContourAnchor, handlePlaySampleVoiceInEditor, handleNudgeSelectedAnchors, handleUpdateGlassesConfig, handleRotateSelectedAnchors } = appCtx;
 
   useEffect(() => {
     if (!editingAnchors) return;
@@ -192,6 +193,8 @@ export function usePanelPointerHandlers(appCtx: AfterAnchorEditingHandlers) {
   const handleReturnToCleanFullscreen = () => {
     if (anchorFullscreen) setAnchorFullscreen(false);
     if (editingAnchors) {
+      flushSharedPhonemeStore();
+      setMouthEdgeEditMode('off');
       setEditingAnchors(false);
       setInsertLipPointMode(false);
       setInsertEyePointMode(false);
@@ -486,7 +489,15 @@ export function usePanelPointerHandlers(appCtx: AfterAnchorEditingHandlers) {
 
   const handleToggleInsertFacePointMode = useCallback(() => setInsertFacePointMode((v) => !v), []);
 
-  const handleToggleVisemeTuneInEditor = useCallback(() => setShowVisemeTuneInEditor((v) => !v), []);
+  const handleToggleVisemeTuneInEditor = useCallback(() => {
+    setShowVisemeTuneInEditor((v) => {
+      const next = !v;
+      setMouthEdgeEditMode((curr) =>
+        next ? 'viseme' : curr === 'viseme' ? 'off' : curr
+      );
+      return next;
+    });
+  }, []);
 
   const handleToggleSyncBrowWithEyes = useCallback(() => setSyncBrowWithEyes((v) => !v), []);
 

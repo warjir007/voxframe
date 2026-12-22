@@ -258,15 +258,15 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
 
   const bilabialHint = Math.max(0, Math.min(1, lipPress * (1 - labiodental * 0.85)));
   const openPerimeterNarrowCheek =
-    Math.max(0, openness - 0.10) * 0.105 * (1 - Math.min(1, posSpreadVal * 0.9)) * (1 - bilabialHint * 0.7);
+    Math.max(0, openness - 0.10) * 0.085 * (1 - Math.min(1, posSpreadVal * 1.1)) * (1 - bilabialHint * 0.7);
   const spreadExtend =
-    posSpreadVal * 0.24 * Math.min(1.45, expressiveCfg.bigLaugh.widthBoost) * animMouthMult;
+    posSpreadVal * 0.38 * Math.min(1.6, expressiveCfg.bigLaugh.widthBoost) * animMouthMult;
   const puckerPinch =
-    (roundness * 0.28 + negSpreadVal * 0.13) * Math.min(1.5, expressiveCfg.oPucker.pinchStrength) +
+    (roundness * 0.36 + negSpreadVal * 0.22) * Math.min(1.6, expressiveCfg.oPucker.pinchStrength) +
     openPerimeterNarrowCheek;
   const widthModForCheek = Math.max(
-    0.42,
-    Math.min(1.58, (1 + spreadExtend - puckerPinch) * (1 + (tunedWidthScale - 1) * 0.55))
+    0.32,
+    Math.min(1.72, (1 + spreadExtend - puckerPinch) * (1 + (tunedWidthScale - 1) * 0.65))
   );
   const cheekTopReach = cg.cheekTopReach;
   const cheekHalfW = cg.cheekLatCheekW;
@@ -274,10 +274,10 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
   // Dynamic speech-coupled & expressive laugh cheek lift/puff state (softly damped for realistic flush placement)
   const speechOpenCheek = Math.min(1, openness);
   const cheekLiftDriveGlobal = Math.min(
-    1.25,
-    speechOpenCheek * 0.36 +
-      posSpreadVal * 0.42 * (0.25 + 0.75 * smileOpenGate) * expressiveCfg.bigLaugh.cheekLift +
-      labiodental * 0.12
+    1.35,
+    speechOpenCheek * 0.40 +
+      posSpreadVal * 0.52 * (0.25 + 0.75 * smileOpenGate) * expressiveCfg.bigLaugh.cheekLift +
+      labiodental * 0.14
   );
 
   if (shouldDeform && sourcePixels) {
@@ -414,21 +414,21 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         upLiftCenter + jawDropCenter + Math.max(0, llLocalV - ulLocalV) * restRimBlend
       );
       const targetOWidthMod = Math.max(
-        0.46,
-        Math.min(0.76, (vertAperturePx * 0.84) / Math.max(8, mouthWidth))
+        0.30,
+        Math.min(0.72, (vertAperturePx * 0.78) / Math.max(8, mouthWidth))
       );
       const oAspectMix =
         oShapeWeight *
-        smoothstep(0.08, 0.38, effectiveOpenness + roundness * 0.14) *
-        (mouthStyle === 'beak' ? 0.35 : 0.76);
+        smoothstep(0.06, 0.35, effectiveOpenness + roundness * 0.12) *
+        (mouthStyle === 'beak' ? 0.35 : 0.82);
       const openPerimeterAdjust =
         (openness - effectiveOpenness) * 0.08 * (1 - Math.min(1, posSpreadVal * 1.15));
       const widthMod = Math.max(
-        0.38,
+        0.30,
         Math.min(
-          1.62,
+          1.72,
           ((widthModForCheek + openPerimeterAdjust) * (1 - oAspectMix) + targetOWidthMod * oAspectMix) *
-            (1 + (tunedWidthScale - 1) * 0.45)
+            (1 + (tunedWidthScale - 1) * 0.55)
         )
       );
       const effectiveHalfW = halfW * widthMod;
@@ -450,13 +450,13 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       const baseCornerLift =
         spread > 0
           ? Math.min(
-              mouthWidth * 0.18,
+              mouthWidth * 0.22,
               spread *
                 mouthWidth *
-                (0.105 * Math.min(1.5, expressiveCfg.bigLaugh.cornerLift) * animMouthMult) *
-                (0.35 + 0.65 * smileOpenGate)
+                (0.135 * Math.min(1.6, expressiveCfg.bigLaugh.cornerLift) * animMouthMult) *
+                (0.22 + 0.78 * smileOpenGate)
             )
-          : Math.max(-mouthWidth * oCornerCap, spread * mouthWidth * 0.055);
+          : Math.max(-mouthWidth * oCornerCap, spread * mouthWidth * 0.065);
       // Speech corner linkage: while speaking, wide/open vowels give both
       // corners a small coordinated lift so they move with the cheek lift
       // instead of sitting still while the cheeks rise. Off at rest (gate 0).

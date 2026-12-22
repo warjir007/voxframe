@@ -2,6 +2,11 @@
 // per-viseme fine-tuning, then the mouth temporal predictor.
 // Moved verbatim from renderLipSyncFrame; behaviour unchanged.
 
+import {
+  getActiveSpeechPhonemeEdgeState,
+  getPreviewPhonemeEdgeAnchors,
+  isPreviewPhonemeEdgeActive,
+} from '../phoneme/customLibrary';
 import { smoothstep } from './math';
 import { stepMouthTemporalPredictor } from './mouth';
 import type { AvatarExpression, MouthExpressiveConfig, TongueShapeConfig, VisemeEdgeAnchors, VisemeTuningEntry } from '../../../core/types';
@@ -145,17 +150,21 @@ export function resolveExpressiveOralPose(frame: ExpressiveOralPoseContext): Exp
       Math.abs(rawTongueCurl) > 0.05 ||
       rawTongueBlade > 0.05 ||
       rawTongueProtrusion > 0.05);
+  const previewPhonemeActive = !isLive && isPreviewPhonemeEdgeActive();
+  const previewPhonemeEdge = previewPhonemeActive ? getPreviewPhonemeEdgeAnchors() : null;
   const isNeutral = !expression || expression === 'neutral';
   const rawEmoShape = expressiveCfg.emotionMouthShapes?.[expression];
   // Never let a background expression mouth shape contaminate pure manual viseme/phoneme preview in OralDebugStudio
   const activeEmoShape =
-    rawEmoShape?.enabled && !hasManualOralPose && !editingAnchors ? rawEmoShape : undefined;
+    rawEmoShape?.enabled && !hasManualOralPose && !previewPhonemeActive && !editingAnchors
+      ? rawEmoShape
+      : undefined;
   const emoShapeStrength = activeEmoShape
     ? Math.max(0, Math.min(1, activeEmoShape.strength)) * Math.max(0, Math.min(1.15, effEmotionIntensity))
     : 0;
   const emoAutoSuppress = Math.max(0, 1 - Math.min(1, emoShapeStrength));
 
-  if (!editingAnchors || isLive || hasManualOralPose) {
+  if (!editingAnchors || isLive || hasManualOralPose || previewPhonemeActive) {
     if (isNeutral && !activeEmoShape) {
       const openFade = 1 - Math.min(1, adjRawOpen * 1.85);
       const roundFade = 1 - Math.min(0.95, adjRawRound * 1.1);
@@ -478,18 +487,36 @@ export function resolveExpressiveOralPose(frame: ExpressiveOralPoseContext): Exp
           Math.min(1.0, adjRawTongueProtrusion + avgTongueProtOff * gate)
         );
 
-        const edgeScale = invW * gate;
-        accumulateEdgeOffsets(wEffAa, eAa, edgeScale);
-        accumulateEdgeOffsets(wEffEh, eEh, edgeScale);
-        accumulateEdgeOffsets(wEffEe, eEe, edgeScale);
-        accumulateEdgeOffsets(wEffOh, eOh, edgeScale);
-        accumulateEdgeOffsets(wEffOo, eOo, edgeScale);
-        accumulateEdgeOffsets(wEffFv, eFv, edgeScale);
-        accumulateEdgeOffsets(wEffTh, eTh, edgeScale);
-        accumulateEdgeOffsets(wEffDtnl, eDtnl, edgeScale);
-        accumulateEdgeOffsets(wEffZh, eZh, edgeScale);
-        accumulateEdgeOffsets(wEffLr, eLr, edgeScale);
-        accumulateEdgeOffsets(wEffBpm, eBpm, edgeScale);
+        if (!previewPhonemeActive) {
+          const edgeScale = invW * gate;
+          accumulateEdgeOffsets(wEffAa, eAa, edgeScale);
+          accumulateEdgeOffsets(wEffEh, eEh, edgeScale);
+          accumulateEdgeOffsets(wEffEe, eEe, edgeScale);
+          accumulateEdgeOffsets(wEffOh, eOh, edgeScale);
+          accumulateEdgeOffsets(wEffOo, eOo, edgeScale);
+          accumulateEdgeOffsets(wEffFv, eFv, edgeScale);
+          accumulateEdgeOffsets(wEffTh, eTh, edgeScale);
+          accumulateEdgeOffsets(wEffDtnl, eDtnl, edgeScale);
+          accumulateEdgeOffsets(wEffZh, eZh, edgeScale);
+          accumulateEdgeOffsets(wEffLr, eLr, edgeScale);
+          accumulateEdgeOffsets(wEffBpm, eBpm, edgeScale);
+        }
+      }
+    }
+
+    // Per-phoneme sculpted lip-edge anchors: exact isolation during OralDebugStudio editing,
+    // smooth weighted blending during live TTS / audio-timeline speech playback (zero alloc)
+    if (previewPhonemeActive) {
+      if (previewPhonemeEdge) {
+        accumulateRawEdgeOffsets(1.0, previewPhonemeEdge);
+      }
+    } else if (isLive) {
+      const sp = getActiveSpeechPhonemeEdgeState();
+      if (sp.a && sp.wA > 0.001) {
+        accumulateRawEdgeOffsets(sp.wA, sp.a);
+      }
+      if (sp.b && sp.wB > 0.001) {
+        accumulateRawEdgeOffsets(sp.wB, sp.b);
       }
     }
 
@@ -558,7 +585,7 @@ export function resolveExpressiveOralPose(frame: ExpressiveOralPoseContext): Exp
     mouthDamping,
     tongueCfg.motionSmoothness
   );
-  const suppressMotion = editingAnchors && !previewSpeakingDeform && !isLive && !hasManualOralPose;
+  const suppressMotion = editingAnchors && !previewSpeakingDeform && !isLive && !hasManualOralPose && !previewPhonemeActive;
   const openness = suppressMotion ? 0 : pred.openness;
   const spread = suppressMotion ? 0 : pred.spread;
   const roundness = suppressMotion ? 0 : pred.roundness;
