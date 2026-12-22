@@ -30,6 +30,7 @@ import {
   Square,
   Undo2,
   Unlock,
+  Wind,
 } from 'lucide-react';
 import {
   BASE_LIP_CONTOUR_ANCHORS,
@@ -243,6 +244,19 @@ export const HeadTurnRegion: React.FC<AnchorEditorRegionProps> = (props) => {
     onToggleEditingHeadMask,
     editingChinProtectMask = false,
     onToggleEditingChinProtectMask,
+    editingHairRegionMask = false,
+    onToggleEditingHairRegionMask,
+    onAutoDetectHairMediaPipe,
+    mediaPipeHairFitting = false,
+    onAutoDetectNeckMediaPipe,
+    mediaPipeNeckFitting = false,
+    mediaPipeNeckStatus = null,
+    editingNeckRegionMask = false,
+    onToggleEditingNeckRegionMask,
+    onEstimateDepthAnything,
+    depthAnythingRunning = false,
+    depthAnythingStatus = null,
+    onLandmarksChange,
     headTurnDebug,
     onUpdateHeadTurnDebug,
     freezeImageSway = false,
@@ -527,6 +541,55 @@ export const HeadTurnRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                     )
                   )}
 
+                  {hsEnabled && (onAutoDetectNeckMediaPipe || onToggleEditingNeckRegionMask) && (
+                    editingNeckRegionMask && onToggleEditingNeckRegionMask ? (
+                      <button
+                        type="button"
+                        onClick={() => onToggleEditingNeckRegionMask(false)}
+                        aria-pressed={true}
+                        className="flex w-full min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-teal-300 bg-teal-400 px-3 py-1.5 text-[11px] font-bold text-slate-950 shadow-sm cursor-pointer transition-colors"
+                      >
+                        <Check className="h-3.5 w-3.5 shrink-0" />
+                        <span>正在涂抹颈部区域（点此完成）</span>
+                      </button>
+                    ) : (
+                      <div className={onAutoDetectNeckMediaPipe && onToggleEditingNeckRegionMask ? 'grid grid-cols-2 gap-1.5' : ''}>
+                        {onAutoDetectNeckMediaPipe && (
+                          <button
+                            type="button"
+                            disabled={mediaPipeNeckFitting}
+                            onClick={() => {
+                              void onAutoDetectNeckMediaPipe();
+                            }}
+                            className="flex w-full min-h-[36px] items-center justify-center gap-1 rounded-lg border border-teal-400/45 bg-teal-500/15 px-2 py-1.5 text-[11px] font-semibold text-teal-100 hover:bg-teal-500/25 disabled:cursor-wait disabled:opacity-65 cursor-pointer transition-colors"
+                          >
+                            {mediaPipeNeckFitting ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                            ) : (
+                              <Sparkles className="h-3.5 w-3.5 shrink-0 text-teal-300" />
+                            )}
+                            <span>
+                              {mediaPipeNeckFitting ? '识别中...' : '识别颈部'}
+                              {landmarks.neckRegionMaskDataUrl ? ' · 已识' : ''}
+                            </span>
+                          </button>
+                        )}
+                        {onToggleEditingNeckRegionMask && (
+                          <button
+                            type="button"
+                            onClick={() => onToggleEditingNeckRegionMask(true, 'brush')}
+                            className="flex w-full min-h-[36px] items-center justify-center gap-1 rounded-lg border border-cyan-400/45 bg-cyan-500/15 px-2 py-1.5 text-[11px] font-semibold text-cyan-100 hover:bg-cyan-500/25 cursor-pointer transition-colors"
+                          >
+                            <Sparkles className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
+                            <span>
+                              {landmarks.neckRegionMaskDataUrl ? '精修颈部' : '涂抹颈部'}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    )
+                  )}
+
                   {hsEnabled && onToggleEditingChinProtectMask && (
                     editingChinProtectMask ? (
                       <button
@@ -550,6 +613,157 @@ export const HeadTurnRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                           {getThroatConfig(landmarks).chinProtectMaskDataUrl ? ' · 已定义' : ''}
                         </span>
                       </button>
+                    )
+                  )}
+
+                  {hsEnabled && mediaPipeNeckStatus && (
+                    <p className="text-[10px] leading-snug text-teal-200/90">
+                      {mediaPipeNeckStatus}
+                    </p>
+                  )}
+
+                  {hsEnabled && onEstimateDepthAnything && (() => {
+                    const hasDepthMap = Boolean(landmarks.depthMapDataUrl);
+                    const depthEnabled = hasDepthMap && landmarks.depthMapEnabled !== false;
+                    const depthStrengthVal =
+                      typeof landmarks.depthMapStrength === 'number' && Number.isFinite(landmarks.depthMapStrength)
+                        ? Math.max(0, Math.min(1.8, landmarks.depthMapStrength))
+                        : 1.0;
+                    return (
+                      <div className="space-y-1.5 rounded-lg border border-indigo-400/35 bg-indigo-950/25 p-2">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <span className="text-[10.5px] font-bold text-indigo-200">
+                            Depth Anything V2 深度增强
+                            {hasDepthMap ? (depthEnabled ? ' · 已启用' : ' · 已暂停') : ''}
+                          </span>
+                          {hasDepthMap && onLandmarksChange && (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onLandmarksChange({
+                                    ...landmarks,
+                                    depthMapEnabled: !depthEnabled,
+                                  })
+                                }
+                                aria-pressed={depthEnabled}
+                                className={`min-h-[28px] rounded px-2 py-0.5 text-[10px] font-semibold cursor-pointer transition-colors ${
+                                  depthEnabled
+                                    ? 'bg-indigo-400 text-slate-950 font-bold'
+                                    : 'bg-white/10 text-slate-300 hover:bg-white/20'
+                                }`}
+                              >
+                                {depthEnabled ? '暂停' : '启用'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const next = { ...landmarks };
+                                  delete next.depthMapDataUrl;
+                                  delete next.depthMapEnabled;
+                                  onLandmarksChange(next);
+                                }}
+                                className="min-h-[28px] rounded bg-white/10 px-2 py-0.5 text-[10px] text-rose-200 hover:bg-rose-500/20 cursor-pointer transition-colors"
+                              >
+                                清除
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={depthAnythingRunning}
+                          onClick={() => {
+                            void onEstimateDepthAnything();
+                          }}
+                          className="flex w-full min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-indigo-300/45 bg-gradient-to-r from-indigo-500/25 to-violet-500/20 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-100 hover:from-indigo-500/35 hover:to-violet-500/30 disabled:cursor-wait disabled:opacity-65 cursor-pointer transition-colors"
+                        >
+                          {depthAnythingRunning ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                          ) : (
+                            <Sparkles className="h-3.5 w-3.5 shrink-0 text-indigo-300" />
+                          )}
+                          <span>
+                            {depthAnythingRunning
+                              ? depthAnythingStatus || '正在本地生成深度图...'
+                              : hasDepthMap
+                                ? '重新生成深度图（WebGPU / WASM）'
+                                : '一键生成真实深度图（本地推理）'}
+                          </span>
+                        </button>
+                        {!depthAnythingRunning && depthAnythingStatus && (
+                          <p className="text-[10px] leading-snug text-indigo-200/90">
+                            {depthAnythingStatus}
+                          </p>
+                        )}
+                        {hasDepthMap && onLandmarksChange && (
+                          <div className={depthEnabled ? 'pt-0.5' : 'pt-0.5 opacity-50 pointer-events-none'}>
+                            <SliderRow
+                              label="深度视差强度"
+                              value={depthStrengthVal}
+                              min={0}
+                              max={1.8}
+                              step={0.05}
+                              onChange={(v) =>
+                                onLandmarksChange({
+                                  ...landmarks,
+                                  depthMapStrength: v,
+                                })
+                              }
+                              toDisplay={(v) => Math.round(v * 100)}
+                              fromDisplay={(n) => n / 100}
+                              unit="%"
+                              valueCls="text-indigo-200"
+                              sliderCls="accent-indigo-400"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                  {onToggleEditingHairRegionMask && (
+                    editingHairRegionMask ? (
+                      <button
+                        type="button"
+                        onClick={() => onToggleEditingHairRegionMask(false)}
+                        aria-pressed={true}
+                        className="flex w-full min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-pink-300 bg-pink-500 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm cursor-pointer transition-colors"
+                      >
+                        <Check className="h-3.5 w-3.5 shrink-0" />
+                        <span>正在涂抹头发区域（点此完成）</span>
+                      </button>
+                    ) : (
+                      <div className={onAutoDetectHairMediaPipe ? 'grid grid-cols-2 gap-1.5' : ''}>
+                        {onAutoDetectHairMediaPipe && (
+                          <button
+                            type="button"
+                            disabled={mediaPipeHairFitting}
+                            onClick={() => {
+                              void onAutoDetectHairMediaPipe();
+                            }}
+                            className="flex w-full min-h-[36px] items-center justify-center gap-1 rounded-lg border border-emerald-400/45 bg-emerald-500/15 px-2 py-1.5 text-[11px] font-semibold text-emerald-100 hover:bg-emerald-500/25 disabled:cursor-wait disabled:opacity-65 cursor-pointer transition-colors"
+                          >
+                            {mediaPipeHairFitting ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                            ) : (
+                              <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+                            )}
+                            <span>{mediaPipeHairFitting ? '识别中...' : '识别头发'}</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onToggleEditingHairRegionMask(true, 'brush')}
+                          className="flex w-full min-h-[36px] items-center justify-center gap-1 rounded-lg border border-pink-400/45 bg-pink-500/15 px-2 py-1.5 text-[11px] font-semibold text-pink-100 hover:bg-pink-500/25 cursor-pointer transition-colors"
+                        >
+                          <Wind className="h-3.5 w-3.5 shrink-0 text-pink-300" />
+                          <span>
+                            {onAutoDetectHairMediaPipe ? '补涂头发' : '涂抹头发区域'}
+                            {landmarks.hairRegionMaskDataUrl ? ' · 已定义' : ''}
+                          </span>
+                        </button>
+                      </div>
                     )
                   )}
 

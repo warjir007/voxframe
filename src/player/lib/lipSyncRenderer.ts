@@ -42,6 +42,11 @@ import { renderBodyComposite } from './renderer/bodyComposite';
 import { resolveHeadPose, resolveRestingHeadSphereGeometry, renderThroatMicroLayer } from './renderer/headPose';
 import { getHeadTextureCanvas, renderHeadSphere3D } from './renderer/headSphere3D';
 import { renderHeadFaceMesh3D } from './renderer/headFaceMesh3D';
+import { renderJawContactShadow, renderNeckTransitionLayer } from './renderer/neckContinuity3D';
+import { getChinProtectMaskRaster } from './renderer/chinProtectMask';
+import { getDepthMapRaster, getDepthMapStrength } from './renderer/depthMap';
+import { getHairRegionMaskRaster, getHairWindConfig } from './renderer/hairRegionMask';
+import { renderHairWindLayer } from './renderer/hairWindRenderer';
 import { renderMouthStage } from './renderer/mouthStage';
 import { renderBrowStage } from './renderer/browStage';
 import { renderEyeStage } from './renderer/eyeStage';
@@ -162,8 +167,49 @@ export function renderLipSyncFrame({
   const headPoseFrameCtx = { sourceCanvas, sourcePixels, width, height, landmarks, peakHz, timeSec, isLive, heartbeat, bodyRig, externalMotionDrive, evaluatedAnimation, editingAnchors, headTurnDebug, activeOcular, allowEyeOverlay, cg, chin, ctx, effIsLive, hasManualOralPose, labiodental, le, lipPress, mouthCenterX, mouthWidth, openness, perspEnabled, perspYawDeg, re, throat };
   const headPose = resolveHeadPose(headPoseFrameCtx);
 
+  // 1d-2. Weighted 3D-coupled neck transition layer (collar pinned at 0, smoothly follows jaw).
+  const depthMap = getDepthMapRaster(landmarks);
+  const depthStrength = depthMap ? getDepthMapStrength(landmarks) : 0;
+  if (headPose.hasHeadPose && headPose.sphere && headPose.layerCache) {
+    renderNeckTransitionLayer({
+      outCtx: ctx,
+      sourceCanvas,
+      layerCache: headPose.layerCache,
+      sphere: headPose.sphere,
+      width,
+      height,
+      yaw: headPose.yaw,
+      pitch: headPose.pitch,
+      roll: headPose.roll,
+      isMiniature,
+      effScale,
+      chinProtectMask: getChinProtectMaskRaster(landmarks),
+      depthMap,
+      depthStrength,
+    });
+  }
+
   // 1e. Subtle larynx / throat micro-movement in stationary neck space below the 3D head sphere
   renderThroatMicroLayer(headPoseFrameCtx, headPose);
+
+  // 1f. Dynamic jaw-neck ambient occlusion contact shadow beneath the rotating 3D head
+  if (headPose.hasHeadPose && headPose.sphere && headPose.layerCache) {
+    renderJawContactShadow({
+      outCtx: ctx,
+      sourceCanvas,
+      layerCache: headPose.layerCache,
+      sphere: headPose.sphere,
+      width,
+      height,
+      yaw: headPose.yaw,
+      pitch: headPose.pitch,
+      roll: headPose.roll,
+      isMiniature,
+      effScale,
+      depthMap,
+      depthStrength,
+    });
+  }
 
   // When head pose is active, render all neutral-space facial stages (mouth,
   // brows, eyes, photo blink, face VFX) into an offscreen head texture canvas
@@ -179,6 +225,11 @@ export function renderLipSyncFrame({
     headTexBuf.ctx.setTransform(1, 0, 0, 1, 0, 0);
     headTexBuf.ctx.clearRect(0, 0, width, height);
     headTexBuf.ctx.drawImage(sourceCanvas, 0, 0, width, height);
+    // Strip background colour bleed on semi-transparent wispy hair fringes
+    // (0 alpha on face/eyes/mouth/neck so lip-sync stays 100% untouched).
+    if (headPose.layerCache?.decontamFringeCanvas) {
+      headTexBuf.ctx.drawImage(headPose.layerCache.decontamFringeCanvas, 0, 0, width, height);
+    }
   }
 
   // 2. Mouth mesh warp + oral cavity + cheek flush
@@ -192,6 +243,39 @@ export function renderLipSyncFrame({
 
   // 4. Photo blink (baked onto the 3D head texture when rotated)
   renderPhotoBlink({ outCtx: faceCtx, width, height, landmarks, ocular, editingAnchors, closedEyeCanvas, photoBlinkLeft, photoBlinkRight, applyHeadAffineToCtx: headPose.applyHeadAffineToCtx, hasHeadPose: false });
+
+  // 4b. User-painted / MediaPipe hair wind flutter (zero lip-sync impact).
+  //     - In rest pose (2D): renders directly onto ctx right after photoBlink.
+  //     - In 3D mode: lays clean under-fill inside headTexBuf BEFORE the 3D head mesh,
+  //       then renders the independent unified hair layer AFTER the 3D head mesh with
+  //       exact matching 3D head rotation so fluttering tips NEVER clip or split!
+  const paintedHairMask = getHairRegionMaskRaster(landmarks);
+  const hairWindCfg = paintedHairMask ? getHairWindConfig(landmarks) : null;
+  const windEyeMidX = (le.x + re.x) * 0.5;
+  const windEyeMidY = (le.y + re.y) * 0.5;
+  const windFaceH = Math.max(36, chin.y - windEyeMidY, cg.eyeSpan * 0.85);
+  const windActive = Boolean(paintedHairMask && hairWindCfg && hairWindCfg.enabled && hairWindCfg.strength > 0.004);
+  if (windActive && paintedHairMask && hairWindCfg) {
+    renderHairWindLayer({
+      outCtx: use3DSphere ? faceCtx : ctx,
+      sourceCanvas,
+      sourcePixels,
+      width,
+      height,
+      timeSec,
+      hairMask: paintedHairMask,
+      windConfig: hairWindCfg,
+      chinProtectMask: getChinProtectMaskRaster(landmarks),
+      eyeMidX: windEyeMidX,
+      eyeMidY: windEyeMidY,
+      chinY: chin.y,
+      faceH: windFaceH,
+      isMiniature: use3DSphere ? false : isMiniature,
+      effScale,
+      decontamFringeCanvas: headPose.layerCache?.decontamFringeCanvas ?? null,
+      underFillOnly: use3DSphere,
+    });
+  }
 
   // 5. Face-attached wireframe debug + face VFX (also baked onto the 3D head sphere when rotated)
   const overlayCtx = { outCtx, faceCtx, width, height, landmarks, timeSec, isLive, skinLuminance, expression, browLidCoupling, vfxMode, bodyRig, bodySegCache, showBodySkeletonOverlay, editingAnchors, previewMaxEyelidClosure, showMeshDeformOverlay, faceRigWire, activeOcular, browCfg, cg, chin, effExpression, effEyebrowRaise, effIsLive, effOcularInput, hasManualIkOrExternal, le, leBot, leInner, leOuter, leTop, mouthCenterX, mouthCenterY, openness, pendingFallbackLeftAngle, pendingFallbackLeftLift, pendingFallbackLeftPart, pendingFallbackLeftWave, pendingFallbackRightAngle, pendingFallbackRightLift, pendingFallbackRightPart, pendingFallbackRightWave, re, reBot, reInner, reOuter, reTop, renderLbsSideRef, size, solvedBody };
@@ -208,6 +292,11 @@ export function renderLipSyncFrame({
         headCanvas: headTexBuf.canvas,
         maskTexCanvas: headPose.layerCache.maskCanvas,
         maskVersion: headPose.layerCache.maskVersion,
+        hairFieldCanvas: headPose.layerCache.hairFieldCanvas,
+        hairFieldVersion: headPose.layerCache.hairFieldVersion,
+        depthMapCanvas: depthMap?.canvas ?? null,
+        depthMapVersion: depthMap?.version ?? 0,
+        depthMapStrength: depthStrength,
         width,
         height,
         sphere: headPose.sphere,
@@ -290,6 +379,47 @@ export function renderLipSyncFrame({
         wireOnly: true,
       });
     }
+  }
+
+  // 6b. Unified independent wind-blown hair overlay in 3D mode (exact matching 3D head rotation
+  //     so hair follows head turns as ONE cohesive piece with zero clipping at head-mask edges!).
+  if (use3DSphere && windActive && paintedHairMask && hairWindCfg && headPose.sphere) {
+    renderHairWindLayer({
+      outCtx,
+      sourceCanvas,
+      sourcePixels,
+      width,
+      height,
+      timeSec,
+      hairMask: paintedHairMask,
+      windConfig: hairWindCfg,
+      chinProtectMask: getChinProtectMaskRaster(landmarks),
+      eyeMidX: windEyeMidX,
+      eyeMidY: windEyeMidY,
+      chinY: chin.y,
+      faceH: windFaceH,
+      isMiniature,
+      effScale,
+      decontamFringeCanvas: headPose.layerCache?.decontamFringeCanvas ?? null,
+      depthMapCanvas: depthMap?.canvas ?? null,
+      depthMapVersion: depthMap?.version ?? 0,
+      depthMapStrength: depthStrength,
+      skipUnderFill: true,
+      head3D: {
+        pivotX: headPose.sphere.pivotX,
+        pivotY: headPose.sphere.pivotY,
+        pivotZ: headPose.sphere.pivotZ,
+        projCx: headPose.sphere.cx,
+        projCy: headPose.sphere.cy,
+        rx: headPose.sphere.rx,
+        ry: headPose.sphere.ry,
+        rz: headPose.sphere.rz,
+        yaw: headPose.yaw,
+        pitch: headPose.pitch,
+        roll: headPose.roll,
+        invCamDist: 1.0 / (Math.max(width, height) * 3.0),
+      },
+    });
   }
 
   // 7. Front-of-torso arms, body wireframe & skeleton (drawn after the 3D head sphere)

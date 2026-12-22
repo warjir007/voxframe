@@ -1078,6 +1078,14 @@ export class LandmarkTemporalTracker {
       | 'hairExtra'
       | 'hairContourActive'
       | 'hairSwayIntensity'
+      | 'hairRegionMaskDataUrl'
+      | 'hairRegionMaskEnabled'
+      | 'hairWindConfig'
+      | 'neckRegionMaskDataUrl'
+      | 'neckRegionMaskEnabled'
+      | 'depthMapDataUrl'
+      | 'depthMapEnabled'
+      | 'depthMapStrength'
       | 'faceExtra'
       | 'faceContourActive'
       | 'faceFeatherScale'
@@ -1116,6 +1124,14 @@ export class LandmarkTemporalTracker {
       'hairExtra',
       'hairContourActive',
       'hairSwayIntensity',
+      'hairRegionMaskDataUrl',
+      'hairRegionMaskEnabled',
+      'hairWindConfig',
+      'neckRegionMaskDataUrl',
+      'neckRegionMaskEnabled',
+      'depthMapDataUrl',
+      'depthMapEnabled',
+      'depthMapStrength',
       'faceExtra',
       'faceContourActive',
       'faceFeatherScale',

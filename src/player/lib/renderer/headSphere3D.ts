@@ -13,6 +13,12 @@
 
 import type { FaceLandmarks, HeadSphereConfig } from '../../../core/types';
 import { smoothstep } from './math';
+import { buildHairAnalysis } from './hairSystem3D';
+import {
+  getHairRegionMaskRaster,
+  type HairRegionMaskRaster,
+} from './hairRegionMask';
+import { getNeckRegionMaskRaster } from './neckRegionMask';
 
 export interface HeadSphereGeometry {
   cx: number;
@@ -46,15 +52,35 @@ export interface HeadSphereRenderParams {
   wireOnly?: boolean;
 }
 
+export interface NeckRegionMeta {
+  hasValidNeck: boolean;
+  centerX: number;
+  edgeL: number;
+  edgeR: number;
+  width: number;
+  topY: number;
+  collarY: number;
+  chinY: number;
+  faceH: number;
+  featherX: number;
+  /** Exact MediaPipe-detected neck silhouette canvas (when present, replaces rectangular gradient). */
+  maskCanvas?: HTMLCanvasElement | null;
+  maskVersion?: number;
+}
+
 export interface HeadLayerCache {
   maskCanvas: HTMLCanvasElement;
   eraseCanvas: HTMLCanvasElement;
   bgPatchCanvas: HTMLCanvasElement;
+  decontamFringeCanvas: HTMLCanvasElement | null;
+  hairFieldCanvas: HTMLCanvasElement | null;
+  hairFieldVersion: number;
   hasTransparentBg: boolean;
   hasSemiTransparentBg: boolean;
   maskVersion: number;
   minY: number;
   maxY: number;
+  neckMeta: NeckRegionMeta | null;
   key: string;
   width: number;
   height: number;
@@ -184,9 +210,9 @@ void main() {
   }
   vec2 uv = clamp(vUv, vec2(0.0), vec2(1.0));
   vec4 col = texture2D(uHeadTex, uv);
-  // Crisp mask edge: removes the blurry/frosted halo tail left by the feathered 2D mask
-  // when the head rotates, while keeping a smooth anti-aliased edge.
-  float m = smoothstep(0.12, 0.54, texture2D(uMaskTex, uv).a);
+  // Preserve refined semi-transparent wispy hair strand alpha (background colour
+  // is already decontaminated on the fringe overlay, eliminating both halos and blur).
+  float m = smoothstep(0.03, 0.82, texture2D(uMaskTex, uv).a);
   float alpha = col.a * m;
   if (alpha < 0.004) discard;
   gl_FragColor = vec4(col.rgb * vRim * alpha, alpha);
@@ -243,6 +269,43 @@ let _segMaskCanvas: HTMLCanvasElement | null = null;
 let _segMaskReady = false;
 let _segMaskVersion = 0;
 let _maskRebuildSeq = 0;
+let _hairUnionCanvas: HTMLCanvasElement | null = null;
+let _hairUnionVersion = -1;
+
+function getHairUnionCanvas(raster: HairRegionMaskRaster): HTMLCanvasElement | null {
+  if (!raster || raster.width <= 0 || raster.height <= 0) return null;
+  if (!_hairUnionCanvas) {
+    _hairUnionCanvas = document.createElement('canvas');
+  }
+  if (
+    _hairUnionCanvas.width !== raster.width ||
+    _hairUnionCanvas.height !== raster.height
+  ) {
+    _hairUnionCanvas.width = raster.width;
+    _hairUnionCanvas.height = raster.height;
+    _hairUnionVersion = -1;
+  }
+  if (_hairUnionVersion !== raster.version) {
+    const uCtx = _hairUnionCanvas.getContext('2d');
+    if (!uCtx) return null;
+    const img = uCtx.createImageData(raster.width, raster.height);
+    const d = img.data;
+    const a = raster.alpha;
+    const total = raster.width * raster.height;
+    for (let i = 0; i < total; i++) {
+      const av = a[i];
+      if (av === 0) continue;
+      const o = i * 4;
+      d[o] = 255;
+      d[o + 1] = 255;
+      d[o + 2] = 255;
+      d[o + 3] = av;
+    }
+    uCtx.putImageData(img, 0, 0);
+    _hairUnionVersion = raster.version;
+  }
+  return _hairUnionCanvas;
+}
 
 /**
  * Synchronously prime the head segmentation mask cache with a live offscreen canvas
@@ -385,6 +448,7 @@ export function computeHeadSphereGeometry(i: ComputeHeadSphereInput): HeadSphere
       typeof headSphere.jawStrength === 'number' && Number.isFinite(headSphere.jawStrength)
         ? Math.max(0, Math.min(1, headSphere.jawStrength))
         : 0;
+    const pivotZFactor = headSphere.shape === 'facemesh' ? -0.36 : -0.42;
     return {
       cx,
       cy,
@@ -393,7 +457,7 @@ export function computeHeadSphereGeometry(i: ComputeHeadSphereInput): HeadSphere
       rz,
       pivotX,
       pivotY,
-      pivotZ: -rz * 0.42,
+      pivotZ: rz * pivotZFactor,
       capsuleStraight,
       tiltRad,
       jawStrength,
@@ -496,9 +560,11 @@ function buildMaskKey(
         hs?.meshData?.hairMaskDataUrl &&
         hs.meshData.autoHairMaskDataUrl !== hs.meshData.hairMaskDataUrl)
   );
+  const hairRaster = getHairRegionMaskRaster(landmarks);
+  const neckRaster = getNeckRegionMaskRaster(landmarks);
   const hsKey = hs?.enabled
-    ? `HS:${hs.shape ?? 'sphere'}:SM${segMaskInfo.version}:M${isManualSegMask ? 1 : 0}:${Math.round((hs.capsuleStraight ?? 0) * 100)}:${Math.round(hs.headTiltDeg ?? 0)}:${Math.round(hs.cx)}:${Math.round(hs.cy)}:${Math.round(hs.rx)}:${Math.round(hs.ry)}:${hs.featherPx ?? 5}:${hs.maskMode ?? 'sphere'}`
-    : 'HS:auto';
+    ? `HS:${hs.shape ?? 'sphere'}:SM${segMaskInfo.version}:HM${hairRaster?.version ?? 0}:NM${neckRaster?.version ?? 0}:M${isManualSegMask ? 1 : 0}:${Math.round((hs.capsuleStraight ?? 0) * 100)}:${Math.round(hs.headTiltDeg ?? 0)}:${Math.round(hs.cx)}:${Math.round(hs.cy)}:${Math.round(hs.rx)}:${Math.round(hs.ry)}:${hs.featherPx ?? 5}:${hs.maskMode ?? 'sphere'}`
+    : `HS:auto:HM${hairRaster?.version ?? 0}:NM${neckRaster?.version ?? 0}`;
   return [
     srcTag,
     width,
@@ -1107,11 +1173,15 @@ export function getHeadLayerCache(
       maskCanvas,
       eraseCanvas,
       bgPatchCanvas,
+      decontamFringeCanvas: null,
+      hairFieldCanvas: null,
+      hairFieldVersion: 0,
       hasTransparentBg: false,
       hasSemiTransparentBg: false,
       maskVersion: _maskRebuildSeq,
       minY: 0,
       maxY: height,
+      neckMeta: null,
       key,
       width,
       height,
@@ -1237,6 +1307,17 @@ export function getHeadLayerCache(
   }
   mCtx.restore();
 
+  // Always union the unified hair-region mask (MediaPipe + user brush) into the moving
+  // 3D head layer so hair NEVER gets clipped off or split between moving head and static wall!
+  const hairRasterForLayer = getHairRegionMaskRaster(landmarks);
+  const hairUnionCanvas = hairRasterForLayer ? getHairUnionCanvas(hairRasterForLayer) : null;
+  if (hairUnionCanvas) {
+    mCtx.save();
+    mCtx.globalCompositeOperation = 'source-over';
+    mCtx.drawImage(hairUnionCanvas, 0, 0, width, height);
+    mCtx.restore();
+  }
+
   // Respect existing transparent/semi-transparent cutout alpha outside hair/ears.
   if (hasTransparentBg || hasSemiTransparentBg) {
     mCtx.save();
@@ -1337,12 +1418,20 @@ export function getHeadLayerCache(
   eCtx.drawImage(maskCanvas, -2, 0, width, height);
   eCtx.drawImage(maskCanvas, 0, 2, width, height);
   eCtx.drawImage(maskCanvas, 0, -2, width, height);
+  if (hairUnionCanvas) {
+    // Erase slightly wider around the unified hair layer so zero static duplicate rim shows on turns.
+    eCtx.drawImage(hairUnionCanvas, 3, 0, width, height);
+    eCtx.drawImage(hairUnionCanvas, -3, 0, width, height);
+    eCtx.drawImage(hairUnionCanvas, 0, 3, width, height);
+    eCtx.drawImage(hairUnionCanvas, 0, -3, width, height);
+  }
   eCtx.restore();
 
-  // Protect stationary neck/collar zone tightly below chin line so original portrait
-  // neck & collar pixels remain preserved intact while chin never leaves a static ghost.
-  const neckGuardTop = Math.min(height - 1, Math.max(0, chinY + 1));
-  const neckGuardBot = Math.min(height, chinY + Math.max(8, faceH * 0.075));
+  // Protect stationary neck/collar zone smoothly below the moving submental hinge so
+  // the rotating LBS-skinned upper neck never fights a sharp static cut under the chin.
+  const neckRasterForLayer = getNeckRegionMaskRaster(landmarks);
+  const neckGuardTop = Math.min(height - 1, Math.max(0, Math.round(chinY + Math.max(2, faceH * 0.03))));
+  const neckGuardBot = Math.min(height, Math.round(chinY + Math.max(12, faceH * 0.12)));
   if (neckGuardBot > neckGuardTop) {
     eCtx.save();
     eCtx.globalCompositeOperation = 'destination-out';
@@ -1353,12 +1442,71 @@ export function getHeadLayerCache(
     eCtx.fillRect(0, neckGuardTop, width, height - neckGuardTop);
     eCtx.restore();
   }
+  // When MediaPipe/refined neck mask is present, preserve the exact curved neck silhouette
+  // below the submental zone so side-hair erase dilation never bites into the neck edges.
+  if (neckRasterForLayer) {
+    const neckCutTop = Math.max(0, Math.min(height - 1, Math.round(chinY + Math.max(4, faceH * 0.06))));
+    eCtx.save();
+    eCtx.beginPath();
+    eCtx.rect(0, neckCutTop, width, height - neckCutTop);
+    eCtx.clip();
+    eCtx.globalCompositeOperation = 'destination-out';
+    eCtx.drawImage(neckRasterForLayer.canvas, 0, 0, width, height);
+    eCtx.restore();
+  }
 
-  // Long hair hangs from the head but does not rotate rigidly with it. Erasing the
-  // hair beside the jaw and letting the rigid egg carry it left bare-wall crescents
-  // (and a hard cut through the strands) whenever the head nodded or turned. Keep the
-  // static hair beside the jaw/neck in the base layer; the rotating copy overlaps it
-  // and the remainder reads as hair hanging behind the head.
+  // Only keep static lower-lateral hair on the base portrait when NO unified hair-region
+  // mask is defined. Once the user extracts/paints hair (via MediaPipe or brush), the
+  // entire hair region moves cohesively as ONE undivided unit with zero horizontal splitting!
+  if (!isManualSegMask && !hairUnionCanvas) {
+    const sideMouthW = Math.max(
+      20,
+      Math.hypot(
+        landmarks.mouthRight.x - landmarks.mouthLeft.x,
+        landmarks.mouthRight.y - landmarks.mouthLeft.y
+      ) *
+        (width / 1000)
+    );
+    const sideNeckCx =
+      typeof landmarks.throat?.x === 'number'
+        ? (landmarks.chinBottom.x * 0.45 + landmarks.throat.x * 0.55) * (width / 1000)
+        : landmarks.chinBottom.x * (width / 1000);
+    const sideJawHalfW = Math.max(sideMouthW * 0.88, Math.min(sphere.rx * 0.64, faceH * 0.54));
+    const sideFeatherW = Math.max(12, Math.round(faceH * 0.16));
+    const hairKeepTopY = Math.min(height - 1, Math.max(0, chinY - faceH * 0.16));
+    const hairKeepFullY = Math.min(height, chinY + Math.max(8, faceH * 0.08));
+    if (hairKeepFullY > hairKeepTopY + 2) {
+      bCtx.clearRect(0, 0, width, height);
+      bCtx.save();
+      const vKeep = bCtx.createLinearGradient(0, hairKeepTopY, 0, hairKeepFullY);
+      vKeep.addColorStop(0, 'rgba(0,0,0,0)');
+      vKeep.addColorStop(1, 'rgba(0,0,0,1)');
+      bCtx.fillStyle = vKeep;
+      bCtx.fillRect(0, hairKeepTopY, width, height - hairKeepTopY);
+
+      // Multiply by lateral clearance outside the central jaw/neck column.
+      bCtx.globalCompositeOperation = 'destination-in';
+      const hKeep = bCtx.createLinearGradient(0, 0, width, 0);
+      const stop0 = Math.max(0, Math.min(1, (sideNeckCx - sideJawHalfW - sideFeatherW) / width));
+      const stop1 = Math.max(stop0, Math.min(1, (sideNeckCx - sideJawHalfW) / width));
+      const stop2 = Math.max(stop1, Math.min(1, (sideNeckCx + sideJawHalfW) / width));
+      const stop3 = Math.max(stop2, Math.min(1, (sideNeckCx + sideJawHalfW + sideFeatherW) / width));
+      hKeep.addColorStop(0, 'rgba(0,0,0,1)');
+      hKeep.addColorStop(stop0, 'rgba(0,0,0,1)');
+      hKeep.addColorStop(stop1, 'rgba(0,0,0,0)');
+      hKeep.addColorStop(stop2, 'rgba(0,0,0,0)');
+      hKeep.addColorStop(stop3, 'rgba(0,0,0,1)');
+      hKeep.addColorStop(1, 'rgba(0,0,0,1)');
+      bCtx.fillStyle = hKeep;
+      bCtx.fillRect(0, hairKeepTopY, width, height - hairKeepTopY);
+      bCtx.restore();
+
+      eCtx.save();
+      eCtx.globalCompositeOperation = 'destination-out';
+      eCtx.drawImage(bgPatchCanvas, 0, 0, width, height);
+      eCtx.restore();
+    }
+  }
 
   // Lightly feather only the dilated exterior rim (core stays 100% opaque).
   const eraseBlur = Math.max(1, Math.min(2.5, Math.round(maskBlurPx * 0.45)));
@@ -1397,6 +1545,27 @@ export function getHeadLayerCache(
   if (!useSegMask && !hasTransparentBg && !hasSemiTransparentBg) {
     extendMaskOverErasedContent(mCtx, eData, sourcePixels, width, height, sphere);
   }
+  // Multi-layer hair analysis (runs ONCE per portrait/mask rebuild):
+  // refines wispy edge alpha, decontaminates background bleed, and builds the
+  // 96×96 volumetric thickness + 2D structure-tensor strand-orientation texture.
+  const eyeMidYHair = ((landmarks.leftEye.y + landmarks.rightEye.y) * 0.5 * height) / 1000;
+  const hairAnalysis = buildHairAnalysis({
+    sourcePixels,
+    maskCanvas,
+    width,
+    height,
+    sphereCx: sphere.cx,
+    sphereCy: sphere.cy,
+    sphereRx: sphere.rx,
+    sphereRy: sphere.ry,
+    chinY,
+    eyeMidY: eyeMidYHair,
+    faceH,
+    hasTransparentBg,
+    paintedHairMask: getHairRegionMaskRaster(landmarks),
+    prevDecontamCanvas: _layerCache?.decontamFringeCanvas ?? null,
+    prevFieldCanvas: _layerCache?.hairFieldCanvas ?? null,
+  });
   let minY = height;
   let maxY = 0;
   let semiInsideCount = 0;
@@ -1527,9 +1696,19 @@ export function getHeadLayerCache(
       neckEdgeR = x;
     }
   }
-  const hasValidNeck = coreNeckC > 0 && neckEdgeR - neckEdgeL >= 8;
-  const neckFillTopY = Math.max(minY, Math.round(chinY - faceH * 0.28));
-  const neckFullBlendY = Math.max(neckFillTopY + 4, Math.round(chinY - faceH * 0.12));
+  if (neckRasterForLayer) {
+    // Use true MediaPipe anatomical neck silhouette bounds instead of fragile color probing.
+    const rEdgeL = Math.max(0, Math.floor((neckRasterForLayer.minX / neckRasterForLayer.width) * width));
+    const rEdgeR = Math.min(width - 1, Math.ceil(((neckRasterForLayer.maxX + 1) / neckRasterForLayer.width) * width));
+    if (rEdgeR - rEdgeL >= 8) {
+      neckEdgeL = rEdgeL;
+      neckEdgeR = rEdgeR;
+      coreNeckC = Math.max(coreNeckC, 1);
+    }
+  }
+  const hasValidNeck = (Boolean(neckRasterForLayer) && neckEdgeR - neckEdgeL >= 8) || (coreNeckC > 0 && neckEdgeR - neckEdgeL >= 8);
+  const neckFillTopY = Math.max(minY, Math.round(chinY - faceH * 0.36));
+  const neckFullBlendY = Math.max(neckFillTopY + 6, Math.round(chinY - faceH * 0.08));
 
   // Mirror-continue the real neck upward instead of smearing the single row just
   // below the cut. Vertical extrusion turned the neck plug into a flat block with
@@ -1793,6 +1972,32 @@ export function getHeadLayerCache(
               aa = aa * (1 - neckMix) + nCol[3] * neckMix;
             }
           }
+        } else if (
+          hairAnalysis.hasHairRegion &&
+          y >= neckFillTopY &&
+          y <= chinY + faceH * 0.14
+        ) {
+          // Baked inner-hair seam fill strictly inside the narrow jaw-to-hair tuck
+          // just outside the neck edges so turning/nodding never flashes bright wall slivers.
+          const distOutL = neckEdgeL - x;
+          const distOutR = x - neckEdgeR;
+          const seamBandW = Math.max(8, Math.round(faceH * 0.11));
+          const inSeamBand =
+            (distOutL >= 0 && distOutL <= seamBandW) ||
+            (distOutR >= 0 && distOutR <= seamBandW);
+          if (inSeamBand) {
+            const dEdge = distOutL >= 0 ? distOutL : distOutR;
+            const seamH = 1 - smoothstep(0, seamBandW, dEdge);
+            const seamV =
+              smoothstep(neckFillTopY, chinY - faceH * 0.08, y) *
+              (1 - smoothstep(chinY + faceH * 0.02, chinY + faceH * 0.14, y));
+            const seamW = seamH * seamV * 0.58;
+            if (seamW > 0.01) {
+              rr = rr * (1 - seamW) + hairAnalysis.innerHairRgb[0] * seamW;
+              gg = gg * (1 - seamW) + hairAnalysis.innerHairRgb[1] * seamW;
+              bb = bb * (1 - seamW) + hairAnalysis.innerHairRgb[2] * seamW;
+            }
+          }
         }
         // Keep original neck & lower portrait pixels intact proportionally below neckGuardTop.
         const eraseWeight =
@@ -1842,16 +2047,103 @@ export function getHeadLayerCache(
     bCtx.putImageData(outImg, 0, 0);
   }
 
+  // Detect the bottom of the continuous neck skin (`collarY`) so the weighted neck
+  // transition layer pins strictly at 0 displacement where the shirt/collar begins.
+  let neckMeta: NeckRegionMeta | null = null;
+  if (hasValidNeck) {
+    const minCollarY = Math.min(height - 1, Math.round(chinY + Math.max(20, faceH * 0.24)));
+    const maxCollarY = Math.min(height - 1, Math.round(chinY + Math.max(36, faceH * 0.68)));
+    const sampleSpanHalf = Math.max(3, Math.round((neckEdgeR - neckEdgeL) * 0.22));
+    const sStartX = Math.max(neckEdgeL, Math.round(neckCx - sampleSpanHalf));
+    const sEndX = Math.min(neckEdgeR, Math.round(neckCx + sampleSpanHalf));
+    let startY = Math.max(0, Math.min(height - 2, Math.round(chinY + Math.max(4, faceH * 0.05))));
+    if (yBelowCol[cxInt] >= 0) {
+      startY = Math.max(startY, Math.min(height - 2, yBelowCol[cxInt] + 3));
+    }
+    let refR = 0, refG = 0, refB = 0, refC = 0;
+    for (let ry = startY; ry <= Math.min(height - 1, startY + 3); ry++) {
+      const ro = ry * width;
+      for (let rx = sStartX; rx <= sEndX; rx += 2) {
+        const sp = (ro + rx) * 4;
+        if (sourcePixels[sp + 3] >= 160) {
+          refR += sourcePixels[sp];
+          refG += sourcePixels[sp + 1];
+          refB += sourcePixels[sp + 2];
+          refC++;
+        }
+      }
+    }
+    let collarY = maxCollarY;
+    if (neckRasterForLayer) {
+      collarY = Math.max(
+        minCollarY,
+        Math.min(
+          height - 1,
+          Math.round(((neckRasterForLayer.maxY + 1) / neckRasterForLayer.height) * height)
+        )
+      );
+    } else if (refC > 0) {
+      refR /= refC;
+      refG /= refC;
+      refB /= refC;
+      let runBreak = 0;
+      for (let ry = Math.max(startY + 2, minCollarY - 6); ry <= maxCollarY; ry += 2) {
+        const ro = ry * width;
+        let rowR = 0, rowG = 0, rowB = 0, rowC = 0;
+        for (let rx = sStartX; rx <= sEndX; rx += 2) {
+          const sp = (ro + rx) * 4;
+          if (sourcePixels[sp + 3] >= 160) {
+            rowR += sourcePixels[sp];
+            rowG += sourcePixels[sp + 1];
+            rowB += sourcePixels[sp + 2];
+            rowC++;
+          }
+        }
+        if (rowC === 0) {
+          runBreak++;
+        } else {
+          const d = Math.hypot(rowR / rowC - refR, rowG / rowC - refG, rowB / rowC - refB);
+          if (d > 42) runBreak++;
+          else runBreak = 0;
+        }
+        if (runBreak >= 2) {
+          collarY = Math.max(minCollarY, ry - 4);
+          break;
+        }
+      }
+    }
+    neckMeta = {
+      hasValidNeck: true,
+      centerX: (neckEdgeL + neckEdgeR) * 0.5,
+      edgeL: neckEdgeL,
+      edgeR: neckEdgeR,
+      width: neckEdgeR - neckEdgeL,
+      topY: neckRasterForLayer
+        ? Math.min(chinY, (neckRasterForLayer.minY / neckRasterForLayer.height) * height)
+        : chinY,
+      collarY,
+      chinY,
+      faceH,
+      featherX: neckFeatherPx,
+      maskCanvas: neckRasterForLayer ? neckRasterForLayer.canvas : null,
+      maskVersion: neckRasterForLayer ? neckRasterForLayer.version : 0,
+    };
+  }
+
   _maskRebuildSeq++;
   _layerCache = {
     maskCanvas,
     eraseCanvas,
     bgPatchCanvas,
+    decontamFringeCanvas: hairAnalysis.decontamFringeCanvas,
+    hairFieldCanvas: hairAnalysis.hairFieldCanvas,
+    hairFieldVersion: hairAnalysis.version,
     hasTransparentBg: effTransparentBg,
     hasSemiTransparentBg: hasSemiOrTranspPerimeter,
     maskVersion: _maskRebuildSeq,
     minY,
     maxY,
+    neckMeta,
     key,
     width,
     height,

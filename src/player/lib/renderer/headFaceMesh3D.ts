@@ -19,12 +19,18 @@ import {
   FACE_MESH_VERTEX_COUNT,
 } from './faceMeshTopology';
 import { drawHeadPivotCrosshair, type HeadSphereGeometry } from './headSphere3D';
+import { stepHairSpring, type HairSpringState } from './hairSystem3D';
 
 export interface HeadFaceMeshRenderParams {
   outCtx: CanvasRenderingContext2D;
   headCanvas: HTMLCanvasElement;
   maskTexCanvas: HTMLCanvasElement;
   maskVersion?: number;
+  hairFieldCanvas?: HTMLCanvasElement | null;
+  hairFieldVersion?: number;
+  depthMapCanvas?: HTMLCanvasElement | null;
+  depthMapVersion?: number;
+  depthMapStrength?: number;
   width: number;
   height: number;
   sphere: HeadSphereGeometry;
@@ -50,26 +56,93 @@ uniform vec2 uProjCenter;
 uniform vec2 uViewport;
 uniform mat3 uRot;
 uniform mat3 uHairRot;
+uniform mat3 uHairHangRot;
+uniform sampler2D uHairFieldTex;
+uniform float uHasHairField;
+uniform float uHairVolDepth;
+uniform sampler2D uDepthTex;
+uniform float uHasDepthTex;
+uniform float uDepthStrength;
+uniform float uDepthVolScale;
 uniform float uInvCamDist;
 uniform float uMaxDepth;
 uniform float uReliefScale;
 uniform float uPoseMag;
 uniform float uHairSwayWeight;
 uniform float uCrownCutY;
+uniform float uJawHangY;
+uniform float uNeckCenterX;
+uniform float uJawHalfW;
 
 varying vec2 vUv;
 varying float vEdgeAlpha;
 varying float vOuterMix;
 varying float vShade;
+varying float vHairVol;
 
 void main() {
-  vec3 worldRest = vec3(aRest.xy, aRest.z * uReliefScale);
+  vec2 restUv = clamp(aRest.xy / uViewport, vec2(0.0), vec2(1.0));
+
+  // Sample packed 96×96 hair solver field (R=tangentX, G=tangentY, B=coherence, A=volumeDepth).
+  float hairCoh = 0.0;
+  float hairVol = 0.0;
+  vec2 strandT = vec2(0.0, 1.0);
+  if (uHasHairField > 0.5) {
+    vec4 hf = texture2D(uHairFieldTex, restUv);
+    vec2 rawT = hf.rg * 2.0 - 1.0;
+    float tLen = length(rawT);
+    if (tLen > 0.05) strandT = rawT / tLen;
+    hairCoh = hf.b;
+    hairVol = hf.a;
+  }
+
+  // Optional browser-side Depth Anything V2 map (0 = far, 1 = near).
+  // Strictly masked to outer head/hair/temple/ear dome (smoothstep(0.12, 0.92, aOuterMix))
+  // so inner 468-pt face & mouth mesh Z stays 100.00% untouched (zero lip-sync impact).
+  float depthOuterMask = smoothstep(0.12, 0.92, aOuterMix);
+  float depthVal = 0.52;
+  float depthOffset = 0.0;
+  if (uHasDepthTex > 0.5 && depthOuterMask > 0.001) {
+    depthVal = texture2D(uDepthTex, restUv).r;
+    depthOffset = (depthVal - 0.52) * uDepthVolScale * depthOuterMask;
+  }
+
+  // Layer 3 — Volumetric hair thickness + real depth map offset (rest-pose-relative so pose=0 has zero distortion).
+  float volOffset = hairVol * smoothstep(0.18, 0.90, aOuterMix) * uHairVolDepth + depthOffset;
+  vec3 worldRest = vec3(aRest.xy, aRest.z * uReliefScale + volOffset);
   vec3 rel = worldRest - uPivot;
   vec3 rigidRel = uRot * rel;
-  float crownBand = smoothstep(0.82, 1.0, aOuterMix) *
-    smoothstep(uCrownCutY + 18.0, uCrownCutY - 36.0, aRest.y) *
-    uHairSwayWeight;
-  vec3 rotRel = crownBand > 0.001 ? mix(rigidRel, uHairRot * rel, crownBand) : rigidRel;
+
+  // Unified hair micro-motion: the ENTIRE hair region follows the rotating 3D head
+  // cohesively as ONE undivided mass with only subtle damped inertial follow-through
+  // (zero sharp seam or tearing between crown, temples, and lower side hair!).
+  float unifiedHairBand = smoothstep(0.36, 0.96, aOuterMix) * uHairSwayWeight;
+  vec3 midLagDelta = (uHairRot * rel) - rigidRel;
+
+  // Strand-orientation-aware damping: gently bias micro-sway along locks without shearing.
+  if (uHasHairField > 0.5 && hairCoh > 0.05 && unifiedHairBand > 0.001) {
+    float along = dot(midLagDelta.xy, strandT);
+    vec2 vAlong = strandT * along;
+    vec2 vAcross = midLagDelta.xy - vAlong;
+    midLagDelta.xy = vAlong * 1.12 + vAcross * mix(1.0, 0.58, hairCoh);
+  }
+  vec3 rotRel = unifiedHairBand > 0.001 ? rigidRel + midLagDelta * unifiedHairBand : rigidRel;
+
+  float lateralDist = abs(aRest.x - uNeckCenterX);
+  float hangBand = smoothstep(0.50, 1.0, aOuterMix) *
+    smoothstep(uJawHangY - 46.0, uJawHangY + 52.0, aRest.y) *
+    smoothstep(uJawHalfW * 0.78, uJawHalfW * 1.28, lateralDist) *
+    (0.45 * uHairSwayWeight);
+  if (hangBand > 0.001) {
+    vec3 hangDelta = (uHairHangRot * rel) - rotRel;
+    if (uHasHairField > 0.5 && hairCoh > 0.05) {
+      float alongH = dot(hangDelta.xy, strandT);
+      vec2 vAlongH = strandT * alongH;
+      vec2 vAcrossH = hangDelta.xy - vAlongH;
+      hangDelta.xy = vAlongH * 1.10 + vAcrossH * mix(1.0, 0.62, hairCoh);
+    }
+    rotRel += hangDelta * hangBand;
+  }
   vec3 world = uPivot + rotRel;
 
   // Perspective based purely on rotation-induced depth displacement (dz) around
@@ -85,13 +158,19 @@ void main() {
   float ndcZ = clamp(-world.z / uMaxDepth, -0.95, 0.95);
 
   gl_Position = vec4(ndcX, ndcY, ndcZ, 1.0);
-  vUv = aRest.xy / uViewport;
+  vUv = restUv;
   vEdgeAlpha = aEdgeAlpha;
   vOuterMix = aOuterMix;
+  vHairVol = hairVol;
 
   float turnWeight = smoothstep(0.0, 0.25, uPoseMag);
   float turnDepth = clamp(rotRel.z / max(40.0, uMaxDepth * 0.28), -1.0, 1.0);
-  vShade = 1.0 - max(0.0, -turnDepth) * 0.06 * turnWeight;
+  // Subtle depth cue + volumetric outer-hair layer separation & Depth Anything contrast on turns.
+  float volLift = (hairVol - 0.35) * 0.055 * smoothstep(0.25, 0.95, aOuterMix) * turnWeight;
+  float depthLift = uHasDepthTex > 0.5
+    ? (depthVal - 0.50) * 0.048 * depthOuterMask * turnWeight * min(1.5, uDepthStrength)
+    : 0.0;
+  vShade = clamp(1.0 - max(0.0, -turnDepth) * 0.065 * turnWeight + volLift + depthLift, 0.86, 1.07);
 }
 `;
 
@@ -106,6 +185,7 @@ varying vec2 vUv;
 varying float vEdgeAlpha;
 varying float vOuterMix;
 varying float vShade;
+varying float vHairVol;
 
 void main() {
   if (uIsWire > 0.5) {
@@ -114,7 +194,9 @@ void main() {
   }
   vec2 uv = clamp(vUv, vec2(0.0), vec2(1.0));
   vec4 col = texture2D(uHeadTex, uv);
-  float maskAlpha = smoothstep(0.04, 0.34, texture2D(uMaskTex, uv).a);
+  // Preserve soft wispy semi-transparent hair strand alpha (fringe RGB is already
+  // background-decontaminated, eliminating both bright halos and mushy blur).
+  float maskAlpha = smoothstep(0.02, 0.86, texture2D(uMaskTex, uv).a);
   float alpha = col.a * mix(1.0, maskAlpha, vOuterMix) * vEdgeAlpha;
   if (alpha < 0.004) discard;
   gl_FragColor = vec4(col.rgb * vShade * alpha, alpha);
@@ -132,12 +214,19 @@ interface FaceMeshGlState {
   wireIndexCount: number;
   headTex: WebGLTexture;
   maskTex: WebGLTexture;
+  hairFieldTex: WebGLTexture;
+  depthTex: WebGLTexture;
+  hasVertexTexSupport: boolean;
   lastHeadW: number;
   lastHeadH: number;
   lastMaskCanvas: HTMLCanvasElement | null;
   lastMaskVersion: number;
   lastMaskW: number;
   lastMaskH: number;
+  lastHairFieldCanvas: HTMLCanvasElement | null;
+  lastHairFieldVersion: number;
+  lastDepthCanvas: HTMLCanvasElement | null;
+  lastDepthVersion: number;
   lastMeshRef: number[] | null;
   lastMeshW: number;
   lastMeshH: number;
@@ -150,12 +239,23 @@ interface FaceMeshGlState {
   locViewport: WebGLUniformLocation | null;
   locRot: WebGLUniformLocation | null;
   locHairRot: WebGLUniformLocation | null;
+  locHairHangRot: WebGLUniformLocation | null;
+  locHairFieldTex: WebGLUniformLocation | null;
+  locHasHairField: WebGLUniformLocation | null;
+  locHairVolDepth: WebGLUniformLocation | null;
+  locDepthTex: WebGLUniformLocation | null;
+  locHasDepthTex: WebGLUniformLocation | null;
+  locDepthStrength: WebGLUniformLocation | null;
+  locDepthVolScale: WebGLUniformLocation | null;
   locInvCamDist: WebGLUniformLocation | null;
   locMaxDepth: WebGLUniformLocation | null;
   locReliefScale: WebGLUniformLocation | null;
   locPoseMag: WebGLUniformLocation | null;
   locHairSwayWeight: WebGLUniformLocation | null;
   locCrownCutY: WebGLUniformLocation | null;
+  locJawHangY: WebGLUniformLocation | null;
+  locNeckCenterX: WebGLUniformLocation | null;
+  locJawHalfW: WebGLUniformLocation | null;
   locHeadTex: WebGLUniformLocation | null;
   locMaskTex: WebGLUniformLocation | null;
   locIsWire: WebGLUniformLocation | null;
@@ -171,6 +271,7 @@ let _glState: FaceMeshGlState | null = null;
 let _glUnavailable = false;
 const _rotMat3 = new Float32Array(9);
 const _hairRotMat3 = new Float32Array(9);
+const _hairHangRotMat3 = new Float32Array(9);
 
 // 468 base verts + ~1365 midpoint verts + (72 * 3) outer skull/crown/ear dome verts = ~2049 verts
 const FLOATS_PER_VERT = 5; // x, y, z, edgeAlpha, outerMix
@@ -312,13 +413,12 @@ function rayIntersectCapsuleLocal(
   return (lo + hi) * 0.5;
 }
 
-// Spring-damped secondary motion state for the outer crown hair tips.
-const _hairLag = {
-  yaw: 0,
-  pitch: 0,
-  roll: 0,
-  t: -1,
-  init: false,
+// 2nd-order spring-damper physics states for mid-length hair and lower shoulder-drape tips.
+const _hairMidSpring: HairSpringState = {
+  yaw: 0, pitch: 0, roll: 0, vy: 0, vp: 0, vr: 0, t: -1, init: false,
+};
+const _hairDrapeSpring: HairSpringState = {
+  yaw: 0, pitch: 0, roll: 0, vy: 0, vp: 0, vr: 0, t: -1, init: false,
 };
 
 function compileShader(gl: WebGLRenderingContext, type: number, src: string): WebGLShader | null {
@@ -425,6 +525,10 @@ function initFaceMeshGl(width: number, height: number): FaceMeshGlState | null {
 
   const headTex = makeTex();
   const maskTex = makeTex();
+  const hairFieldTex = makeTex();
+  const depthTex = makeTex();
+  const maxVtf = Number(gl.getParameter(gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS) || 0);
+  const hasVertexTexSupport = maxVtf >= 1;
 
   gl.useProgram(program);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
@@ -442,12 +546,19 @@ function initFaceMeshGl(width: number, height: number): FaceMeshGlState | null {
     wireIndexCount: _innerWirePairs!.length,
     headTex,
     maskTex,
+    hairFieldTex,
+    depthTex,
+    hasVertexTexSupport,
     lastHeadW: 0,
     lastHeadH: 0,
     lastMaskCanvas: null,
     lastMaskVersion: -1,
     lastMaskW: 0,
     lastMaskH: 0,
+    lastHairFieldCanvas: null,
+    lastHairFieldVersion: -1,
+    lastDepthCanvas: null,
+    lastDepthVersion: -1,
     lastMeshRef: null,
     lastMeshW: 0,
     lastMeshH: 0,
@@ -460,12 +571,23 @@ function initFaceMeshGl(width: number, height: number): FaceMeshGlState | null {
     locViewport: gl.getUniformLocation(program, 'uViewport'),
     locRot: gl.getUniformLocation(program, 'uRot'),
     locHairRot: gl.getUniformLocation(program, 'uHairRot'),
+    locHairHangRot: gl.getUniformLocation(program, 'uHairHangRot'),
+    locHairFieldTex: gl.getUniformLocation(program, 'uHairFieldTex'),
+    locHasHairField: gl.getUniformLocation(program, 'uHasHairField'),
+    locHairVolDepth: gl.getUniformLocation(program, 'uHairVolDepth'),
+    locDepthTex: gl.getUniformLocation(program, 'uDepthTex'),
+    locHasDepthTex: gl.getUniformLocation(program, 'uHasDepthTex'),
+    locDepthStrength: gl.getUniformLocation(program, 'uDepthStrength'),
+    locDepthVolScale: gl.getUniformLocation(program, 'uDepthVolScale'),
     locInvCamDist: gl.getUniformLocation(program, 'uInvCamDist'),
     locMaxDepth: gl.getUniformLocation(program, 'uMaxDepth'),
     locReliefScale: gl.getUniformLocation(program, 'uReliefScale'),
     locPoseMag: gl.getUniformLocation(program, 'uPoseMag'),
     locHairSwayWeight: gl.getUniformLocation(program, 'uHairSwayWeight'),
     locCrownCutY: gl.getUniformLocation(program, 'uCrownCutY'),
+    locJawHangY: gl.getUniformLocation(program, 'uJawHangY'),
+    locNeckCenterX: gl.getUniformLocation(program, 'uNeckCenterX'),
+    locJawHalfW: gl.getUniformLocation(program, 'uJawHalfW'),
     locHeadTex: gl.getUniformLocation(program, 'uHeadTex'),
     locMaskTex: gl.getUniformLocation(program, 'uMaskTex'),
     locIsWire: gl.getUniformLocation(program, 'uIsWire'),
@@ -491,31 +613,28 @@ function fillRotMat3(yaw: number, pitch: number, roll: number, out: Float32Array
   out[8] = cp * cy;
 }
 
-function updateHairLag(
+function updateHairSprings(
   yaw: number,
   pitch: number,
   roll: number,
   timeSec: number,
   hairSway: number
 ) {
-  const s = _hairLag;
-  if (!s.init || !Number.isFinite(timeSec)) {
-    s.yaw = yaw; s.pitch = pitch; s.roll = roll; s.t = timeSec; s.init = true;
-    return s;
-  }
-  const dt = timeSec - s.t;
-  if (Math.abs(dt) <= 0.0005) return s;
-  if (dt < -0.0005 || dt > 0.5 || hairSway <= 0.01) {
-    s.yaw = yaw; s.pitch = pitch; s.roll = roll; s.t = timeSec;
-    return s;
-  }
-  const tau = 0.055 + hairSway * 0.14;
-  const a = 1 - Math.exp(-dt / tau);
-  s.yaw += (yaw - s.yaw) * a;
-  s.pitch += (pitch - s.pitch) * a;
-  s.roll += (roll - s.roll) * a;
-  s.t = timeSec;
-  return s;
+  const active = hairSway > 0.01;
+  // Mid-length hair: responsive damped spring (crisp inertia + gentle follow-through).
+  const omegaMid = 15.5 - Math.min(4.5, hairSway * 3.0);
+  const zetaMid = 0.68 - Math.min(0.14, hairSway * 0.08);
+  stepHairSpring(_hairMidSpring, yaw, pitch, roll, timeSec, omegaMid, zetaMid, active);
+
+  // Lower shoulder-drape tips: softer spring, lags slightly behind mid-length hair.
+  const omegaDrape = 10.5 - Math.min(3.5, hairSway * 2.2);
+  const zetaDrape = 0.56 - Math.min(0.14, hairSway * 0.09);
+  stepHairSpring(_hairDrapeSpring, yaw, pitch, roll, timeSec, omegaDrape, zetaDrape, active);
+
+  return {
+    mid: _hairMidSpring,
+    drape: _hairDrapeSpring,
+  };
 }
 
 function uploadMeshGeometry(
@@ -617,7 +736,9 @@ function uploadMeshGeometry(
 
   const ovalLocalCenter = toLocal(ovalCx, ovalCy);
   const hasSegMask = Boolean(headSphere.meshData?.hairMaskDataUrl);
-  const outerScale = hasSegMask ? 1.26 : 1.12;
+  // Generous outer dome reach ensures full unified hair (crown, side hair, long tips)
+  // stays enclosed inside the single 3D mesh with zero clipping or seam splits.
+  const outerScale = hasSegMask ? 1.48 : 1.24;
   const outerRx = sphere.rx * outerScale;
   const outerRy = sphere.ry * outerScale;
   const ringAlphas = hasSegMask ? OUTER_RING_ALPHA_SEG : OUTER_RING_ALPHA_ELLIPSE;
@@ -654,10 +775,11 @@ function uploadMeshGeometry(
     let outU = ovalLocalCenter.u + tHit * du;
     let outV = ovalLocalCenter.v + tHit * dv;
 
-    // On the lower jawline / chin rim (v below oval center), clamp ONLY vertical
-    // extension onto neck/clothes while preserving full horizontal side reach
-    // so cheekbones, lower hair, chin, and ears never pinch inward.
-    if (dv > sphere.ry * 0.18) {
+    // On the central neck/chin column, clamp vertical extension onto neck/clothes;
+    // on lateral sides (beyond chin width), allow long hanging side hair to reach down
+    // smoothly so the hair stays ONE undivided piece instead of getting cut horizontally!
+    const isCentralNeckCol = Math.abs(outU - ovalLocalCenter.u) < sphere.rx * 0.56;
+    if (dv > sphere.ry * 0.18 && isCentralNeckCol) {
       const chinLimitV = locB.v + chinSafeDrop;
       if (outV > chinLimitV) {
         outV = chinLimitV;
@@ -668,9 +790,16 @@ function uploadMeshGeometry(
     const outX = Math.max(0, Math.min(width, outPt.x));
     const outY = Math.max(0, Math.min(height, outPt.y));
     // Cranium/temple spherical curvature: wraps smoothly backward from the face oval
-    // plane to ~ -0.48 * rz at the outer crown/ear/temple boundary so side turns hold full volume.
+    // plane on top/sides, while easing the lower-central mandible underside softly into
+    // the cervical neck cylinder depth so turns/nods never create a sharp cliff or tear.
     const topWeight = locB.v < ovalLocalCenter.v ? 1.0 : 0.82;
-    const outZ = Math.min(bz - sphere.rz * 0.14 * topWeight, -sphere.rz * 0.48 * topWeight);
+    let outZ = Math.min(bz - sphere.rz * 0.14 * topWeight, -sphere.rz * 0.48 * topWeight);
+    if (dv > sphere.ry * 0.16 && isCentralNeckCol) {
+      const colFrac = Math.abs(outU - ovalLocalCenter.u) / Math.max(1, sphere.rx * 0.56);
+      const jawEase = Math.max(0, 1 - colFrac * colFrac);
+      const cervicalZ = Math.max(sphere.pivotZ + sphere.rz * 0.24, bz - sphere.rz * 0.09);
+      outZ = outZ + (cervicalZ - outZ) * (jawEase * 0.82);
+    }
 
     for (let r = 0; r < OUTER_RING_FRACS.length; r++) {
       const f = OUTER_RING_FRACS[r];
@@ -784,6 +913,8 @@ export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
     headCanvas,
     maskTexCanvas,
     maskVersion = 0,
+    hairFieldCanvas = null,
+    hairFieldVersion = 0,
     width,
     height,
     sphere,
@@ -797,6 +928,9 @@ export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
     effScale,
     showWireframe,
     wireOnly = false,
+    depthMapCanvas = null,
+    depthMapVersion = 0,
+    depthMapStrength = 1,
   } = params;
 
   const hairSway = Math.max(0, Math.min(1.5, headSphere.hairSway ?? DEFAULT_HAIR_SWAY));
@@ -862,18 +996,75 @@ export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
       state.lastMaskH = height;
     }
     gl.uniform1i(state.locMaskTex, 1);
+
+    if (state.hasVertexTexSupport && hairFieldCanvas) {
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, state.hairFieldTex);
+      if (
+        state.lastHairFieldCanvas !== hairFieldCanvas ||
+        state.lastHairFieldVersion !== hairFieldVersion
+      ) {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, hairFieldCanvas);
+        state.lastHairFieldCanvas = hairFieldCanvas;
+        state.lastHairFieldVersion = hairFieldVersion;
+      }
+      gl.uniform1i(state.locHairFieldTex, 2);
+      gl.uniform1f(state.locHasHairField, 1.0);
+    } else {
+      gl.uniform1f(state.locHasHairField, 0.0);
+    }
+
+    const effDepthStrength = Math.max(0, Math.min(1.8, depthMapStrength));
+    if (state.hasVertexTexSupport && depthMapCanvas && effDepthStrength > 0.004) {
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, state.depthTex);
+      if (
+        state.lastDepthCanvas !== depthMapCanvas ||
+        state.lastDepthVersion !== depthMapVersion
+      ) {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, depthMapCanvas);
+        state.lastDepthCanvas = depthMapCanvas;
+        state.lastDepthVersion = depthMapVersion;
+      }
+      gl.uniform1i(state.locDepthTex, 3);
+      gl.uniform1f(state.locHasDepthTex, 1.0);
+      gl.uniform1f(state.locDepthStrength, effDepthStrength);
+      gl.uniform1f(state.locDepthVolScale, sphere.rz * 0.42 * effDepthStrength);
+    } else {
+      gl.uniform1f(state.locHasDepthTex, 0.0);
+      gl.uniform1f(state.locDepthStrength, 0.0);
+      gl.uniform1f(state.locDepthVolScale, 0.0);
+    }
+  } else {
+    gl.uniform1f(state.locHasHairField, 0.0);
+    gl.uniform1f(state.locHasDepthTex, 0.0);
+    gl.uniform1f(state.locDepthStrength, 0.0);
+    gl.uniform1f(state.locDepthVolScale, 0.0);
   }
 
   fillRotMat3(yaw, pitch, roll, _rotMat3);
-  const lag = wireOnly
-    ? { yaw, pitch, roll }
-    : updateHairLag(yaw, pitch, roll, timeSec, hairSway);
   const clampLag = (cur: number, target: number, maxDiff: number) =>
     cur + Math.max(-maxDiff, Math.min(maxDiff, target - cur));
-  const hairYaw = clampLag(yaw, yaw * 0.88 + lag.yaw * 0.12, 0.032);
-  const hairPitch = clampLag(pitch, pitch * 0.92 + lag.pitch * 0.08, 0.028);
-  const hairRoll = clampLag(roll, roll * 0.86 + lag.roll * 0.14, 0.032);
-  fillRotMat3(hairYaw, hairPitch, hairRoll, _hairRotMat3);
+
+  if (wireOnly) {
+    fillRotMat3(yaw, pitch, roll, _hairRotMat3);
+    fillRotMat3(yaw, pitch, roll, _hairHangRotMat3);
+  } else {
+    const springs = updateHairSprings(yaw, pitch, roll, timeSec, hairSway);
+    // Cohesive hair follow: hair tracks head rotation smoothly as ONE whole with only
+    // subtle damped secondary micro-motion (never splits or shears away from the skull!).
+    const hairYaw = clampLag(yaw, yaw * 0.84 + springs.mid.yaw * 0.16, 0.036);
+    const hairPitch = clampLag(pitch, pitch * 0.86 + springs.mid.pitch * 0.14, 0.028);
+    const hairRoll = clampLag(roll, roll * 0.82 + springs.mid.roll * 0.18, 0.038);
+    fillRotMat3(hairYaw, hairPitch, hairRoll, _hairRotMat3);
+
+    // Lower lateral hair tips keep high head-follow cohesion (~86%+) plus a soft extra
+    // damped spring lag so tips breathe naturally without tearing from upper hair!
+    const drapeYaw = clampLag(yaw * 0.90, yaw * 0.72 + springs.drape.yaw * 0.24, 0.044);
+    const drapePitch = clampLag(pitch * 0.90, pitch * 0.74 + springs.drape.pitch * 0.22, 0.034);
+    const drapeRoll = clampLag(roll * 0.90, roll * 0.72 + springs.drape.roll * 0.24, 0.046);
+    fillRotMat3(drapeYaw, drapePitch, drapeRoll, _hairHangRotMat3);
+  }
 
   const poseMag = Math.hypot(yaw, pitch);
   const maxDepth = Math.max(sphere.rx, sphere.ry, sphere.rz) * 4.2;
@@ -883,12 +1074,17 @@ export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
   gl.uniform2f(state.locViewport, width, height);
   gl.uniformMatrix3fv(state.locRot, false, _rotMat3);
   gl.uniformMatrix3fv(state.locHairRot, false, _hairRotMat3);
+  gl.uniformMatrix3fv(state.locHairHangRot, false, _hairHangRotMat3);
+  gl.uniform1f(state.locHairVolDepth, wireOnly ? 0 : sphere.rz * 0.15);
   gl.uniform1f(state.locInvCamDist, invCamDist);
   gl.uniform1f(state.locMaxDepth, maxDepth);
   gl.uniform1f(state.locReliefScale, reliefScale);
   gl.uniform1f(state.locPoseMag, poseMag);
   gl.uniform1f(state.locHairSwayWeight, wireOnly ? 0 : Math.min(1, hairSway));
   gl.uniform1f(state.locCrownCutY, sphere.cy - sphere.ry * 0.15);
+  gl.uniform1f(state.locJawHangY, sphere.pivotY + sphere.ry * 0.04);
+  gl.uniform1f(state.locNeckCenterX, sphere.pivotX);
+  gl.uniform1f(state.locJawHalfW, Math.max(24, sphere.rx * 0.52));
 
   gl.bindBuffer(gl.ARRAY_BUFFER, state.vbo);
   const strideBytes = FLOATS_PER_VERT * 4;

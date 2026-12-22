@@ -27,6 +27,8 @@ import { GlobalSearchModal } from '../editor/components/GlobalSearchModal';
 import { cloneLandmarks, DEFAULT_EYE_CUSTOM_CONFIG } from '../core/anchorStorage';
 import { HeadMeshMaskPainter } from '../editor/components/HeadMeshMaskPainter';
 import { ChinProtectMaskPainter } from '../editor/components/ChinProtectMaskPainter';
+import { HairRegionMaskPainter } from '../editor/components/HairRegionMaskPainter';
+import { NeckRegionMaskPainter } from '../editor/components/NeckRegionMaskPainter';
 import { EyeIrisMaskPainter } from '../editor/components/EyeIrisMaskPainter';
 import { samplePortraitScleraHexPair } from '../player/lib/renderer/eyeScleraSampler';
 import { CleanModeControls } from '../player/components/CleanModeControls';
@@ -46,6 +48,18 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
   const [editingChinProtectMask, setEditingChinProtectMask] = useState(false);
   const [chinProtectTool, setChinProtectTool] = useState<'brush' | 'eraser'>('brush');
   const [chinProtectDockEl, setChinProtectDockEl] = useState<HTMLDivElement | null>(null);
+  const [editingHairRegionMask, setEditingHairRegionMask] = useState(false);
+  const [hairRegionTool, setHairRegionTool] = useState<'brush' | 'eraser'>('brush');
+  const [hairRegionDockEl, setHairRegionDockEl] = useState<HTMLDivElement | null>(null);
+  const [mediaPipeHairFitting, setMediaPipeHairFitting] = useState(false);
+  const [mediaPipeHairStatus, setMediaPipeHairStatus] = useState<string | null>(null);
+  const [mediaPipeNeckFitting, setMediaPipeNeckFitting] = useState(false);
+  const [mediaPipeNeckStatus, setMediaPipeNeckStatus] = useState<string | null>(null);
+  const [depthAnythingRunning, setDepthAnythingRunning] = useState(false);
+  const [depthAnythingStatus, setDepthAnythingStatus] = useState<string | null>(null);
+  const [editingNeckRegionMask, setEditingNeckRegionMask] = useState(false);
+  const [neckRegionTool, setNeckRegionTool] = useState<'brush' | 'eraser'>('brush');
+  const [neckRegionDockEl, setNeckRegionDockEl] = useState<HTMLDivElement | null>(null);
   const [editingEyeIrisMask, setEditingEyeIrisMask] = useState(false);
   const [eyeIrisTool, setEyeIrisTool] = useState<'brush' | 'eraser'>('brush');
   const [eyeIrisDockEl, setEyeIrisDockEl] = useState<HTMLDivElement | null>(null);
@@ -59,6 +73,8 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
   useEffect(() => {
     if (!editingAnchors) {
       setEditingChinProtectMask(false);
+      setEditingHairRegionMask(false);
+      setEditingNeckRegionMask(false);
       setEditingEyeIrisMask(false);
     }
   }, [editingAnchors]);
@@ -71,6 +87,8 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
     setEditingHeadMask(next);
     if (next) {
       setEditingChinProtectMask(false);
+      setEditingHairRegionMask(false);
+      setEditingNeckRegionMask(false);
       setEditingEyeIrisMask(false);
       // Snap head turn preview back to rest pose so painted coordinates match portrait 1:1
       handleUpdateHeadTurnDebug?.({ yaw: 0, pitch: 0, rollDeg: 0, autoSweep: false, enabled: true });
@@ -85,11 +103,163 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
     setEditingChinProtectMask(next);
     if (next) {
       setEditingHeadMask(false);
+      setEditingHairRegionMask(false);
+      setEditingNeckRegionMask(false);
       setEditingEyeIrisMask(false);
       // Keep rest head pose aligned with portrait coordinates while brushing
       handleUpdateHeadTurnDebug?.({ yaw: 0, pitch: 0, rollDeg: 0, autoSweep: false });
     }
   }, [editingChinProtectMask, handleUpdateHeadTurnDebug]);
+
+  const handleToggleEditingHairRegionMask = useCallback((force?: boolean, initialTool?: 'brush' | 'eraser') => {
+    const next = typeof force === 'boolean' ? force : !editingHairRegionMask;
+    if (initialTool) {
+      setHairRegionTool(initialTool);
+    }
+    setEditingHairRegionMask(next);
+    if (next) {
+      setEditingHeadMask(false);
+      setEditingChinProtectMask(false);
+      setEditingNeckRegionMask(false);
+      setEditingEyeIrisMask(false);
+      // Keep rest head pose aligned with portrait coordinates while brushing hair
+      handleUpdateHeadTurnDebug?.({ yaw: 0, pitch: 0, rollDeg: 0, autoSweep: false });
+    }
+  }, [editingHairRegionMask, handleUpdateHeadTurnDebug]);
+
+  const handleAutoDetectHairMediaPipe = useCallback(async (): Promise<string | null> => {
+    if (mediaPipeHairFitting) return null;
+    const prep = bufferRef.current;
+    if (!prep?.buffer) {
+      setMediaPipeHairStatus('请先加载或上传头像图片');
+      return null;
+    }
+    const mpSource = prep.sourceImage
+      ? { canvas: prep.buffer, sourceImage: prep.sourceImage, crop: prep.crop }
+      : prep.buffer;
+    setMediaPipeHairFitting(true);
+    setMediaPipeHairStatus('正在启动 MediaPipe 头发分割...');
+    try {
+      const { detectHairRegionWithMediaPipe } = await import('../editor/lib/mediapipeHeadFit');
+      const result = await detectHairRegionWithMediaPipe(
+        mpSource,
+        landmarksRef.current,
+        (msg) => setMediaPipeHairStatus(msg)
+      );
+      const nextLm = cloneLandmarks(landmarksRef.current);
+      nextLm.hairRegionMaskDataUrl = result.hairMaskDataUrl;
+      nextLm.hairRegionMaskEnabled = true;
+      nextLm.hairWindConfig = {
+        enabled: nextLm.hairWindConfig?.enabled !== false,
+        strength: nextLm.hairWindConfig?.strength ?? 0.65,
+        speed: nextLm.hairWindConfig?.speed ?? 1.0,
+        directionDeg: nextLm.hairWindConfig?.directionDeg ?? 18,
+        gustiness: nextLm.hairWindConfig?.gustiness ?? 0.6,
+      };
+      handleLandmarksChange(nextLm);
+      setMediaPipeHairStatus(result.summary);
+      return result.hairMaskDataUrl;
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'MediaPipe 头发识别失败，请尝试手动涂抹';
+      setMediaPipeHairStatus(msg);
+      return null;
+    } finally {
+      setMediaPipeHairFitting(false);
+    }
+  }, [bufferRef, handleLandmarksChange, landmarksRef, mediaPipeHairFitting]);
+
+  const handleAutoDetectNeckMediaPipe = useCallback(async (): Promise<string | null> => {
+    if (mediaPipeNeckFitting) return null;
+    const prep = bufferRef.current;
+    if (!prep?.buffer) {
+      setMediaPipeNeckStatus('请先加载或上传头像图片');
+      return null;
+    }
+    const mpSource = prep.sourceImage
+      ? { canvas: prep.buffer, sourceImage: prep.sourceImage, crop: prep.crop }
+      : prep.buffer;
+    setMediaPipeNeckFitting(true);
+    setMediaPipeNeckStatus('正在启动 MediaPipe 颈部分割...');
+    try {
+      const { detectNeckRegionWithMediaPipe } = await import('../editor/lib/mediapipeHeadFit');
+      const result = await detectNeckRegionWithMediaPipe(
+        mpSource,
+        landmarksRef.current,
+        (msg) => setMediaPipeNeckStatus(msg)
+      );
+      const nextLm = cloneLandmarks(landmarksRef.current);
+      nextLm.neckRegionMaskDataUrl = result.neckMaskDataUrl;
+      nextLm.neckRegionMaskEnabled = true;
+      handleLandmarksChange(nextLm);
+      setMediaPipeNeckStatus(result.summary);
+      return result.neckMaskDataUrl;
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'MediaPipe 颈部识别失败，请稍后重试';
+      setMediaPipeNeckStatus(msg);
+      return null;
+    } finally {
+      setMediaPipeNeckFitting(false);
+    }
+  }, [bufferRef, handleLandmarksChange, landmarksRef, mediaPipeNeckFitting]);
+
+  const handleEstimateDepthAnything = useCallback(async (): Promise<string | null> => {
+    if (depthAnythingRunning) return null;
+    const prep = bufferRef.current;
+    if (!prep?.buffer) {
+      setDepthAnythingStatus('请先加载或上传头像图片');
+      return null;
+    }
+    setDepthAnythingRunning(true);
+    setDepthAnythingStatus('正在加载浏览器端 Depth Anything V2...');
+    try {
+      const { estimatePortraitDepthWithDepthAnything } = await import(
+        '../editor/lib/depthAnythingBrowser'
+      );
+      const result = await estimatePortraitDepthWithDepthAnything(prep.buffer, (msg) =>
+        setDepthAnythingStatus(msg)
+      );
+      const nextLm = cloneLandmarks(landmarksRef.current);
+      nextLm.depthMapDataUrl = result.depthMapDataUrl;
+      nextLm.depthMapEnabled = true;
+      if (typeof nextLm.depthMapStrength !== 'number' || !Number.isFinite(nextLm.depthMapStrength)) {
+        nextLm.depthMapStrength = 1.0;
+      }
+      handleLandmarksChange(nextLm);
+      setDepthAnythingStatus(result.summary);
+      return result.depthMapDataUrl;
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Depth Anything V2 推理失败，请稍后重试';
+      setDepthAnythingStatus(msg);
+      return null;
+    } finally {
+      setDepthAnythingRunning(false);
+    }
+  }, [bufferRef, depthAnythingRunning, handleLandmarksChange, landmarksRef]);
+
+  const handleToggleEditingNeckRegionMask = useCallback((force?: boolean, initialTool?: 'brush' | 'eraser') => {
+    const next = typeof force === 'boolean' ? force : !editingNeckRegionMask;
+    if (initialTool) {
+      setNeckRegionTool(initialTool);
+    }
+    setEditingNeckRegionMask(next);
+    if (next) {
+      setEditingHeadMask(false);
+      setEditingChinProtectMask(false);
+      setEditingHairRegionMask(false);
+      setEditingEyeIrisMask(false);
+      // Keep rest head pose aligned with portrait coordinates while brushing neck
+      handleUpdateHeadTurnDebug?.({ yaw: 0, pitch: 0, rollDeg: 0, autoSweep: false });
+    }
+  }, [editingNeckRegionMask, handleUpdateHeadTurnDebug]);
 
   const handleToggleEditingEyeIrisMask = useCallback((force?: boolean, initialTool?: 'brush' | 'eraser') => {
     const next = typeof force === 'boolean' ? force : !editingEyeIrisMask;
@@ -100,6 +270,8 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
     if (next) {
       setEditingHeadMask(false);
       setEditingChinProtectMask(false);
+      setEditingHairRegionMask(false);
+      setEditingNeckRegionMask(false);
       // Keep rest head pose aligned with portrait coordinates and zoom onto eyes cleanly
       handleUpdateHeadTurnDebug?.({ yaw: 0, pitch: 0, rollDeg: 0, autoSweep: false });
       const curLm = landmarksRef.current;
@@ -446,7 +618,7 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
                     }}
                   />
 
-                  {editingAnchors && !editingChinProtectMask && !editingEyeIrisMask && !(editingHeadMask && landmarks.headSphere?.enabled && landmarks.headSphere?.meshData) && (
+                  {editingAnchors && !editingChinProtectMask && !editingHairRegionMask && !editingNeckRegionMask && !editingEyeIrisMask && !(editingHeadMask && landmarks.headSphere?.enabled && landmarks.headSphere?.meshData) && (
                     <Suspense fallback={null}>
                       <AnchorOverlay
                         landmarks={landmarks}
@@ -530,6 +702,73 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
                     />
                   )}
 
+                  {editingAnchors && editingHairRegionMask && (
+                    <HairRegionMaskPainter
+                      landmarks={landmarks}
+                      zoom={anchorZoom}
+                      dockContainer={hairRegionDockEl}
+                      suppressPaint={isPinchingStage || spacePanHeld || anchorCanvasTool !== 'edit'}
+                      initialTool={hairRegionTool}
+                      onUpdateHairRegion={(patch) => {
+                        const nextLm = cloneLandmarks(landmarksRef.current);
+                        if ('hairRegionMaskDataUrl' in patch) {
+                          if (patch.hairRegionMaskDataUrl) {
+                            nextLm.hairRegionMaskDataUrl = patch.hairRegionMaskDataUrl;
+                          } else {
+                            delete nextLm.hairRegionMaskDataUrl;
+                          }
+                        }
+                        if ('hairRegionMaskEnabled' in patch) {
+                          if (typeof patch.hairRegionMaskEnabled === 'boolean') {
+                            nextLm.hairRegionMaskEnabled = patch.hairRegionMaskEnabled;
+                          } else {
+                            delete nextLm.hairRegionMaskEnabled;
+                          }
+                        }
+                        if ('hairWindConfig' in patch && patch.hairWindConfig) {
+                          nextLm.hairWindConfig = patch.hairWindConfig;
+                        }
+                        handleLandmarksChange(nextLm);
+                      }}
+                      onAutoDetectHairMediaPipe={handleAutoDetectHairMediaPipe}
+                      mediaPipeHairFitting={mediaPipeHairFitting}
+                      mediaPipeHairStatus={mediaPipeHairStatus}
+                      onClose={() => setEditingHairRegionMask(false)}
+                    />
+                  )}
+
+                  {editingAnchors && editingNeckRegionMask && (
+                    <NeckRegionMaskPainter
+                      landmarks={landmarks}
+                      zoom={anchorZoom}
+                      dockContainer={neckRegionDockEl}
+                      suppressPaint={isPinchingStage || spacePanHeld || anchorCanvasTool !== 'edit'}
+                      initialTool={neckRegionTool}
+                      onUpdateNeckRegion={(patch) => {
+                        const nextLm = cloneLandmarks(landmarksRef.current);
+                        if ('neckRegionMaskDataUrl' in patch) {
+                          if (patch.neckRegionMaskDataUrl) {
+                            nextLm.neckRegionMaskDataUrl = patch.neckRegionMaskDataUrl;
+                          } else {
+                            delete nextLm.neckRegionMaskDataUrl;
+                          }
+                        }
+                        if ('neckRegionMaskEnabled' in patch) {
+                          if (typeof patch.neckRegionMaskEnabled === 'boolean') {
+                            nextLm.neckRegionMaskEnabled = patch.neckRegionMaskEnabled;
+                          } else {
+                            delete nextLm.neckRegionMaskEnabled;
+                          }
+                        }
+                        handleLandmarksChange(nextLm);
+                      }}
+                      onAutoDetectNeckMediaPipe={handleAutoDetectNeckMediaPipe}
+                      mediaPipeNeckFitting={mediaPipeNeckFitting}
+                      mediaPipeNeckStatus={mediaPipeNeckStatus}
+                      onClose={() => setEditingNeckRegionMask(false)}
+                    />
+                  )}
+
                   {editingAnchors && editingEyeIrisMask && (
                     <EyeIrisMaskPainter
                       landmarks={landmarks}
@@ -577,6 +816,20 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
                   />
                 )}
 
+                {editingAnchors && editingHairRegionMask && (
+                  <div
+                    ref={setHairRegionDockEl}
+                    className="pointer-events-none absolute inset-0 z-40"
+                  />
+                )}
+
+                {editingAnchors && editingNeckRegionMask && (
+                  <div
+                    ref={setNeckRegionDockEl}
+                    className="pointer-events-none absolute inset-0 z-40"
+                  />
+                )}
+
                 {editingAnchors && editingEyeIrisMask && (
                   <div
                     ref={setEyeIrisDockEl}
@@ -616,7 +869,7 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
                 )}
 
                 {/* Minimal Bottom-Corner Floating Canvas HUD while editing anchors */}
-                {stageMode === 'setup' && editingAnchors && !editingHeadMask && !editingChinProtectMask && !editingEyeIrisMask && (
+                {stageMode === 'setup' && editingAnchors && !editingHeadMask && !editingChinProtectMask && !editingHairRegionMask && !editingNeckRegionMask && !editingEyeIrisMask && (
                   <AnchorCanvasHud
                     anchorCanvasTool={anchorCanvasTool}
                     anchorZoom={anchorZoom}
@@ -884,6 +1137,19 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
                       onToggleEditingHeadMask={handleToggleEditingHeadMask}
                       editingChinProtectMask={editingChinProtectMask}
                       onToggleEditingChinProtectMask={handleToggleEditingChinProtectMask}
+                      editingHairRegionMask={editingHairRegionMask}
+                      onToggleEditingHairRegionMask={handleToggleEditingHairRegionMask}
+                      onAutoDetectHairMediaPipe={handleAutoDetectHairMediaPipe}
+                      mediaPipeHairFitting={mediaPipeHairFitting}
+                      mediaPipeHairStatus={mediaPipeHairStatus}
+                      onAutoDetectNeckMediaPipe={handleAutoDetectNeckMediaPipe}
+                      mediaPipeNeckFitting={mediaPipeNeckFitting}
+                      mediaPipeNeckStatus={mediaPipeNeckStatus}
+                      editingNeckRegionMask={editingNeckRegionMask}
+                      onToggleEditingNeckRegionMask={handleToggleEditingNeckRegionMask}
+                      onEstimateDepthAnything={handleEstimateDepthAnything}
+                      depthAnythingRunning={depthAnythingRunning}
+                      depthAnythingStatus={depthAnythingStatus}
                       editingEyeIrisMask={editingEyeIrisMask}
                       onToggleEditingEyeIrisMask={handleToggleEditingEyeIrisMask}
                       onAutoDetectEyesMediaPipe={handleAutoDetectEyesMediaPipe}

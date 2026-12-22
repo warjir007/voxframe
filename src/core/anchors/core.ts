@@ -309,6 +309,32 @@ export function resolveFullLandmarks(
         ? lm.eyeIrisMaskDataUrl
         : '',
     eyeIrisMaskEnabled: lm.eyeIrisMaskEnabled !== false,
+    hairRegionMaskDataUrl:
+      typeof lm.hairRegionMaskDataUrl === 'string' && lm.hairRegionMaskDataUrl.startsWith('data:image/')
+        ? lm.hairRegionMaskDataUrl
+        : '',
+    hairRegionMaskEnabled: lm.hairRegionMaskEnabled !== false,
+    hairWindConfig: lm.hairWindConfig ?? {
+      enabled: true,
+      strength: 0.85,
+      speed: 1.0,
+      directionDeg: 18,
+      gustiness: 0.6,
+    },
+    neckRegionMaskDataUrl:
+      typeof lm.neckRegionMaskDataUrl === 'string' && lm.neckRegionMaskDataUrl.startsWith('data:image/')
+        ? lm.neckRegionMaskDataUrl
+        : '',
+    neckRegionMaskEnabled: lm.neckRegionMaskEnabled !== false,
+    depthMapDataUrl:
+      typeof lm.depthMapDataUrl === 'string' && lm.depthMapDataUrl.startsWith('data:image/')
+        ? lm.depthMapDataUrl
+        : '',
+    depthMapEnabled: lm.depthMapEnabled !== false,
+    depthMapStrength:
+      typeof lm.depthMapStrength === 'number' && Number.isFinite(lm.depthMapStrength)
+        ? Math.max(0, Math.min(1.8, Math.round(lm.depthMapStrength * 100) / 100))
+        : 1.0,
   };
 }
 
@@ -495,6 +521,54 @@ export function cloneLandmarks(lm: FaceLandmarks): FaceLandmarks {
   if (lm.hairContourActive) out.hairContourActive = true;
   if (typeof lm.hairSwayIntensity === 'number' && Number.isFinite(lm.hairSwayIntensity)) {
     out.hairSwayIntensity = Math.max(0, Math.min(1.5, lm.hairSwayIntensity));
+  }
+  if (
+    typeof lm.hairRegionMaskDataUrl === 'string' &&
+    lm.hairRegionMaskDataUrl.startsWith('data:image/')
+  ) {
+    out.hairRegionMaskDataUrl = lm.hairRegionMaskDataUrl;
+  }
+  if (typeof lm.hairRegionMaskEnabled === 'boolean') {
+    out.hairRegionMaskEnabled = lm.hairRegionMaskEnabled;
+  }
+  if (
+    typeof lm.neckRegionMaskDataUrl === 'string' &&
+    lm.neckRegionMaskDataUrl.startsWith('data:image/')
+  ) {
+    out.neckRegionMaskDataUrl = lm.neckRegionMaskDataUrl;
+  }
+  if (typeof lm.neckRegionMaskEnabled === 'boolean') {
+    out.neckRegionMaskEnabled = lm.neckRegionMaskEnabled;
+  }
+  if (
+    typeof lm.depthMapDataUrl === 'string' &&
+    lm.depthMapDataUrl.startsWith('data:image/')
+  ) {
+    out.depthMapDataUrl = lm.depthMapDataUrl;
+  }
+  if (typeof lm.depthMapEnabled === 'boolean') {
+    out.depthMapEnabled = lm.depthMapEnabled;
+  }
+  if (typeof lm.depthMapStrength === 'number' && Number.isFinite(lm.depthMapStrength)) {
+    out.depthMapStrength = Math.max(0, Math.min(1.8, Math.round(lm.depthMapStrength * 100) / 100));
+  }
+  if (lm.hairWindConfig && typeof lm.hairWindConfig === 'object') {
+    const wc = lm.hairWindConfig;
+    const cleanWind: typeof wc = {};
+    if (typeof wc.enabled === 'boolean') cleanWind.enabled = wc.enabled;
+    if (typeof wc.strength === 'number' && Number.isFinite(wc.strength)) {
+      cleanWind.strength = Math.max(0, Math.min(2, Math.round(wc.strength * 100) / 100));
+    }
+    if (typeof wc.speed === 'number' && Number.isFinite(wc.speed)) {
+      cleanWind.speed = Math.max(0.3, Math.min(2.2, Math.round(wc.speed * 100) / 100));
+    }
+    if (typeof wc.directionDeg === 'number' && Number.isFinite(wc.directionDeg)) {
+      cleanWind.directionDeg = Math.max(-180, Math.min(180, Math.round(wc.directionDeg)));
+    }
+    if (typeof wc.gustiness === 'number' && Number.isFinite(wc.gustiness)) {
+      cleanWind.gustiness = Math.max(0, Math.min(1, Math.round(wc.gustiness * 100) / 100));
+    }
+    out.hairWindConfig = cleanWind;
   }
 
   const faceEx = sanitizeLipExtraPoints(lm.faceExtra, MAX_FACE_EXTRA);

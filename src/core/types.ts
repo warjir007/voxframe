@@ -290,6 +290,14 @@ export interface FaceLandmarks {
   hairExtra?: Point2D[];     // Extra hair outer contour control points (max 8)
   hairContourActive?: boolean; // True when user edits custom hair contour
   hairSwayIntensity?: number;  // Optional hair follow-through sway during head turns (0..1.5, default 0.45)
+  hairRegionMaskDataUrl?: string; // Hand-painted PNG alpha mask (0..1000 space) defining hair strands for wind flutter & hair-specific 3D processing
+  hairRegionMaskEnabled?: boolean; // Toggle hand-painted hair region mask (default true when mask exists)
+  hairWindConfig?: HairWindConfig; // Optional breeze/wind flutter simulation parameters
+  neckRegionMaskDataUrl?: string; // MediaPipe-detected PNG alpha mask (0..1000 space) defining anatomical neck silhouette for split-free 3D head turns
+  neckRegionMaskEnabled?: boolean; // Toggle MediaPipe neck region mask (default true when mask exists)
+  depthMapDataUrl?: string; // Cached 256x256 grayscale relative depth map from browser-side Depth Anything V2 (255=near, 0=far)
+  depthMapEnabled?: boolean; // Toggle Depth Anything V2 3D parallax & neck depth guidance (default true when map exists)
+  depthMapStrength?: number; // Multiplier for Depth Anything V2 volumetric relief (0..1.8, default 1.0)
   faceTop?: Point2D;           // Top of face / forehead hairline crown boundary
   faceTempleLeft?: Point2D;    // Left temple / upper zygoma outer contour
   faceTempleRight?: Point2D;   // Right temple / upper zygoma outer contour
@@ -335,6 +343,14 @@ export interface HeadSphereConfig {
   hairSway?: number; // Spring-damped hair follow-through lag for 'facemesh' mode (0..1.5, default 0.55)
   meshData?: HeadFaceMeshData; // Saved 468-pt 3D mesh & optional hair mask for instant reload
   autoSource?: 'mediapipe' | 'contour' | 'manual'; // How the geometry was fitted
+}
+
+export interface HairWindConfig {
+  enabled?: boolean;       // Enable hair wind flutter animation (default true when hair region mask exists)
+  strength?: number;       // 0.0..2.0 wind displacement strength (default 0.85)
+  speed?: number;          // 0.3..2.2 gust & traveling wave speed multiplier (default 1.0)
+  directionDeg?: number;   // -180..180 wind blowing direction in degrees (0=right, 180=left, default 18)
+  gustiness?: number;      // 0.0..1.0 organic gust variation (default 0.6)
 }
 
 export interface ThroatMotionConfig {

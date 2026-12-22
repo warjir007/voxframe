@@ -119,9 +119,14 @@ export function resolveRestingHeadSphereGeometry(
   const headCx = (eyeMidXHead + mouthCenterX) * 0.5 - perspHeadSin * faceHHead * 0.14;
   let neckPivotX = headCx - perspHeadSin * faceHHead * 0.28;
   // Default C1 / lower-jaw-angle skull-base hinge height (keeps chin from floating during pitch).
+  const jawAngleY =
+    landmarks.chinJawLeft && landmarks.chinJawRight
+      ? ((landmarks.chinJawLeft.y + landmarks.chinJawRight.y) * 0.5 * height) / 1000
+      : chin.y - faceHHead * 0.14;
+  const desiredPivotY = chin.y * 0.45 + jawAngleY * 0.55;
   let neckPivotY = Math.max(
     eyeMidYHead + faceHHead * 0.45,
-    Math.min(chin.y - 4, chin.y - faceHHead * 0.10)
+    Math.min(chin.y - 4, desiredPivotY)
   );
   if (bodyRig?.anchors.neck) {
     const rigNx = (bodyRig.anchors.neck.x / 1000) * width;

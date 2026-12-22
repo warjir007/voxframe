@@ -11,8 +11,10 @@ import {
   Glasses,
   Grid3x3,
   Hand,
+  Loader2,
   Lock,
   Mic,
+  Paintbrush,
   Pause,
   PersonStanding,
   Play,
@@ -27,9 +29,11 @@ import {
   Square,
   Undo2,
   Unlock,
+  Wind,
 } from 'lucide-react';
 import {
   BASE_LIP_CONTOUR_ANCHORS,
+  cloneLandmarks,
   DEFAULT_PERSPECTIVE_OCCLUSION,
   DEFAULT_THROAT_CONFIG,
   DEFAULT_VISEME_TUNING_ENTRY,
@@ -77,6 +81,7 @@ import type {
   VisemeTuningId,
 } from '../../../core/types';
 import { clampTongueShapeConfig } from '../../../core/dentalConfig';
+import { getHairWindConfig } from '../../../player/lib/renderer/hairRegionMask';
 import type { AnchorEditorRegionProps } from './types';
 import {
   BODY_JOINT_LABELS,
@@ -215,6 +220,12 @@ export const HairRegion: React.FC<AnchorEditorRegionProps> = (props) => {
     onRemoveHairAnchor,
     onResetHairAnchors,
     onUpdateHairSway,
+    editingHairRegionMask = false,
+    onToggleEditingHairRegionMask,
+    onAutoDetectHairMediaPipe,
+    mediaPipeHairFitting = false,
+    mediaPipeHairStatus = null,
+    onLandmarksChange,
     insertFacePointMode = false,
     onToggleInsertFacePointMode,
     onAddFaceAnchor,
@@ -307,6 +318,158 @@ export const HairRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                   sliderCls="accent-pink-400"
                 />
               </div>
+
+              {/* Painted Hair Region & Wind Flutter Simulation */}
+              {(() => {
+                const windCfg = getHairWindConfig(landmarks);
+                const hasHairMask = Boolean(landmarks.hairRegionMaskDataUrl);
+                const maskEnabled = landmarks.hairRegionMaskEnabled !== false;
+                const updateWind = (patch: Partial<typeof windCfg>) => {
+                  if (!onLandmarksChange) return;
+                  const next = cloneLandmarks(landmarks);
+                  next.hairWindConfig = { ...windCfg, ...patch };
+                  onLandmarksChange(next);
+                };
+                return (
+                  <div className="space-y-2 border-t border-pink-400/25 pt-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-pink-200">
+                        <Wind className="h-3.5 w-3.5 text-pink-400" />
+                        <span>头发微风飘动（手绘区域）</span>
+                      </span>
+                      {hasHairMask && (
+                        <button
+                          type="button"
+                          onClick={() => updateWind({ enabled: !windCfg.enabled })}
+                          className={`min-h-[28px] rounded-md px-2 py-0.5 text-[10.5px] font-semibold cursor-pointer ${
+                            windCfg.enabled
+                              ? 'bg-sky-400/25 text-sky-200 border border-sky-400/45'
+                              : 'bg-white/10 text-slate-400'
+                          }`}
+                        >
+                          {windCfg.enabled ? '微风已开' : '微风已关'}
+                        </button>
+                      )}
+                    </div>
+
+                    {onAutoDetectHairMediaPipe && (
+                      <div className="space-y-1">
+                        <button
+                          type="button"
+                          disabled={mediaPipeHairFitting}
+                          onClick={() => {
+                            void onAutoDetectHairMediaPipe();
+                          }}
+                          className="flex w-full min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-emerald-300/50 bg-gradient-to-r from-emerald-500/25 to-teal-500/20 px-3 py-1.5 text-[11px] font-bold text-emerald-100 hover:from-emerald-500/35 hover:to-teal-500/30 disabled:cursor-wait disabled:opacity-65 cursor-pointer transition-colors"
+                        >
+                          {mediaPipeHairFitting ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                          ) : (
+                            <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+                          )}
+                          <span>
+                            {mediaPipeHairFitting
+                              ? mediaPipeHairStatus || 'MediaPipe 正在识别头发...'
+                              : 'MediaPipe 一键识别头发区域'}
+                          </span>
+                        </button>
+                        {!mediaPipeHairFitting && mediaPipeHairStatus && (
+                          <p className="text-[10px] leading-snug text-emerald-200/90">
+                            {mediaPipeHairStatus}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {onToggleEditingHairRegionMask && (
+                      editingHairRegionMask ? (
+                        <button
+                          type="button"
+                          onClick={() => onToggleEditingHairRegionMask(false)}
+                          aria-pressed={true}
+                          className="flex w-full min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-pink-300 bg-pink-500 px-3 py-1.5 text-[11px] font-bold text-white shadow-sm cursor-pointer transition-colors"
+                        >
+                          <Check className="h-3.5 w-3.5 shrink-0" />
+                          <span>正在涂抹头发区域（点此完成）</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onToggleEditingHairRegionMask(true, 'brush')}
+                          className="flex w-full min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-pink-400/50 bg-gradient-to-r from-pink-500/25 to-fuchsia-500/20 px-3 py-1.5 text-[11px] font-bold text-pink-100 hover:from-pink-500/35 hover:to-fuchsia-500/30 cursor-pointer transition-colors"
+                        >
+                          <Paintbrush className="h-3.5 w-3.5 shrink-0 text-pink-300" />
+                          <span>
+                            {hasHairMask ? '手动补涂 / 微调头发区域' : '涂抹头发区域（随风飘扬）'}
+                            {hasHairMask ? (maskEnabled ? ' · 已定义' : ' · 已暂停') : ''}
+                          </span>
+                        </button>
+                      )
+                    )}
+
+                    <p className="text-[10px] leading-relaxed text-slate-300/90">
+                      识别或涂抹后，头发将自动并入统一整体并随转头柔和微动（不会被 3D 网格割裂）；开启微风后发根锚定、发梢自然飘扬，不影响口型性能。
+                    </p>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5">
+                      <SliderRow
+                        label="风力强度"
+                        value={windCfg.strength}
+                        min={0}
+                        max={1.8}
+                        step={0.05}
+                        onChange={(v) => updateWind({ enabled: true, strength: v })}
+                        editable
+                        unit="%"
+                        toDisplay={(v) => Math.round(v * 100)}
+                        fromDisplay={(n) => n / 100}
+                        valueCls="text-sky-200"
+                        sliderCls="accent-sky-400"
+                      />
+                      <SliderRow
+                        label="风速 / 波动"
+                        value={windCfg.speed}
+                        min={0.3}
+                        max={2.2}
+                        step={0.05}
+                        onChange={(v) => updateWind({ speed: v })}
+                        editable
+                        unit="x"
+                        toDisplay={(v) => Number(v.toFixed(2))}
+                        fromDisplay={(n) => n}
+                        valueCls="text-pink-200"
+                        sliderCls="accent-pink-400"
+                      />
+                      <SliderRow
+                        label="风向角度"
+                        value={windCfg.directionDeg}
+                        min={-180}
+                        max={180}
+                        step={5}
+                        onChange={(v) => updateWind({ directionDeg: v })}
+                        editable
+                        unit="°"
+                        valueCls="text-cyan-200"
+                        sliderCls="accent-cyan-400"
+                      />
+                      <SliderRow
+                        label="阵风变化"
+                        value={windCfg.gustiness}
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        onChange={(v) => updateWind({ gustiness: v })}
+                        editable
+                        unit="%"
+                        toDisplay={(v) => Math.round(v * 100)}
+                        fromDisplay={(n) => n / 100}
+                        valueCls="text-violet-200"
+                        sliderCls="accent-violet-400"
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
         )}

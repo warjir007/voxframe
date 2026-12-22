@@ -2998,3 +2998,617 @@ export async function detectHeadCapsuleWithMediaPipe(
     summary: parts.join(' · '),
   };
 }
+
+export interface MediaPipeHairRegionResult {
+  detected: boolean;
+  hairMaskDataUrl: string;
+  coveragePct: number;
+  summary: string;
+}
+
+/**
+ * Run MediaPipe's multiclass selfie ImageSegmenter (`SEG_HAIR === 1`) to extract
+ * a clean, cohesive, face-safe hair-only alpha mask (512×512 PNG data URL).
+ *
+ * Unlike the 3D head mask (which includes face skin and accessories), this extracts
+ * ONLY hair — preserving full length (long hair, bangs, curls, ponytails), sealing
+ * tiny pinholes via 3×3 morphological closing, catching nearby matching-tone stray
+ * wisps along the hair border, and strictly protecting the face/eyes/mouth core.
+ */
+export async function detectHairRegionWithMediaPipe(
+  source: MediaPipeSourceInput,
+  baseLandmarks: FaceLandmarks,
+  onProgress?: (msg: string) => void
+): Promise<MediaPipeHairRegionResult> {
+  const srcInfo = resolveMediaPipeSource(source);
+  const canvas = srcInfo.coarseCanvas;
+  const { imageSegmenter } = await getOrCreateRuntime(onProgress);
+
+  if (!imageSegmenter) {
+    throw new Error('头发分割模型加载失败（可能网络受限），请先手动涂抹头发区域');
+  }
+
+  onProgress?.('正在用 MediaPipe 识别完整头发区域...');
+  const segRes = withFilteredTfliteInfoSync(() => imageSegmenter.segment(canvas));
+  const segSize = 256;
+  const outSize = 512;
+  const total = segSize * segSize;
+  const rawHair = new Uint8Array(total);
+  const blocked = new Uint8Array(total);
+
+  try {
+    const mask = segRes.categoryMask;
+    if (!mask) {
+      throw new Error('未获取到头发分割掩码，请重试或手动涂抹');
+    }
+    const mw = mask.width;
+    const mh = mask.height;
+    const data = mask.getAsUint8Array();
+
+    // Inverse-map category mask into 256×256 working grid (zero gaps).
+    for (let oy = 0; oy < segSize; oy++) {
+      const sy = Math.min(mh - 1, Math.floor(((oy + 0.5) / segSize) * mh));
+      const rowOut = oy * segSize;
+      const rowSrc = sy * mw;
+      for (let ox = 0; ox < segSize; ox++) {
+        const sx = Math.min(mw - 1, Math.floor(((ox + 0.5) / segSize) * mw));
+        const cat = data[rowSrc + sx];
+        const idx = rowOut + ox;
+        if (cat === SEG_HAIR) {
+          rawHair[idx] = 1;
+        } else if (cat === SEG_FACE_SKIN || cat === SEG_CLOTHES) {
+          blocked[idx] = 1;
+        }
+      }
+    }
+  } finally {
+    segRes.close();
+  }
+
+  // Seal pinholes between strands & curls so the hair forms one cohesive whole.
+  const closedHair = morphClose3x3(rawHair, segSize);
+
+  // Strict face-core guard from current landmarks (zero impact on eyes/brows/mouth/lips).
+  const fullLm = resolveFullLandmarks(baseLandmarks);
+  const eyeMidX = (fullLm.leftEye.x + fullLm.rightEye.x) * 0.5;
+  const eyeMidY = (fullLm.leftEye.y + fullLm.rightEye.y) * 0.5;
+  const eyeSpan = Math.max(
+    40,
+    Math.hypot(fullLm.rightEye.x - fullLm.leftEye.x, fullLm.rightEye.y - fullLm.leftEye.y)
+  );
+  const faceH = Math.max(80, fullLm.chinBottom.y - eyeMidY, eyeSpan * 1.15);
+  const coreCx = ((eyeMidX) / 1000) * segSize;
+  const coreCy = ((eyeMidY + faceH * 0.34) / 1000) * segSize;
+  const coreRx = Math.max(10, (faceH * 0.46 / 1000) * segSize);
+  const coreRy = Math.max(12, (faceH * 0.54 / 1000) * segSize);
+  const invCoreRx2 = 1 / (coreRx * coreRx);
+  const invCoreRy2 = 1 / (coreRy * coreRy);
+
+  // Remove isolated tiny background speckles (keep components >= 32 px).
+  const cleanedHair = new Uint8Array(total);
+  const visited = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  const comp: number[] = [];
+  for (let i = 0; i < total; i++) {
+    if (!closedHair[i] || visited[i]) continue;
+    comp.length = 0;
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = i;
+    visited[i] = 1;
+    while (head < tail) {
+      const cur = queue[head++];
+      comp.push(cur);
+      const x = cur % segSize;
+      const y = (cur - x) / segSize;
+      if (x > 0 && closedHair[cur - 1] && !visited[cur - 1]) {
+        visited[cur - 1] = 1;
+        queue[tail++] = cur - 1;
+      }
+      if (x + 1 < segSize && closedHair[cur + 1] && !visited[cur + 1]) {
+        visited[cur + 1] = 1;
+        queue[tail++] = cur + 1;
+      }
+      if (y > 0 && closedHair[cur - segSize] && !visited[cur - segSize]) {
+        visited[cur - segSize] = 1;
+        queue[tail++] = cur - segSize;
+      }
+      if (y + 1 < segSize && closedHair[cur + segSize] && !visited[cur + segSize]) {
+        visited[cur + segSize] = 1;
+        queue[tail++] = cur + segSize;
+      }
+    }
+    if (comp.length >= 32) {
+      for (let k = 0; k < comp.length; k++) {
+        cleanedHair[comp[k]] = 1;
+      }
+    }
+  }
+
+  // Sample average hair RGB from the portrait and gently recover adjacent matching-tone
+  // wisps missed right outside MediaPipe's 256×256 boundary (never touches face/clothes!).
+  const workCanvas = document.createElement('canvas');
+  workCanvas.width = segSize;
+  workCanvas.height = segSize;
+  const wCtx = workCanvas.getContext('2d', { willReadFrequently: true });
+  const finalHair = new Uint8Array(cleanedHair);
+  let hairCount = 0;
+
+  if (wCtx) {
+    wCtx.drawImage(canvas, 0, 0, segSize, segSize);
+    const pxData = wCtx.getImageData(0, 0, segSize, segSize).data;
+    let sumR = 0;
+    let sumG = 0;
+    let sumB = 0;
+    let sumCnt = 0;
+    for (let i = 0; i < total; i++) {
+      if (!cleanedHair[i]) continue;
+      hairCount++;
+      const p = i * 4;
+      if (pxData[p + 3] < 200) continue;
+      sumR += pxData[p];
+      sumG += pxData[p + 1];
+      sumB += pxData[p + 2];
+      sumCnt++;
+    }
+
+    if (sumCnt >= 24) {
+      const avgR = sumR / sumCnt;
+      const avgG = sumG / sumCnt;
+      const avgB = sumB / sumCnt;
+      const colorThresh2 = 54 * 54;
+      // Two gentle expansion passes strictly along the hair rim for cohesive stray wisps.
+      let frontier = new Uint8Array(cleanedHair);
+      for (let pass = 0; pass < 2; pass++) {
+        const nextFrontier = new Uint8Array(total);
+        for (let y = 1; y < segSize - 1; y++) {
+          const row = y * segSize;
+          for (let x = 1; x < segSize - 1; x++) {
+            const idx = row + x;
+            if (finalHair[idx] || blocked[idx]) continue;
+            // Must touch an existing hair pixel.
+            if (
+              !frontier[idx - 1] &&
+              !frontier[idx + 1] &&
+              !frontier[idx - segSize] &&
+              !frontier[idx + segSize]
+            ) {
+              continue;
+            }
+            const dx = x - coreCx;
+            const dy = y - coreCy;
+            if (dx * dx * invCoreRx2 + dy * dy * invCoreRy2 < 1.0) continue;
+            const p = idx * 4;
+            if (pxData[p + 3] < 160) continue;
+            const dr = pxData[p] - avgR;
+            const dg = pxData[p + 1] - avgG;
+            const db = pxData[p + 2] - avgB;
+            if (dr * dr + dg * dg + db * db <= colorThresh2) {
+              finalHair[idx] = 1;
+              nextFrontier[idx] = 1;
+              hairCount++;
+            }
+          }
+        }
+        frontier = nextFrontier;
+      }
+    }
+  } else {
+    for (let i = 0; i < total; i++) {
+      if (finalHair[i]) hairCount++;
+    }
+  }
+
+  // Strictly carve out the inner face/eyes/mouth oval so lip-sync stays 100% untouched.
+  for (let y = 0; y < segSize; y++) {
+    const row = y * segSize;
+    const dy = y - coreCy;
+    for (let x = 0; x < segSize; x++) {
+      const idx = row + x;
+      if (!finalHair[idx]) continue;
+      const dx = x - coreCx;
+      if (dx * dx * invCoreRx2 + dy * dy * invCoreRy2 < 0.88) {
+        finalHair[idx] = 0;
+        hairCount = Math.max(0, hairCount - 1);
+      }
+    }
+  }
+
+  if (hairCount < 45) {
+    throw new Error('未识别到明显的头发区域（可能戴帽/短发或背景相近），请直接用画笔涂抹');
+  }
+
+  const mask256 = document.createElement('canvas');
+  mask256.width = segSize;
+  mask256.height = segSize;
+  const m256Ctx = mask256.getContext('2d');
+  if (!m256Ctx) {
+    throw new Error('无法创建头发遮罩画布');
+  }
+  const mImg = m256Ctx.createImageData(segSize, segSize);
+  const md = mImg.data;
+  for (let i = 0; i < total; i++) {
+    if (!finalHair[i]) continue;
+    const o = i * 4;
+    md[o] = 236;
+    md[o + 1] = 72;
+    md[o + 2] = 153;
+    md[o + 3] = 255;
+  }
+  m256Ctx.putImageData(mImg, 0, 0);
+
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = outSize;
+  outCanvas.height = outSize;
+  const oCtx = outCanvas.getContext('2d');
+  if (!oCtx) {
+    throw new Error('无法输出头发遮罩画布');
+  }
+  oCtx.save();
+  try {
+    oCtx.filter = 'blur(1.6px)';
+  } catch {
+    // Ignore if filter unsupported
+  }
+  oCtx.drawImage(mask256, 0, 0, outSize, outSize);
+  oCtx.restore();
+
+  const coveragePct = Math.round((hairCount / total) * 1000) / 10;
+  return {
+    detected: true,
+    hairMaskDataUrl: outCanvas.toDataURL('image/png'),
+    coveragePct,
+    summary: `MediaPipe 已识别完整头发区域（覆盖约 ${coveragePct}%，已自动避开五官并补齐边缘碎发）`,
+  };
+}
+
+export interface MediaPipeNeckRegionResult {
+  detected: boolean;
+  neckMaskDataUrl: string;
+  topYNorm: number;
+  collarYNorm: number;
+  widthNorm: number;
+  coveragePct: number;
+  summary: string;
+}
+
+/**
+ * Run MediaPipe's multiclass selfie ImageSegmenter (`SEG_BODY_SKIN === 2`) to extract
+ * a clean, anatomical neck-only alpha mask (512×512 PNG data URL).
+ *
+ * Strictly scoped below the lower mandible line and above the clothing/collar line:
+ *   - Never touches lips, mouth, teeth, tongue, eyes, or cheeks (zero lip-sync impact).
+ *   - Strictly excludes hair (`SEG_HAIR`), clothes (`SEG_CLOTHES`), and background.
+ *   - Keeps only the main cervical component anchored to the chin-throat axis so
+ *     arms, hands, or chest skin never pull into the neck region.
+ *   - Seals tiny shadow/necklace gaps via 3×3 morphological closing + gentle feathering.
+ */
+export async function detectNeckRegionWithMediaPipe(
+  source: MediaPipeSourceInput,
+  baseLandmarks: FaceLandmarks,
+  onProgress?: (msg: string) => void
+): Promise<MediaPipeNeckRegionResult> {
+  const srcInfo = resolveMediaPipeSource(source);
+  const canvas = srcInfo.coarseCanvas;
+  const { imageSegmenter } = await getOrCreateRuntime(onProgress);
+
+  if (!imageSegmenter) {
+    throw new Error('颈部分割模型加载失败（可能网络受限），请稍后重试');
+  }
+
+  onProgress?.('正在用 MediaPipe 识别颈部区域...');
+  const segRes = withFilteredTfliteInfoSync(() => imageSegmenter.segment(canvas));
+  const segSize = 256;
+  const outSize = 512;
+  const total = segSize * segSize;
+  const catGrid = new Uint8Array(total);
+
+  try {
+    const mask = segRes.categoryMask;
+    if (!mask) {
+      throw new Error('未获取到颈部分割掩码，请重试');
+    }
+    const mw = mask.width;
+    const mh = mask.height;
+    const data = mask.getAsUint8Array();
+
+    for (let oy = 0; oy < segSize; oy++) {
+      const sy = Math.min(mh - 1, Math.floor(((oy + 0.5) / segSize) * mh));
+      const rowOut = oy * segSize;
+      const rowSrc = sy * mw;
+      for (let ox = 0; ox < segSize; ox++) {
+        const sx = Math.min(mw - 1, Math.floor(((ox + 0.5) / segSize) * mw));
+        catGrid[rowOut + ox] = data[rowSrc + sx];
+      }
+    }
+  } finally {
+    segRes.close();
+  }
+
+  // Derive anatomical neck search corridor from current landmarks (0..1000 -> 0..segSize).
+  const fullLm = resolveFullLandmarks(baseLandmarks);
+  const toGrid = (v: number) => (v / 1000) * segSize;
+  const eyeMidX = (fullLm.leftEye.x + fullLm.rightEye.x) * 0.5;
+  const eyeMidY = (fullLm.leftEye.y + fullLm.rightEye.y) * 0.5;
+  const eyeSpan = Math.max(
+    40,
+    Math.hypot(fullLm.rightEye.x - fullLm.leftEye.x, fullLm.rightEye.y - fullLm.leftEye.y)
+  );
+  const faceH = Math.max(80, fullLm.chinBottom.y - eyeMidY, eyeSpan * 1.15);
+  const jawSpan = Math.max(
+    eyeSpan * 0.9,
+    Math.hypot(fullLm.chinJawRight.x - fullLm.chinJawLeft.x, fullLm.chinJawRight.y - fullLm.chinJawLeft.y)
+  );
+  const chinY = fullLm.chinBottom.y;
+  const lipSafeY = Math.max(fullLm.lowerLip.y + faceH * 0.08, chinY - faceH * 0.14);
+  const neckCxNorm = fullLm.chinBottom.x * 0.52 + fullLm.throat.x * 0.48;
+  const neckCxG = toGrid(neckCxNorm);
+  const chinYG = toGrid(chinY);
+  const lipSafeYG = toGrid(lipSafeY);
+  const faceHG = toGrid(faceH);
+  const halfJawG = toGrid(jawSpan * 0.5);
+
+  // Tight horizontal window strictly around the cervical column (prevents shoulders/arms leaking in).
+  const maxNeckHalfWG = clamp(halfJawG * 1.05, faceHG * 0.34, faceHG * 0.68);
+  const winX0 = Math.max(0, Math.floor(neckCxG - maxNeckHalfWG));
+  const winX1 = Math.min(segSize - 1, Math.ceil(neckCxG + maxNeckHalfWG));
+  const winY0 = Math.max(0, Math.floor(lipSafeYG));
+  const searchMaxY = Math.min(
+    segSize - 1,
+    Math.ceil(Math.max(toGrid(fullLm.throat.y) + faceHG * 0.52, chinYG + faceHG * 0.92))
+  );
+
+  // Detect the collar / shirt top line along the central neck column so clothes never warp.
+  const coreSpan = Math.max(3, Math.round(maxNeckHalfWG * 0.52));
+  const coreX0 = Math.max(0, Math.floor(neckCxG - coreSpan));
+  const coreX1 = Math.min(segSize - 1, Math.ceil(neckCxG + coreSpan));
+  const minCollarYG = Math.min(searchMaxY, Math.round(chinYG + faceHG * 0.16));
+  let collarYG = searchMaxY;
+  let clothesRun = 0;
+
+  for (let y = minCollarYG; y <= searchMaxY; y++) {
+    const row = y * segSize;
+    let clothesHits = 0;
+    let skinHits = 0;
+    let validCols = 0;
+    for (let x = coreX0; x <= coreX1; x++) {
+      const cat = catGrid[row + x];
+      validCols++;
+      if (cat === SEG_CLOTHES) clothesHits++;
+      else if (cat === SEG_BODY_SKIN) skinHits++;
+    }
+    if (validCols > 0 && clothesHits / validCols >= 0.45 && skinHits / validCols <= 0.35) {
+      clothesRun++;
+      if (clothesRun >= 2) {
+        collarYG = Math.max(minCollarYG, y - 1);
+        break;
+      }
+    } else {
+      clothesRun = 0;
+    }
+  }
+
+  // Build raw anatomical neck mask:
+  //   - Below chinY: strictly `SEG_BODY_SKIN` (never `SEG_HAIR`, `SEG_CLOTHES`, or bg).
+  //   - Submental chin-to-neck seam (`lipSafeYG .. chinYG + 0.04*faceH`): allow `SEG_BODY_SKIN`
+  //     plus `SEG_FACE_SKIN` strictly outside the mouth/lip guard & inside the curved jaw arc.
+  const rawNeck = new Uint8Array(total);
+  const blocked = new Uint8Array(total);
+  const jawEdgeLeftG = toGrid(Math.min(fullLm.chinJawLeft.x, fullLm.chinLeft.x));
+  const jawEdgeRightG = toGrid(Math.max(fullLm.chinJawRight.x, fullLm.chinRight.x));
+  const jawBridgeMaxY = chinYG + faceHG * 0.05;
+
+  for (let y = winY0; y <= collarYG; y++) {
+    const row = y * segSize;
+    const isSubmentalBand = y <= jawBridgeMaxY;
+    for (let x = winX0; x <= winX1; x++) {
+      const idx = row + x;
+      const cat = catGrid[idx];
+      if (cat === SEG_HAIR || cat === SEG_CLOTHES) {
+        blocked[idx] = 1;
+        continue;
+      }
+      if (cat === SEG_BODY_SKIN) {
+        rawNeck[idx] = 1;
+      } else if (
+        isSubmentalBand &&
+        cat === SEG_FACE_SKIN &&
+        y >= chinYG - faceHG * 0.09 &&
+        x >= jawEdgeLeftG - faceHG * 0.06 &&
+        x <= jawEdgeRightG + faceHG * 0.06
+      ) {
+        // Gentle curved mandible underside exclusion so cheeks stay untouched.
+        const nx = (x - neckCxG) / Math.max(6, maxNeckHalfWG);
+        const minSubY = chinYG - faceHG * 0.09 * Math.max(0, 1 - nx * nx * 1.15);
+        if (y >= minSubY) {
+          rawNeck[idx] = 1;
+        }
+      }
+    }
+  }
+
+  // Seal tiny shadow/necklace/crease pinholes inside the neck column.
+  const closedNeck = morphClose3x3(rawNeck, segSize);
+  for (let i = 0; i < total; i++) {
+    if (blocked[i]) closedNeck[i] = 0;
+  }
+
+  // Also close narrow horizontal shadow creases inside each row (<= 10px, never crossing clothes/hair).
+  for (let y = Math.max(winY0, Math.floor(chinYG - faceHG * 0.04)); y <= collarYG; y++) {
+    const row = y * segSize;
+    let firstX = -1;
+    let lastX = -1;
+    for (let x = winX0; x <= winX1; x++) {
+      if (closedNeck[row + x]) {
+        if (firstX < 0) firstX = x;
+        lastX = x;
+      }
+    }
+    if (firstX >= 0 && lastX > firstX + 1) {
+      let gapStart = -1;
+      for (let x = firstX + 1; x < lastX; x++) {
+        const idx = row + x;
+        if (!closedNeck[idx] && !blocked[idx]) {
+          if (gapStart < 0) gapStart = x;
+        } else {
+          if (gapStart >= 0 && x - gapStart <= 12) {
+            for (let gx = gapStart; gx < x; gx++) closedNeck[row + gx] = 1;
+          }
+          gapStart = -1;
+        }
+      }
+    }
+  }
+
+  // Keep only the main cervical connected component anchored closest to (neckCxG, chinYG + 0.22*faceHG).
+  const targetXG = neckCxG;
+  const targetYG = Math.min(collarYG, chinYG + faceHG * 0.22);
+  const visited = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  let bestComp: number[] = [];
+  let bestScore = -1;
+
+  for (let i = 0; i < total; i++) {
+    if (!closedNeck[i] || visited[i]) continue;
+    const comp: number[] = [];
+    let head = 0;
+    let tail = 0;
+    let sumX = 0;
+    let sumY = 0;
+    queue[tail++] = i;
+    visited[i] = 1;
+    while (head < tail) {
+      const cur = queue[head++];
+      comp.push(cur);
+      const x = cur % segSize;
+      const y = (cur - x) / segSize;
+      sumX += x;
+      sumY += y;
+      if (x > 0 && closedNeck[cur - 1] && !visited[cur - 1]) {
+        visited[cur - 1] = 1;
+        queue[tail++] = cur - 1;
+      }
+      if (x + 1 < segSize && closedNeck[cur + 1] && !visited[cur + 1]) {
+        visited[cur + 1] = 1;
+        queue[tail++] = cur + 1;
+      }
+      if (y > 0 && closedNeck[cur - segSize] && !visited[cur - segSize]) {
+        visited[cur - segSize] = 1;
+        queue[tail++] = cur - segSize;
+      }
+      if (y + 1 < segSize && closedNeck[cur + segSize] && !visited[cur + segSize]) {
+        visited[cur + segSize] = 1;
+        queue[tail++] = cur + segSize;
+      }
+    }
+    if (comp.length < 32) continue;
+    const cx = sumX / comp.length;
+    const cy = sumY / comp.length;
+    const dist = Math.hypot((cx - targetXG) / Math.max(8, maxNeckHalfWG), (cy - targetYG) / Math.max(8, faceHG));
+    const score = comp.length / (1 + dist * 2.4);
+    if (score > bestScore) {
+      bestScore = score;
+      bestComp = comp;
+    }
+  }
+
+  // Fallback for portraits where MediaPipe tags the shadowed neck as FACE_SKIN or OTHERS right under chin.
+  if (bestComp.length < 36) {
+    throw new Error('未识别到清晰的裸露颈部区域（可能为高领/围巾/长发遮挡），系统将继续保持默认颈部平滑衔接');
+  }
+
+  // Compute refined anatomical neck bounds & ensure gentle upward taper under chin for zero slit.
+  const finalNeck = new Uint8Array(total);
+  let minNX = segSize;
+  let maxNX = 0;
+  let minNY = segSize;
+  let maxNY = 0;
+  for (let k = 0; k < bestComp.length; k++) {
+    const idx = bestComp[k];
+    finalNeck[idx] = 1;
+    const x = idx % segSize;
+    const y = (idx - x) / segSize;
+    if (x < minNX) minNX = x;
+    if (x > maxNX) maxNX = x;
+    if (y < minNY) minNY = y;
+    if (y > maxNY) maxNY = y;
+  }
+
+  // Subtle upward submental collar cap (adds 3..5 rows of matching-width skin anchor directly
+  // behind the chin bottom so tilting the head up never flashes a horizontal gap).
+  const topSampleY = Math.min(segSize - 1, minNY + 1);
+  let capL = segSize;
+  let capR = -1;
+  for (let x = winX0; x <= winX1; x++) {
+    if (finalNeck[topSampleY * segSize + x]) {
+      if (x < capL) capL = x;
+      if (x > capR) capR = x;
+    }
+  }
+  const bridgeTopY = Math.max(winY0, Math.floor(chinYG - faceHG * 0.12));
+  if (capR > capL + 4 && minNY > bridgeTopY) {
+    const padRows = Math.min(minNY - bridgeTopY, Math.max(4, Math.round(faceHG * 0.14)));
+    for (let dy = 1; dy <= padRows; dy++) {
+      const y = minNY - dy;
+      if (y < bridgeTopY) break;
+      const taper = Math.round((dy / Math.max(1, padRows)) * Math.max(1, (capR - capL) * 0.08));
+      const row = y * segSize;
+      for (let x = capL + taper; x <= capR - taper; x++) {
+        if (!blocked[row + x]) {
+          finalNeck[row + x] = 1;
+        }
+      }
+    }
+    minNY = Math.max(bridgeTopY, minNY - padRows);
+  }
+
+  const mask256 = document.createElement('canvas');
+  mask256.width = segSize;
+  mask256.height = segSize;
+  const m256Ctx = mask256.getContext('2d');
+  if (!m256Ctx) {
+    throw new Error('无法创建颈部遮罩画布');
+  }
+  const mImg = m256Ctx.createImageData(segSize, segSize);
+  const md = mImg.data;
+  let neckCount = 0;
+  for (let i = 0; i < total; i++) {
+    if (!finalNeck[i]) continue;
+    neckCount++;
+    const o = i * 4;
+    md[o] = 45;
+    md[o + 1] = 212;
+    md[o + 2] = 191;
+    md[o + 3] = 255;
+  }
+  m256Ctx.putImageData(mImg, 0, 0);
+
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = outSize;
+  outCanvas.height = outSize;
+  const oCtx = outCanvas.getContext('2d');
+  if (!oCtx) {
+    throw new Error('无法输出颈部遮罩画布');
+  }
+  oCtx.save();
+  try {
+    oCtx.filter = 'blur(1.4px)';
+  } catch {
+    // Ignore if filter unsupported
+  }
+  oCtx.drawImage(mask256, 0, 0, outSize, outSize);
+  oCtx.restore();
+
+  const coveragePct = Math.round((neckCount / total) * 1000) / 10;
+  return {
+    detected: true,
+    neckMaskDataUrl: outCanvas.toDataURL('image/png'),
+    topYNorm: minNY / segSize,
+    collarYNorm: (maxNY + 1) / segSize,
+    widthNorm: (maxNX - minNX + 1) / segSize,
+    coveragePct,
+    summary: `MediaPipe 已识别颈部轮廓（覆盖约 ${coveragePct}%，已自动贴合下颌线并锁定衣领边界）`,
+  };
+}
+
+
