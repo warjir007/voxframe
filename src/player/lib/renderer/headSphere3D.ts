@@ -937,6 +937,120 @@ function buildWallDiffusionBackdrop(
 }
 
 /**
+ * Guarded wall-colour estimate: median of two side patches above the head,
+ * sampled outside the hair zone (|dx| > 1.05rx) over many pixels instead of
+ * one pixel per side. Wide hair or a head touching the top edge used to put
+ * hair colour into the single-pixel sample, after which the wall carve /
+ * mask extension treated hair as wall. Returns null when the patches are
+ * not a consistent plain wall (busy background, hair in both patches).
+ */
+export function sampleGuardedWallColor(
+  sourcePixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  sphere: HeadSphereGeometry
+): { r: number; g: number; b: number } | null {
+  const sy = Math.max(2, Math.min(height - 3, Math.floor(sphere.cy - sphere.ry) - 10));
+  const medians: { r: number; g: number; b: number }[] = [];
+  for (const side of [-1, 1]) {
+    const rs: number[] = []; const gs: number[] = []; const bs: number[] = [];
+    for (let dy = -8; dy <= 8; dy += 2) {
+      const y = Math.max(0, Math.min(height - 1, sy + dy));
+      for (let t = 1.08; t <= 1.5; t += 0.07) {
+        const x = Math.round(sphere.cx + side * sphere.rx * t);
+        if (x < 2 || x > width - 3) continue;
+        const i = (y * width + x) * 4;
+        if (sourcePixels[i + 3] < 250) continue;
+        rs.push(sourcePixels[i]); gs.push(sourcePixels[i + 1]); bs.push(sourcePixels[i + 2]);
+      }
+    }
+    if (rs.length < 12) return null;
+    const med = (a: number[]) => { const b = [...a].sort((x, y) => x - y); return b[b.length >> 1]; };
+    const m = { r: med(rs), g: med(gs), b: med(bs) };
+    // Dispersion guard: a patch straddling hair/wall has a wide spread.
+    let far = 0;
+    for (let k = 0; k < rs.length; k++) {
+      const d = Math.hypot(rs[k] - m.r, gs[k] - m.g, bs[k] - m.b);
+      if (d > 36) far++;
+    }
+    if (far > rs.length * 0.35) return null;
+    medians.push(m);
+  }
+  const [l, r] = medians;
+  if (Math.hypot(l.r - r.r, l.g - r.g, l.b - r.b) >= 48) return null;
+  return { r: (l.r + r.r) * 0.5, g: (l.g + r.g) * 0.5, b: (l.b + r.b) * 0.5 };
+}
+
+/**
+ * Three-segment hair motion, base-layer side: scalp hair rides the moving
+ * head layer, mid hair beside the jaw is partially retained, and lower hair
+ * hanging beside the jaw/neck stays static in the base layer. The erase disc
+ * is wider than the moving layer's jaw arc (chinSafeDrop clamp), so without
+ * retention the uncovered band was wall-filled — a wall-colour crescent
+ * cutting through the hair in every non-rest pose. Retention subtracts that
+ * band from the erase mask where the source pixel is not wall-like and the
+ * moving layer does not fully cover it; the rotating copy overlaps the
+ * retained strands and the remainder reads as hair hanging behind the head.
+ * Centre neck/chin column is excluded so no static chin ghost appears.
+ */
+function retainStaticLowerHair(
+  eCtx: CanvasRenderingContext2D,
+  mCtx: CanvasRenderingContext2D,
+  sourcePixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  sphere: HeadSphereGeometry,
+  chinY: number,
+  faceH: number
+): void {
+  const wall = sampleGuardedWallColor(sourcePixels, width, height, sphere);
+  const eImg = eCtx.getImageData(0, 0, width, height);
+  const mData = mCtx.getImageData(0, 0, width, height).data;
+  const ed = eImg.data;
+  const bandTop = Math.max(0, Math.floor(chinY - faceH * 0.62));
+  const bandBot = Math.min(height - 1, Math.ceil(chinY + faceH * 0.95));
+  const lateralMin = sphere.rx * 0.32;
+  const smooth = (t: number) => { const c = Math.max(0, Math.min(1, t)); return c * c * (3 - 2 * c); };
+  let touched = false;
+  for (let y = bandTop; y <= bandBot; y++) {
+    // Segment weight: mid hair (above chin) partial, lower hair full.
+    const segW = 0.88 + 0.12 * smooth((y - (chinY - faceH * 0.28)) / Math.max(1, faceH * 0.42));
+    const topFade = smooth((y - bandTop) / Math.max(1, faceH * 0.3));
+    const rowW = segW * topFade;
+    if (rowW <= 0.01) continue;
+    for (let x = 0; x < width; x++) {
+      if (Math.abs(x - sphere.cx) < lateralMin) continue;
+      const i = y * width + x;
+      const p = i * 4;
+      const ea = ed[p + 3];
+      if (ea <= 12) continue;
+      const ma = mData[p + 3];
+      // Below the jaw line even mask-covered hair gets a static copy: at
+      // extreme poses the moving layer vacates part of its rest footprint,
+      // and without the copy that band wall-fills as an arc over the hair.
+      const belowJaw = y > chinY - faceH * 0.12;
+      if (ma >= 235 && !belowJaw) continue;
+      if (sourcePixels[p + 3] < 200) continue;
+      if (wall) {
+        const dr = sourcePixels[p] - wall.r;
+        const dg = sourcePixels[p + 1] - wall.g;
+        const db = sourcePixels[p + 2] - wall.b;
+        if (dr * dr + dg * dg + db * db <= 44 * 44) continue; // wall-like: erase normally
+      } else {
+        const lum = 0.2126 * sourcePixels[p] + 0.7152 * sourcePixels[p + 1] + 0.0722 * sourcePixels[p + 2];
+        if (lum > 185) continue; // no wall estimate: only retain clearly non-bright strands
+      }
+      const uncovered = Math.max(belowJaw ? 0.72 : 0, Math.min(1, (235 - ma) / 110));
+      const keep = rowW * uncovered;
+      if (keep <= 0.02) continue;
+      ed[p + 3] = Math.round(ea * (1 - keep));
+      touched = true;
+    }
+  }
+  if (touched) eCtx.putImageData(eImg, 0, 0);
+}
+
+/**
  * Remove plain-wall pixels from the moving head mask.
  *
  * Without a segmentation mask the head layer is an egg/ellipse that also contains
@@ -959,24 +1073,11 @@ function carveWallFromHeadMask(
   height: number,
   sphere: HeadSphereGeometry
 ): void {
-  const sy = Math.max(2, Math.min(height - 3, Math.floor(sphere.cy - sphere.ry) - 10));
-  const sxL = Math.max(4, Math.min(width - 5, Math.round(sphere.cx - sphere.rx * 1.25)));
-  const sxR = Math.max(4, Math.min(width - 5, Math.round(sphere.cx + sphere.rx * 1.25)));
-  const pL = (sy * width + sxL) * 4;
-  const pR = (sy * width + sxR) * 4;
-  if (sourcePixels[pL + 3] < 250 || sourcePixels[pR + 3] < 250) return;
-  if (
-    Math.hypot(
-      sourcePixels[pL] - sourcePixels[pR],
-      sourcePixels[pL + 1] - sourcePixels[pR + 1],
-      sourcePixels[pL + 2] - sourcePixels[pR + 2]
-    ) >= 48
-  ) {
-    return;
-  }
-  const wr = (sourcePixels[pL] + sourcePixels[pR]) * 0.5;
-  const wg = (sourcePixels[pL + 1] + sourcePixels[pR + 1]) * 0.5;
-  const wb = (sourcePixels[pL + 2] + sourcePixels[pR + 2]) * 0.5;
+  const wall = sampleGuardedWallColor(sourcePixels, width, height, sphere);
+  if (!wall) return;
+  const wr = wall.r;
+  const wg = wall.g;
+  const wb = wall.b;
   const core2 = 28 * 28;
   const fringe2 = 44 * 44;
   const dist2 = (i: number) => {
@@ -1073,24 +1174,11 @@ function extendMaskOverErasedContent(
   height: number,
   sphere: HeadSphereGeometry
 ): void {
-  const sy = Math.max(2, Math.min(height - 3, Math.floor(sphere.cy - sphere.ry) - 10));
-  const sxL = Math.max(4, Math.min(width - 5, Math.round(sphere.cx - sphere.rx * 1.25)));
-  const sxR = Math.max(4, Math.min(width - 5, Math.round(sphere.cx + sphere.rx * 1.25)));
-  const pL = (sy * width + sxL) * 4;
-  const pR = (sy * width + sxR) * 4;
-  if (sourcePixels[pL + 3] < 250 || sourcePixels[pR + 3] < 250) return;
-  if (
-    Math.hypot(
-      sourcePixels[pL] - sourcePixels[pR],
-      sourcePixels[pL + 1] - sourcePixels[pR + 1],
-      sourcePixels[pL + 2] - sourcePixels[pR + 2]
-    ) >= 48
-  ) {
-    return;
-  }
-  const wr = (sourcePixels[pL] + sourcePixels[pR]) * 0.5;
-  const wg = (sourcePixels[pL + 1] + sourcePixels[pR + 1]) * 0.5;
-  const wb = (sourcePixels[pL + 2] + sourcePixels[pR + 2]) * 0.5;
+  const wall = sampleGuardedWallColor(sourcePixels, width, height, sphere);
+  if (!wall) return;
+  const wr = wall.r;
+  const wg = wall.g;
+  const wb = wall.b;
   const wall2 = 44 * 44;
   const img = mCtx.getImageData(0, 0, width, height);
   const md = img.data;
@@ -1518,6 +1606,12 @@ export function getHeadLayerCache(
   eScratch.restore();
   eCtx.clearRect(0, 0, width, height);
   eCtx.drawImage(bgPatchCanvas, 0, 0, width, height);
+
+  // Three-segment hair: retain mid/lower hair beside the jaw in the base
+  // layer where the moving layer cannot cover the erase disc (wall crescent).
+  if (!hasTransparentBg) {
+    retainStaticLowerHair(eCtx, mCtx, sourcePixels, width, height, sphere, chinY, faceH);
+  }
 
   // 3. Build seamless background patch behind the head so turning reveals
   //    clean background pixels without projecting frosted/skin colors or leaving static ghosts.

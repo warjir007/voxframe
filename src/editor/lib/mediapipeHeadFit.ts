@@ -37,6 +37,11 @@ const FACE_LANDMARKER_MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task';
 const IMAGE_SEGMENTER_MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite';
+// Dedicated 512x512 hair segmenter: soft per-pixel hair confidence, baked at
+// calibration time only (zero per-frame inference). Fused with the multiclass
+// mask so below-jaw hair is kept with soft edges instead of truncated binary.
+const HAIR_SEGMENTER_MODEL_URL =
+  'https://storage.googleapis.com/mediapipe-models/image_segmenter/hair_segmenter/float32/latest/hair_segmenter.tflite';
 
 // MediaPipe multiclass selfie segmenter categories:
 const SEG_HAIR = 1;
@@ -60,6 +65,7 @@ interface NormPt3 {
 interface CachedRuntime {
   faceLandmarker: FaceLandmarker;
   imageSegmenter: ImageSegmenter | null;
+  hairSegmenter: ImageSegmenter | null;
 }
 
 let _runtimePromise: Promise<CachedRuntime> | null = null;
@@ -247,7 +253,28 @@ async function getOrCreateRuntime(
         }
       }
 
-      return { faceLandmarker, imageSegmenter };
+      let hairSegmenter: ImageSegmenter | null = null;
+      try {
+        hairSegmenter = await vision.ImageSegmenter.createFromOptions(fileset, {
+          baseOptions: { modelAssetPath: HAIR_SEGMENTER_MODEL_URL, delegate: 'GPU' },
+          runningMode: 'IMAGE',
+          outputCategoryMask: false,
+          outputConfidenceMasks: true,
+        });
+      } catch {
+        try {
+          hairSegmenter = await vision.ImageSegmenter.createFromOptions(fileset, {
+            baseOptions: { modelAssetPath: HAIR_SEGMENTER_MODEL_URL, delegate: 'CPU' },
+            runningMode: 'IMAGE',
+            outputCategoryMask: false,
+            outputConfidenceMasks: true,
+          });
+        } catch {
+          hairSegmenter = null; // multiclass-only fallback, behaviour unchanged
+        }
+      }
+
+      return { faceLandmarker, imageSegmenter, hairSegmenter };
     } finally {
       exitBenignTfliteLogFilter();
     }
@@ -2395,7 +2422,7 @@ export async function detectHeadCapsuleWithMediaPipe(
 ): Promise<MediaPipeHeadFitResult> {
   const srcInfo = resolveMediaPipeSource(source);
   const canvas = srcInfo.coarseCanvas;
-  const { faceLandmarker, imageSegmenter } = await getOrCreateRuntime(onProgress);
+  const { faceLandmarker, imageSegmenter, hairSegmenter } = await getOrCreateRuntime(onProgress);
 
   onProgress?.('正在多通道分析面部 478 点 3D 关键点与高精度眼部...');
   const best = detectBestFaceLandmarks(srcInfo, faceLandmarker, onProgress);
@@ -2583,7 +2610,34 @@ export async function detectHeadCapsuleWithMediaPipe(
         const clothesV: number[] = [];
 
         const hairFloorV = faceVMax + faceH * 0.14;
+        // Below-jaw side hair is retained (static lower segment), not truncated:
+        // it enters the mask laterally so the renderer can keep it in the base
+        // layer instead of wall-filling the jaw-side crescent.
+        const hairRetainFloorV = faceVMax + faceH * 0.95;
         const hairMaxHalfW = faceWidth * 1.38;
+        // HairSegmenter 512 confidence (calibration-time bake, optional).
+        let hairProb: Float32Array | null = null;
+        let hairProbW = 0;
+        let hairProbH = 0;
+        if (hairSegmenter) {
+          try {
+            const hairRes = withFilteredTfliteInfoSync(() => hairSegmenter.segment(canvas));
+            try {
+              const conf = hairRes.confidenceMasks;
+              const hairConf = conf && conf.length > 1 ? conf[1] : conf?.[0];
+              if (hairConf) {
+                hairProbW = hairConf.width;
+                hairProbH = hairConf.height;
+                hairProb = hairConf.getAsFloat32Array();
+              }
+            } finally {
+              hairRes.close?.();
+            }
+          } catch {
+            hairProb = null;
+          }
+        }
+        const hairAlpha = new Uint8Array(totalOut);
         const accFloorV = faceVMax + faceH * 0.05;
 
         // Fill MediaPipe's exact 36-pt face oval into seedMask so shadowed cheeks, beards,
@@ -2621,9 +2675,13 @@ export async function detectHeadCapsuleWithMediaPipe(
                 allowedMask[outIdx] = 1;
               }
             } else if (cat === SEG_HAIR) {
-              if (loc.v <= hairFloorV) {
+              if (
+                loc.v <= hairFloorV ||
+                (loc.v <= hairRetainFloorV && Math.abs(loc.u) > faceWidth * 0.36)
+              ) {
                 allowedMask[outIdx] = 1;
                 hairMask[outIdx] = 1;
+                hairAlpha[outIdx] = 255;
               }
             } else if (cat === SEG_BODY_SKIN) {
               if (loc.v <= faceVMax + faceH * 0.02 && Math.abs(loc.u) <= faceWidth * 0.96) {
@@ -2636,6 +2694,32 @@ export async function detectHeadCapsuleWithMediaPipe(
                 loc.v >= faceVMin - faceH * 0.95
               ) {
                 allowedMask[outIdx] = 1;
+              }
+            }
+          }
+        }
+
+        // Fuse HairSegmenter confidence: strong hair probability adds hair the
+        // 256 multiclass missed (incl. below-jaw strands); soft probability is
+        // kept as alpha for the baked mask edge.
+        if (hairProb && hairProbW > 0 && hairProbH > 0) {
+          for (let oy = 0; oy < segOutSize; oy++) {
+            const sy2 = Math.min(hairProbH - 1, Math.floor(((oy + 0.5) / segOutSize) * hairProbH));
+            const py2 = ((oy + 0.5) / segOutSize) * 1000;
+            for (let ox = 0; ox < segOutSize; ox++) {
+              const sx2 = Math.min(hairProbW - 1, Math.floor(((ox + 0.5) / segOutSize) * hairProbW));
+              const prob = hairProb[sy2 * hairProbW + sx2];
+              if (prob < 0.32) continue;
+              const outIdx = oy * segOutSize + ox;
+              const px2 = ((ox + 0.5) / segOutSize) * 1000;
+              const loc2 = toLocal(px2, py2);
+              if (Math.abs(loc2.u) > hairMaxHalfW) continue;
+              if (loc2.v > hairRetainFloorV) continue;
+              if (loc2.v > hairFloorV && Math.abs(loc2.u) <= faceWidth * 0.36) continue;
+              hairAlpha[outIdx] = Math.max(hairAlpha[outIdx], Math.round(prob * 255));
+              if (prob >= 0.55) {
+                allowedMask[outIdx] = 1;
+                hairMask[outIdx] = 1;
               }
             }
           }
@@ -2681,7 +2765,7 @@ export async function detectHeadCapsuleWithMediaPipe(
               segOutData[op] = 255;
               segOutData[op + 1] = 255;
               segOutData[op + 2] = 255;
-              segOutData[op + 3] = 255;
+              segOutData[op + 3] = hairMask[idx] && hairAlpha[idx] > 0 ? Math.max(160, hairAlpha[idx]) : 255;
             }
 
             // Stride 2 for fast quantile & hair hull extraction while keeping full 256px mask output.
@@ -2689,7 +2773,8 @@ export async function detectHeadCapsuleWithMediaPipe(
               const px = ((ox + 0.5) / segOutSize) * 1000;
               const loc = toLocal(px, py);
               headU.push(loc.u);
-              headV.push(loc.v);
+              // Retained below-jaw hair must not inflate the head capsule bounds.
+              headV.push(Math.min(loc.v, hairFloorV + faceH * 0.1));
 
               if (hairMask[idx]) {
                 hairU.push(loc.u);
@@ -2784,8 +2869,8 @@ export async function detectHeadCapsuleWithMediaPipe(
           if (Number.isFinite(bangLeftMaxV)) hairBangLeftPt = fromLocal(bangLeftU, bangLeftMaxV);
           if (Number.isFinite(bangCenterMaxV)) hairBangCenterPt = fromLocal(bangCenterU, bangCenterMaxV);
           if (Number.isFinite(bangRightMaxV)) hairBangRightPt = fromLocal(bangRightU, bangRightMaxV);
-          if (Number.isFinite(tipLeftMaxV)) hairTipLeftPt = fromLocal(tipLeftU, Math.min(hairFloorV, tipLeftMaxV));
-          if (Number.isFinite(tipRightMaxV)) hairTipRightPt = fromLocal(tipRightU, Math.min(hairFloorV, tipRightMaxV));
+          if (Number.isFinite(tipLeftMaxV)) hairTipLeftPt = fromLocal(tipLeftU, Math.min(hairRetainFloorV, tipLeftMaxV));
+          if (Number.isFinite(tipRightMaxV)) hairTipRightPt = fromLocal(tipRightU, Math.min(hairRetainFloorV, tipRightMaxV));
 
           // Sample up to 8 outer upper-crown/side silhouette points across angular bins (-170°..-10°).
           if (hairBoundaryPts.length >= 30) {

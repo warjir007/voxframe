@@ -809,7 +809,13 @@ function uploadMeshGeometry(
       _vertScratch[vo] = bx + (outX - bx) * f;
       _vertScratch[vo + 1] = by + (outY - by) * f;
       _vertScratch[vo + 2] = bz + (outZ - bz) * zCurve;
-      _vertScratch[vo + 3] = ringAlphas[r];
+      // Lower jaw-side segment: fade the outer dome rings so the mask-edge
+      // arc (wall-tinted texture) does not sweep across the retained static
+      // hair as a translucent crescent at extreme poses. Static lower hair
+      // in the base layer carries this band; scalp/crown rings stay solid.
+      const jawSeg = dv > sphere.ry * 0.18 && !isCentralNeckCol;
+      const jawFade = jawSeg ? [1.0, 0.62, 0.18][r] : 1.0;
+      _vertScratch[vo + 3] = ringAlphas[r] * jawFade;
       _vertScratch[vo + 4] = ringMix[r];
     }
   }
