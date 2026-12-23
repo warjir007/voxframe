@@ -900,6 +900,21 @@ export function buildAudioTimelineFromSamples(
         }
       }
     }
+    // Anticipation pass (timeline is precomputed, so we can look ahead): ease
+    // into opening and start lip rounding early instead of snapping on onset.
+    const openLead = Math.exp(-invFps / 0.022);
+    const roundLead = Math.exp(-invFps / 0.050);
+    for (let f = frameCount - 2; f >= 0; f--) {
+      const cur = frames[f];
+      const next = frames[f + 1];
+      if (cur.lipPress >= 0.42 || cur.labiodental >= 0.42) continue;
+      if (next.openness > cur.openness) {
+        cur.openness = next.openness * openLead + cur.openness * (1 - openLead);
+      }
+      if (next.roundness > cur.roundness) {
+        cur.roundness = next.roundness * roundLead + cur.roundness * (1 - roundLead);
+      }
+    }
   }
 
   return {

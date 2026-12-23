@@ -209,6 +209,9 @@ function recordCanvasNormPt(
   outY[idx] = (mB * sx + mD * sy + mF) * invCh;
 }
 
+/** Strength of the dynamic lip relief shading (0 disables). */
+const LIP_3D_STRENGTH = 1;
+
 /** Deform the mouth/jaw ROI and composite the oral cavity. */
 export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
   const { sourcePixels, width, height, landmarks, mouthStyle, timeSec, isLive, skinLuminance, teethBalance, teethGap, dentalConfig, editingAnchors, showMeshDeformOverlay, activeOcular, cg, chin, chinSpan, cosT, ctx, dentalHash, effIsLive, expressiveCfg, halfW, hasHeadPose, hbLub, hfCrispness, labiodental, le, lipPress, ll, ml, mouthCenterX, mouthCenterY, mouthWidth, mr, openness, perspCfg, perspEnabled, perspFarDampen, perspPitchDeg, perspYawDeg, re, roundness, widthScale = 1.0, sinT, size, spread, theta, tongueBlade, tongueCurl, tongueLift, tongueProtrusion, ul, edgeOffsets, hasEdgeAnchors = false, activeEdgeVisemes, activeEdgeVisemeCount = 0, hasExtraEdgeAnchors = false } = frame;
@@ -2587,6 +2590,28 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             finalSrcU = u + (finalSrcU - u) * keepW;
             finalSrcV = v + (finalSrcV - v) * keepW;
             shade = 1 + (shade - 1) * keepW;
+          }
+
+          // Dynamic lip relief: seam shade, darker upper lip, soft lower-lip
+          // highlight and under-lip shadow. Fades to zero at rest and corners.
+          if (LIP_3D_STRENGTH > 0 && hx < 1) {
+            const active = Math.min(1, Math.max(effectiveOpenness * 3, roundness * 1.6));
+            const k3d = LIP_3D_STRENGTH * active * (1 - hx * hx) * (1 - chinProt01);
+            const upH = topEdge - outerTopEdge;
+            const lowH = outerBotEdge - botEdge;
+            if (k3d > 0.002) {
+              if (upH > 0.5 && v >= outerTopEdge && v <= topEdge) {
+                const t = (topEdge - v) / upH;
+                shade -= k3d * (0.07 * Math.sin(Math.PI * t) + (t < 0.3 ? 0.1 * (1 - t / 0.3) * (0.4 + 0.6 * hx) : 0));
+              } else if (lowH > 0.5 && v >= botEdge && v <= outerBotEdge) {
+                const t = (v - botEdge) / lowH;
+                const g = (t - 0.48) / 0.22;
+                shade += k3d * 0.11 * (1 + 0.4 * roundness) * Math.exp(-g * g);
+              } else if (lowH > 0.5 && v > outerBotEdge && v < outerBotEdge + lowH * 0.7) {
+                const t = (v - outerBotEdge) / (lowH * 0.7);
+                shade -= k3d * 0.09 * Math.sin(Math.PI * t);
+              }
+            }
           }
 
           // Skip unwarped perimeter/static pixels (identical sourceCanvas lies cleanly beneath)
