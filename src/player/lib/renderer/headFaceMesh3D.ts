@@ -182,6 +182,8 @@ precision mediump float;
 
 uniform sampler2D uHeadTex;
 uniform sampler2D uMaskTex;
+uniform sampler2D uNeckMask;
+uniform float uIsNeck;
 uniform float uIsWire;
 
 varying vec2 vUv;
@@ -201,6 +203,7 @@ void main() {
   // background-decontaminated, eliminating both bright halos and mushy blur).
   float maskAlpha = smoothstep(0.02, 0.86, texture2D(uMaskTex, uv).a);
   float alpha = col.a * mix(1.0, maskAlpha, vOuterMix) * vEdgeAlpha;
+  if (uIsNeck > 0.5) alpha *= texture2D(uNeckMask, uv).a;
   if (alpha < 0.004) discard;
   gl_FragColor = vec4(col.rgb * vShade * alpha, alpha);
 }
@@ -261,6 +264,8 @@ interface FaceMeshGlState {
   locJawHalfW: WebGLUniformLocation | null;
   locHeadTex: WebGLUniformLocation | null;
   locMaskTex: WebGLUniformLocation | null;
+  locNeckMask: WebGLUniformLocation | null;
+  locIsNeck: WebGLUniformLocation | null;
   locIsWire: WebGLUniformLocation | null;
 }
 
@@ -291,8 +296,124 @@ const NECK_FLOATS = 6; // x, y, z, edgeAlpha, outerMix (always 0), follow
 /** Jaw-line vertices (x, y, z) from the last head upload; the neck top row reuses them exactly. */
 let _jawVerts: number[][] = [];
 
-interface NeckBuffers { vbo: WebGLBuffer; ibo: WebGLBuffer; wire: WebGLBuffer; tex: WebGLTexture; }
+interface NeckBuffers {
+  vbo: WebGLBuffer; ibo: WebGLBuffer; wire: WebGLBuffer; tex: WebGLTexture; maskTex: WebGLTexture;
+  cacheKey: string; cacheSource: HTMLCanvasElement | null;
+}
 const _neckBuffers = new WeakMap<WebGLRenderingContext, NeckBuffers>();
+
+/**
+ * Build the welded-neck alpha mask + edge-colour-dilated texture once per
+ * character/size (plan A+B). No body-skin segmentation reaches this layer, so
+ * boundaries come from a per-row skin scan: median colour near the neck centre,
+ * scan outward until 3 consecutive pixels differ by RGB distance > 45, then
+ * median-filter boundaries across rows. Mask shrinks 2px and feathers 4px
+ * inward only. Dilation copies edge colour 8px outward so linear sampling at
+ * the silhouette never mixes in background (white edge).
+ */
+function buildNeckMaskAndTexture(
+  neck: NonNullable<HeadFaceMeshRenderParams['neck']>
+): { mask: HTMLCanvasElement; dilated: HTMLCanvasElement } | null {
+  const src = neck.source;
+  const w = src.width;
+  const h = src.height;
+  if (!w || !h) return null;
+  const sctx = src.getContext('2d', { willReadFrequently: true });
+  if (!sctx) return null;
+  let img: ImageData;
+  try { img = sctx.getImageData(0, 0, w, h); } catch { return null; }
+  const px = img.data;
+  const cx = (neck.edgeL + neck.edgeR) / 2;
+  const yTop = Math.max(0, Math.floor(neck.collarY - neck.faceH * 0.55));
+  const yBot = Math.min(h - 1, Math.ceil(neck.collarY + 2));
+  const scanL = Math.max(0, Math.floor(neck.edgeL - (neck.edgeR - neck.edgeL) * 0.6));
+  const scanR = Math.min(w - 1, Math.ceil(neck.edgeR + (neck.edgeR - neck.edgeL) * 0.6));
+  const dist = (i: number, r: number, g: number, b: number) => {
+    const dr = px[i] - r, dg = px[i + 1] - g, db = px[i + 2] - b;
+    return Math.sqrt(dr * dr + dg * dg + db * db);
+  };
+  const rows = yBot - yTop + 1;
+  const boundL = new Float32Array(rows);
+  const boundR = new Float32Array(rows);
+  for (let ry = 0; ry < rows; ry++) {
+    const y = yTop + ry;
+    // Median skin colour near centre.
+    const rs: number[] = [], gs: number[] = [], bs: number[] = [];
+    for (let x = Math.max(0, Math.round(cx) - 3); x <= Math.min(w - 1, Math.round(cx) + 3); x++) {
+      const i = (y * w + x) * 4;
+      rs.push(px[i]); gs.push(px[i + 1]); bs.push(px[i + 2]);
+    }
+    const med = (a: number[]) => a.sort((m, n) => m - n)[a.length >> 1];
+    const mr = med(rs), mg = med(gs), mb = med(bs);
+    let bl = scanL, run = 0;
+    for (let x = Math.round(cx); x >= scanL; x--) {
+      if (dist((y * w + x) * 4, mr, mg, mb) > 45) { if (++run >= 3) { bl = x + 3; break; } }
+      else run = 0;
+      bl = x;
+    }
+    let br = scanR; run = 0;
+    for (let x = Math.round(cx); x <= scanR; x++) {
+      if (dist((y * w + x) * 4, mr, mg, mb) > 45) { if (++run >= 3) { br = x - 3; break; } }
+      else run = 0;
+      br = x;
+    }
+    boundL[ry] = bl; boundR[ry] = br;
+  }
+  // Median-filter boundaries across neighbouring rows.
+  const filt = (a: Float32Array) => {
+    const out = new Float32Array(a.length);
+    for (let i = 0; i < a.length; i++) {
+      const win: number[] = [];
+      for (let k = -2; k <= 2; k++) win.push(a[Math.max(0, Math.min(a.length - 1, i + k))]);
+      out[i] = win.sort((m, n) => m - n)[2];
+    }
+    return out;
+  };
+  const fL = filt(boundL), fR = filt(boundR);
+
+  const mask = document.createElement('canvas');
+  mask.width = w; mask.height = h;
+  const mctx = mask.getContext('2d')!;
+  const mImg = mctx.createImageData(w, h);
+  const md = mImg.data;
+  for (let i = 3; i < md.length; i += 4) md[i] = 255; // alpha 1 outside band
+  const SHRINK = 2, FEATHER = 4;
+  for (let ry = 0; ry < rows; ry++) {
+    const y = yTop + ry;
+    for (let x = scanL; x <= scanR; x++) {
+      const inside = Math.min(x - fL[ry], fR[ry] - x);
+      const a = Math.max(0, Math.min(1, (inside - SHRINK) / FEATHER));
+      md[(y * w + x) * 4 + 3] = Math.round(a * 255);
+    }
+  }
+  mctx.putImageData(mImg, 0, 0);
+
+  // Edge-colour dilation (plan B): extend boundary colour 8px outward per row.
+  const dilated = document.createElement('canvas');
+  dilated.width = w; dilated.height = h;
+  const dctx = dilated.getContext('2d')!;
+  dctx.drawImage(src, 0, 0);
+  const dImg = dctx.getImageData(0, 0, w, h);
+  const dd = dImg.data;
+  const DILATE = 8;
+  for (let ry = 0; ry < rows; ry++) {
+    const y = yTop + ry;
+    const xl = Math.max(0, Math.round(fL[ry]) + SHRINK);
+    const xr = Math.min(w - 1, Math.round(fR[ry]) - SHRINK);
+    if (xr <= xl) continue;
+    const il = (y * w + xl) * 4, ir = (y * w + xr) * 4;
+    for (let x = Math.max(0, xl - DILATE); x < xl; x++) {
+      const i = (y * w + x) * 4;
+      dd[i] = px[il]; dd[i + 1] = px[il + 1]; dd[i + 2] = px[il + 2]; dd[i + 3] = 255;
+    }
+    for (let x = xr + 1; x <= Math.min(w - 1, xr + DILATE); x++) {
+      const i = (y * w + x) * 4;
+      dd[i] = px[ir]; dd[i + 1] = px[ir + 1]; dd[i + 2] = px[ir + 2]; dd[i + 3] = 255;
+    }
+  }
+  dctx.putImageData(dImg, 0, 0);
+  return { mask, dilated };
+}
 
 function drawWeldedNeck(
   state: FaceMeshGlState,
@@ -305,17 +426,25 @@ function drawWeldedNeck(
   if (cols < 3) return;
   let buf = _neckBuffers.get(gl);
   if (!buf) {
-    buf = { vbo: gl.createBuffer()!, ibo: gl.createBuffer()!, wire: gl.createBuffer()!, tex: gl.createTexture()! };
+    buf = {
+      vbo: gl.createBuffer()!, ibo: gl.createBuffer()!, wire: gl.createBuffer()!,
+      tex: gl.createTexture()!, maskTex: gl.createTexture()!, cacheKey: '', cacheSource: null,
+    };
     _neckBuffers.set(gl, buf);
-    gl.activeTexture(gl.TEXTURE4);
-    gl.bindTexture(gl.TEXTURE_2D, buf.tex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    for (const [unit, tex] of [[gl.TEXTURE4, buf.tex], [gl.TEXTURE5, buf.maskTex]] as const) {
+      gl.activeTexture(unit);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    }
   }
   const smooth = (t: number) => { const c = Math.max(0, Math.min(1, t)); return c * c * (3 - 2 * c); };
-  const pad = Math.max(6, (neck.edgeR - neck.edgeL) * 0.08);
+  // Plan D: no pad beyond the neck silhouette; columns clamp inside the edges.
+  const pad = 0;
+  const neckCx = (neck.edgeL + neck.edgeR) / 2;
+  const neckHalf = Math.max(1, (neck.edgeR - neck.edgeL) / 2);
   const x0 = _jawVerts[0][0];
   const span = Math.max(1, _jawVerts[cols - 1][0] - x0);
   const verts = new Float32Array((NECK_ROWS + 1) * cols * NECK_FLOATS);
@@ -332,7 +461,12 @@ function drawWeldedNeck(
       verts[vp++] = jz + (sphere.pivotZ - jz) * smooth(t);
       verts[vp++] = r === 0 ? 1 : side || r === NECK_ROWS ? 0 : 1;
       verts[vp++] = 0;
-      verts[vp++] = (1 - smooth(t)) * (side ? Math.max(0, 1 - t * 3) : 1);
+      // Plan C: side contour stays locked, only the centre under the chin
+      // transitions; top row (r=0) follows fully so it never detaches.
+      const restX = jx + (targetX - jx) * smooth(t * 2.5);
+      const nx = Math.abs(restX - neckCx) / neckHalf;
+      const sideLock = 1 - smooth((nx - 0.6) / 0.35);
+      verts[vp++] = (1 - smooth(t)) * (r === 0 ? 1 : 1 - smooth(t * 3) * (1 - sideLock));
     }
   }
   const tris: number[] = [];
@@ -357,10 +491,30 @@ function drawWeldedNeck(
     gl.vertexAttribPointer(followLoc, 1, gl.FLOAT, false, stride, 5 * 4);
   }
 
+  // Mask + dilated texture generated once per character/size, not per frame.
+  const cacheKey = `${neck.source.width}x${neck.source.height}:${neck.edgeL.toFixed(1)}:${neck.edgeR.toFixed(1)}:${neck.collarY.toFixed(1)}:${neck.faceH.toFixed(1)}`;
+  if (buf.cacheKey !== cacheKey || buf.cacheSource !== neck.source) {
+    const built = buildNeckMaskAndTexture(neck);
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, buf.tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, built ? built.dilated : neck.source);
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, buf.maskTex);
+    if (built) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, built.mask);
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+    }
+    buf.cacheKey = cacheKey;
+    buf.cacheSource = neck.source;
+  }
   gl.activeTexture(gl.TEXTURE4);
   gl.bindTexture(gl.TEXTURE_2D, buf.tex);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, neck.source);
+  gl.activeTexture(gl.TEXTURE5);
+  gl.bindTexture(gl.TEXTURE_2D, buf.maskTex);
   gl.uniform1i(state.locHeadTex, 4);
+  gl.uniform1i(state.locNeckMask, 5);
+  gl.uniform1f(state.locIsNeck, 1.0);
   gl.uniform1f(state.locIsWire, 0.0);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buf.ibo);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(tris), gl.DYNAMIC_DRAW);
@@ -380,6 +534,7 @@ function drawWeldedNeck(
     gl.vertexAttrib1f(followLoc, 1);
   }
   gl.uniform1i(state.locHeadTex, 0);
+  gl.uniform1f(state.locIsNeck, 0.0);
 }
 let _refinedTris: Uint16Array | null = null;
 let _refinedMidpoints: Array<[number, number, number]> | null = null; // [a, b, midId]
@@ -691,6 +846,8 @@ function initFaceMeshGl(width: number, height: number): FaceMeshGlState | null {
     locJawHalfW: gl.getUniformLocation(program, 'uJawHalfW'),
     locHeadTex: gl.getUniformLocation(program, 'uHeadTex'),
     locMaskTex: gl.getUniformLocation(program, 'uMaskTex'),
+    locNeckMask: gl.getUniformLocation(program, 'uNeckMask'),
+    locIsNeck: gl.getUniformLocation(program, 'uIsNeck'),
     locIsWire: gl.getUniformLocation(program, 'uIsWire'),
   };
   return _glState;
