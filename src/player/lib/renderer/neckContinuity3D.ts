@@ -6,7 +6,9 @@
 //     rotating about the same pivot (`uPivot`), projection center (`uProjCenter`),
 //     and perspective distance (`uInvCamDist`) as the head mesh. The head mesh is
 //     drawn on top and its under-chin band fades out, so the neck silhouette is
-//     not dragged 1:1 with the chin yet no crack shows at the seam.
+//     not dragged 1:1 with the chin yet no crack shows at the seam. The top band
+//     under the chin still follows the head fully (chinLock), otherwise the chin
+//     outline baked into the neck texture shows as a ghost.
 //   - Lower neck transitions via a single C1 smoothstep down to the effective
 //     weight collar (max(collarY, chin+0.55*faceH)); the texture alpha fade at
 //     the real collarY pins the shirt/collar motionless with zero distortion.
@@ -91,9 +93,12 @@ void main() {
   // Per-axis follow ratios: the neck only takes a share of the head pose, so
   // the mid/upper neck silhouette is not dragged along with the chin. The head
   // mesh is drawn on top, so the two layers need not match 1:1 at the seam.
-  float wy = uYaw * effW * ${NECK_FOLLOW_YAW.toFixed(2)};
-  float wp = uPitch * effW * ${NECK_FOLLOW_PITCH.toFixed(2)};
-  float wr = uRoll * effW * ${NECK_FOLLOW_ROLL.toFixed(2)};
+  // The top band (under the chin) still follows the head fully, otherwise the
+  // chin outline baked into the neck texture shows as a ghost.
+  float chinLock = smoothstep(0.78, 1.0, effW);
+  float wy = uYaw * effW * mix(${NECK_FOLLOW_YAW.toFixed(2)}, 1.0, chinLock);
+  float wp = uPitch * effW * mix(${NECK_FOLLOW_PITCH.toFixed(2)}, 1.0, chinLock);
+  float wr = uRoll * effW * mix(${NECK_FOLLOW_ROLL.toFixed(2)}, 1.0, chinLock);
   float cy = cos(wy); float sy = sin(wy);
   float cp = cos(wp); float sp = sin(wp);
   float cr = cos(wr); float sr = sin(wr);
@@ -589,7 +594,7 @@ function ensureNeckCompositeCache(
 /**
  * Populate the 32×36 Linear-Blend-Skinned neck vertex buffer.
  *   - `w = 1.0` strictly from concealed plug down to `chinY + 0.02 * faceH`
- *     the shader then scales each pose axis by NECK_FOLLOW_* (head draws on top).
+ *     the shader then scales each pose axis by NECK_FOLLOW_* (the chin band still follows fully).
  *   - Single C1 smoothstep transition down to `w = 0.0` at the effective
  *     weight collar max(collarY, chin+0.55*faceH); alpha fade at the real
  *     collarY keeps clothing distortion at zero.

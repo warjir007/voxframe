@@ -1629,7 +1629,8 @@ export function getHeadLayerCache(
   // side-hair keep above: user-painted hair moves as one unit, and erased
   // pixels stay erased — retention must not resurrect them on the base layer.
   if (!hasTransparentBg && !isManualSegMask && !hairUnionCanvas) {
-    retainStaticLowerHair(eCtx, mCtx, sourcePixels, width, height, sphere, chinY, faceH);
+    // disabled: static copy ghosts ears/shoulders
+    if (false) retainStaticLowerHair(eCtx, mCtx, sourcePixels, width, height, sphere, chinY, faceH);
   }
 
   // 3. Build seamless background patch behind the head so turning reveals
