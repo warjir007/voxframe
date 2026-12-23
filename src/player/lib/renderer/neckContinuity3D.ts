@@ -1,13 +1,12 @@
 // True 3D Linear-Blend-Skinned (LBS) neck continuity layer & dynamic jaw-neck AO.
 //
-// Guarantees mathematically crack-free, split-free, seamlessly integrated motion
-// between the rotating 3D head mesh (`headFaceMesh3D` / `headSphere3D`) and the
-// stationary portrait torso/collar:
-//   - Upper neck & concealed submental bridge (`w = 1.0`) transform using the
-//     EXACT same 3D rotation matrix (`uRot`), pivot (`uPivot`), projection center
-//     (`uProjCenter`), and perspective distance (`uInvCamDist`) as the head mesh.
-//     Under ANY yaw, pitch, or roll angle, chin and upper neck move 1:1 together —
-//     making a crack, slit, or separation mathematically impossible.
+// Seamlessly integrated motion between the rotating 3D head mesh
+// (`headFaceMesh3D` / `headSphere3D`) and the stationary portrait torso/collar:
+//   - Upper neck (`w = 1.0`) follows a per-axis share (NECK_FOLLOW_*) of the pose,
+//     rotating about the same pivot (`uPivot`), projection center (`uProjCenter`),
+//     and perspective distance (`uInvCamDist`) as the head mesh. The head mesh is
+//     drawn on top and its under-chin band fades out, so the neck silhouette is
+//     not dragged 1:1 with the chin yet no crack shows at the seam.
 //   - Lower neck transitions via a single C1 smoothstep down to the effective
 //     weight collar (max(collarY, chin+0.55*faceH)); the texture alpha fade at
 //     the real collarY pins the shirt/collar motionless with zero distortion.
@@ -44,6 +43,11 @@ export interface NeckContinuityParams {
   /** Debug: render neck weight heatmap + mesh contour bands instead of skin. */
   debugWeights?: boolean;
 }
+
+/** Share of the head rotation the top of the neck follows (0 = still, 1 = rigid with head). */
+const NECK_FOLLOW_YAW = 0.25;
+const NECK_FOLLOW_PITCH = 0.4;
+const NECK_FOLLOW_ROLL = 0.7;
 
 const GRID_COLS = 32;
 const GRID_ROWS = 36;
@@ -82,12 +86,14 @@ void main() {
   // skinning weight instead of linearly interpolating rest/head positions.
   // Position lerp (classic LBS) cuts the chord of the rotation arc, thinning
   // and folding the mid-neck; rotating by w*angle keeps every neck cross
-  // section on its arc so neck width is preserved. Endpoints are exact:
-  // effW=1 reproduces the head mesh transform 1:1 (zero crack at the chin),
+  // section on its arc so neck width is preserved.
   // effW=0 is the rest pose (collar locked).
-  float wy = uYaw * effW;
-  float wp = uPitch * effW;
-  float wr = uRoll * effW;
+  // Per-axis follow ratios: the neck only takes a share of the head pose, so
+  // the mid/upper neck silhouette is not dragged along with the chin. The head
+  // mesh is drawn on top, so the two layers need not match 1:1 at the seam.
+  float wy = uYaw * effW * ${NECK_FOLLOW_YAW.toFixed(2)};
+  float wp = uPitch * effW * ${NECK_FOLLOW_PITCH.toFixed(2)};
+  float wr = uRoll * effW * ${NECK_FOLLOW_ROLL.toFixed(2)};
   float cy = cos(wy); float sy = sin(wy);
   float cp = cos(wp); float sp = sin(wp);
   float cr = cos(wr); float sr = sin(wr);
@@ -583,7 +589,7 @@ function ensureNeckCompositeCache(
 /**
  * Populate the 32×36 Linear-Blend-Skinned neck vertex buffer.
  *   - `w = 1.0` strictly from concealed plug down to `chinY + 0.02 * faceH`
- *     so upper neck matches `headFaceMesh3D` 1:1 (zero crack or split!).
+ *     the shader then scales each pose axis by NECK_FOLLOW_* (head draws on top).
  *   - Single C1 smoothstep transition down to `w = 0.0` at the effective
  *     weight collar max(collarY, chin+0.55*faceH); alpha fade at the real
  *     collarY keeps clothing distortion at zero.

@@ -814,7 +814,18 @@ function uploadMeshGeometry(
       // hair as a translucent crescent at extreme poses. Static lower hair
       // in the base layer carries this band; scalp/crown rings stay solid.
       const jawSeg = dv > sphere.ry * 0.18 && !isCentralNeckCol;
-      const jawFade = jawSeg ? [1.0, 0.62, 0.18][r] : 1.0;
+      // Central under-chin band: this ring carries neck skin but rotates with the
+      // head, so fade it out and let the neck layer show through. Blends back to
+      // the lateral jaw fade toward the column edge to avoid a hard step.
+      const underChin = dv > sphere.ry * 0.16 && isCentralNeckCol;
+      const edgeMix = underChin
+        ? Math.pow(Math.min(1, Math.abs(outU - ovalLocalCenter.u) / Math.max(1, sphere.rx * 0.56)), 2)
+        : 0;
+      const sideFade = [1.0, 0.62, 0.18][r];
+      const chinFade = [0.5, 0.08, 0][r];
+      const jawFade = underChin
+        ? chinFade + (sideFade - chinFade) * edgeMix
+        : jawSeg ? sideFade : 1.0;
       _vertScratch[vo + 3] = ringAlphas[r] * jawFade;
       _vertScratch[vo + 4] = ringMix[r];
     }
