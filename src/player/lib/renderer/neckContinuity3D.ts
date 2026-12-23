@@ -44,7 +44,7 @@ const GRID_COLS = 32;
 const GRID_ROWS = 36;
 const FLOATS_PER_VERT = 5; // baseX, baseY, restZ, weight, nx (-1..1 along real row contour)
 
-const VERT_SRC = \`
+const VERT_SRC = `
 attribute vec3 aRest;
 attribute float aWeight;
 attribute float aNx;
@@ -105,7 +105,7 @@ void main() {
   float sideFeather = 1.0 - smoothstep(0.75, 1.0, abs(nx)) * 0.6;
   vShade = clamp(1.0 + (yawShade + pitchShade) * turnMag * sideFeather, 0.84, 1.06);
 }
-\`;
+`;
 
 const FRAG_SRC = \`
 precision mediump float;
