@@ -170,7 +170,17 @@ export function renderLipSyncFrame({
   // 1d-2. Weighted 3D-coupled neck transition layer (collar pinned at 0, smoothly follows jaw).
   const depthMap = getDepthMapRaster(landmarks);
   const depthStrength = depthMap ? getDepthMapStrength(landmarks) : 0;
-  if (headPose.hasHeadPose && headPose.sphere && headPose.layerCache) {
+  const neckMeta = headPose.layerCache?.neckMeta;
+  const isFaceMeshHead = Boolean(
+    landmarks.headSphere?.shape === 'facemesh' && landmarks.headSphere.meshData
+  );
+  const weldNeck = Boolean(
+    landmarks.headSphere?.shape === 'facemesh' &&
+      landmarks.headSphere.meshData &&
+      neckMeta?.hasValidNeck &&
+      neckMeta.width >= 10
+  );
+  if (!isFaceMeshHead && headPose.hasHeadPose && headPose.sphere && headPose.layerCache) {
     renderNeckTransitionLayer({
       debugWeights: showMeshDeformOverlay,
       outCtx: ctx,
@@ -310,6 +320,9 @@ export function renderLipSyncFrame({
         isMiniature,
         effScale,
         showWireframe: showMeshDeformOverlay,
+        neck: weldNeck && neckMeta
+          ? { source: sourceCanvas, edgeL: neckMeta.edgeL, edgeR: neckMeta.edgeR, collarY: neckMeta.collarY, faceH: neckMeta.faceH }
+          : null,
       });
     } else {
       renderHeadSphere3D({

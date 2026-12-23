@@ -44,12 +44,15 @@ export interface HeadFaceMeshRenderParams {
   effScale: number;
   showWireframe: boolean;
   wireOnly?: boolean;
+  /** Rest-pose portrait + neck bounds: when given, a neck is welded to the jaw line. */
+  neck?: { source: HTMLCanvasElement; edgeL: number; edgeR: number; collarY: number; faceH: number } | null;
 }
 
 const VERT_SRC = `
 attribute vec3 aRest;
 attribute float aEdgeAlpha;
 attribute float aOuterMix;
+attribute float aFollow; // 1 = rigid with head, 0 = locked to the photo (neck only)
 
 uniform vec3 uPivot;
 uniform vec2 uProjCenter;
@@ -143,7 +146,7 @@ void main() {
     }
     rotRel += hangDelta * hangBand;
   }
-  vec3 world = uPivot + rotRel;
+  vec3 world = mix(worldRest, uPivot + rotRel, aFollow);
 
   // Perspective based purely on rotation-induced depth displacement (dz) around
   // the skull center (uProjCenter) so pose=0 has zero jump and pitch never stretches
@@ -280,6 +283,100 @@ const _vertScratch = new Float32Array(MAX_REFINED_VERTS * FLOATS_PER_VERT);
 const _triScratch = new Uint16Array((FACE_MESH_TRIANGLE_COUNT * 4 + 450) * 3);
 const _wireScratch = new Uint16Array(16384);
 const _baseZ = new Float32Array(FACE_MESH_VERTEX_COUNT);
+
+const NECK_ROWS = 10;
+/** Height of the flexible strip under the jaw, as a fraction of face height. */
+const NECK_BAND = 0.14;
+const NECK_FLOATS = 6; // x, y, z, edgeAlpha, outerMix (always 0), follow
+/** Jaw-line vertices (x, y, z) from the last head upload; the neck top row reuses them exactly. */
+let _jawVerts: number[][] = [];
+
+interface NeckBuffers { vbo: WebGLBuffer; ibo: WebGLBuffer; wire: WebGLBuffer; tex: WebGLTexture; }
+const _neckBuffers = new WeakMap<WebGLRenderingContext, NeckBuffers>();
+
+function drawWeldedNeck(
+  state: FaceMeshGlState,
+  neck: NonNullable<HeadFaceMeshRenderParams['neck']>,
+  sphere: HeadSphereGeometry,
+  wireframe: boolean
+): void {
+  const { gl } = state;
+  const cols = _jawVerts.length;
+  if (cols < 3) return;
+  let buf = _neckBuffers.get(gl);
+  if (!buf) {
+    buf = { vbo: gl.createBuffer()!, ibo: gl.createBuffer()!, wire: gl.createBuffer()!, tex: gl.createTexture()! };
+    _neckBuffers.set(gl, buf);
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, buf.tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  }
+  const smooth = (t: number) => { const c = Math.max(0, Math.min(1, t)); return c * c * (3 - 2 * c); };
+  const pad = Math.max(6, (neck.edgeR - neck.edgeL) * 0.08);
+  const x0 = _jawVerts[0][0];
+  const span = Math.max(1, _jawVerts[cols - 1][0] - x0);
+  const verts = new Float32Array((NECK_ROWS + 1) * cols * NECK_FLOATS);
+  let vp = 0;
+  for (let r = 0; r <= NECK_ROWS; r++) {
+    const t = r / NECK_ROWS;
+    for (let c = 0; c < cols; c++) {
+      const [jx, jy, jz] = _jawVerts[c];
+      const side = c === 0 || c === cols - 1;
+      const targetX = neck.edgeL - pad + (neck.edgeR - neck.edgeL + 2 * pad) * ((jx - x0) / span);
+      const bottomY = Math.max(jy + 4, Math.min(neck.collarY, jy + neck.faceH * NECK_BAND));
+      verts[vp++] = jx + (targetX - jx) * smooth(t * 2.5);
+      verts[vp++] = jy + (bottomY - jy) * t;
+      verts[vp++] = jz + (sphere.pivotZ - jz) * smooth(t);
+      verts[vp++] = r === 0 ? 1 : side || r === NECK_ROWS ? 0 : 1;
+      verts[vp++] = 0;
+      verts[vp++] = (1 - smooth(t)) * (side ? Math.max(0, 1 - t * 3) : 1);
+    }
+  }
+  const tris: number[] = [];
+  const lines: number[] = [];
+  for (let r = 0; r < NECK_ROWS; r++) {
+    for (let c = 0; c < cols - 1; c++) {
+      const a = r * cols + c;
+      tris.push(a, a + 1, a + cols + 1, a, a + cols + 1, a + cols);
+      lines.push(a, a + 1, a, a + cols);
+    }
+  }
+
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf.vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, verts, gl.DYNAMIC_DRAW);
+  const stride = NECK_FLOATS * 4;
+  const followLoc = gl.getAttribLocation(state.program, 'aFollow');
+  if (state.locRest >= 0) gl.vertexAttribPointer(state.locRest, 3, gl.FLOAT, false, stride, 0);
+  if (state.locEdgeAlpha >= 0) gl.vertexAttribPointer(state.locEdgeAlpha, 1, gl.FLOAT, false, stride, 3 * 4);
+  if (state.locOuterMix >= 0) gl.vertexAttribPointer(state.locOuterMix, 1, gl.FLOAT, false, stride, 4 * 4);
+  gl.enableVertexAttribArray(followLoc);
+  gl.vertexAttribPointer(followLoc, 1, gl.FLOAT, false, stride, 5 * 4);
+
+  gl.activeTexture(gl.TEXTURE4);
+  gl.bindTexture(gl.TEXTURE_2D, buf.tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, neck.source);
+  gl.uniform1i(state.locHeadTex, 4);
+  gl.uniform1f(state.locIsWire, 0.0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buf.ibo);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(tris), gl.DYNAMIC_DRAW);
+  gl.drawElements(gl.TRIANGLES, tris.length, gl.UNSIGNED_SHORT, 0);
+  if (wireframe) {
+    gl.depthFunc(gl.LEQUAL);
+    gl.uniform1f(state.locIsWire, 1.0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buf.wire);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(lines), gl.DYNAMIC_DRAW);
+    gl.drawElements(gl.LINES, lines.length, gl.UNSIGNED_SHORT, 0);
+    gl.depthFunc(gl.LESS);
+  }
+
+  // Restore head bindings: rigid follow and the head texture.
+  gl.disableVertexAttribArray(followLoc);
+  gl.vertexAttrib1f(followLoc, 1);
+  gl.uniform1i(state.locHeadTex, 0);
+}
 let _refinedTris: Uint16Array | null = null;
 let _refinedMidpoints: Array<[number, number, number]> | null = null; // [a, b, midId]
 let _adjacency: number[][] | null = null;
@@ -745,6 +842,21 @@ function uploadMeshGeometry(
   const ringMix = hasSegMask ? OUTER_RING_MIX_SEG : OUTER_RING_MIX_ELLIPSE;
   const chinSafeDrop = Math.max(2, sphere.ry * ((headSphere.chinDrop ?? 0) / 100));
 
+  const jawSet = new Set<number>();
+  for (let k = 0; k < ringCount; k++) {
+    const off = bLoop[k] * FLOATS_PER_VERT;
+    const loc = toLocal(_vertScratch[off], _vertScratch[off + 1]);
+    if (loc.v - ovalLocalCenter.v > sphere.ry * 0.18 && Math.abs(loc.u - ovalLocalCenter.u) < sphere.rx * 0.56) {
+      jawSet.add(k);
+    }
+  }
+  _jawVerts = [...jawSet]
+    .map((k) => {
+      const off = bLoop[k] * FLOATS_PER_VERT;
+      return [_vertScratch[off], _vertScratch[off + 1], _vertScratch[off + 2]];
+    })
+    .sort((a, b) => a[0] - b[0]);
+
   const ringBaseIds: number[] = [
     innerCount,
     innerCount + ringCount,
@@ -867,6 +979,8 @@ function uploadMeshGeometry(
   }
   for (let k = 0; k < ringCount; k++) {
     const kNext = (k + 1) % ringCount;
+    // The welded neck replaces the head skirt under the chin.
+    if (jawSet.has(k) && jawSet.has(kNext)) continue;
     // Strip 0: boundary oval loop -> Ring 1
     const a0 = bLoop[k];
     const b0 = bLoop[kNext];
@@ -951,6 +1065,7 @@ export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
     effScale,
     showWireframe,
     wireOnly = false,
+    neck = null,
     depthMapCanvas = null,
     depthMapVersion = 0,
     depthMapStrength = 1,
@@ -1134,6 +1249,18 @@ export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
   gl.disable(gl.CULL_FACE);
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+  const followLoc = gl.getAttribLocation(state.program, 'aFollow');
+  gl.disableVertexAttribArray(followLoc);
+  gl.vertexAttrib1f(followLoc, 1);
+  if (neck && !wireOnly) {
+    drawWeldedNeck(state, neck, sphere, showWireframe);
+    // Re-point the shared attributes back at the head mesh.
+    gl.bindBuffer(gl.ARRAY_BUFFER, state.vbo);
+    if (state.locRest >= 0) gl.vertexAttribPointer(state.locRest, 3, gl.FLOAT, false, strideBytes, 0);
+    if (state.locEdgeAlpha >= 0) gl.vertexAttribPointer(state.locEdgeAlpha, 1, gl.FLOAT, false, strideBytes, 3 * 4);
+    if (state.locOuterMix >= 0) gl.vertexAttribPointer(state.locOuterMix, 1, gl.FLOAT, false, strideBytes, 4 * 4);
+  }
 
   if (!wireOnly) {
     gl.uniform1f(state.locIsWire, 0.0);
