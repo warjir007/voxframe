@@ -172,6 +172,7 @@ export function renderLipSyncFrame({
   const depthStrength = depthMap ? getDepthMapStrength(landmarks) : 0;
   if (headPose.hasHeadPose && headPose.sphere && headPose.layerCache) {
     renderNeckTransitionLayer({
+      debugWeights: showMeshDeformOverlay,
       outCtx: ctx,
       sourceCanvas,
       layerCache: headPose.layerCache,

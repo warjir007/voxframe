@@ -41,6 +41,8 @@ export interface NeckContinuityParams {
   chinProtectMask?: ChinProtectMaskRaster | null;
   depthMap?: DepthMapRaster | null;
   depthStrength?: number;
+  /** Debug: render neck weight heatmap + mesh contour bands instead of skin. */
+  debugWeights?: boolean;
 }
 
 const GRID_COLS = 32;
@@ -59,6 +61,7 @@ uniform mat3 uRot;
 uniform float uInvCamDist;
 uniform float uYaw;
 uniform float uPitch;
+uniform float uRoll;
 
 varying vec2 vUv;
 varying float vWeight;
@@ -69,24 +72,37 @@ void main() {
   float w = aWeight;
   float nx = aNx;
 
-  // Compute the EXACT same 3D rigid head projection as headFaceMesh3D.ts.
-  vec3 worldRest = aRest;
-  vec3 rel = worldRest - uPivot;
-  vec3 world = uPivot + (uRot * rel);
-  float dz = world.z - worldRest.z;
-  float denom = max(0.45, 1.0 - dz * uInvCamDist);
-  vec2 headPos = uProjCenter + (world.xy - uProjCenter) / denom;
-
-  // Linear Blend Skinning (LBS):
-  //   - Upper neck & submental bridge (w = 1.0) follow the 3D head mesh 1:1 (ZERO crack/split!).
-  //   - Collar / torso base (w = 0.0) stays 100% locked to rest photo (ZERO collar distortion!).
-  //   - Lower outer silhouette tapers gently ONLY in the lower half (w < 0.72) so the neck
-  //     rotates cleanly in place without detaching from shoulders or smearing the background.
+  // Lower outer silhouette tapers gently ONLY in the lower half (w < 0.72) so the neck
+  // rotates cleanly in place without detaching from shoulders or smearing the background.
   float lowerZone = 1.0 - smoothstep(0.42, 0.88, w);
   float lowerEdgePin = smoothstep(0.62, 0.99, abs(nx)) * lowerZone * 0.62;
   float effW = clamp(w * (1.0 - lowerEdgePin), 0.0, 1.0);
 
-  vec2 pos = mix(aRest.xy, headPos, effW);
+  // Weighted-angle rotation (neck-head-fix doc §3/§4): scale the ANGLES by the
+  // skinning weight instead of linearly interpolating rest/head positions.
+  // Position lerp (classic LBS) cuts the chord of the rotation arc, thinning
+  // and folding the mid-neck; rotating by w*angle keeps every neck cross
+  // section on its arc so neck width is preserved. Endpoints are exact:
+  // effW=1 reproduces the head mesh transform 1:1 (zero crack at the chin),
+  // effW=0 is the rest pose (collar locked).
+  float wy = uYaw * effW;
+  float wp = uPitch * effW;
+  float wr = uRoll * effW;
+  float cy = cos(wy); float sy = sin(wy);
+  float cp = cos(wp); float sp = sin(wp);
+  float cr = cos(wr); float sr = sin(wr);
+  // Same R = Rz(roll) * Rx(pitch) * Ry(yaw) convention as fillRotMat3 (column-major).
+  mat3 rotW = mat3(
+    cr * cy - sr * sp * sy, sr * cy + cr * sp * sy, -cp * sy,
+    -sr * cp,               cr * cp,                sp,
+    cr * sy + sr * sp * cy, sr * sy - cr * sp * cy, cp * cy
+  );
+  vec3 worldRest = aRest;
+  vec3 rel = worldRest - uPivot;
+  vec3 world = uPivot + (rotW * rel);
+  float dz = world.z - worldRest.z;
+  float denom = max(0.45, 1.0 - dz * uInvCamDist);
+  vec2 pos = uProjCenter + (world.xy - uProjCenter) / denom;
 
   float ndcX = (pos.x / uViewport.x) * 2.0 - 1.0;
   float ndcY = 1.0 - (pos.y / uViewport.y) * 2.0;
@@ -112,6 +128,7 @@ precision mediump float;
 
 uniform sampler2D uNeckTex;
 uniform float uPoseAlpha;
+uniform float uDebugWeights;
 
 varying vec2 vUv;
 varying float vWeight;
@@ -123,6 +140,19 @@ void main() {
   vec4 col = texture2D(uNeckTex, uv);
   float alpha = col.a * uPoseAlpha;
   if (alpha < 0.004) discard;
+  if (uDebugWeights > 0.5) {
+    // Weight heatmap (blue root 0 -> green mid -> red top 1) with mesh
+    // contour bands: horizontal every 0.1 weight, vertical every 0.125 nx.
+    float wgt = clamp(vWeight, 0.0, 1.0);
+    vec3 heat = wgt < 0.5
+      ? mix(vec3(0.1, 0.2, 0.9), vec3(0.1, 0.85, 0.3), wgt * 2.0)
+      : mix(vec3(0.1, 0.85, 0.3), vec3(0.95, 0.15, 0.1), (wgt - 0.5) * 2.0);
+    float bandH = smoothstep(0.46, 0.5, abs(fract(wgt * 10.0) - 0.5));
+    float bandV = smoothstep(0.46, 0.5, abs(fract((vNx * 0.5 + 0.5) * 16.0) - 0.5));
+    heat = mix(heat, vec3(1.0), max(bandH, bandV) * 0.55);
+    gl_FragColor = vec4(heat * alpha, alpha);
+    return;
+  }
   gl_FragColor = vec4(col.rgb * vShade * alpha, alpha);
 }
 `;
@@ -146,6 +176,8 @@ interface NeckGlState {
   locInvCamDist: WebGLUniformLocation | null;
   locYaw: WebGLUniformLocation | null;
   locPitch: WebGLUniformLocation | null;
+  locRoll: WebGLUniformLocation | null;
+  locDebugWeights: WebGLUniformLocation | null;
   locNeckTex: WebGLUniformLocation | null;
   locPoseAlpha: WebGLUniformLocation | null;
 }
@@ -304,6 +336,8 @@ function initNeckGl(width: number, height: number): NeckGlState | null {
     locInvCamDist: gl.getUniformLocation(program, 'uInvCamDist'),
     locYaw: gl.getUniformLocation(program, 'uYaw'),
     locPitch: gl.getUniformLocation(program, 'uPitch'),
+    locRoll: gl.getUniformLocation(program, 'uRoll'),
+    locDebugWeights: gl.getUniformLocation(program, 'uDebugWeights'),
     locNeckTex: gl.getUniformLocation(program, 'uNeckTex'),
     locPoseAlpha: gl.getUniformLocation(program, 'uPoseAlpha'),
   };
@@ -674,13 +708,14 @@ export function renderNeckTransitionLayer(params: NeckContinuityParams): void {
     chinProtectMask,
     depthMap,
     depthStrength = 1,
+    debugWeights = false,
   } = params;
 
   const neck = layerCache.neckMeta;
   if (!neck || !neck.hasValidNeck || neck.width < 10) return;
 
   const poseMag = Math.hypot(yaw, pitch) + Math.abs(roll) * 0.7;
-  if (poseMag < 0.0012) return;
+  if (poseMag < 0.0012 && !debugWeights) return;
 
   const state = initNeckGl(width, height);
   if (!state) return;
@@ -711,7 +746,7 @@ export function renderNeckTransitionLayer(params: NeckContinuityParams): void {
 
   // Ramp in quickly & smoothly from the very first fraction of a degree so there is
   // never a lag frame or sudden seam pop between chin and neck.
-  const poseAlpha = smoothstep(0.0012, 0.02, poseMag);
+  const poseAlpha = debugWeights ? 1 : smoothstep(0.0012, 0.02, poseMag);
   const invCamDist = 1.0 / (Math.max(width, height) * 3.0);
 
   gl.uniform2f(state.locViewport, width, height);
@@ -721,6 +756,8 @@ export function renderNeckTransitionLayer(params: NeckContinuityParams): void {
   gl.uniform1f(state.locInvCamDist, invCamDist);
   gl.uniform1f(state.locYaw, yaw);
   gl.uniform1f(state.locPitch, pitch);
+  gl.uniform1f(state.locRoll, roll);
+  gl.uniform1f(state.locDebugWeights, debugWeights ? 1 : 0);
   gl.uniform1f(state.locPoseAlpha, poseAlpha);
 
   const strideBytes = FLOATS_PER_VERT * 4;
