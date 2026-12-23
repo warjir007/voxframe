@@ -10,6 +10,8 @@ export interface PhonemeViseme {
   tongueBlade?: number;      // 0..1 palatal dorsal/blade arch (j/q/x/i/y)
   tongueProtrusion?: number; // 0..1 gentle interdental tip forward (th only; 0 otherwise)
   tongueRetract?: number;    // 0..1 pharyngeal root retraction
+  teethGap?: number;         // 0..1 vertical upper/lower teeth separation (default openness*0.8)
+  tongueBack?: number;       // 0..1 tongue-root/dorsum raise for g/k/h/-ng/u (default 0)
   lipPress: number;          // 0..1 bilabial B/P/M complete seal compression
   labiodental?: number;      // 0..1 lower lip gently tucked against upper teeth (F/V/PH)
   cornerLift?: number;       // -0.5..+0.5 fine commissure corner raise/lower

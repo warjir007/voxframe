@@ -35,6 +35,8 @@ export const R = {
   cachedCavTCurl: 0,
   cachedCavTBlade: 0,
   cachedCavTProt: 0,
+  cachedCavJawGap: -1,
+  cachedCavTBack: -1,
   cachedCavLabio: 0,
   cachedCavCorner: 0,
   cachedCavLum: 0,

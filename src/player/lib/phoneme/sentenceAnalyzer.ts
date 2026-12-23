@@ -117,6 +117,8 @@ function visemeToPose(v: PhonemeViseme): OralDebugPoseParams {
     tongueCurl: v.tongueCurl ?? 0,
     tongueBlade: v.tongueBlade ?? 0,
     tongueProtrusion: v.tongueProtrusion ?? 0,
+    teethGap: v.teethGap ?? v.openness * 0.8,
+    tongueBack: v.tongueBack ?? 0,
   };
 }
 
@@ -194,6 +196,8 @@ function entryToViseme(entry: PhonemeEntry): PhonemeViseme {
     tongueCurl: entry.tongueCurl,
     tongueBlade: entry.tongueBlade,
     tongueProtrusion: entry.tongueProtrusion,
+    teethGap: entry.teethGap ?? entry.openness * 0.8,
+    tongueBack: entry.tongueBack ?? 0,
     weight: entry.weight,
     cornerLift: entry.cornerLift,
     jawDrop: entry.jawDrop,
@@ -207,19 +211,19 @@ function entryToViseme(entry: PhonemeEntry): PhonemeViseme {
 }
 
 const MANDARIN_CORE_DEFAULTS: Record<string, PhonemeViseme> = {
-  a: { openness: 1.0, spread: 0.0, roundness: 0.0, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.04, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 1.12 },
-  o: { openness: 0.6, spread: -0.6, roundness: 0.92, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.04, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 1.08 },
-  e: { openness: 0.5, spread: 0.5, roundness: 0.0, tongueLift: 0.06, tongueCurl: 0, tongueBlade: 0.22, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 1.0 },
-  i: { openness: 0.2, spread: 1.0, roundness: 0.0, tongueLift: 0.12, tongueCurl: 0, tongueBlade: 0.8, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 1.0 },
-  u: { openness: 0.25, spread: -1.0, roundness: 0.96, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0.08, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 1.04 },
-  ü: { openness: 0.25, spread: -1.0, roundness: 1.0, tongueLift: 0.1, tongueCurl: 0, tongueBlade: 0.64, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 1.04 },
+  a: { openness: 0.90, teethGap: 0.85, spread: 0.10, roundness: 0.0, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.04, tongueProtrusion: 0, tongueBack: 0, lipPress: 0.0, labiodental: 0, weight: 1.12 },
+  o: { openness: 0.50, teethGap: 0.45, spread: -0.35, roundness: 0.75, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.04, tongueProtrusion: 0, tongueBack: 0.30, lipPress: 0.0, labiodental: 0, weight: 1.08 },
+  e: { openness: 0.42, teethGap: 0.35, spread: 0.20, roundness: 0.0, tongueLift: 0.06, tongueCurl: 0, tongueBlade: 0.22, tongueProtrusion: 0, tongueBack: 0.25, lipPress: 0.0, labiodental: 0, weight: 1.0 },
+  i: { openness: 0.18, teethGap: 0.10, spread: 0.85, roundness: 0.0, tongueLift: 0.10, tongueCurl: 0, tongueBlade: 0.8, tongueProtrusion: 0, tongueBack: 0, lipPress: 0.0, labiodental: 0, weight: 1.0 },
+  u: { openness: 0.20, teethGap: 0.18, spread: -0.70, roundness: 1.0, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0.08, tongueProtrusion: 0, tongueBack: 0.8, lipPress: 0.0, labiodental: 0, weight: 1.04 },
+  ü: { openness: 0.18, teethGap: 0.12, spread: -0.60, roundness: 0.95, tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0.8, tongueProtrusion: 0, tongueBack: 0, lipPress: 0.0, labiodental: 0, weight: 1.04 },
   ai: { openness: 0.92, spread: 0.15, roundness: 0.0, tongueLift: 0.06, tongueCurl: 0, tongueBlade: 0.22, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 1.0 },
   ei: { openness: 0.45, spread: 0.65, roundness: 0.0, tongueLift: 0.11, tongueCurl: 0, tongueBlade: 0.55, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 1.0 },
   ao: { openness: 0.88, spread: -0.25, roundness: 0.45, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0.06, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 1.0 },
   ou: { openness: 0.48, spread: -0.78, roundness: 0.92, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0.1, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 1.0 },
   iu: { openness: 0.26, spread: -0.62, roundness: 0.82, tongueLift: 0.05, tongueCurl: 0, tongueBlade: 0.25, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 1.0 },
   ui: { openness: 0.25, spread: 0.25, roundness: 0.35, tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0.45, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 1.0 },
-  er: { openness: 0.42, spread: 0.0, roundness: 0.14, tongueLift: 0.78, tongueCurl: 0.94, tongueBlade: 0.18, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 1.0 },
+  er: { openness: 0.45, teethGap: 0.40, spread: 0.10, roundness: 0.10, tongueLift: 0.70, tongueCurl: 0.8, tongueBlade: 0.18, tongueProtrusion: 0, tongueBack: 0.15, lipPress: 0.0, labiodental: 0, weight: 1.0 },
 };
 
 function decomposeMandarinSyllable(
@@ -299,9 +303,9 @@ function decomposeMandarinSyllable(
           : core;
   const fallbackCore =
     coreKey === 'zhi_i'
-      ? { openness: 0.26, spread: 0.0, roundness: 0.04, tongueLift: 0.82, tongueCurl: 0.94, tongueBlade: 0.16, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 0.96 }
+      ? { openness: 0.24, teethGap: 0.12, spread: 0.0, roundness: 0.30, tongueLift: 0.85, tongueCurl: 0.90, tongueBlade: 0.16, tongueProtrusion: 0, tongueBack: 0.15, lipPress: 0.0, labiodental: 0, weight: 0.96 }
       : coreKey === 'zi_i'
-        ? { openness: 0.18, spread: 0.52, roundness: 0.0, tongueLift: 0.16, tongueCurl: 0, tongueBlade: 0.42, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 0.96 }
+        ? { openness: 0.16, teethGap: 0.06, spread: 0.45, roundness: 0.0, tongueLift: 0.15, tongueCurl: 0, tongueBlade: 0.32, tongueProtrusion: 0, tongueBack: 0, lipPress: 0.0, labiodental: 0, weight: 0.96 }
         : MANDARIN_CORE_DEFAULTS[coreKey];
   if (fallbackCore) {
     out.push({

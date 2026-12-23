@@ -2,7 +2,7 @@
 import { PhonemeViseme, SpeechPlaybackTracker, SpeechVisemeSchedule, WordVisemeEntry } from './types';
 import { ALVEOLAR_TAIL_N, MANDARIN_INITIAL_RULES, MEDIAL_I, MEDIAL_U, MEDIAL_V, NEUTRAL_CJK_PARTICLES, VELAR_TAIL_NG, buildCjkPinyinOverrides, isCjkChar } from './mandarin';
 import { UNSTRESSED_EN_FUNCTION_WORDS, wordToVisemes } from './english';
-import { _emptyPhVis, _visScratch, _visScratchA, _visScratchB, _visScratchCorner, _visScratchJaw, _visScratchLip, _visScratchRound, computePhonemeSoundSensitivity, computeWordSoundGain, interpArticulationInto, quintic01 } from './core';
+import { _emptyPhVis, _visScratch, _visScratchA, _visScratchB, _visScratchCorner, _visScratchJaw, _visScratchLip, _visScratchRound, _visScratchTongue, computePhonemeSoundSensitivity, computeWordSoundGain, interpArticulationInto, quintic01, resolveTeethGap, resolveTongueBack } from './core';
 import { clearActiveSpeechPhonemeEdgeAnchors, getCustomMandarinPhoneme, resolveMandarinPhoneme, setActiveSpeechPhonemeEdgeAnchors } from './customLibrary';
 import { PrecomputedAudioTimeline, VISUAL_AUDIO_LEAD_SEC, VisemeState, applyDynamicSensitivityCurve, createEmptyVisemeState } from '../audioFeatures';
 
@@ -45,6 +45,13 @@ export function pinyinToVisemes(pinyin: string): PhonemeViseme[] {
     final === 'ong' ||
     final === 'ao' ||
     final === 'ou';
+  // Spread anticipation: i/ei/ai/ie-type finals pull corners out early
+  // (not after retroflex/dental carriers whose i is an apical vowel).
+  const hasSpreadFollow =
+    !isRetroflexCarrier &&
+    !isDentalCarrier &&
+    (final === 'i' || final.startsWith('ie') || final === 'ei' || final === 'ai' ||
+      final === 'in' || final === 'ing' || final.startsWith('ian'));
 
   const seq: PhonemeViseme[] = [];
   // Coarticulatory anticipatory rounding: when the upcoming final is rounded (O/U/ü, e.g. "不/多/国"),
@@ -55,7 +62,7 @@ export function pinyinToVisemes(pinyin: string): PhonemeViseme[] {
       seq.push({ ...baseInitial });
     } else if (initial === 'w') {
       if (final === 'o') {
-        seq.push({ ...resolveMandarinPhoneme('w', MEDIAL_U), openness: 0.42, spread: -0.72, roundness: 0.86, weight: 0.30 });
+        seq.push({ ...resolveMandarinPhoneme('w', MEDIAL_U), openness: 0.42, teethGap: 0.36, spread: -0.45, roundness: 0.80, weight: 0.30 });
       } else if (final !== 'u') {
         seq.push({ ...resolveMandarinPhoneme('w', MEDIAL_U) });
       }
@@ -64,15 +71,25 @@ export function pinyinToVisemes(pinyin: string): PhonemeViseme[] {
     } else if (isPalatalRounded) {
       // j/q/x before ü: keep palatal blade arch crisp while gathering lips forward into ü
       seq.push({ ...baseInitial, spread: -0.35, roundness: 0.48 });
-    } else if (hasRoundedFollow && !isLabialCarrier) {
-      // Anticipatory rounding before u/uo/o/ong/ou/ao (e.g. 多, 走, 国)
+    } else if (hasRoundedFollow && isLabialCarrier) {
+      // Closure priority: b/p/m/f keep full seal/tuck and openness; they may
+      // only inherit rounding, never be opened by the following vowel.
+      seq.push({ ...baseInitial, spread: Math.min(baseInitial.spread, -0.15), roundness: 0.35 });
+    } else if (hasRoundedFollow) {
+      // Anticipatory rounding before u/uo/o/ong/ou/ao (e.g. 书 shu, 读 du, 国)
       seq.push({
         ...baseInitial,
         spread: isRetroflexCarrier ? -0.28 : -0.24,
-        roundness: isRetroflexCarrier ? 0.42 : 0.38,
+        roundness: isRetroflexCarrier ? 0.55 : 0.45,
+      });
+    } else if (hasSpreadFollow && !isLabialCarrier) {
+      seq.push({
+        ...baseInitial,
+        spread: Math.max(baseInitial.spread, 0.45),
+        roundness: 0.0,
       });
     } else {
-      seq.push({ ...baseInitial, roundness: 0.0 });
+      seq.push({ ...baseInitial });
     }
   }
 
@@ -125,10 +142,10 @@ export function pinyinToVisemes(pinyin: string): PhonemeViseme[] {
         seq.push({ ...customA });
       } else if (coda === 'n' && hasMedialIorV) {
         // -ian / -üan: fronted [ɛ] between E and A
-        seq.push({ openness: 0.62, spread: 0.38, roundness: 0.0, tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0.34, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 0.98 * wScale });
+        seq.push({ openness: 0.62, teethGap: 0.52, spread: 0.38, roundness: 0.0, tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0.34, tongueProtrusion: 0, tongueBack: 0.05, lipPress: 0.0, labiodental: 0, weight: 0.98 * wScale });
       } else {
         // A 啊: 1.0 / 0, wide open, visible tongue
-        const baseA = resolveMandarinPhoneme('a', { openness: 1.0, spread: 0.0, roundness: 0.0, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.04, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 1.12 });
+        const baseA = resolveMandarinPhoneme('a', { openness: 0.90, teethGap: 0.85, spread: 0.10, roundness: 0.0, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.04, tongueProtrusion: 0, tongueBack: 0, lipPress: 0.0, labiodental: 0, weight: 1.12 });
         seq.push({ ...baseA, weight: baseA.weight * wScale });
       }
       break;
@@ -137,7 +154,7 @@ export function pinyinToVisemes(pinyin: string): PhonemeViseme[] {
       if (coda === 'ng') {
         // -ong / -iong: vertical oval rounded O
         const isIong = initial === 'y' || hasMedialIorV;
-        const baseO = resolveMandarinPhoneme('o', { openness: 0.58, spread: -0.60, roundness: 0.88, tongueLift: 0.0, tongueCurl: 0, tongueBlade: isIong ? 0.14 : 0.04, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 1.02 });
+        const baseO = resolveMandarinPhoneme('o', { openness: 0.50, teethGap: 0.45, spread: -0.35, roundness: 0.75, tongueLift: 0.0, tongueCurl: 0, tongueBlade: isIong ? 0.14 : 0.04, tongueProtrusion: 0, tongueBack: 0.45, lipPress: 0.0, labiodental: 0, weight: 1.02 });
         seq.push(
           baseO.isCustom
             ? { ...baseO }
@@ -147,9 +164,9 @@ export function pinyinToVisemes(pinyin: string): PhonemeViseme[] {
         // O 哦: 0.6 / -0.6, vertical oval, slight forward protrusion
         if (isLabialCarrier) {
           const mU = resolveMandarinPhoneme('u', MEDIAL_U);
-          seq.push(mU.isCustom ? { ...mU } : { ...mU, openness: 0.36, spread: -0.72, roundness: 0.86, weight: 0.26 });
+          seq.push(mU.isCustom ? { ...mU } : { ...mU, openness: 0.32, teethGap: 0.26, spread: -0.55, roundness: 0.82, weight: 0.26 });
         }
-        const baseO = resolveMandarinPhoneme('o', { openness: 0.6, spread: -0.6, roundness: 0.92, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.04, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 1.08 });
+        const baseO = resolveMandarinPhoneme('o', { openness: 0.50, teethGap: 0.45, spread: -0.35, roundness: 0.75, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.04, tongueProtrusion: 0, tongueBack: 0.30, lipPress: 0.0, labiodental: 0, weight: 1.08 });
         seq.push(
           baseO.isCustom
             ? { ...baseO }
@@ -163,25 +180,27 @@ export function pinyinToVisemes(pinyin: string): PhonemeViseme[] {
         seq.push({ ...customE });
       } else if (hasMedialIorV) {
         // ie / üe: E 诶 0.5 / 0.5
-        const baseE = resolveMandarinPhoneme('e', { openness: 0.5, spread: 0.5, roundness: 0.0, tongueLift: 0.1, tongueCurl: 0, tongueBlade: 0.36, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 0.98 });
+        const baseE = resolveMandarinPhoneme('e', { openness: 0.42, teethGap: 0.35, spread: 0.20, roundness: 0.0, tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0.36, tongueProtrusion: 0, tongueBack: 0.20, lipPress: 0.0, labiodental: 0, weight: 0.98 });
         seq.push({ ...baseE, weight: baseE.weight * wScale });
       } else if (hasMedialU) {
-        seq.push({ openness: 0.48, spread: 0.10, roundness: 0.28, tongueLift: 0.06, tongueCurl: 0, tongueBlade: 0.2, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 0.92 * wScale });
+        seq.push({ openness: 0.42, teethGap: 0.35, spread: 0.05, roundness: 0.28, tongueLift: 0.06, tongueCurl: 0, tongueBlade: 0.2, tongueProtrusion: 0, tongueBack: 0.35, lipPress: 0.0, labiodental: 0, weight: 0.92 * wScale });
       } else {
         // E 诶: 0.5 / 0.5, upper teeth visible
-        const baseE = resolveMandarinPhoneme('e', { openness: 0.5, spread: 0.5, roundness: 0.0, tongueLift: 0.06, tongueCurl: 0, tongueBlade: 0.22, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 1.0 });
+        const baseE = resolveMandarinPhoneme('e', { openness: 0.42, teethGap: 0.35, spread: 0.20, roundness: 0.0, tongueLift: 0.06, tongueCurl: 0, tongueBlade: 0.22, tongueProtrusion: 0, tongueBack: 0.25, lipPress: 0.0, labiodental: 0, weight: 1.0 });
         seq.push({ ...baseE, weight: baseE.weight * wScale });
       }
       break;
     }
     case 'i':
       if (isRetroflexCarrier && !coda) {
-        seq.push({ ...resolveMandarinPhoneme('zhi_i', { openness: 0.26, spread: 0.0, roundness: 0.04, tongueLift: 0.82, tongueCurl: 0.94, tongueBlade: 0.16, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 0.96 }) });
+        // Apical vowel after zh/ch/sh/r: keep retroflex tongue, slight opening, NOT plain i
+        seq.push({ ...resolveMandarinPhoneme('zhi_i', { openness: 0.24, teethGap: 0.12, spread: 0.0, roundness: 0.30, tongueLift: 0.85, tongueCurl: 0.90, tongueBlade: 0.16, tongueProtrusion: 0, tongueBack: 0.15, lipPress: 0.0, labiodental: 0, weight: 0.96 }) });
       } else if (isDentalCarrier && !coda) {
-        seq.push({ ...resolveMandarinPhoneme('zi_i', { openness: 0.18, spread: 0.52, roundness: 0.0, tongueLift: 0.16, tongueCurl: 0, tongueBlade: 0.42, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 0.96 }) });
+        // Apical vowel after z/c/s: keep dental tongue position, slight opening
+        seq.push({ ...resolveMandarinPhoneme('zi_i', { openness: 0.16, teethGap: 0.06, spread: 0.45, roundness: 0.0, tongueLift: 0.15, tongueCurl: 0, tongueBlade: 0.32, tongueProtrusion: 0, tongueBack: 0, lipPress: 0.0, labiodental: 0, weight: 0.96 }) });
       } else {
         // I 衣: 0.2 / 1.0, corners pulled back, upper & lower teeth close
-        const baseI = resolveMandarinPhoneme('i', { openness: 0.2, spread: 1.0, roundness: 0.0, tongueLift: 0.12, tongueCurl: 0, tongueBlade: 0.8, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 1.0 });
+        const baseI = resolveMandarinPhoneme('i', { openness: 0.18, teethGap: 0.10, spread: 0.85, roundness: 0.0, tongueLift: 0.10, tongueCurl: 0, tongueBlade: 0.8, tongueProtrusion: 0, tongueBack: 0, lipPress: 0.0, labiodental: 0, weight: 1.0 });
         seq.push(baseI.isCustom ? { ...baseI } : { ...baseI, weight: baseI.weight * wScale });
       }
       break;
@@ -190,18 +209,19 @@ export function pinyinToVisemes(pinyin: string): PhonemeViseme[] {
       if (customU) {
         seq.push({ ...customU });
       } else if (coda === 'n') {
-        seq.push({ openness: 0.28, spread: -0.88, roundness: 0.90, tongueLift: 0.04, tongueCurl: isRetroflexCarrier ? 0.45 : 0, tongueBlade: 0.08, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 0.58 });
-        seq.push({ openness: 0.30, spread: 0.05, roundness: 0.25, tongueLift: 0.38, tongueCurl: isRetroflexCarrier ? 0.2 : 0, tongueBlade: 0.12, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 0.34 });
+        // un = uen: u -> e slide, then -n coda appended below
+        seq.push({ openness: 0.20, teethGap: 0.18, spread: -0.70, roundness: 0.95, tongueLift: 0.02, tongueCurl: isRetroflexCarrier ? 0.45 : 0, tongueBlade: 0.08, tongueProtrusion: 0, tongueBack: 0.8, lipPress: 0.0, labiodental: 0, weight: 0.42 });
+        seq.push({ openness: 0.36, teethGap: 0.30, spread: 0.05, roundness: 0.25, tongueLift: 0.30, tongueCurl: isRetroflexCarrier ? 0.2 : 0, tongueBlade: 0.12, tongueProtrusion: 0, tongueBack: 0.35, lipPress: 0.0, labiodental: 0, weight: 0.40 });
       } else {
         // U 呜: 0.25 / -1.0, small round mouth, lips pursed forward
-        const baseU = resolveMandarinPhoneme('u', { openness: 0.25, spread: -1.0, roundness: 0.96, tongueLift: 0.02, tongueCurl: isRetroflexCarrier ? 0.35 : 0, tongueBlade: 0.08, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 1.04 });
+        const baseU = resolveMandarinPhoneme('u', { openness: 0.20, teethGap: 0.18, spread: -0.70, roundness: 1.0, tongueLift: 0.02, tongueCurl: isRetroflexCarrier ? 0.35 : 0, tongueBlade: 0.08, tongueProtrusion: 0, tongueBack: 0.8, lipPress: 0.0, labiodental: 0, weight: 1.04 });
         seq.push({ ...baseU, tongueCurl: isRetroflexCarrier ? Math.max(baseU.tongueCurl ?? 0, 0.35) : baseU.tongueCurl, weight: baseU.weight * wScale });
       }
       break;
     }
     case 'v': {
       // ü 鱼: 0.25 / -1.0, tightest forward round mouth
-      const baseV = resolveMandarinPhoneme('ü', { openness: 0.25, spread: -1.0, roundness: 1.0, tongueLift: 0.1, tongueCurl: 0, tongueBlade: 0.64, tongueProtrusion: 0, lipPress: 0.0, labiodental: 0, weight: 1.04 });
+      const baseV = resolveMandarinPhoneme('ü', { openness: 0.18, teethGap: 0.12, spread: -0.60, roundness: 0.95, tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0.8, tongueProtrusion: 0, tongueBack: 0, lipPress: 0.0, labiodental: 0, weight: 1.04 });
       seq.push(baseV.isCustom ? { ...baseV } : { ...baseV, weight: baseV.weight * wScale });
       break;
     }
@@ -211,8 +231,8 @@ export function pinyinToVisemes(pinyin: string): PhonemeViseme[] {
         seq.push({ ...customAi });
       } else {
         // Diphthong A -> I: primary onset stays ~68% then glides cleanly to I
-        seq.push({ openness: 1.0, spread: 0.0, roundness: 0.0, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0.06, tongueProtrusion: 0, lipPress: 0.0, weight: 0.72 });
-        seq.push({ openness: 0.2, spread: 1.0, roundness: 0.0, tongueLift: 0.12, tongueCurl: 0, tongueBlade: 0.72, tongueProtrusion: 0, lipPress: 0.0, weight: 0.36 });
+        seq.push({ openness: 0.90, teethGap: 0.85, spread: 0.10, roundness: 0.0, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.04, tongueProtrusion: 0, tongueBack: 0, lipPress: 0.0, weight: 0.72 });
+        seq.push({ openness: 0.18, teethGap: 0.10, spread: 0.85, roundness: 0.0, tongueLift: 0.10, tongueCurl: 0, tongueBlade: 0.8, tongueProtrusion: 0, tongueBack: 0, lipPress: 0.0, weight: 0.36 });
       }
       break;
     }
@@ -222,12 +242,12 @@ export function pinyinToVisemes(pinyin: string): PhonemeViseme[] {
         seq.push({ ...customEi });
       } else {
         if (hasMedialU) {
-          seq.push({ openness: 0.38, spread: -0.58, roundness: 0.74, tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0.36, tongueProtrusion: 0, lipPress: 0.0, weight: 0.56 });
+          seq.push({ openness: 0.36, teethGap: 0.30, spread: -0.45, roundness: 0.70, tongueLift: 0.06, tongueCurl: 0, tongueBlade: 0.36, tongueProtrusion: 0, tongueBack: 0.45, lipPress: 0.0, weight: 0.50 });
         } else {
           // Diphthong E -> I: primary E ~68%, glides to I
-          seq.push({ openness: 0.5, spread: 0.5, roundness: 0.0, tongueLift: 0.1, tongueCurl: 0, tongueBlade: 0.44, tongueProtrusion: 0, lipPress: 0.0, weight: 0.72 });
+          seq.push({ openness: 0.42, teethGap: 0.35, spread: 0.20, roundness: 0.0, tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0.44, tongueProtrusion: 0, tongueBack: 0.25, lipPress: 0.0, weight: 0.72 });
         }
-        seq.push({ openness: 0.2, spread: 1.0, roundness: 0.0, tongueLift: 0.12, tongueCurl: 0, tongueBlade: 0.76, tongueProtrusion: 0, lipPress: 0.0, weight: 0.36 });
+        seq.push({ openness: 0.18, teethGap: 0.10, spread: 0.85, roundness: 0.0, tongueLift: 0.10, tongueCurl: 0, tongueBlade: 0.8, tongueProtrusion: 0, tongueBack: 0, lipPress: 0.0, weight: 0.36 });
       }
       break;
     }
@@ -237,8 +257,8 @@ export function pinyinToVisemes(pinyin: string): PhonemeViseme[] {
         seq.push({ ...customAo });
       } else {
         // Diphthong A -> O: primary A ~68%, glides cleanly into rounded O tail
-        seq.push({ openness: 1.0, spread: 0.0, roundness: 0.0, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0.06, tongueProtrusion: 0, lipPress: 0.0, weight: 0.72 });
-        seq.push({ openness: 0.6, spread: -0.6, roundness: 0.90, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0.08, tongueProtrusion: 0, lipPress: 0.0, weight: 0.38 });
+        seq.push({ openness: 0.90, teethGap: 0.85, spread: 0.10, roundness: 0.0, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.04, tongueProtrusion: 0, tongueBack: 0, lipPress: 0.0, weight: 0.72 });
+        seq.push({ openness: 0.50, teethGap: 0.45, spread: -0.35, roundness: 0.75, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.06, tongueProtrusion: 0, tongueBack: 0.30, lipPress: 0.0, weight: 0.38 });
       }
       break;
     }
@@ -248,8 +268,8 @@ export function pinyinToVisemes(pinyin: string): PhonemeViseme[] {
         seq.push({ ...customOu });
       } else {
         // Diphthong O -> U: primary O ~68%, glides smoothly into forward pursed U tail
-        seq.push({ openness: 0.6, spread: -0.6, roundness: 0.90, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0.08, tongueProtrusion: 0, lipPress: 0.0, weight: 0.72 });
-        seq.push({ openness: 0.25, spread: -1.0, roundness: 0.98, tongueLift: 0.04, tongueCurl: 0, tongueBlade: 0.12, tongueProtrusion: 0, lipPress: 0.0, weight: 0.38 });
+        seq.push({ openness: 0.50, teethGap: 0.45, spread: -0.35, roundness: 0.75, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.06, tongueProtrusion: 0, tongueBack: 0.30, lipPress: 0.0, weight: 0.72 });
+        seq.push({ openness: 0.20, teethGap: 0.18, spread: -0.70, roundness: 1.0, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0.08, tongueProtrusion: 0, tongueBack: 0.8, lipPress: 0.0, weight: 0.38 });
       }
       break;
     }
@@ -258,9 +278,10 @@ export function pinyinToVisemes(pinyin: string): PhonemeViseme[] {
       if (customIu) {
         seq.push({ ...customIu });
       } else {
-        // iu / iou: I onset -> forward pursed U/O tail
-        seq.push({ openness: 0.22, spread: 0.85, roundness: 0.0, tongueLift: 0.12, tongueCurl: 0, tongueBlade: 0.7, tongueProtrusion: 0, lipPress: 0.0, weight: 0.38 });
-        seq.push({ openness: 0.28, spread: -0.90, roundness: 0.95, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0.08, tongueProtrusion: 0, lipPress: 0.0, weight: 0.72 });
+        // iu = iou: i -> o -> u three-stage slide
+        seq.push({ openness: 0.18, teethGap: 0.10, spread: 0.85, roundness: 0.0, tongueLift: 0.10, tongueCurl: 0, tongueBlade: 0.8, tongueProtrusion: 0, tongueBack: 0, lipPress: 0.0, weight: 0.30 });
+        seq.push({ openness: 0.45, teethGap: 0.40, spread: -0.30, roundness: 0.70, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0.10, tongueProtrusion: 0, tongueBack: 0.35, lipPress: 0.0, weight: 0.42 });
+        seq.push({ openness: 0.20, teethGap: 0.18, spread: -0.70, roundness: 1.0, tongueLift: 0.02, tongueCurl: 0, tongueBlade: 0.08, tongueProtrusion: 0, tongueBack: 0.8, lipPress: 0.0, weight: 0.38 });
       }
       break;
     }
@@ -269,17 +290,18 @@ export function pinyinToVisemes(pinyin: string): PhonemeViseme[] {
       if (customUi) {
         seq.push({ ...customUi });
       } else {
-        // ui / uei: U onset -> spread I tail
-        seq.push({ openness: 0.28, spread: -0.88, roundness: 0.90, tongueLift: 0.02, tongueCurl: isRetroflexCarrier ? 0.45 : 0, tongueBlade: 0.08, tongueProtrusion: 0, lipPress: 0.0, weight: 0.56 });
-        seq.push({ openness: 0.2, spread: 1.0, roundness: 0.0, tongueLift: 0.12, tongueCurl: 0, tongueBlade: 0.76, tongueProtrusion: 0, lipPress: 0.0, weight: 0.52 });
+        // ui = uei: u -> e -> i three-stage slide
+        seq.push({ openness: 0.20, teethGap: 0.18, spread: -0.70, roundness: 0.95, tongueLift: 0.02, tongueCurl: isRetroflexCarrier ? 0.45 : 0, tongueBlade: 0.08, tongueProtrusion: 0, tongueBack: 0.8, lipPress: 0.0, weight: 0.36 });
+        seq.push({ openness: 0.40, teethGap: 0.33, spread: 0.10, roundness: 0.25, tongueLift: 0.06, tongueCurl: isRetroflexCarrier ? 0.25 : 0, tongueBlade: 0.30, tongueProtrusion: 0, tongueBack: 0.30, lipPress: 0.0, weight: 0.40 });
+        seq.push({ openness: 0.18, teethGap: 0.10, spread: 0.85, roundness: 0.0, tongueLift: 0.10, tongueCurl: 0, tongueBlade: 0.8, tongueProtrusion: 0, tongueBack: 0, lipPress: 0.0, weight: 0.36 });
       }
       break;
     }
     case 'er':
-      seq.push({ ...resolveMandarinPhoneme('er', { openness: 0.42, spread: 0.0, roundness: 0.14, tongueLift: 0.78, tongueCurl: 0.94, tongueBlade: 0.18, tongueProtrusion: 0, lipPress: 0.0, weight: 1.0 }) });
+      seq.push({ ...resolveMandarinPhoneme('er', { openness: 0.45, teethGap: 0.40, spread: 0.10, roundness: 0.10, tongueLift: 0.70, tongueCurl: 0.8, tongueBlade: 0.18, tongueProtrusion: 0, tongueBack: 0.15, lipPress: 0.0, weight: 1.0 }) });
       break;
     default:
-      seq.push({ openness: 0.5, spread: 0.2, roundness: 0.0, tongueLift: 0.06, tongueCurl: 0, tongueBlade: 0.18, tongueProtrusion: 0, lipPress: 0.0, weight: 0.9 });
+      seq.push({ openness: 0.45, teethGap: 0.36, spread: 0.15, roundness: 0.0, tongueLift: 0.06, tongueCurl: 0, tongueBlade: 0.18, tongueProtrusion: 0, tongueBack: 0.1, lipPress: 0.0, weight: 0.9 });
       break;
   }
 
@@ -300,7 +322,7 @@ export function pinyinToVisemes(pinyin: string): PhonemeViseme[] {
       baseNg.isCustom
         ? { ...baseNg }
         : core === 'o'
-          ? { ...baseNg, openness: 0.42, spread: -0.45, roundness: 0.58 }
+          ? { ...baseNg, openness: 0.38, teethGap: 0.30, spread: -0.35, roundness: 0.58 }
           : { ...baseNg }
     );
   }
@@ -341,6 +363,8 @@ export function consolidateKeyVisemes(seq: PhonemeViseme[]): PhonemeViseme[] {
         tongueProtrusion: Math.max(prev.tongueProtrusion ?? 0, cur.tongueProtrusion ?? 0),
         lipPress: Math.max(prev.lipPress, cur.lipPress),
         labiodental: Math.max(prev.labiodental ?? 0, cur.labiodental ?? 0),
+        teethGap: Math.min(resolveTeethGap(prev), resolveTeethGap(cur)),
+        tongueBack: Math.max(resolveTongueBack(prev), resolveTongueBack(cur)),
         weight: Math.min(0.42, Math.max(prev.weight, cur.weight) + 0.06),
       };
       continue;
@@ -461,11 +485,11 @@ export function buildSpeechVisemeSchedule(text: string): SpeechVisemeSchedule {
 
     if (isNeutralCjkParticle) {
       // Unstressed grammatical particles (的/了/吗/呢/着/过/得/地/们/吧): shorter & lighter
-      w.wordGain = 0.50;
+      w.wordGain = 0.65;
       w.estDurationSec *= 0.64;
     } else if (isReduplicatedLight) {
       // Second syllable in reduplications (妈妈/爸爸/看看): softly shortened & lighter
-      w.wordGain = 0.54;
+      w.wordGain = 0.68;
       w.estDurationSec *= 0.72;
     } else if (isCjk) {
       w.wordGain = Math.max(0.84, Math.min(1.04, w.wordGain ?? 0.94));
@@ -634,6 +658,8 @@ export function copyPhonemeVisemeInto(src: PhonemeViseme, out: PhonemeViseme): P
   out.cornerLift = src.cornerLift ?? 0;
   out.jawDrop = src.jawDrop ?? 1.0;
   out.tongueRetract = src.tongueRetract ?? 0;
+  out.teethGap = resolveTeethGap(src);
+  out.tongueBack = resolveTongueBack(src);
   out.holdRatio = src.holdRatio ?? 0.35;
   out.transitionRatio = src.transitionRatio ?? 0.40;
   out.minDurationMs = src.minDurationMs ?? 0;
@@ -793,9 +819,9 @@ export function sampleScheduleScalarAtSec(
   const wordGain = entry.wordGain ?? 1.0;
   const localSec = Math.max(0, sec - entry.startSec);
 
-  // Fast speech reduces mouth excursion to ~70% to avoid rapid jitter
+  // Fast speech: amplitude shrinks ~15% max; bilabial/labiodental closure exempt
   const fastAmpScale =
-    speed > 1.22 ? Math.max(0.7, 1 - ((speed - 1.22) / 0.55) * 0.3) : 1.0;
+    speed > 1.22 ? Math.max(0.85, 1 - ((speed - 1.22) / 0.55) * 0.15) : 1.0;
 
   // Connected-syllable bridge ratio adapts to speech rate and phonetic boundary class
   const nextFirst = nextEntry && nextEntry.visemes.length > 0 ? nextEntry.visemes[0] : null;
@@ -837,22 +863,24 @@ export function sampleScheduleScalarAtSec(
       sampleVisemesAtProgressInto(entry.visemes, progress, speed, _visScratchA);
       sampleVisemesAtProgressInto(nextEntry.visemes, 0, speed, _visScratchB);
       const nextGain = nextEntry.wordGain ?? 1.0;
-      const gainMixA = 1 - quintic01((_visScratchA.lipPress - 0.30) / 0.38);
+      const gainMixA = 1 - quintic01((Math.max(_visScratchA.lipPress, _visScratchA.labiodental ?? 0) - 0.30) / 0.38);
       if (gainMixA > 0) {
         _visScratchA.openness *= 1 + (wordGain * fastAmpScale - 1) * gainMixA;
         _visScratchA.spread *= 1 + (fastAmpScale - 1) * gainMixA;
+        _visScratchA.teethGap = resolveTeethGap(_visScratchA) * (1 + (wordGain * fastAmpScale - 1) * gainMixA);
       }
-      const gainMixB = 1 - quintic01((_visScratchB.lipPress - 0.30) / 0.38);
+      const gainMixB = 1 - quintic01((Math.max(_visScratchB.lipPress, _visScratchB.labiodental ?? 0) - 0.30) / 0.38);
       if (gainMixB > 0) {
         _visScratchB.openness *= 1 + (nextGain * fastAmpScale - 1) * gainMixB;
         _visScratchB.spread *= 1 + (fastAmpScale - 1) * gainMixB;
+        _visScratchB.teethGap = resolveTeethGap(_visScratchB) * (1 + (nextGain * fastAmpScale - 1) * gainMixB);
       }
       return interpArticulationInto(_visScratchA, _visScratchB, bridgeU, out);
     }
 
     // Smooth crisp opening (48ms) on utterance onset without damping bilabial seal
     sampleVisemesAtProgressInto(entry.visemes, progress, speed, out);
-    const outGainMix = 1 - quintic01((out.lipPress - 0.30) / 0.38);
+    const outGainMix = 1 - quintic01((Math.max(out.lipPress, out.labiodental ?? 0) - 0.30) / 0.38);
     if (idx === 0 && localSec < 0.048 && outGainMix > 0) {
       const openRamp = quintic01(localSec / 0.048);
       out.openness *= 1 + (openRamp - 1) * outGainMix;
@@ -860,6 +888,7 @@ export function sampleScheduleScalarAtSec(
     if (outGainMix > 0) {
       out.openness *= 1 + (wordGain * fastAmpScale - 1) * outGainMix;
       out.spread *= 1 + (fastAmpScale - 1) * outGainMix;
+      out.teethGap = resolveTeethGap(out) * (1 + (wordGain * fastAmpScale - 1) * outGainMix);
     }
     return out;
   }
@@ -872,25 +901,28 @@ export function sampleScheduleScalarAtSec(
     sampleVisemesAtProgressInto(entry.visemes, 1.0, speed, _visScratchA);
     sampleVisemesAtProgressInto(nextEntry.visemes, 0.0, speed, _visScratchB);
     const nextGain = nextEntry.wordGain ?? 1.0;
-    const gainMixA = 1 - quintic01((_visScratchA.lipPress - 0.30) / 0.38);
+    const gainMixA = 1 - quintic01((Math.max(_visScratchA.lipPress, _visScratchA.labiodental ?? 0) - 0.30) / 0.38);
     if (gainMixA > 0) {
       _visScratchA.openness *= 1 + (wordGain * fastAmpScale - 1) * gainMixA;
       _visScratchA.spread *= 1 + (fastAmpScale - 1) * gainMixA;
+        _visScratchA.teethGap = resolveTeethGap(_visScratchA) * (1 + (wordGain * fastAmpScale - 1) * gainMixA);
     }
-    const gainMixB = 1 - quintic01((_visScratchB.lipPress - 0.30) / 0.38);
+    const gainMixB = 1 - quintic01((Math.max(_visScratchB.lipPress, _visScratchB.labiodental ?? 0) - 0.30) / 0.38);
     if (gainMixB > 0) {
       _visScratchB.openness *= 1 + (nextGain * fastAmpScale - 1) * gainMixB;
       _visScratchB.spread *= 1 + (fastAmpScale - 1) * gainMixB;
+        _visScratchB.teethGap = resolveTeethGap(_visScratchB) * (1 + (nextGain * fastAmpScale - 1) * gainMixB);
     }
     return interpArticulationInto(_visScratchA, _visScratchB, bridgeU, out);
   }
 
   // Real pause >= 140ms (or utterance end): soft breath-paced return to rest scaled to pause length and mouth openness
   sampleVisemesAtProgressInto(entry.visemes, 1.0, speed, _visScratchA);
-  const pauseGainMix = 1 - quintic01((_visScratchA.lipPress - 0.30) / 0.38);
+  const pauseGainMix = 1 - quintic01((Math.max(_visScratchA.lipPress, _visScratchA.labiodental ?? 0) - 0.30) / 0.38);
   if (pauseGainMix > 0) {
     _visScratchA.openness *= 1 + (wordGain * fastAmpScale - 1) * pauseGainMix;
     _visScratchA.spread *= 1 + (fastAmpScale - 1) * pauseGainMix;
+    _visScratchA.teethGap = resolveTeethGap(_visScratchA) * (1 + (wordGain * fastAmpScale - 1) * pauseGainMix);
   }
   const openSettleBoost = 0.88 + Math.min(1, _visScratchA.openness) * 0.28;
   const restDur = Math.max(
@@ -924,6 +956,8 @@ export function sampleSpeechScheduleInto(
     out.tongueProtrusion = 0;
     out.lipPress = 0;
     out.labiodental = 0;
+    out.teethGap = 0;
+    out.tongueBack = 0;
     out.speechRate = 1.0;
     out.stress = 0;
     out.soundSensitivity = 1.0;
@@ -959,6 +993,8 @@ export function sampleSpeechScheduleInto(
     out.tongueProtrusion = 0;
     out.lipPress = 0;
     out.labiodental = 0;
+    out.teethGap = 0;
+    out.tongueBack = 0;
     out.speechRate = speed;
     out.stress = 0;
     out.soundSensitivity = 1.0;
@@ -968,16 +1004,19 @@ export function sampleSpeechScheduleInto(
     return out;
   }
 
-  // Biomechanic articulatory lead/lag (zero-GC scratch reuse):
-  // In real human speech: lip rounding anticipates earliest (~22ms) -> mandible (jaw) leads (~14ms)
-  // -> lip closure/tongue locks on beat (0ms) -> lip corners settle softly behind (~-11ms)
+  // Articulatory transition leads (plan ratios round 80 / jaw 70 / lips 50 /
+  // tongue-tip 30ms, scaled into the visual-lead budget so rounding still
+  // anticipates earliest, jaw next, lips on beat, tongue tip fastest):
   const speedScale = Math.min(1.05, Math.max(0.55, speed));
-  const roundLead = 0.022 * speedScale;
-  const jawLead = 0.014 * speedScale;
+  const roundLead = 0.040 * speedScale;
+  const jawLead = 0.030 * speedScale;
+  const lipLead = 0.012 * speedScale;
+  const tongueLead = 0.020 * speedScale;
   const cornerLag = 0.011 * speedScale;
   sampleScheduleScalarAtSec(schedule, baseScheduleSec + roundLead, speed, _visScratchRound);
   sampleScheduleScalarAtSec(schedule, baseScheduleSec + jawLead, speed, _visScratchJaw);
-  sampleScheduleScalarAtSec(schedule, baseScheduleSec, speed, _visScratchLip);
+  sampleScheduleScalarAtSec(schedule, baseScheduleSec + lipLead, speed, _visScratchLip);
+  sampleScheduleScalarAtSec(schedule, baseScheduleSec + tongueLead, speed, _visScratchTongue);
   sampleScheduleScalarAtSec(schedule, Math.max(0, baseScheduleSec - cornerLag), speed, _visScratchCorner);
 
   const shapeScale = safeSens < 1 ? Math.pow(safeSens, 0.7) : 1;
@@ -1012,11 +1051,13 @@ export function sampleSpeechScheduleInto(
   out.openness = Math.max(0, Math.min(1, baseOpenVal * safeVert));
   out.spread = Math.max(-1.25, Math.min(1.25, cornerSpread * shapeScale * safeHoriz));
   out.roundness = Math.max(0, Math.min(1.25, roundVal * shapeScale * safeHoriz));
-  out.tongueLift = 0.04 + (_visScratchLip.tongueLift - 0.04) * shapeScale;
-  out.tongueCurl = (_visScratchLip.tongueCurl ?? 0) * shapeScale;
+  out.tongueLift = 0.04 + (_visScratchTongue.tongueLift - 0.04) * shapeScale;
+  out.tongueCurl = (_visScratchTongue.tongueCurl ?? 0) * shapeScale;
   const fineTongueRetract = (_visScratchLip.tongueRetract ?? 0) * shapeScale;
-  out.tongueBlade = Math.max(0, Math.min(1, ((_visScratchLip.tongueBlade ?? 0) + fineTongueRetract * 0.30) * shapeScale));
-  out.tongueProtrusion = Math.max(0, (_visScratchLip.tongueProtrusion ?? 0) * (1 - fineTongueRetract * 0.85) * shapeScale);
+  out.tongueBlade = Math.max(0, Math.min(1, ((_visScratchTongue.tongueBlade ?? 0) + fineTongueRetract * 0.30) * shapeScale));
+  out.tongueProtrusion = Math.max(0, (_visScratchTongue.tongueProtrusion ?? 0) * (1 - fineTongueRetract * 0.85) * shapeScale);
+  out.teethGap = Math.max(0, Math.min(1, resolveTeethGap(_visScratchJaw) * bilabialGate * shapeScale));
+  out.tongueBack = Math.max(0, Math.min(1, resolveTongueBack(_visScratchTongue) * shapeScale));
   out.cornerLift = cornerLiftVal;
   out.jawDrop = jawDropMult;
   out.tongueRetract = fineTongueRetract;
@@ -1364,6 +1405,8 @@ export function applyPhonemesToAudioTimeline(
         tongueCurl: 0,
         tongueBlade: 0,
         tongueProtrusion: 0,
+        teethGap: frame.openness * 0.8,
+        tongueBack: 0,
         lipPress: frame.lipPress * 0.45,
         labiodental: 0,
         soundSensitivity: frame.soundSensitivity ?? 1.0,
@@ -1518,6 +1561,8 @@ export function applyPhonemesToAudioTimeline(
       tongueCurl: (targetCurl * 0.97 + frame.tongueCurl * 0.03) * effFade,
       tongueBlade: (targetBlade * 0.94 + frame.tongueBlade * 0.06) * effFade,
       tongueProtrusion: targetProt * effFade,
+      teethGap: Math.max(0, Math.min(1, resolveTeethGap(phon) * (0.35 + 0.65 * effFade) * (phonLipPress >= 0.5 ? 1 : Math.min(1.15, blendedOpen / Math.max(0.2, phonOpenness))))),
+      tongueBack: resolveTongueBack(phon) * effFade,
       lipPress: fusedLipPress,
       labiodental: fusedLabio,
       soundSensitivity: fusedSoundSens,

@@ -83,6 +83,10 @@ export interface PhonemeEntry {
   tongueProtrusion: number;
   /** Pharyngeal root / tongue base retraction for gutturals and back vowels: 0..1 */
   tongueRetract?: number;
+  /** Vertical upper/lower teeth separation 0..1 (default openness*0.8 when absent). */
+  teethGap?: number;
+  /** Tongue-root/dorsum raise 0..1 for g/k/h/-ng/u (default 0 when absent). */
+  tongueBack?: number;
 
   /** Optional per-phoneme sculpted lip-edge anchor offsets (in normalized mouth coords). */
   edgeAnchors?: VisemeEdgeAnchors;

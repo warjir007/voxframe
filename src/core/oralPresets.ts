@@ -10,6 +10,8 @@ export interface OralDebugPoseParams {
   tongueCurl: number;
   tongueBlade: number;
   tongueProtrusion: number;
+  teethGap?: number;
+  tongueBack?: number;
 }
 
 export const DEFAULT_ORAL_DEBUG_POSE: OralDebugPoseParams = {

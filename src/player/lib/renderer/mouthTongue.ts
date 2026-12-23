@@ -22,7 +22,8 @@ export function drawTongueLocal(
   yawDeg: number = 0,
   pitchDeg: number = 0,
   dentalConfig?: DentalArchConfig | null,
-  spread: number = 0
+  spread: number = 0,
+  tongueBack: number = 0
 ) {
   const tc = getTongueShapeConfigFast(dentalConfig);
   if (!tc.visible) return;
@@ -75,6 +76,8 @@ export function drawTongueLocal(
   const curlUp = Math.max(0, signedCurl);
   const curlDown = Math.max(0, -signedCurl);
   const blade = Math.max(0, Math.min(1, tongueBlade));
+  // Tongue-root raise (g/k/h/-ng/u): third control point beside tip & blade
+  const back = Math.max(0, Math.min(1, tongueBack));
   const prot = Math.max(0, Math.min(1, tongueProtrusion));
 
   // Actual vertical clearance between upper and lower incisors:
@@ -278,9 +281,10 @@ export function drawTongueLocal(
       lowerFloorRestY - rootVisSpan - jawRootArchLift + oRootDropOffset + restShiftPx * 0.35
     )
   );
+  const backRaisePx = back * Math.min(cavityH * 0.30, cavSpanSafe * 0.16);
   const rootTopY = Math.max(
     safeClampTopY + Math.min(cavSpanSafe * 0.16, 4.2),
-    Math.min(safeClampBotY - 1.8, baseRootTopY + microDispY * 0.2)
+    Math.min(safeClampBotY - 1.8, baseRootTopY - backRaisePx + microDispY * 0.2)
   );
 
   // 3) 舌背/舌身 (Dorsum Spatial Slope): arches UP and FORWARD from deep root pivot when jaw opens wide
@@ -318,7 +322,7 @@ export function drawTongueLocal(
       restArchCrestY + (flatOCrestTarget - restArchCrestY) * oTongueFlatten
     );
   }
-  bodyCrestY = Math.max(safeClampTopY + 0.4, Math.min(safeClampBotY - 0.9, bodyCrestY + microDispY * 0.5));
+  bodyCrestY = Math.max(safeClampTopY + 0.4, Math.min(safeClampBotY - 0.9, bodyCrestY - backRaisePx * 0.45 + microDispY * 0.5));
 
   // Sublingual underside lift when anterior tip elevates or curls upward toward upper alveolar ridge
   const tipAirDrive = Math.max(

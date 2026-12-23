@@ -70,6 +70,8 @@ export interface MouthStageContext {
   tongueCurl: number;
   tongueLift: number;
   tongueProtrusion: number;
+  jawTeethGap?: number;
+  tongueBack?: number;
   ul: CachedMouthGeometry['ul'];
   edgeOffsets?: Float32Array;
   hasEdgeAnchors?: boolean;
@@ -214,7 +216,7 @@ const LIP_3D_STRENGTH = 1.28;
 
 /** Deform the mouth/jaw ROI and composite the oral cavity. */
 export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
-  const { sourcePixels, width, height, landmarks, mouthStyle, timeSec, isLive, skinLuminance, teethBalance, teethGap, dentalConfig, editingAnchors, showMeshDeformOverlay, activeOcular, cg, chin, chinSpan, cosT, ctx, dentalHash, effIsLive, expressiveCfg, halfW, hasHeadPose, hbLub, hfCrispness, labiodental, le, lipPress, ll, ml, mouthCenterX, mouthCenterY, mouthWidth, mr, openness, perspCfg, perspEnabled, perspFarDampen, perspPitchDeg, perspYawDeg, re, roundness, widthScale = 1.0, sinT, size, spread, theta, tongueBlade, tongueCurl, tongueLift, tongueProtrusion, ul, edgeOffsets, hasEdgeAnchors = false, activeEdgeVisemes, activeEdgeVisemeCount = 0, hasExtraEdgeAnchors = false } = frame;
+  const { sourcePixels, width, height, landmarks, mouthStyle, timeSec, isLive, skinLuminance, teethBalance, teethGap, dentalConfig, editingAnchors, showMeshDeformOverlay, activeOcular, cg, chin, chinSpan, cosT, ctx, dentalHash, effIsLive, expressiveCfg, halfW, hasHeadPose, hbLub, hfCrispness, labiodental, le, lipPress, ll, ml, mouthCenterX, mouthCenterY, mouthWidth, mr, openness, perspCfg, perspEnabled, perspFarDampen, perspPitchDeg, perspYawDeg, re, roundness, widthScale = 1.0, sinT, size, spread, theta, tongueBlade, tongueCurl, tongueLift, tongueProtrusion, jawTeethGap = 0, tongueBack = 0, ul, edgeOffsets, hasEdgeAnchors = false, activeEdgeVisemes, activeEdgeVisemeCount = 0, hasExtraEdgeAnchors = false } = frame;
   const tunedWidthScale = Math.max(0.5, Math.min(1.65, widthScale));
   const hasEdge = Boolean(hasEdgeAnchors && edgeOffsets);
   const eaMlU = hasEdge ? edgeOffsets![0] * mouthWidth : 0;
@@ -579,6 +581,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         const qCavTCurl = Math.round(tongueCurl * 48);
         const qCavTBlade = Math.round(tongueBlade * 48);
         const qCavTProt = Math.round(tongueProtrusion * 48);
+        const qCavJawGap = Math.round(Math.max(0, Math.min(1, jawTeethGap)) * 48);
+        const qCavTBack = Math.round(Math.max(0, Math.min(1, tongueBack)) * 48);
         const qCavLabio = Math.round(labioTuck * 48);
         const qCavCorner = Math.round(cornerLift * 4);
         const qCavLum = Math.round(lumScale * 50);
@@ -616,6 +620,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           R.cachedCavTCurl === qCavTCurl &&
           R.cachedCavTBlade === qCavTBlade &&
           R.cachedCavTProt === qCavTProt &&
+          R.cachedCavJawGap === qCavJawGap &&
+          R.cachedCavTBack === qCavTBack &&
           R.cachedCavLabio === qCavLabio &&
           R.cachedCavCorner === qCavCorner &&
           R.cachedCavLum === qCavLum &&
@@ -781,12 +787,28 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           // Upper teeth hang from the skull: anchor to the rest inner-lip
           // LUT centre, not the moving upper-lip edge (lip lift / edge
           // anchors reveal more tooth, they must not drag the teeth up).
+          // Upper teeth are skull-fixed; spread reveals more of them,
+          // rounding hides them behind the lips (puckerTeethHide below).
+          const spreadReveal = Math.max(0, Math.min(1, spread)) * upperToothH * 0.16;
           const upperTeethAnchorY =
             ulInnerRestC -
             upperToothH * (mouthStyle === 'lips' ? 0.34 : 0.28) -
-            laughTeethReveal * upperToothH * 0.14;
+            laughTeethReveal * upperToothH * 0.14 +
+            spreadReveal;
           const upperTeethEdgeY = upperTeethAnchorY + upperToothH;
-          const lowerTeethBottomY = botEdgeCenter + (mouthStyle === 'lips' ? 1.4 : 1.0);
+          // Lower teeth ride the mandible: crown sits jawTeethGap below the
+          // upper edge, blended with the lower-lip edge so they never detach.
+          const lipTrackedBottomY = botEdgeCenter + (mouthStyle === 'lips' ? 1.4 : 1.0);
+          const gapCrownY =
+            upperTeethEdgeY + Math.max(0, Math.min(1, jawTeethGap)) * mouthWidth * 0.20;
+          const gapBottomY = gapCrownY + lowerToothH * 0.88;
+          const lowerTeethBottomY =
+            jawTeethGap > 0.01
+              ? Math.max(
+                  upperTeethEdgeY + lowerToothH * 0.5,
+                  Math.min(lipTrackedBottomY + mouthWidth * 0.03, lipTrackedBottomY * 0.45 + gapBottomY * 0.55)
+                )
+              : lipTrackedBottomY;
           const lowerTeethCrownY = lowerTeethBottomY - lowerToothH * 0.88;
 
           const palateContactY =
@@ -799,7 +821,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           const tongueFloorY = botEdgeCenter + 1.6;
           cavCtx.restore();
 
-          // Layer 2: Independent Tongue Layer (口腔内部 -> 舌头 -> 牙齿 -> 嘴唇; TH伸舌时下牙置于舌后)
+          // Draw order: 口腔 -> 上齿 -> 下齿和舌 -> 嘴唇 (lips composited by warp)
+          // Layer 2: tongue (+ lower teeth drawn onto same canvas after tongue)
           tongueCtx.clearRect(0, 0, cavSubW, cavSubH);
           tongueCtx.save();
           tongueCtx.translate(localOriginX + cavAnchorShiftU * cosT - cavSubX, localOriginY + cavAnchorShiftU * sinT - cavSubY);
@@ -823,7 +846,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             perspTeethYaw,
             perspTeethPitch,
             dentalConfig,
-            spread
+            spread,
+            tongueBack
           );
           tongueCtx.restore();
 
@@ -858,14 +882,12 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             cavCtx.restore();
           }
 
-          // Layer 3: Independent Teeth Layer (upper teeth track upper lip; lower teeth track lower lip + mandible)
-          teethCtx.clearRect(0, 0, cavSubW, cavSubH);
-          teethCtx.save();
-          teethCtx.translate(localOriginX + cavAnchorShiftU * cosT - cavSubX, localOriginY + cavAnchorShiftU * sinT - cavSubY);
-          teethCtx.rotate(theta);
           if (!isInterdentalLayer) {
+            tongueCtx.save();
+            tongueCtx.translate(localOriginX + cavAnchorShiftU * cosT - cavSubX, localOriginY + cavAnchorShiftU * sinT - cavSubY);
+            tongueCtx.rotate(theta);
             drawLowerTeethLocal(
-              teethCtx,
+              tongueCtx,
               lowerTeethBottomY,
               mouthWidth,
               cavH,
@@ -883,7 +905,14 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
               perspTeethYaw,
               perspTeethPitch
             );
+            tongueCtx.restore();
           }
+
+          // Layer 3: upper teeth only (skull-fixed, revealed by spread)
+          teethCtx.clearRect(0, 0, cavSubW, cavSubH);
+          teethCtx.save();
+          teethCtx.translate(localOriginX + cavAnchorShiftU * cosT - cavSubX, localOriginY + cavAnchorShiftU * sinT - cavSubY);
+          teethCtx.rotate(theta);
           drawUpperTeethLocal(
             teethCtx,
             upperTeethAnchorY,
@@ -903,9 +932,9 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           );
           teethCtx.restore();
 
-          // Z-order composite: 口腔内部 (cavCtx [+ 下牙 when TH]) -> 舌头 (tongueCanvas) -> 上牙/牙齿 (teethCanvas)
-          cavCtx.drawImage(tongueCanvas, 0, 0);
+          // Z-order: 口腔 (cavCtx [+ 下牙 when TH]) -> 上齿 (teethCanvas) -> 下齿和舌 (tongueCanvas)
           cavCtx.drawImage(teethCanvas, 0, 0);
+          cavCtx.drawImage(tongueCanvas, 0, 0);
 
           cavData = cavCtx.getImageData(0, 0, cavSubW, cavSubH).data;
           R.cachedCavPixels = cavData;
@@ -924,6 +953,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           R.cachedCavTCurl = qCavTCurl;
           R.cachedCavTBlade = qCavTBlade;
           R.cachedCavTProt = qCavTProt;
+          R.cachedCavJawGap = qCavJawGap;
+          R.cachedCavTBack = qCavTBack;
           R.cachedCavLabio = qCavLabio;
           R.cachedCavCorner = qCavCorner;
           R.cachedCavLum = qCavLum;

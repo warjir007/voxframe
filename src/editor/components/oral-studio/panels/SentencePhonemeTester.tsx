@@ -30,6 +30,7 @@ interface SentencePhonemeTesterProps {
 }
 
 const SPEED_OPTIONS = [
+  { label: '逐帧 0.25×', ms: 1200 },
   { label: '慢 0.6×', ms: 460 },
   { label: '常 1×', ms: 300 },
   { label: '快 1.5×', ms: 190 },
@@ -60,7 +61,7 @@ export const SentencePhonemeTester: React.FC<SentencePhonemeTesterProps> = ({
   const [expanded, setExpanded] = useState(true);
   const [sentence, setSentence] = useState(() => testSentence.trim() ? testSentence : defaultSampleText);
   const [viewMode, setViewMode] = useState<'grouped' | 'stream'>('grouped');
-  const [speedIdx, setSpeedIdx] = useState(1);
+  const [speedIdx, setSpeedIdx] = useState(2);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const [isPlayingSeq, setIsPlayingSeq] = useState(false);
 
@@ -436,6 +437,9 @@ export const SentencePhonemeTester: React.FC<SentencePhonemeTesterProps> = ({
                 </span>
                 <span className="rounded bg-white border border-teal-200 px-1 py-0.5 font-mono text-[9.5px] font-semibold text-teal-800">
                   PB:{activeToken.prestonBlair}
+                </span>
+                <span className="rounded bg-white border border-teal-200 px-1 py-0.5 font-mono text-[9.5px] text-teal-800">
+                  {`开${activeToken.pose.openness.toFixed(2)} 齿${(activeToken.pose.teethGap ?? activeToken.pose.openness * 0.8).toFixed(2)} 展${activeToken.pose.spread.toFixed(2)} 圆${activeToken.pose.roundness.toFixed(2)} 尖${activeToken.pose.tongueLift.toFixed(2)} 面${activeToken.pose.tongueBlade.toFixed(2)} 根${(activeToken.pose.tongueBack ?? 0).toFixed(2)} 闭${activeToken.pose.lipPress.toFixed(2)} 咬${activeToken.pose.labiodental.toFixed(2)}`}
                 </span>
                 {activeTokenAnchorCount > 0 ? (
                   <span className="rounded bg-teal-200/80 px-1.5 py-0.5 text-[10px] font-semibold text-teal-900">

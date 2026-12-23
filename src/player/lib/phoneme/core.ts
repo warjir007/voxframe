@@ -97,6 +97,14 @@ export function quintic01(t: number): number {
   return c * c * c * (c * (c * 6 - 15) + 10);
 }
 
+/** Old data without teethGap: derive from openness (plan default). */
+export function resolveTeethGap(v: PhonemeViseme): number {
+  return v.teethGap ?? v.openness * 0.8;
+}
+export function resolveTongueBack(v: PhonemeViseme): number {
+  return v.tongueBack ?? 0;
+}
+
 export const _emptyPhVis: PhonemeViseme = {
   openness: 0,
   spread: 0,
@@ -113,6 +121,8 @@ export const _emptyPhVis: PhonemeViseme = {
   cornerLift: 0,
   jawDrop: 1.0,
   tongueRetract: 0,
+  teethGap: 0,
+  tongueBack: 0,
   holdRatio: 0.35,
   transitionRatio: 0.40,
   minDurationMs: 0,
@@ -300,6 +310,13 @@ export function interpArticulationInto(
   const aTongueRetract = a.tongueRetract ?? 0;
   const bTongueRetract = b.tongueRetract ?? 0;
   out.tongueRetract = aTongueRetract + (bTongueRetract - aTongueRetract) * sBlade;
+  // Teeth separation follows the jaw curve; tongue root is heavy dorsum (blade timing)
+  const aTeethGap = resolveTeethGap(a);
+  const bTeethGap = resolveTeethGap(b);
+  out.teethGap = aTeethGap + (bTeethGap - aTeethGap) * sOpen;
+  const aTongueBack = resolveTongueBack(a);
+  const bTongueBack = resolveTongueBack(b);
+  out.tongueBack = aTongueBack + (bTongueBack - aTongueBack) * sBlade;
   const aHold = a.holdRatio ?? 0.35;
   const bHold = b.holdRatio ?? 0.35;
   out.holdRatio = aHold + (bHold - aHold) * s;
@@ -356,3 +373,4 @@ export const _visScratchLip: PhonemeViseme = { ..._emptyPhVis };
 export const _visScratchCorner: PhonemeViseme = { ..._emptyPhVis };
 
 export const _visScratchRound: PhonemeViseme = { ..._emptyPhVis };
+export const _visScratchTongue: PhonemeViseme = { ..._emptyPhVis };

@@ -96,6 +96,8 @@ export interface MouthParams {
   tongueCurl: number;
   tongueBlade: number;
   tongueProtrusion: number;
+  teethGap: number;
+  tongueBack: number;
   lipPress: number;
   labiodental: number;
 }
@@ -108,6 +110,8 @@ export const REST_MOUTH: MouthParams = {
   tongueCurl: 0,
   tongueBlade: 0,
   tongueProtrusion: 0,
+  teethGap: 0,
+  tongueBack: 0,
   lipPress: 0,
   labiodental: 0,
 };

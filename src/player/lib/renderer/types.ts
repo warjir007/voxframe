@@ -52,6 +52,8 @@ export interface RenderFrameParams {
   tongueCurl?: number;       // 0..1 retroflex backward curl (zh/ch/sh/r/er)
   tongueBlade?: number;      // 0..1 palatal dorsal/blade arch (j/q/x/i/y)
   tongueProtrusion?: number; // 0..1 gentle interdental tip forward (th only; 0 otherwise)
+  jawTeethGap?: number;      // 0..1 vertical teeth separation (phoneme teethGap; distinct from spacing teethGap below)
+  tongueBack?: number;       // 0..1 tongue-root raise (g/k/h/-ng/u)
   lipPress?: number;         // 0..1 bilabial lip closure compression (b/p/m)
   labiodental?: number;      // 0..1 lower-lip-to-upper-incisor tuck (f/v)
   speechRate?: number;       // 0.65..1.85 instantaneous syllable tempo (1.0 = normal)

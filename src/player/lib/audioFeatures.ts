@@ -23,6 +23,8 @@ export interface VisemeState {
   cornerLift?: number;       // -0.5..+0.5 fine commissure corner lift
   jawDrop?: number;          // 0.5..1.5 mandibular jaw drop headroom multiplier
   tongueRetract?: number;    // 0..1 pharyngeal root retraction
+  teethGap?: number;         // 0..1 vertical teeth separation (default openness*0.8)
+  tongueBack?: number;       // 0..1 tongue-root raise (g/k/h/-ng/u)
 }
 
 export interface PrecomputedAudioTimeline {
@@ -162,6 +164,8 @@ export function createEmptyVisemeState(): VisemeState {
     volumeDb: -60,
     peakHz: 0,
     f0Hz: 0,
+    teethGap: 0,
+    tongueBack: 0,
   };
 }
 
@@ -970,6 +974,8 @@ export function sampleTimelineAtInto(
     out.tongueProtrusion = 0;
     out.lipPress = 0;
     out.labiodental = 0;
+    out.teethGap = 0;
+    out.tongueBack = 0;
     out.speechRate = 1.0;
     out.stress = 0;
     out.soundSensitivity = 1.0;
@@ -1024,6 +1030,15 @@ export function sampleTimelineAtInto(
   out.tongueBlade = catmullRomClamped(p0.tongueBlade, a.tongueBlade, b.tongueBlade, p3.tongueBlade, t) * shapeScale;
   out.tongueProtrusion =
     catmullRomClamped(p0.tongueProtrusion, a.tongueProtrusion, b.tongueProtrusion, p3.tongueProtrusion, t) * shapeScale;
+  // Old frames without teethGap default to openness*0.8; tongueBack defaults 0
+  out.teethGap = clamp(
+    catmullRomClamped(p0.teethGap ?? p0.openness * 0.8, a.teethGap ?? a.openness * 0.8, b.teethGap ?? b.openness * 0.8, p3.teethGap ?? p3.openness * 0.8, t) * shapeScale,
+    0, 1
+  );
+  out.tongueBack = clamp(
+    catmullRomClamped(p0.tongueBack ?? 0, a.tongueBack ?? 0, b.tongueBack ?? 0, p3.tongueBack ?? 0, t) * shapeScale,
+    0, 1
+  );
   out.lipPress = catmullRomClamped(p0.lipPress, a.lipPress, b.lipPress, p3.lipPress, t) * shapeScale;
   out.labiodental = catmullRomClamped(p0.labiodental, a.labiodental, b.labiodental, p3.labiodental, t) * shapeScale;
   out.speechRate = a.speechRate + (b.speechRate - a.speechRate) * t;

@@ -55,6 +55,8 @@ const SCALAR_RANGES: Record<string, [number, number]> = {
   tongueBlade: [0, 1],
   tongueProtrusion: [0, 1],
   tongueRetract: [0, 1],
+  teethGap: [0, 1],
+  tongueBack: [0, 1],
   weight: [0.1, 3],
   soundSensitivity: [0.12, 1.8],
   holdRatio: [0, 0.85],

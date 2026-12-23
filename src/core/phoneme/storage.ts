@@ -97,6 +97,17 @@ export function clampPhonemeEntry(raw: unknown, fallbackId = 'custom'): PhonemeE
       ? clamp(src.tongueRetract, 0, 1, 0)
       : undefined;
 
+  // Absent in old libraries: keep undefined so runtime defaults apply
+  // (teethGap = openness*0.8, tongueBack = 0) instead of freezing a value.
+  const teethGap =
+    typeof src.teethGap === 'number' && Number.isFinite(src.teethGap)
+      ? clamp(src.teethGap, 0, 1, 0)
+      : undefined;
+  const tongueBack =
+    typeof src.tongueBack === 'number' && Number.isFinite(src.tongueBack)
+      ? clamp(src.tongueBack, 0, 1, 0)
+      : undefined;
+
   const edgeAnchors = clampVisemeEdgeAnchors(src.edgeAnchors);
 
   return {
@@ -125,6 +136,8 @@ export function clampPhonemeEntry(raw: unknown, fallbackId = 'custom'): PhonemeE
     tongueBlade: clamp(src.tongueBlade, 0, 1, 0),
     tongueProtrusion: clamp(src.tongueProtrusion, 0, 1, 0),
     ...(tongueRetract !== undefined ? { tongueRetract } : {}),
+    ...(teethGap !== undefined ? { teethGap } : {}),
+    ...(tongueBack !== undefined ? { tongueBack } : {}),
     ...(edgeAnchors ? { edgeAnchors } : {}),
     sourcePreset:
       typeof src.sourcePreset === 'string' ? src.sourcePreset.slice(0, 40) : 'custom',
