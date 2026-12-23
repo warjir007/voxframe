@@ -81,7 +81,9 @@ void main() {
   // Lower outer silhouette tapers gently ONLY in the lower half (w < 0.72) so the neck
   // rotates cleanly in place without detaching from shoulders or smearing the background.
   float lowerZone = 1.0 - smoothstep(0.42, 0.88, w);
-  float lowerEdgePin = smoothstep(0.62, 0.99, abs(nx)) * lowerZone * 0.62;
+  // Lock the outer columns completely so shoulders beside the neck never move.
+  // Only the hidden top band (w near 1) stays free.
+  float lowerEdgePin = smoothstep(0.55, 0.92, abs(nx)) * (1.0 - smoothstep(0.82, 0.98, w));
   float effW = clamp(w * (1.0 - lowerEdgePin), 0.0, 1.0);
 
   // Weighted-angle rotation (neck-head-fix doc §3/§4): scale the ANGLES by the

@@ -54,6 +54,9 @@ export function clampHeadSphereConfig(raw: unknown): HeadSphereConfig | undefine
   if (typeof o.capsuleStraight === 'number' && Number.isFinite(o.capsuleStraight)) {
     out.capsuleStraight = Math.round(clamp(o.capsuleStraight, 0, 0.65) * 100) / 100;
   }
+  if (typeof o.chinDrop === 'number' && Number.isFinite(o.chinDrop)) {
+    out.chinDrop = Math.round(clamp(o.chinDrop, 0, 10) * 10) / 10;
+  }
   if (typeof o.headTiltDeg === 'number' && Number.isFinite(o.headTiltDeg)) {
     out.headTiltDeg = round1(clamp(o.headTiltDeg, -35, 35));
   }

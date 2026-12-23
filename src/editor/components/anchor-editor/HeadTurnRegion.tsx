@@ -941,6 +941,19 @@ export const HeadTurnRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                           valueCls="text-cyan-300"
                           sliderCls="accent-cyan-400"
                         />
+                        {hsShape === 'facemesh' && (
+                          <SliderRow
+                            label="下巴下方延伸"
+                            value={hs?.chinDrop ?? 0}
+                            min={0}
+                            max={10}
+                            step={0.5}
+                            onChange={(v) => onUpdateHeadSphere({ ...hs, chinDrop: v })}
+                            unit="%"
+                            valueCls="text-violet-300"
+                            sliderCls="accent-violet-400"
+                          />
+                        )}
                         {hsShape !== 'facemesh' && (
                           <SliderRow
                             label="3D 深度"

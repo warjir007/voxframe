@@ -743,7 +743,7 @@ function uploadMeshGeometry(
   const outerRy = sphere.ry * outerScale;
   const ringAlphas = hasSegMask ? OUTER_RING_ALPHA_SEG : OUTER_RING_ALPHA_ELLIPSE;
   const ringMix = hasSegMask ? OUTER_RING_MIX_SEG : OUTER_RING_MIX_ELLIPSE;
-  const chinSafeDrop = Math.max(8, sphere.ry * 0.075);
+  const chinSafeDrop = Math.max(2, sphere.ry * ((headSphere.chinDrop ?? 0) / 100));
 
   const ringBaseIds: number[] = [
     innerCount,
@@ -784,6 +784,12 @@ function uploadMeshGeometry(
       if (outV > chinLimitV) {
         outV = chinLimitV;
       }
+    }
+
+    // Without a hand/auto hair mask, stop the side rings at jaw level too,
+    // otherwise the head mesh carries shoulder pixels along when turning.
+    if (!hasSegMask && dv > sphere.ry * 0.18 && !isCentralNeckCol) {
+      outV = Math.min(outV, Math.max(locB.v, sphere.ry * 0.75) + chinSafeDrop);
     }
 
     const outPt = fromLocal(outU, outV);
@@ -972,6 +978,7 @@ export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
     Math.round(sphere.capsuleStraight * 100),
     Math.round(sphere.tiltRad * 1000),
     headSphere.meshData?.hairMaskDataUrl ? 1 : 0,
+    headSphere.chinDrop ?? 0,
   ].join(':');
 
   if (

@@ -338,6 +338,7 @@ export interface HeadSphereConfig {
   shape?: 'sphere' | 'capsule' | 'facemesh'; // 'facemesh' = real 468-pt 3D relief + hair parallax; 'capsule' = rounded cylinder; 'sphere' = ellipsoid
   capsuleStraight?: number; // Vertical straight-body fraction of capsule half-height (0..0.65, default 0.28)
   jawStrength?: number; // Chin/jaw depth relief (0..1, default 0): depth-only lower-front bulge so pitch/yaw foreshortening reads as a real mandible; rest-pose silhouette unchanged
+  chinDrop?: number; // 'facemesh' only: how far the head mesh reaches below the jaw, % of ry (0..10, default 0)
   headTiltDeg?: number; // Optional rest-pose head axis tilt alignment in degrees (-35..35)
   meshDepthScale?: number; // Relief depth multiplier for 'facemesh' mode (0.3..1.8, default 1.0)
   hairSway?: number; // Spring-damped hair follow-through lag for 'facemesh' mode (0..1.5, default 0.55)
