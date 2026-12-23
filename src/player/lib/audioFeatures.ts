@@ -104,18 +104,18 @@ export function computeAcousticSoundSensitivity(params: {
   );
   const tightSpread = clamp((Math.max(0, spread) - 0.14) / 0.24, 0, 1);
   const tightRound =
-    clamp((round - 0.48) / 0.42, 0, 1) *
-    (1 - clamp((midRatio - 0.22) * 1.8, 0, 0.6));
+    clamp((round - 0.56) / 0.38, 0, 1) *
+    (1 - clamp((midRatio - 0.20) * 2.0, 0, 0.72));
   const warmFormant = clamp((lowRatio * 0.85 + midRatio * 1.15 - 0.48) * 1.45, 0, 1);
   const openBoost =
     warmFormant *
     (1 - tightSpread * 0.75) *
-    (1 - tightRound * 0.55) *
+    (1 - tightRound * 0.42) *
     (1 - sibilance * 0.85);
 
-  let gain = 1.05 + openBoost * (0.32 + stress * 0.16);
+  let gain = 1.05 + openBoost * (0.34 + stress * 0.16);
   gain -= tightSpread * 0.24;
-  gain -= tightRound * 0.22;
+  gain -= tightRound * 0.16;
   gain -= sibilance * 0.34;
   return clamp(gain, 0.48, 1.45);
 }
@@ -628,33 +628,36 @@ export function buildAudioTimelineFromSamples(
     const f2FrontRatio = rawF2FrontRatio[f];
     const f2BackRatio = rawF2BackRatio[f];
 
-    // Match vowel aperture to volume, true F1-open formant prominence ("ah"/"ae" vs close "ee"/"oo") & stress
-    const openFormantGain = 0.96 + clamp((f1OpenRatio - 0.18) * 0.78, 0, 0.32);
-    const stressGain = 0.96 + stress * 0.24;
-    const baseCurve = Math.pow(normRms, 0.67) * valleyContrast + onsetFlux * valleyContrast;
+    // Match vowel aperture to volume, true F1-open formant prominence ("ah"/"ae" vs half-open "e"/"o" vs close "ee"/"oo") & stress
+    const closeBackAtten = clamp((0.26 - f1OpenRatio) * 1.45, 0, 0.28);
+    const openFormantGain = clamp(0.76 + (f1OpenRatio - 0.16) * 1.28 - closeBackAtten * 0.45, 0.64, 1.32);
+    const stressGain = 0.94 + stress * 0.28;
+    const baseCurve = Math.pow(normRms, 0.82) * valleyContrast + onsetFlux * valleyContrast;
     const open = Math.min(1, baseCurve * openFormantGain * stressGain * gateScale);
     rawOpen[f] = open;
 
     const activeFade = Math.min(1, Math.max(0, (open - 0.025) / 0.07));
 
-    // Formant-driven key shape contrast: F2-front spread ("ee"/"eh") vs F2-back + F1-close round ("oo"/"oh")
+    // Formant-driven key shape contrast: F2-front spread ("ee"/"eh") vs F2-back + F1-close/mid round ("oo"/"oh")
+    const backDominance = clamp((f2BackRatio - f2FrontRatio) * 2.2, 0, 1);
+    const zcrSpreadCue = ((zcr - 1400) / 2200) * 0.34 * (1 - backDominance * 0.78);
     const spread =
       activeFade > 0
         ? clamp(
-            ((f2FrontRatio - f2BackRatio * 0.65) * 1.45 +
-              (highRatio - lowRatio * 0.42) * 0.45 +
-              ((zcr - 1400) / 2200) * 0.34) *
+            ((f2FrontRatio - f2BackRatio * 0.85) * 1.48 +
+              (highRatio - lowRatio * 0.46) * 0.44 +
+              zcrSpreadCue) *
               activeFade,
-            -0.78,
+            -0.92,
             0.88
           )
         : 0;
     const round =
       activeFade > 0
         ? clamp(
-            ((f2BackRatio * 0.96 + lowRatio * 0.52 - f2FrontRatio * 0.88 - f1OpenRatio * 0.26 - 0.11) *
-              2.38) *
-              (1 - Math.max(0, spread) * 0.92) *
+            ((f2BackRatio * 1.12 + lowRatio * 0.56 - f2FrontRatio * 0.92 - f1OpenRatio * 0.14 - 0.08) *
+              2.55) *
+              (1 - Math.max(0, spread) * 0.95) *
               activeFade,
             0,
             1
@@ -896,7 +899,7 @@ export function buildAudioTimelineFromSamples(
           cur.spread = prev.spread * cornerDecay + cur.spread * (1 - cornerDecay);
         }
         if (cur.roundness < prev.roundness) {
-          cur.roundness = prev.roundness * openDecay + cur.roundness * (1 - openDecay);
+          cur.roundness = prev.roundness * cornerDecay + cur.roundness * (1 - cornerDecay);
         }
       }
     }

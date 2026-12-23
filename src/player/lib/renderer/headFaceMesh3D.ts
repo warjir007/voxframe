@@ -352,8 +352,10 @@ function drawWeldedNeck(
   if (state.locRest >= 0) gl.vertexAttribPointer(state.locRest, 3, gl.FLOAT, false, stride, 0);
   if (state.locEdgeAlpha >= 0) gl.vertexAttribPointer(state.locEdgeAlpha, 1, gl.FLOAT, false, stride, 3 * 4);
   if (state.locOuterMix >= 0) gl.vertexAttribPointer(state.locOuterMix, 1, gl.FLOAT, false, stride, 4 * 4);
-  gl.enableVertexAttribArray(followLoc);
-  gl.vertexAttribPointer(followLoc, 1, gl.FLOAT, false, stride, 5 * 4);
+  if (followLoc >= 0) {
+    gl.enableVertexAttribArray(followLoc);
+    gl.vertexAttribPointer(followLoc, 1, gl.FLOAT, false, stride, 5 * 4);
+  }
 
   gl.activeTexture(gl.TEXTURE4);
   gl.bindTexture(gl.TEXTURE_2D, buf.tex);
@@ -373,8 +375,10 @@ function drawWeldedNeck(
   }
 
   // Restore head bindings: rigid follow and the head texture.
-  gl.disableVertexAttribArray(followLoc);
-  gl.vertexAttrib1f(followLoc, 1);
+  if (followLoc >= 0) {
+    gl.disableVertexAttribArray(followLoc);
+    gl.vertexAttrib1f(followLoc, 1);
+  }
   gl.uniform1i(state.locHeadTex, 0);
 }
 let _refinedTris: Uint16Array | null = null;
@@ -887,12 +891,13 @@ function uploadMeshGeometry(
     let outU = ovalLocalCenter.u + tHit * du;
     let outV = ovalLocalCenter.v + tHit * dv;
 
-    // On the central neck/chin column, clamp vertical extension onto neck/clothes;
-    // on lateral sides (beyond chin width), allow long hanging side hair to reach down
-    // smoothly so the hair stays ONE undivided piece instead of getting cut horizontally!
+    // On the central neck/chin column and flanking collar zone below the jawline,
+    // clamp vertical extension onto neck/clothes; only far-lateral hanging hair
+    // (outside collar/neck reach) may extend downward when seg mask is active.
     const isCentralNeckCol = Math.abs(outU - ovalLocalCenter.u) < sphere.rx * 0.56;
-    if (dv > sphere.ry * 0.18 && isCentralNeckCol) {
-      const chinLimitV = locB.v + chinSafeDrop;
+    const isCollarZone = Math.abs(outU - ovalLocalCenter.u) < sphere.rx * 0.88;
+    if (dv > sphere.ry * 0.16 && isCollarZone) {
+      const chinLimitV = locB.v + (isCentralNeckCol ? Math.min(chinSafeDrop, Math.max(2, sphere.ry * 0.02)) : chinSafeDrop + Math.max(3, sphere.ry * 0.03));
       if (outV > chinLimitV) {
         outV = chinLimitV;
       }
@@ -919,6 +924,7 @@ function uploadMeshGeometry(
       outZ = outZ + (cervicalZ - outZ) * (jawEase * 0.82);
     }
 
+    const isBelowJaw = dv > sphere.ry * 0.12;
     for (let r = 0; r < OUTER_RING_FRACS.length; r++) {
       const f = OUTER_RING_FRACS[r];
       const zCurve = Math.pow(f, 1.32);
@@ -927,25 +933,20 @@ function uploadMeshGeometry(
       _vertScratch[vo] = bx + (outX - bx) * f;
       _vertScratch[vo + 1] = by + (outY - by) * f;
       _vertScratch[vo + 2] = bz + (outZ - bz) * zCurve;
-      // Lower jaw-side segment: fade the outer dome rings so the mask-edge
-      // arc (wall-tinted texture) does not sweep across the retained static
-      // hair as a translucent crescent at extreme poses. Static lower hair
-      // in the base layer carries this band; scalp/crown rings stay solid.
-      const jawSeg = dv > sphere.ry * 0.18 && !isCentralNeckCol;
-      // Central under-chin band: this ring carries neck skin but rotates with the
-      // head, so fade it out and let the neck layer show through. Blends back to
-      // the lateral jaw fade toward the column edge to avoid a hard step.
+      // Lower jaw-side segment: strictly gate with uMaskTex (outerMix=1.0) and taper edge
+      // alpha so neck skin and surrounding collars NEVER bleed into the turning head mesh.
+      const jawSeg = dv > sphere.ry * 0.16 && !isCentralNeckCol;
       const underChin = dv > sphere.ry * 0.16 && isCentralNeckCol;
       const edgeMix = underChin
         ? Math.pow(Math.min(1, Math.abs(outU - ovalLocalCenter.u) / Math.max(1, sphere.rx * 0.56)), 2)
         : 0;
-      const sideFade = [1.0, 0.62, 0.18][r];
-      const chinFade = [0.5, 0.08, 0][r];
+      const sideFade = isCollarZone ? [0.42, 0.08, 0.0][r] : [0.85, 0.5, 0.14][r];
+      const chinFade = [0.25, 0.0, 0.0][r];
       const jawFade = underChin
         ? chinFade + (sideFade - chinFade) * edgeMix
         : jawSeg ? sideFade : 1.0;
       _vertScratch[vo + 3] = ringAlphas[r] * jawFade;
-      _vertScratch[vo + 4] = ringMix[r];
+      _vertScratch[vo + 4] = isBelowJaw ? 1.0 : ringMix[r];
     }
   }
 
@@ -1251,8 +1252,10 @@ export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
   const followLoc = gl.getAttribLocation(state.program, 'aFollow');
-  gl.disableVertexAttribArray(followLoc);
-  gl.vertexAttrib1f(followLoc, 1);
+  if (followLoc >= 0) {
+    gl.disableVertexAttribArray(followLoc);
+    gl.vertexAttrib1f(followLoc, 1);
+  }
   if (neck && !wireOnly) {
     drawWeldedNeck(state, neck, sphere, showWireframe);
     // Re-point the shared attributes back at the head mesh.

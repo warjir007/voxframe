@@ -107,7 +107,7 @@ void main() {
 }
 `;
 
-const FRAG_SRC = \`
+const FRAG_SRC = `
 precision mediump float;
 
 uniform sampler2D uNeckTex;
@@ -137,7 +137,7 @@ void main() {
   }
   gl_FragColor = vec4(col.rgb * vShade * alpha, alpha);
 }
-\`;
+`;
 
 interface NeckGlState {
   canvas: HTMLCanvasElement;

@@ -38,6 +38,7 @@ import {
   getCoincidentLipPairsSummary,
   getEyeContourAnchorCount,
   getEyeCustomConfig,
+  getEyebrowConfig,
   getEyeIrisScale,
   getEyeNormalizedRadius,
   getHiddenLidAnchorCount,
@@ -183,6 +184,10 @@ export const BrowsRegion: React.FC<AnchorEditorRegionProps> = (props) => {
     eyebrowRaise,
     onChangeEyebrowRaise,
     onApplyEyebrowPreset,
+    onUpdateEyebrowConfig,
+    onAutoDetectBrowsMediaPipe,
+    mediaPipeBrowFitting = false,
+    mediaPipeBrowStatus = null,
     showFineBrowContour,
     onToggleFineBrowContour,
     insertBrowPointMode,
@@ -257,10 +262,89 @@ export const BrowsRegion: React.FC<AnchorEditorRegionProps> = (props) => {
     leftBrowCnt, rightBrowCnt, eyeSizeSide, eyeRadiusNorm, irisScaleVal,
     eyeEditSide, setEyeEditSide, browEditSide, setBrowEditSide, subAnchorChipsDrag,
   } = props;
+  const browCfg = useMemo(() => getEyebrowConfig(landmarks), [landmarks]);
+  const muscleLinked = Boolean(browCfg.subBrowMuscleDeform) && Boolean(browCfg.speechProsodyMotion);
   return (
     <>
         {(anchorOrganTab === 'eyebrows' || anchorOrganTab === 'all') && (
           <div className="rounded-xl border border-indigo-500/30 bg-slate-950/55 p-2.5 space-y-2.5">
+            {onAutoDetectBrowsMediaPipe && (
+              <div className="rounded-lg border border-sky-400/35 bg-sky-500/10 p-2 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-[11.5px] font-bold text-sky-200">
+                      <Sparkles className="h-3.5 w-3.5 text-sky-300 shrink-0" />
+                      <span>MediaPipe 自动识别眉毛与联动肌肉</span>
+                    </div>
+                    <p className="text-[10px] text-slate-300/85 mt-0.5">
+                      高精度扫描双眉 10 点脊线与眉色/粗细，自动开启眉下眼帘与眼神呼吸微动。
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onAutoDetectBrowsMediaPipe}
+                    disabled={mediaPipeBrowFitting}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-50 px-3 py-1.5 text-[11.5px] font-bold text-white shadow-sm shadow-sky-500/25 cursor-pointer shrink-0"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>{mediaPipeBrowFitting ? '识别精修中...' : '一键识别眉毛并联动微动'}</span>
+                  </button>
+                </div>
+
+                {mediaPipeBrowStatus && (
+                  <div className="rounded-md border border-sky-400/25 bg-slate-950/60 px-2 py-1 text-[10.5px] text-sky-200">
+                    {mediaPipeBrowStatus}
+                  </div>
+                )}
+
+                {onUpdateEyebrowConfig && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => onUpdateEyebrowConfig({ subBrowMuscleDeform: !browCfg.subBrowMuscleDeform })}
+                      aria-pressed={Boolean(browCfg.subBrowMuscleDeform)}
+                      className={`min-h-[32px] rounded-md px-2 py-1 text-[10.5px] font-semibold cursor-pointer ${
+                        browCfg.subBrowMuscleDeform
+                          ? 'bg-emerald-500/30 text-emerald-100 ring-1 ring-emerald-400/60'
+                          : 'bg-white/10 text-slate-300 hover:bg-white/15'
+                      }`}
+                    >
+                      眉下眼帘联动 {browCfg.subBrowMuscleDeform ? '开' : '关'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateEyebrowConfig({ speechProsodyMotion: !browCfg.speechProsodyMotion })}
+                      aria-pressed={Boolean(browCfg.speechProsodyMotion)}
+                      className={`min-h-[32px] rounded-md px-2 py-1 text-[10.5px] font-semibold cursor-pointer ${
+                        browCfg.speechProsodyMotion
+                          ? 'bg-emerald-500/30 text-emerald-100 ring-1 ring-emerald-400/60'
+                          : 'bg-white/10 text-slate-300 hover:bg-white/15'
+                      }`}
+                    >
+                      说话/眼神微动 {browCfg.speechProsodyMotion ? '开' : '关'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateEyebrowConfig({ foreheadWrinkles: !browCfg.foreheadWrinkles })}
+                      aria-pressed={Boolean(browCfg.foreheadWrinkles)}
+                      className={`min-h-[32px] rounded-md px-2 py-1 text-[10.5px] font-semibold cursor-pointer ${
+                        browCfg.foreheadWrinkles
+                          ? 'bg-indigo-500/35 text-indigo-100 ring-1 ring-indigo-400/60'
+                          : 'bg-white/10 text-slate-300 hover:bg-white/15'
+                      }`}
+                    >
+                      抬眉额纹 {browCfg.foreheadWrinkles ? '开' : '关'}
+                    </button>
+                    {muscleLinked && (
+                      <span className="ml-auto text-[10px] font-semibold text-emerald-300">
+                        联动已激活
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold text-indigo-300">
                 精细眉形控制 (左 {leftBrowCnt}/{MAX_BROW_ANCHORS_PER_BROW} · 右 {rightBrowCnt}/{MAX_BROW_ANCHORS_PER_BROW})

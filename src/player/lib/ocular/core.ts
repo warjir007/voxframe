@@ -259,8 +259,7 @@ export function computeOcularTargetsInto(
   const emoBrow = (emoMap.browHeight ?? (emoMap.pupilY * 0.3)) * emoScale;
 
   // Continuous speech-prosody frontalis lift + gesture browLift + pitch intonation + emphasis flick
-  // Gated by allowSpeechBrow (defaults to false) to eliminate constant eyebrow muscle wiggling during
-  // speech and avoid conflicting with natural eyelid blinking kinematics.
+  // + pre-Bell's-roll gaze elevation & attentive breathing/listening micro-drift when enabled.
   const allowSpeechBrow = Boolean(speechProsodyMotion);
   const cadBrow = clamp(speechRate, 0.72, 1.45);
   const gestureBrow = isLive && gesture ? clamp(gesture.browLift, -0.75, 0.9) * 0.34 : 0;
@@ -270,10 +269,25 @@ export function computeOcularTargetsInto(
         pitchNorm * 0.12 * vocalDrive)
     : 0;
   const speechBrowAccent = isLive && allowSpeechBrow && emphasis ? 0.17 : 0;
+  // Physiological frontalis-to-gaze linkage (uses pre-blink eyeBallY so blinking never jiggles brows)
+  const gazeBrowLift =
+    isLive && (allowSpeechBrow || !isNeutral)
+      ? eyeBallY > 0.04
+        ? Math.min(0.14, (eyeBallY - 0.04) * 0.14)
+        : eyeBallY < -0.04
+          ? Math.max(-0.05, (eyeBallY + 0.04) * 0.06)
+          : 0
+      : 0;
+  // Organic listening/breathing frontalis micro-drift during conversational pauses
+  const idleMicroBrow =
+    isLive && allowSpeechBrow
+      ? (1 - speechActiveMix * 0.72) *
+        (Math.sin(timeSec * 0.78) * 0.022 + Math.sin(timeSec * 1.37 + 1.1) * 0.011)
+      : 0;
   const speechSquint =
     (isLive && openness > 0.52 ? (openness - 0.52) * 0.10 : 0) + smileEyeDrive * 0.18;
   const rawBrowHeight = clamp(
-    emoBrow + eyebrowRaise + speechBrowAccent + prosodyBrowWave + gestureBrow,
+    emoBrow + eyebrowRaise + speechBrowAccent + prosodyBrowWave + gestureBrow + gazeBrowLift + idleMicroBrow,
     -1,
     1
   );
@@ -289,9 +303,10 @@ export function computeOcularTargetsInto(
 
   const browFlickArch = isLive && allowSpeechBrow && emphasis ? 0.10 * effSensitivity : 0;
   const speechArchLift = isLive ? (prosodyBrowWave * 0.35 + Math.max(0, gestureBrow) * 0.25) * effSensitivity : 0;
+  const smileBrowSoften = -smileEyeDrive * 0.035 * effSensitivity;
   let innerDelta = clamp(browHeight - emoTilt * 0.58 - emoArch * 0.12, -1.5, 1.5);
   let peakDelta = clamp(browHeight + emoArch * 0.54 + browFlickArch + speechArchLift, -1.5, 1.5);
-  let tailDelta = clamp(browHeight * 0.88 + emoTilt * 0.46 - emoArch * 0.14, -1.5, 1.5);
+  let tailDelta = clamp(browHeight * 0.88 + emoTilt * 0.46 - emoArch * 0.14 + smileBrowSoften, -1.5, 1.5);
   let asymLeft = 0;
   let asymRight = 0;
 
@@ -301,9 +316,10 @@ export function computeOcularTargetsInto(
   } else if (expression === 'curious') {
     asymLeft = -0.04 * effSensitivity * emoScale;
     asymRight = 0.16 * effSensitivity * emoScale;
-  } else if (isLive && speechActiveMix > 0.15 && allowSpeechBrow) {
-    // Ultra-subtle organic left-right brow micro-asymmetry during live phrasing (when enabled)
-    const microAsym = Math.sin(timeSec * 0.92 + 0.4) * 0.032 * speechActiveMix * effSensitivity;
+  } else if (isLive && allowSpeechBrow) {
+    // Ultra-subtle organic left-right brow micro-asymmetry during speech & attentive idle
+    const asymEnv = 0.35 + 0.65 * speechActiveMix;
+    const microAsym = Math.sin(timeSec * 0.92 + 0.4) * 0.032 * asymEnv * effSensitivity;
     asymLeft = -microAsym * 0.6;
     asymRight = microAsym;
   }

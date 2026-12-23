@@ -42,7 +42,7 @@ import { renderBodyComposite } from './renderer/bodyComposite';
 import { resolveHeadPose, resolveRestingHeadSphereGeometry, renderThroatMicroLayer } from './renderer/headPose';
 import { getHeadTextureCanvas, renderHeadSphere3D } from './renderer/headSphere3D';
 import { renderHeadFaceMesh3D } from './renderer/headFaceMesh3D';
-import { renderJawContactShadow, renderNeckTransitionLayer } from './renderer/neckContinuity3D';
+import { renderJawContactShadow } from './renderer/neckContinuity3D';
 import { getChinProtectMaskRaster } from './renderer/chinProtectMask';
 import { getDepthMapRaster, getDepthMapStrength } from './renderer/depthMap';
 import { getHairRegionMaskRaster, getHairWindConfig } from './renderer/hairRegionMask';
@@ -167,38 +167,10 @@ export function renderLipSyncFrame({
   const headPoseFrameCtx = { sourceCanvas, sourcePixels, width, height, landmarks, peakHz, timeSec, isLive, heartbeat, bodyRig, externalMotionDrive, evaluatedAnimation, editingAnchors, headTurnDebug, activeOcular, allowEyeOverlay, cg, chin, ctx, effIsLive, hasManualOralPose, labiodental, le, lipPress, mouthCenterX, mouthWidth, openness, perspEnabled, perspYawDeg, re, throat };
   const headPose = resolveHeadPose(headPoseFrameCtx);
 
-  // 1d-2. Weighted 3D-coupled neck transition layer (collar pinned at 0, smoothly follows jaw).
+  // 1d-2. Stationary neck & collar lock: do not warp or rotate the neck/collar
+  // mesh during head turns so neck skin and surrounding collars remain 100% still.
   const depthMap = getDepthMapRaster(landmarks);
   const depthStrength = depthMap ? getDepthMapStrength(landmarks) : 0;
-  const neckMeta = headPose.layerCache?.neckMeta;
-  const isFaceMeshHead = Boolean(
-    landmarks.headSphere?.shape === 'facemesh' && landmarks.headSphere.meshData
-  );
-  const weldNeck = Boolean(
-    landmarks.headSphere?.shape === 'facemesh' &&
-      landmarks.headSphere.meshData &&
-      neckMeta?.hasValidNeck &&
-      neckMeta.width >= 10
-  );
-  if (!isFaceMeshHead && headPose.hasHeadPose && headPose.sphere && headPose.layerCache) {
-    renderNeckTransitionLayer({
-      debugWeights: showMeshDeformOverlay,
-      outCtx: ctx,
-      sourceCanvas,
-      layerCache: headPose.layerCache,
-      sphere: headPose.sphere,
-      width,
-      height,
-      yaw: headPose.yaw,
-      pitch: headPose.pitch,
-      roll: headPose.roll,
-      isMiniature,
-      effScale,
-      chinProtectMask: getChinProtectMaskRaster(landmarks),
-      depthMap,
-      depthStrength,
-    });
-  }
 
   // 1e. Subtle larynx / throat micro-movement in stationary neck space below the 3D head sphere
   renderThroatMicroLayer(headPoseFrameCtx, headPose);
@@ -320,9 +292,7 @@ export function renderLipSyncFrame({
         isMiniature,
         effScale,
         showWireframe: showMeshDeformOverlay,
-        neck: weldNeck && neckMeta
-          ? { source: sourceCanvas, edgeL: neckMeta.edgeL, edgeR: neckMeta.edgeR, collarY: neckMeta.collarY, faceH: neckMeta.faceH }
-          : null,
+        neck: null,
       });
     } else {
       renderHeadSphere3D({

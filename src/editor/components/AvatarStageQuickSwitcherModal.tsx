@@ -36,6 +36,7 @@ export interface AvatarStageQuickSwitcherModalProps {
   onSelectSavedPortrait: (portrait: SavedPortrait) => void;
   onSaveCurrentProfile: (name: string) => Promise<void> | void;
   onUploadPortraitFile: (file: File) => void;
+  onReplacePortraitFile?: (file: File) => void;
   // Backdrop
   backdropMode: BackdropMode;
   onSelectBackdropMode: (mode: BackdropMode) => void;
@@ -86,6 +87,7 @@ export const AvatarStageQuickSwitcherModal: React.FC<AvatarStageQuickSwitcherMod
   onSelectSavedPortrait,
   onSaveCurrentProfile,
   onUploadPortraitFile,
+  onReplacePortraitFile,
   backdropMode,
   onSelectBackdropMode,
   isolateSubjectCutout,
@@ -99,6 +101,7 @@ export const AvatarStageQuickSwitcherModal: React.FC<AvatarStageQuickSwitcherMod
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccessNotice, setSaveSuccessNotice] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceFileInputRef = useRef<HTMLInputElement | null>(null);
   const bgFileInputRef = useRef<HTMLInputElement | null>(null);
 
   if (!isOpen) return null;
@@ -247,6 +250,37 @@ export const AvatarStageQuickSwitcherModal: React.FC<AvatarStageQuickSwitcherMod
                     <Upload className="h-3.5 w-3.5 text-sky-400" />
                     <span>上传新人像</span>
                   </button>
+                  {onReplacePortraitFile && (
+                    <>
+                      <input
+                        ref={replaceFileInputRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            onReplacePortraitFile(file);
+                            e.target.value = '';
+                            const notice = '已上传并覆盖当前照片，当前全部配置已完整保留并应用到新照片';
+                            setSaveSuccessNotice(notice);
+                            window.setTimeout(() => {
+                              setSaveSuccessNotice((curr) => (curr === notice ? null : curr));
+                            }, 3500);
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => replaceFileInputRef.current?.click()}
+                        title="上传新照片直接覆盖当前照片，保留当前所有锚点、口型、音素、音色与舞台配置"
+                        className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-emerald-400/30 bg-emerald-500/15 px-3 py-1.5 text-xs font-medium text-emerald-200 hover:bg-emerald-500/25 cursor-pointer whitespace-nowrap"
+                      >
+                        <ImageIcon className="h-3.5 w-3.5 text-emerald-400" />
+                        <span>覆盖当前照片</span>
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
 

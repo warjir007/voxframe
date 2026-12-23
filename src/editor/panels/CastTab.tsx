@@ -97,6 +97,7 @@ export interface CastTabProps {
   handleFitCompletePersonPortrait?: (overrideOptions?: Partial<FitPortraitOptions>) => any;
   handleImportAnchorJson: (file: File) => any;
   handlePhotoUpload: (file: File) => any;
+  handleReplaceCurrentPhoto?: (file: File) => any;
   handleReanalyzeCurrent: () => any;
   handleResetEyeCustomization: (side?: 'both' | 'left' | 'right') => any;
   handleResetEyebrowConfig: () => any;
@@ -253,7 +254,7 @@ export function CastTab(props: CastTabProps) {
     handleChangeMouthStyle, handleChangePupilSymmetry, handleClosedEyeUpload, handleDeleteSavedAnchor,
     handleDeleteSavedPortrait, handleDownloadCurrentPic, handleExportAnchorJson,
     handleFitCompletePersonPortrait, handleImportAnchorJson,
-    handlePhotoUpload, handleReanalyzeCurrent, handleResetEyeCustomization, handleResetEyebrowConfig,
+    handlePhotoUpload, handleReplaceCurrentPhoto, handleReanalyzeCurrent, handleResetEyeCustomization, handleResetEyebrowConfig,
     handleResetGlassesConfig, handleRestoreOriginalPortrait, handleSaveAnchorConfig, handleSaveUploadedPortrait, handleSelectPreset,
     handleSetIrisScale, handleToggleAutoDetectMouth, handleToggleDefaultAnchor, handleToggleMouthPerspective,
     handleToggleSyncBothEyes, handleUpdateEyeCustomConfig, handleUpdateEyeMaskShape, handleUpdateEyePerspectiveOcclusion,
@@ -364,6 +365,53 @@ export function CastTab(props: CastTabProps) {
         Browse
       </span>
     </label>
+    {handleReplaceCurrentPhoto && (
+      <label
+        onDragOver={(e) => {
+          e.preventDefault();
+          setIsDraggingFile(true);
+        }}
+        onDragLeave={() => setIsDraggingFile(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setIsDraggingFile(false);
+          const file = e.dataTransfer.files?.[0];
+          if (file) handleReplaceCurrentPhoto(file);
+        }}
+        className="mt-2 flex cursor-pointer items-center gap-3.5 rounded-lg border border-dashed border-emerald-300 bg-emerald-50/50 p-3.5 transition-colors hover:border-emerald-400 hover:bg-emerald-50"
+      >
+        <input
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          className="sr-only"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) handleReplaceCurrentPhoto(file);
+            e.target.value = '';
+          }}
+        />
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white text-emerald-700 shadow-xs ring-1 ring-emerald-200">
+          <FileUp className="h-5 w-5" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium text-slate-900">
+            上传覆盖当前照片（保留全部配置）
+          </p>
+          <p className="truncate text-xs text-slate-500">
+            直接替换当前底图，将当前全部锚点、口型、音素、音色、骨骼与舞台设置完整应用到新照片
+          </p>
+        </div>
+        <span className="rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white shadow-xs whitespace-nowrap">
+          覆盖替换
+        </span>
+      </label>
+    )}
+    {portraitFitNotice?.startsWith('已覆盖当前照片') && (
+      <div className="mt-2 flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-medium text-emerald-800">
+        <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+        <span>{portraitFitNotice}</span>
+      </div>
+    )}
     <label className="mt-2 flex cursor-pointer items-center gap-3.5 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3.5 transition-colors hover:border-slate-400 hover:bg-slate-100/70">
       <input
         type="file"
@@ -573,7 +621,7 @@ export function CastTab(props: CastTabProps) {
         </div>
 
         {/* Fit notice */}
-        {portraitFitNotice && (
+        {portraitFitNotice && !portraitFitNotice.startsWith('已覆盖当前照片') && (
           <div className="mt-2.5 flex items-center gap-1.5 rounded-lg bg-emerald-50 border border-emerald-200/80 px-2.5 py-1.5 text-[11px] font-medium text-emerald-800">
             <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
             <span>{portraitFitNotice}</span>

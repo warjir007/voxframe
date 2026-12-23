@@ -448,9 +448,21 @@ function ensureCanvas(c: HTMLCanvasElement | null, w: number, h: number): HTMLCa
   return out;
 }
 
+const _windSourceCanvasIds = new WeakMap<HTMLCanvasElement, number>();
+let _nextWindSourceCanvasId = 1;
+
+function getWindSourceCanvasId(canvas: HTMLCanvasElement): number {
+  let id = _windSourceCanvasIds.get(canvas);
+  if (id === undefined) {
+    id = _nextWindSourceCanvasId++;
+    _windSourceCanvasIds.set(canvas, id);
+  }
+  return id;
+}
+
 /**
  * Rebuild cached hair wind mesh, feathered mask, clean hair texture, and soft
- * under-fill patch ONLY when the painted mask, portrait size, or chin mask changes.
+ * under-fill patch ONLY when the painted mask, portrait size, source canvas, or chin mask changes.
  */
 function ensureWindCache(params: HairWindRenderParams): HairWindCache | null {
   const {
@@ -467,8 +479,9 @@ function ensureWindCache(params: HairWindRenderParams): HairWindCache | null {
     decontamFringeCanvas,
   } = params;
 
+  const srcId = getWindSourceCanvasId(sourceCanvas);
   const protTag = chinProtectMask ? `${chinProtectMask.width}x${chinProtectMask.height}:${chinProtectMask.alpha[0]}` : '0';
-  const key = `${sourceCanvas.width}x${sourceCanvas.height}:${width}x${height}:HM${hairMask.version}:CP${protTag}:DF${decontamFringeCanvas ? 1 : 0}`;
+  const key = `S${srcId}:${sourceCanvas.width}x${sourceCanvas.height}:${width}x${height}:HM${hairMask.version}:CP${protTag}:DF${decontamFringeCanvas ? 1 : 0}`;
   if (_windCache && _windCache.key === key) {
     return _windCache.hasPixels ? _windCache : null;
   }

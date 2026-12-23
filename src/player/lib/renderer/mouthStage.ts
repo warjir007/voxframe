@@ -210,7 +210,7 @@ function recordCanvasNormPt(
 }
 
 /** Strength of the dynamic lip relief shading (0 disables). */
-const LIP_3D_STRENGTH = 1;
+const LIP_3D_STRENGTH = 1.28;
 
 /** Deform the mouth/jaw ROI and composite the oral cavity. */
 export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
@@ -267,8 +267,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
   // Roundness and negative spread describe the same pucker; take the larger
   // term instead of summing (the sum double-counted and over-pinched width).
   const puckerPinch =
-    Math.max(roundness * 0.36, negSpreadVal * 0.22) *
-      Math.min(1.15, expressiveCfg.oPucker.pinchStrength) +
+    Math.max(roundness * 0.44, negSpreadVal * 0.28) *
+      Math.min(1.22, expressiveCfg.oPucker.pinchStrength) +
     openPerimeterNarrowCheek;
   const widthModForCheek = Math.max(
     0.42,
@@ -353,7 +353,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
 
       const ringRoundWeightPre = roundness * expressiveCfg.oPucker.ringRoundness;
       const oShapeWeight =
-        smoothstep(0.18, 0.72, ringRoundWeightPre) *
+        smoothstep(0.10, 0.54, ringRoundWeightPre) *
         (1 - laughStrength * 0.65) *
         (1 - bilabialSeal * 0.85);
 
@@ -381,12 +381,12 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         oShapeWeight *
         effectiveOpenness *
         mouthWidth *
-        0.014 *
-        Math.min(1.3, expressiveCfg.oPucker.ringRoundness) *
+        0.024 *
+        Math.min(1.35, expressiveCfg.oPucker.ringRoundness) *
         (1 - pressFactor);
       const upLiftCenter = Math.min(
         mouthWidth * 0.17,
-        effectiveOpenness * (0.76 + 0.24 * effectiveOpenness) * maxUpLift -
+        effectiveOpenness * (0.84 + 0.16 * effectiveOpenness) * maxUpLift -
           pressOffset +
           labioTuck * mouthWidth * 0.036 +
           laughUpperRetract +
@@ -407,12 +407,12 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       const restRimBlend = Math.min(1, Math.max(effectiveOpenness, labioTuck * 0.35, laughStrength * 0.35, roundness * 0.3) * 6.5);
 
       // Balanced vertical-oval drop when mouth pronounces a sustained/clear O
-      if (oShapeWeight > 0.06 && effectiveOpenness > 0.24) {
+      if (oShapeWeight > 0.04 && effectiveOpenness > 0.14) {
         const oFloorBlend =
-          smoothstep(0.06, 0.22, oShapeWeight) *
+          smoothstep(0.04, 0.18, oShapeWeight) *
           oShapeWeight *
-          smoothstep(0.24, 0.50, effectiveOpenness);
-        const oneFingerFloor = mouthWidth * 0.235 * oFloorBlend;
+          smoothstep(0.14, 0.42, effectiveOpenness);
+        const oneFingerFloor = mouthWidth * 0.265 * oFloorBlend;
         if (jawDropCenter < oneFingerFloor) {
           jawDropCenter = oneFingerFloor;
         }
@@ -424,13 +424,13 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         upLiftCenter + jawDropCenter + Math.max(0, llLocalV - ulLocalV) * restRimBlend
       );
       const targetOWidthMod = Math.max(
-        0.30,
-        Math.min(0.72, (vertAperturePx * 0.78) / Math.max(8, mouthWidth))
+        0.28,
+        Math.min(0.68, (vertAperturePx * 0.68) / Math.max(8, mouthWidth))
       );
       const oAspectMix =
         oShapeWeight *
-        smoothstep(0.06, 0.35, effectiveOpenness + roundness * 0.12) *
-        (mouthStyle === 'beak' ? 0.35 : 0.82);
+        smoothstep(0.04, 0.26, effectiveOpenness + roundness * 0.14) *
+        (mouthStyle === 'beak' ? 0.35 : 0.90);
       const openPerimeterAdjust =
         (openness - effectiveOpenness) * 0.08 * (1 - Math.min(1, posSpreadVal * 1.15));
       const widthMod = Math.max(
@@ -702,8 +702,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
                 8,
                 Math.max(effectiveHalfW * (0.98 - 0.08 * oExtraMix), cavH * 0.56)
               );
-              const deepCoreAlpha = (0.34 * openDepthMix + 0.32 * oExtraMix) * (cavStyle === 'shadowed' ? 1.12 : 1.0);
-              const midCoreAlpha = 0.16 * openDepthMix + 0.16 * oExtraMix;
+              const deepCoreAlpha = (0.42 * openDepthMix + 0.38 * oExtraMix) * (cavStyle === 'shadowed' ? 1.12 : 1.0);
+              const midCoreAlpha = 0.21 * openDepthMix + 0.20 * oExtraMix;
               const eggChamber = cavCtx.createRadialGradient(
                 yawCoreShift,
                 chamberMidY,
@@ -714,20 +714,20 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
               );
               eggChamber.addColorStop(
                 0,
-                `rgba(18, 4, 8, ${Math.min(0.76, deepCoreAlpha).toFixed(3)})`
+                `rgba(18, 4, 8, ${Math.min(0.82, deepCoreAlpha).toFixed(3)})`
               );
               eggChamber.addColorStop(
                 0.55,
-                `rgba(32, 7, 13, ${Math.min(0.46, midCoreAlpha).toFixed(3)})`
+                `rgba(32, 7, 13, ${Math.min(0.52, midCoreAlpha).toFixed(3)})`
               );
               eggChamber.addColorStop(1, 'rgba(0, 0, 0, 0)');
               cavCtx.fillStyle = eggChamber;
               cavCtx.fillRect(cavLeft, cavTop, cavSpanW, cavH);
 
               // Subtle palatal vault occlusion band arching beneath the upper vestibule so cavity recedes inward
-              const vaultH = Math.max(4, Math.min(cavH * 0.32, mouthWidth * 0.16));
+              const vaultH = Math.max(4, Math.min(cavH * 0.36, mouthWidth * 0.18));
               const vaultGrad = cavCtx.createLinearGradient(0, cavTop, 0, cavTop + vaultH);
-              vaultGrad.addColorStop(0, `rgba(16, 3, 7, ${(0.42 * openDepthMix).toFixed(3)})`);
+              vaultGrad.addColorStop(0, `rgba(16, 3, 7, ${(0.50 * openDepthMix).toFixed(3)})`);
               vaultGrad.addColorStop(1, 'rgba(16, 3, 7, 0)');
               cavCtx.fillStyle = vaultGrad;
               cavCtx.fillRect(cavLeft, cavTop, cavSpanW, vaultH);
@@ -1020,13 +1020,13 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         cg.lastArchSideMix = sideProfileMix;
         cg.lastArchOpenness = effectiveOpenness;
         const cupidFlatten = 1 - 0.55 * smoothstep(0.45, 1.0, effectiveOpenness);
-        const upperArchExp = Math.max(0.52, 1.18 - ringRoundWeight * 0.42 - laughArchWeight * 0.32);
+        const upperArchExp = Math.max(0.48, 1.04 - ringRoundWeight * 0.44 - laughArchWeight * 0.28);
         // Wide-open mouths need a broad, rounded lower rim (ellipse-like U), not
         // the peaked cos^1.16 hump that made "ah" an inverted triangle.
-        const openRoundLower = smoothstep(0.35, 1.0, effectiveOpenness) * (1 - Math.min(1, laughArchWeight * 0.6));
-        const lowerArchExp = Math.max(0.58, 1.16 - ringRoundWeight * 0.36 + laughArchWeight * 0.12 - 0.5 * openRoundLower);
+        const openRoundLower = smoothstep(0.28, 0.96, effectiveOpenness) * (1 - Math.min(1, laughArchWeight * 0.6));
+        const lowerArchExp = Math.max(0.52, 1.04 - ringRoundWeight * 0.38 + laughArchWeight * 0.12 - 0.46 * openRoundLower);
         const oCircleMix =
-          Math.max(0, Math.min(1, (ringRoundWeight - 0.16) / 0.62)) *
+          Math.max(0, Math.min(1, (ringRoundWeight - 0.08) / 0.46)) *
           (mouthStyle === 'beak' ? 0.35 : 1.0);
         const restCurveAtten = (1 - oCircleMix * 0.85) * cupidFlatten;
         const spanTopL = cg.spanTopL;
@@ -1686,30 +1686,30 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       const pressThinGain = Math.min(0.30, pressFactor * 0.26);
       const thickScaleTop = Math.max(
         0.55,
-        Math.min(1.85, (1 + 0.48 * poutThickGain) * (1 - smileThinGain - pressThinGain))
+        Math.min(1.98, (1 + 0.58 * poutThickGain) * (1 - smileThinGain - pressThinGain))
       );
       const thickScaleBot = Math.max(
         0.55,
-        Math.min(1.92, (1 + 0.54 * poutThickGain) * (1 - smileThinGain * 1.05 - pressThinGain))
+        Math.min(2.04, (1 + 0.66 * poutThickGain) * (1 - smileThinGain * 1.05 - pressThinGain))
       );
-      const zBulgePinch = Math.min(0.11, puckerRollGain * 0.055);
+      const zBulgePinch = Math.min(0.16, puckerRollGain * 0.085);
       const lipCheekMarginTop = Math.max(6, mouthWidth * 0.10);
       const lipCheekMarginBot = Math.max(7, mouthWidth * 0.12);
       const lipCheekFeatherV = Math.max(7, mouthWidth * 0.10);
       const noseProtHalfW = mouthWidth * 0.34;
       const invNoseProtHalfW = 1 / Math.max(4, noseProtHalfW);
       const lipRollUpperGain =
-        (0.042 * Math.min(1, speechOpenVal + laughStrength * 0.35) + 0.106 * puckerRollGain) *
+        (0.056 * Math.min(1, speechOpenVal + laughStrength * 0.35) + 0.135 * puckerRollGain) *
         vol3DGain;
       const lipRollLowerGain =
-        (0.056 * Math.min(1, speechOpenVal + laughStrength * 0.45) + 0.128 * puckerRollGain) *
+        (0.074 * Math.min(1, speechOpenVal + laughStrength * 0.45) + 0.162 * puckerRollGain) *
         vol3DGain;
       const lipMentoShadowGain =
-        (0.078 * Math.min(1, effectiveOpenness) + 0.098 * puckerRollGain) * vol3DGain;
+        (0.102 * Math.min(1, effectiveOpenness) + 0.128 * puckerRollGain) * vol3DGain;
       const lipRimBevelGain =
-        Math.min(0.24, (0.082 + 0.105 * speechOpenVal + 0.078 * puckerRollGain) * vol3DGain);
+        Math.min(0.28, (0.105 + 0.128 * speechOpenVal + 0.098 * puckerRollGain) * vol3DGain);
       const lipWrapFalloffGain =
-        0.046 * Math.min(1.25, speechOpenVal * 0.76 + puckerRollGain * 0.88) * vol3DGain;
+        0.062 * Math.min(1.32, speechOpenVal * 0.80 + puckerRollGain * 0.94) * vol3DGain;
       const hasMouthVolShading =
         speechOpenVal > 0.03 ||
         puckerRollGain > 0.06 ||
@@ -2595,21 +2595,21 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           // Dynamic lip relief: seam shade, darker upper lip, soft lower-lip
           // highlight and under-lip shadow. Fades to zero at rest and corners.
           if (LIP_3D_STRENGTH > 0 && hx < 1) {
-            const active = Math.min(1, Math.max(effectiveOpenness * 3, roundness * 1.6));
+            const active = Math.min(1, Math.max(effectiveOpenness * 3, roundness * 1.8));
             const k3d = LIP_3D_STRENGTH * active * (1 - hx * hx) * (1 - chinProt01);
             const upH = topEdge - outerTopEdge;
             const lowH = outerBotEdge - botEdge;
             if (k3d > 0.002) {
               if (upH > 0.5 && v >= outerTopEdge && v <= topEdge) {
                 const t = (topEdge - v) / upH;
-                shade -= k3d * (0.07 * Math.sin(Math.PI * t) + (t < 0.3 ? 0.1 * (1 - t / 0.3) * (0.4 + 0.6 * hx) : 0));
+                shade -= k3d * (0.085 * Math.sin(Math.PI * t) + (t < 0.32 ? 0.115 * (1 - t / 0.32) * (0.4 + 0.6 * hx) : 0));
               } else if (lowH > 0.5 && v >= botEdge && v <= outerBotEdge) {
                 const t = (v - botEdge) / lowH;
-                const g = (t - 0.48) / 0.22;
-                shade += k3d * 0.11 * (1 + 0.4 * roundness) * Math.exp(-g * g);
-              } else if (lowH > 0.5 && v > outerBotEdge && v < outerBotEdge + lowH * 0.7) {
-                const t = (v - outerBotEdge) / (lowH * 0.7);
-                shade -= k3d * 0.09 * Math.sin(Math.PI * t);
+                const g = (t - 0.48) / 0.24;
+                shade += k3d * 0.125 * (1 + 0.45 * roundness) * Math.exp(-g * g);
+              } else if (lowH > 0.5 && v > outerBotEdge && v < outerBotEdge + lowH * 0.75) {
+                const t = (v - outerBotEdge) / (lowH * 0.75);
+                shade -= k3d * 0.105 * Math.sin(Math.PI * t);
               }
             }
           }

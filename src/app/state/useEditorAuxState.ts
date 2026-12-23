@@ -26,7 +26,11 @@ export function useEditorAuxState(appCtx: AfterAudioLiveRefs) {
   const [mediaPipeEyeFitting, setMediaPipeEyeFitting] = useState(false);
 
   const [mediaPipeEyeStatus, setMediaPipeEyeStatus] = useState<string | null>(null);
-  return { mobileTopHeaderDragRef, mobileTopHeaderIsDownRef, mobileTopHeaderStartXRef, mobileTopHeaderScrollLeftRef, mobileTopHeaderHasMovedRef, mediaPipeFitting, setMediaPipeFitting, mediaPipeStatus, setMediaPipeStatus, mediaPipeEyeFitting, setMediaPipeEyeFitting, mediaPipeEyeStatus, setMediaPipeEyeStatus };
+
+  const [mediaPipeBrowFitting, setMediaPipeBrowFitting] = useState(false);
+
+  const [mediaPipeBrowStatus, setMediaPipeBrowStatus] = useState<string | null>(null);
+  return { mobileTopHeaderDragRef, mobileTopHeaderIsDownRef, mobileTopHeaderStartXRef, mobileTopHeaderScrollLeftRef, mobileTopHeaderHasMovedRef, mediaPipeFitting, setMediaPipeFitting, mediaPipeStatus, setMediaPipeStatus, mediaPipeEyeFitting, setMediaPipeEyeFitting, mediaPipeEyeStatus, setMediaPipeEyeStatus, mediaPipeBrowFitting, setMediaPipeBrowFitting, mediaPipeBrowStatus, setMediaPipeBrowStatus };
 }
 
 export type AfterEditorAuxState = AfterAudioLiveRefs & ReturnType<typeof useEditorAuxState>;

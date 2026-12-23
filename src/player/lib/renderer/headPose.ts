@@ -355,20 +355,15 @@ export function renderThroatMicroLayer(
   const poseMag = pose.hasHeadPose
     ? Math.hypot(pose.yaw, pose.pitch) + Math.abs(pose.roll) * 0.7
     : 0;
-  // The throat micro-warp samples stationary sourcePixels; fade it out smoothly as
-  // soon as the head/neck rotates so it never misaligns or forms a crescent seam.
-  const throatTurnFade = pose.hasHeadPose ? 1 - smoothstep(0.006, 0.055, poseMag) : 1;
+  // Neck stays completely stationary on head turns: keep throat anchor unshifted and
+  // fade out speech throat micro-motion immediately as soon as any rotation begins.
+  const throatTurnFade = pose.hasHeadPose ? 1 - smoothstep(0.002, 0.025, poseMag) : 1;
   if (throatTurnFade <= 0.01) {
     return;
   }
 
   const eyeMidYHead = (le.y + re.y) * 0.5;
   const faceHHead = Math.max(36, chin.y - eyeMidYHead, cg.eyeSpan * 0.85);
-  const throatFollow = pose.hasHeadPose
-    ? 1 - smoothstep(chin.y, chin.y + faceHHead * 0.28, throat.y)
-    : 0;
-  const followX = pose.hasHeadPose && pose.sphere ? Math.sin(pose.yaw) * pose.sphere.rz * 0.14 * throatFollow : 0;
-  const followY = pose.hasHeadPose && pose.sphere ? -Math.sin(pose.pitch) * pose.sphere.rz * 0.14 * throatFollow : 0;
 
   if (throatTurnFade < 0.999) {
     ctx.save();
@@ -379,9 +374,9 @@ export function renderThroatMicroLayer(
     sourcePixels,
     width,
     height,
-    throat.x + followX,
-    throat.y + followY,
-    chin.y + followY,
+    throat.x,
+    throat.y,
+    chin.y,
     faceHHead,
     mouthWidth,
     throatCfg.intensity,

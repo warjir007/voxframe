@@ -555,6 +555,125 @@ export function usePortraitAnchorHandlers(appCtx: AfterLiveCallLogic) {
     reader.readAsDataURL(file);
   };
 
+  // Upload a replacement photo that overwrites the current portrait while
+  // preserving 100% of current configurations (landmarks, masks, 3D head mesh,
+  // mouth/dental/phoneme settings, ocular/expression maps, voice, body rig, stage).
+  const handleReplaceCurrentPhoto = (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      setAnalyzeError('Please upload a JPG, PNG, or WebP portrait image.');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const dataUrl = reader.result as string;
+      const img = new Image();
+      img.onload = async () => {
+        const preservedLandmarks = cloneLandmarks(landmarksRef.current);
+        const preservedAnalysis: FaceAnalysisResult = {
+          ...analysis,
+          landmarks: preservedLandmarks,
+        };
+        const cleanBaseName = file.name.replace(/\.[^.]+$/, '').trim();
+
+        setSelectedPresetId('custom');
+        if (activeAnchorConfig && activeAnchorConfig.presetId !== 'custom') {
+          setActiveAnchorConfigId(null);
+        }
+        if (!portraitSaveName.trim()) {
+          setPortraitSaveName(analysis.speciesOrLabel || cleanBaseName || '');
+        }
+        setRawUploadedPortraitSrc(dataUrl);
+        setIsFittedPortraitApplied(false);
+        setPortraitSrc(dataUrl);
+        setAnalyzeError(null);
+
+        // Re-apply cloned landmarks so all anchor contours, 3D head/neck mesh,
+        // hair/neck/chin/iris masks, eye/brow/mouth configs stay bound to the new photo.
+        landmarksRef.current = preservedLandmarks;
+        setLandmarks(preservedLandmarks);
+        setAnalysis(preservedAnalysis);
+        standbyOcularVersionRef.current += 1;
+        oralDebugVersionRef.current += 1;
+
+        // If overwriting an already-saved custom portrait or active custom profile,
+        // sync the stored image & thumbnail without altering any saved parameters.
+        if (activeSavedPortraitId) {
+          const existingPortrait = savedPortraits.find(
+            (p) => p.id === activeSavedPortraitId
+          );
+          if (existingPortrait) {
+            try {
+              const { imageDataUrl, thumbnailDataUrl } =
+                await compressPortraitForStorage(dataUrl, 1024);
+              const nextPortraits = await upsertSavedPortrait(savedPortraits, {
+                id: existingPortrait.id,
+                name: existingPortrait.name,
+                imageDataUrl,
+                thumbnailDataUrl,
+                analysis: preservedAnalysis,
+              });
+              setSavedPortraits(nextPortraits);
+
+              if (
+                activeAnchorConfig &&
+                activeAnchorConfig.presetId === 'custom'
+              ) {
+                const updatedAnchors = upsertAnchorConfig(savedAnchors, {
+                  ...activeAnchorConfig,
+                  id: activeAnchorConfig.id,
+                  landmarks: preservedLandmarks,
+                  thumbnailDataUrl: thumbnailDataUrl ?? activeAnchorConfig.thumbnailDataUrl,
+                });
+                setSavedAnchors(updatedAnchors);
+              }
+            } catch {
+              // Ignore storage quota errors during background thumbnail sync
+            }
+          }
+        } else if (
+          activeAnchorConfig &&
+          activeAnchorConfig.presetId === 'custom'
+        ) {
+          try {
+            const sqCanvas = document.createElement('canvas');
+            sqCanvas.width = 96;
+            sqCanvas.height = 96;
+            const sqCtx = sqCanvas.getContext('2d');
+            if (sqCtx) {
+              const { sx, sy, sw, sh } = computeSquareCoverCrop(
+                img.naturalWidth,
+                img.naturalHeight
+              );
+              sqCtx.drawImage(img, sx, sy, sw, sh, 0, 0, 96, 96);
+              const thumb = sqCanvas.toDataURL('image/jpeg', 0.72);
+              const updatedAnchors = upsertAnchorConfig(savedAnchors, {
+                ...activeAnchorConfig,
+                id: activeAnchorConfig.id,
+                landmarks: preservedLandmarks,
+                thumbnailDataUrl: thumb,
+              });
+              setSavedAnchors(updatedAnchors);
+            }
+          } catch {
+            // Ignore thumbnail creation errors
+          }
+        }
+
+        const isNonSquare = Math.abs(img.naturalWidth - img.naturalHeight) > 10;
+        const notice = isNonSquare
+          ? '已覆盖当前照片并保留应用全部配置（素材比例非 1:1，可点击下方「一键完整显示整个人物」消除裁剪）'
+          : '已覆盖当前照片，当前照片的全部锚点、口型、音素与舞台配置均已应用到新照片';
+        setPortraitFitNotice(notice);
+        window.setTimeout(() => {
+          setPortraitFitNotice((curr) => (curr === notice ? null : curr));
+        }, 4500);
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleFitCompletePersonPortrait = async (
     overrideOptions?: Partial<FitPortraitOptions>
   ) => {
@@ -1018,7 +1137,7 @@ export function usePortraitAnchorHandlers(appCtx: AfterLiveCallLogic) {
     }, 2400);
   };
 
-  return { analyzeSquarePortraitCanvas, handleDetectBodyRig, applyPresetHandPoseToRig, handleExportBodyRigJson, handleApplyExternalDriveJson, applyClosedEyeAlignment, handleClosedEyeUpload, handlePhotoUpload, handleFitCompletePersonPortrait, handleRestoreOriginalPortrait, handleChangeMouthStyle, handleToggleAutoDetectMouth, handleSelectPreset, handleSaveUploadedPortrait, handleApplySavedPortrait, handleDeleteSavedPortrait, handleDownloadCurrentPic, handleSaveAnchorConfig };
+  return { analyzeSquarePortraitCanvas, handleDetectBodyRig, applyPresetHandPoseToRig, handleExportBodyRigJson, handleApplyExternalDriveJson, applyClosedEyeAlignment, handleClosedEyeUpload, handlePhotoUpload, handleReplaceCurrentPhoto, handleFitCompletePersonPortrait, handleRestoreOriginalPortrait, handleChangeMouthStyle, handleToggleAutoDetectMouth, handleSelectPreset, handleSaveUploadedPortrait, handleApplySavedPortrait, handleDeleteSavedPortrait, handleDownloadCurrentPic, handleSaveAnchorConfig };
 }
 
 export type AfterPortraitAnchorHandlers = AfterLiveCallLogic & ReturnType<typeof usePortraitAnchorHandlers>;

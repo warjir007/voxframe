@@ -65,6 +65,7 @@ import { ANCHOR_META, type AnchorOrganTab } from '../../lib/anchorTransforms';
 import type {
   BodyRigState,
   DentalArchConfig,
+  EyebrowConfig,
   EyebrowStylePreset,
   EyeCustomConfig,
   EyePerspectiveOcclusion,
@@ -194,6 +195,10 @@ export interface AnchorEditorPanelProps {
   eyebrowRaise: number;
   onChangeEyebrowRaise: (next: number) => void;
   onApplyEyebrowPreset: (preset: EyebrowStylePreset) => void;
+  onUpdateEyebrowConfig?: (patch: Partial<EyebrowConfig>) => void;
+  onAutoDetectBrowsMediaPipe?: () => void;
+  mediaPipeBrowFitting?: boolean;
+  mediaPipeBrowStatus?: string | null;
   showFineBrowContour: boolean;
   onToggleFineBrowContour: () => void;
   insertBrowPointMode: boolean;

@@ -10,13 +10,15 @@
 
 import type { FaceLandmarker, ImageSegmenter } from '@mediapipe/tasks-vision';
 import {
+  clampEyebrowConfig,
   cloneLandmarks,
   DEFAULT_EYE_CUSTOM_CONFIG,
+  DEFAULT_EYEBROW_CONFIG,
   DEFAULT_FACEMESH_DEPTH,
   DEFAULT_HAIR_SWAY,
   resolveFullLandmarks,
 } from '../../core/anchorStorage';
-import type { FaceLandmarks, HeadFaceMeshData, HeadSphereConfig, Point2D } from '../../core/types';
+import type { EyebrowConfig, FaceLandmarks, HeadFaceMeshData, HeadSphereConfig, Point2D } from '../../core/types';
 import {
   enhanceCanvasWithWasmUsm,
   enhancePixelsAdaptiveWithWasm,
@@ -314,6 +316,17 @@ export interface MediaPipePupilFitResult {
   rightCenter: Point2D;
   leftRadiusNorm: number;
   rightRadiusNorm: number;
+  summary: string;
+}
+
+export interface MediaPipeBrowFitResult {
+  detected: boolean;
+  landmarks: FaceLandmarks;
+  leftPointCount: number;
+  rightPointCount: number;
+  estimatedThickness: number;
+  estimatedColorHex: string;
+  pixelRefinedCount: number;
   summary: string;
 }
 
@@ -1270,6 +1283,323 @@ function applyExtractedEyesToLandmarks(
   }
 }
 
+interface ExtractedBrowSide {
+  inner: Point2D;
+  midIn: Point2D;
+  peak: Point2D;
+  midOut: Point2D;
+  tail: Point2D;
+  extra: Point2D[];
+  browWidth: number;
+}
+
+interface ExtractedBrowsPair {
+  left: ExtractedBrowSide;
+  right: ExtractedBrowSide;
+  swapEyes: boolean;
+  estimatedThickness: number;
+  estimatedColorHex: string;
+  pixelRefinedCount: number;
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  const toH = (v: number) => Math.round(clamp(v, 0, 255)).toString(16).padStart(2, '0');
+  return `#${toH(r)}${toH(g)}${toH(b)}`;
+}
+
+function extractPreciseBrowContours(rawLm: NormPt3[], swapEyes: boolean): ExtractedBrowsPair {
+  const noseBridge = toPt(rawLm[168] ?? rawLm[6]);
+  const browMid = (upperIdx: number, lowerIdx: number): Point2D =>
+    toPt(avgNormPt(rawLm[upperIdx], rawLm[lowerIdx]));
+
+  const buildSide = (pairs: {
+    inner: [number, number];
+    midIn: [number, number];
+    peak: [number, number];
+    midOut: [number, number];
+    tail: [number, number];
+  }): ExtractedBrowSide => {
+    let inner = browMid(pairs.inner[0], pairs.inner[1]);
+    const midIn = browMid(pairs.midIn[0], pairs.midIn[1]);
+    const peak = browMid(pairs.peak[0], pairs.peak[1]);
+    const midOut = browMid(pairs.midOut[0], pairs.midOut[1]);
+    let tail = browMid(pairs.tail[0], pairs.tail[1]);
+
+    // Ensure inner is truly closest to the nasal root even on unusual face orientation
+    const dIn = Math.hypot(inner.x - noseBridge.x, inner.y - noseBridge.y);
+    const dTl = Math.hypot(tail.x - noseBridge.x, tail.y - noseBridge.y);
+    if (dTl < dIn) {
+      const tmp = inner;
+      inner = tail;
+      tail = tmp;
+    }
+
+    const dx = tail.x - inner.x;
+    const dy = tail.y - inner.y;
+    const browWidth = Math.max(16, Math.hypot(dx, dy));
+    const ux = dx / browWidth;
+    const uy = dy / browWidth;
+    const projU = (p: Point2D) => (p.x - inner.x) * ux + (p.y - inner.y) * uy;
+    const extra = [midIn, midOut].sort((a, b) => projU(a) - projU(b));
+
+    return { inner, midIn: extra[0], peak, midOut: extra[1], tail, extra, browWidth };
+  };
+
+  // Subject right brow (viewer-left on unmirrored portrait) vs subject left brow
+  const subjectRight = buildSide({
+    inner: [107, 55],
+    midIn: [66, 65],
+    peak: [105, 52],
+    midOut: [63, 53],
+    tail: [70, 46],
+  });
+  const subjectLeft = buildSide({
+    inner: [336, 285],
+    midIn: [296, 295],
+    peak: [334, 282],
+    midOut: [293, 283],
+    tail: [300, 276],
+  });
+
+  const left = swapEyes ? subjectLeft : subjectRight;
+  const right = swapEyes ? subjectRight : subjectLeft;
+
+  return {
+    left,
+    right,
+    swapEyes,
+    estimatedThickness: 1.0,
+    estimatedColorHex: DEFAULT_EYEBROW_CONFIG.color,
+    pixelRefinedCount: 0,
+  };
+}
+
+/**
+ * Lossless HD source-pixel eyebrow ridge refinement:
+ * Samples along perpendicular brow normals inside a high-res brow crop, guards
+ * strictly above the upper eye lid / lash line so lashes never pull brow points down,
+ * estimates eyebrow hair thickness + color, and bounds shifts tightly so rest pose
+ * stays 100% distortion-free.
+ */
+function refineExtractedBrowsFromSource(
+  src: ResolvedMediaPipeSource,
+  brows: ExtractedBrowsPair,
+  eyes: ExtractedEyesPair
+): void {
+  const allPts = [
+    brows.left.inner, brows.left.midIn, brows.left.peak, brows.left.midOut, brows.left.tail,
+    brows.right.inner, brows.right.midIn, brows.right.peak, brows.right.midOut, brows.right.tail,
+  ];
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of allPts) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const spanX = Math.max(40, maxX - minX);
+  const spanY = Math.max(20, maxY - minY);
+  const sideNorm = clamp(Math.max(spanX * 1.45, spanY * 3.0) / 1000, 0.14, 0.68);
+  const cxNorm = ((minX + maxX) * 0.5) / 1000;
+  const cyNorm = ((minY + maxY) * 0.5) / 1000;
+  const rx0 = clamp(cxNorm - sideNorm * 0.5, 0, Math.max(0, 1 - sideNorm));
+  const ry0 = clamp(cyNorm - sideNorm * 0.5, 0, Math.max(0, 1 - sideNorm));
+
+  const targetSize = clamp(Math.round(Math.max(src.effectiveOrigWidth * sideNorm, 384)), 384, 640);
+  const sliceCanvas = src.cropNormalizedSquare(rx0, ry0, sideNorm, targetSize);
+  const pix =
+    readCanvasPixels(sliceCanvas, rx0 * 1000, ry0 * 1000, sideNorm * 1000) ??
+    readCanvasPixels(src.coarseCanvas);
+  if (!pix) return;
+
+  enhancePixelsAdaptiveWithWasm(pix.data, pix.width, pix.height, 0.36, 1.09);
+
+  let refinedPts = 0;
+  let thicknessAccum = 0;
+  let thicknessSamples = 0;
+  const hairRList: number[] = [];
+  const hairGList: number[] = [];
+  const hairBList: number[] = [];
+
+  const refineSide = (side: ExtractedBrowSide, eye: ExtractedEyeSide) => {
+    const dx = side.tail.x - side.inner.x;
+    const dy = side.tail.y - side.inner.y;
+    const span = Math.max(18, Math.hypot(dx, dy));
+    const ux = dx / span;
+    const uy = dy / span;
+    // Perpendicular upward normal (from eye toward forehead)
+    let nx = -uy;
+    let ny = ux;
+    if ((side.peak.x - eye.center.x) * nx + (side.peak.y - eye.center.y) * ny < 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+
+    const eyeGap = Math.max(
+      8,
+      Math.hypot(side.peak.x - eye.top.x, side.peak.y - eye.top.y)
+    );
+    const searchHalf = clamp(Math.min(span * 0.17, eyeGap * 0.48), 4.5, 16);
+    const maxShift = Math.min(span * 0.14, searchHalf * 0.85);
+    const eyeGuardDist = Math.max(4.5, eye.eyeWidth * 0.14);
+
+    // Estimate local forehead skin baseline slightly above the brow spline
+    const skinLumas: number[] = [];
+    const midPts = [side.inner, side.midIn, side.peak, side.midOut, side.tail];
+    for (const pt of midPts) {
+      for (const sOff of [searchHalf * 0.92, searchHalf * 1.25]) {
+        const sx = pt.x + nx * sOff;
+        const sy = pt.y + ny * sOff;
+        const [r, g, b] = samplePixelBilinearRgb(pix, sx, sy);
+        skinLumas.push(0.299 * r + 0.587 * g + 0.114 * b);
+      }
+    }
+    skinLumas.sort((a, b) => a - b);
+    const skinLuma = skinLumas.length > 0 ? percentile(skinLumas, 0.6) : 185;
+
+    const refinePt = (pt: Point2D, weightPrior: number, isEnd: boolean): Point2D => {
+      const steps = 17;
+      let wSum = 0;
+      let dWeighted = 0;
+      let peakDarkness = 0;
+      let darkCount = 0;
+      let bestRgb: [number, number, number] | null = null;
+      const effHalf = isEnd ? searchHalf * 0.78 : searchHalf;
+
+      for (let i = 0; i < steps; i++) {
+        const t = -1 + (2 * i) / (steps - 1);
+        const offsetN = t * effHalf;
+        const sx = pt.x + nx * offsetN;
+        const sy = pt.y + ny * offsetN;
+
+        // Guard strictly above the upper eyelid/lash contour
+        const dToEyeTop = (sx - eye.top.x) * nx + (sy - eye.top.y) * ny;
+        if (dToEyeTop < eyeGuardDist) continue;
+
+        const [r, g, b] = samplePixelBilinearRgb(pix, sx, sy);
+        const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        // Eyebrow hair contrast against surrounding forehead skin (handles both dark & colored hair)
+        const darkness = Math.max(0, skinLuma - luma - 8);
+        if (darkness <= 3) continue;
+
+        const prior = Math.exp(-0.5 * (t / weightPrior) * (t / weightPrior));
+        const score = Math.pow(darkness, 1.35) * prior;
+        wSum += score;
+        dWeighted += offsetN * score;
+        if (darkness > peakDarkness) {
+          peakDarkness = darkness;
+          bestRgb = [r, g, b];
+        }
+        if (darkness >= 18) {
+          darkCount++;
+        }
+      }
+
+      if (wSum > 22 && peakDarkness >= 14) {
+        const shift = clamp(dWeighted / wSum, -maxShift, maxShift);
+        refinedPts++;
+        if (!isEnd) {
+          const bandNorm = (darkCount / steps) * (effHalf * 2);
+          thicknessAccum += bandNorm;
+          thicknessSamples++;
+        }
+        if (bestRgb) {
+          hairRList.push(bestRgb[0]);
+          hairGList.push(bestRgb[1]);
+          hairBList.push(bestRgb[2]);
+        }
+        return {
+          x: round1(clamp(pt.x + nx * shift, 10, 990)),
+          y: round1(clamp(pt.y + ny * shift, 10, 990)),
+        };
+      }
+      return pt;
+    };
+
+    side.inner = refinePt(side.inner, 0.62, true);
+    side.midIn = refinePt(side.midIn, 0.72, false);
+    side.peak = refinePt(side.peak, 0.72, false);
+    side.midOut = refinePt(side.midOut, 0.72, false);
+    side.tail = refinePt(side.tail, 0.58, true);
+
+    // Ensure clean head-local u-ordering for extra spline control points
+    const ndx = side.tail.x - side.inner.x;
+    const ndy = side.tail.y - side.inner.y;
+    const nSpan = Math.max(16, Math.hypot(ndx, ndy));
+    const nux = ndx / nSpan;
+    const nuy = ndy / nSpan;
+    const proj = (p: Point2D) => (p.x - side.inner.x) * nux + (p.y - side.inner.y) * nuy;
+    side.extra = [side.midIn, side.midOut].sort((a, b) => proj(a) - proj(b));
+    side.browWidth = nSpan;
+  };
+
+  refineSide(brows.left, eyes.left);
+  refineSide(brows.right, eyes.right);
+
+  brows.pixelRefinedCount = refinedPts;
+  if (thicknessSamples > 0) {
+    const avgBandPx = thicknessAccum / thicknessSamples;
+    const avgEyeW = (eyes.left.eyeWidth + eyes.right.eyeWidth) * 0.5;
+    const ratio = avgBandPx / Math.max(12, avgEyeW * 0.145);
+    brows.estimatedThickness = round2(clamp(0.68 + (ratio - 0.85) * 0.55, 0.72, 1.48));
+  }
+  if (hairRList.length >= 2) {
+    hairRList.sort((a, b) => a - b);
+    hairGList.sort((a, b) => a - b);
+    hairBList.sort((a, b) => a - b);
+    brows.estimatedColorHex = rgbToHex(
+      percentile(hairRList, 0.45),
+      percentile(hairGList, 0.45),
+      percentile(hairBList, 0.45)
+    );
+  }
+}
+
+function applyExtractedBrowsToLandmarks(
+  target: FaceLandmarks,
+  brows: ExtractedBrowsPair,
+  enableMuscleLinkage = true
+): void {
+  target.leftBrow = brows.left.peak;
+  target.leftBrowInner = brows.left.inner;
+  target.leftBrowPeak = brows.left.peak;
+  target.leftBrowTail = brows.left.tail;
+  target.leftBrowExtra = brows.left.extra;
+
+  target.rightBrow = brows.right.peak;
+  target.rightBrowInner = brows.right.inner;
+  target.rightBrowPeak = brows.right.peak;
+  target.rightBrowTail = brows.right.tail;
+  target.rightBrowExtra = brows.right.extra;
+
+  const cur = target.eyebrowConfig ?? DEFAULT_EYEBROW_CONFIG;
+  const keepStyle = cur.style ?? 'original';
+  const nextPatch: Partial<EyebrowConfig> = {
+    ...cur,
+    style: keepStyle,
+    overlayMode: cur.overlayMode === 'draw' ? 'draw' : keepStyle === 'original' ? 'warp' : cur.overlayMode,
+    thickness: keepStyle === 'original' ? brows.estimatedThickness : cur.thickness,
+    color:
+      !cur.color || cur.color === DEFAULT_EYEBROW_CONFIG.color
+        ? brows.estimatedColorHex
+        : cur.color,
+  };
+
+  if (enableMuscleLinkage) {
+    nextPatch.speechProsodyMotion = true;
+    nextPatch.subBrowMuscleDeform = true;
+    nextPatch.glabellaTightness = Math.max(0.95, cur.glabellaTightness ?? 1.0);
+    nextPatch.periocularTension = Math.max(0.95, cur.periocularTension ?? 1.0);
+    nextPatch.closureCoupling = Math.max(0.75, cur.closureCoupling ?? 0.75);
+    nextPatch.deformationSensitivity = clamp(cur.deformationSensitivity ?? 1.0, 0.85, 2.5);
+  }
+
+  target.eyebrowConfig = clampEyebrowConfig(nextPatch);
+}
+
 interface BestFaceDetection {
   rawLm: NormPt3[];
   matrixData?: Float32Array | number[];
@@ -1854,6 +2184,57 @@ export async function detectEyeContoursWithMediaPipe(
     leftHiddenCount,
     rightHiddenCount,
     summary: `已精准锁定双眼轮廓（左 ${leftContourCount} 点 / 右 ${rightContourCount} 点）及眼珠整体边界${refineNote} · 原眼直驱眨眼与视线已就绪`,
+  };
+}
+
+/**
+ * Eyebrow-only MediaPipe detection + HD source-pixel brow ridge refinement:
+ * Extracts accurate 5-point brow splines (inner, midIn, peak, midOut, tail)
+ * for both eyebrows without touching mouth/eye/head/body anchors, and
+ * automatically activates realistic eyebrow-linked muscle micro-movement
+ * (`speechProsodyMotion`, `subBrowMuscleDeform`, periocular/glabella tension).
+ */
+export async function detectBrowsWithMediaPipe(
+  source: MediaPipeSourceInput,
+  baseLandmarks: FaceLandmarks,
+  onProgress?: (msg: string) => void
+): Promise<MediaPipeBrowFitResult> {
+  const srcInfo = resolveMediaPipeSource(source);
+  const faceLandmarker = await getOrCreateFaceLandmarker(onProgress);
+
+  onProgress?.('正在定位 478 点关键点并高精度扫描双眉轮廓...');
+  const best = detectBestFaceLandmarks(srcInfo, faceLandmarker, onProgress);
+
+  if (!best) {
+    throw new Error('未检测到清晰的双眉轮廓（卡通/动物头像请手动微调眉形锚点）');
+  }
+
+  const eyes = extractPreciseEyeContours(best.rawLm);
+  const brows = extractPreciseBrowContours(best.rawLm, eyes.swapEyes);
+  onProgress?.('正在高清像素精修眉脊曲线并启用眉肌联动微动...');
+  refineExtractedBrowsFromSource(srcInfo, brows, eyes);
+
+  const updated = cloneLandmarks(baseLandmarks);
+  applyExtractedBrowsToLandmarks(updated, brows, true);
+
+  const leftPointCount = 3 + brows.left.extra.length;
+  const rightPointCount = 3 + brows.right.extra.length;
+  const tags: string[] = [];
+  if (best.usedEyeRoiRefine) tags.push('眼眉超清 ROI 精修');
+  else if (best.usedRoiRefine) tags.push('原图头部 ROI 精修');
+  if (brows.pixelRefinedCount > 0) tags.push(`像素精修 ${brows.pixelRefinedCount}/10 点`);
+  if (best.usedWasmEnhance) tags.push('Wasm 锐化');
+  const note = tags.length > 0 ? ` · ${tags.join(' + ')}` : '';
+
+  return {
+    detected: true,
+    landmarks: updated,
+    leftPointCount,
+    rightPointCount,
+    estimatedThickness: brows.estimatedThickness,
+    estimatedColorHex: brows.estimatedColorHex,
+    pixelRefinedCount: brows.pixelRefinedCount,
+    summary: `MediaPipe 已精准识别双眉（左 ${leftPointCount} 点 / 右 ${rightPointCount} 点）并已启用眉肌联动与眼神呼吸微动${note}`,
   };
 }
 
@@ -2492,33 +2873,13 @@ export async function detectHeadCapsuleWithMediaPipe(
   const orderPairLocalU = (a: Point2D, b: Point2D): [Point2D, Point2D] =>
     toLocal(a.x, a.y).u <= toLocal(b.x, b.y).u ? [a, b] : [b, a];
 
-  // Eyebrows: true anatomical centerline averaging paired upper & lower brow landmarks (7 pts/brow = 14 total!)
-  const browMid = (upperIdx: number, lowerIdx: number): Point2D =>
-    toPt(avgNormPt(rawLm[upperIdx], rawLm[lowerIdx]));
-
-  const rightBrowSet = {
-    inner: browMid(107, 55),
-    midIn: browMid(66, 65),
-    peak: browMid(105, 52),
-    midOut: browMid(63, 53),
-    tail: browMid(70, 46),
-  };
-  const leftBrowSet = {
-    inner: browMid(336, 285),
-    midIn: browMid(296, 295),
-    peak: browMid(334, 282),
-    midOut: browMid(293, 283),
-    tail: browMid(300, 276),
-  };
-  const vLeftBrow = swapEyes ? leftBrowSet : rightBrowSet;
-  const vRightBrow = swapEyes ? rightBrowSet : leftBrowSet;
-  // Clean 5-point anatomical midline spline per brow (inner -> midIn -> peak -> midOut -> tail; 10 pts total)
-  const vLeftBrowExtra: Point2D[] = [vLeftBrow.midIn, vLeftBrow.midOut].sort(
-    (a, b) => toLocal(a.x, a.y).u - toLocal(b.x, b.y).u
-  );
-  const vRightBrowExtra: Point2D[] = [vRightBrow.midIn, vRightBrow.midOut].sort(
-    (a, b) => toLocal(a.x, a.y).u - toLocal(b.x, b.y).u
-  );
+  // Eyebrows: true anatomical centerline + HD source-pixel ridge refinement (5 pts/brow = 10 pts total!)
+  const extractedBrows = extractPreciseBrowContours(rawLm, swapEyes);
+  refineExtractedBrowsFromSource(srcInfo, extractedBrows, extractedEyes);
+  const vLeftBrow = extractedBrows.left;
+  const vRightBrow = extractedBrows.right;
+  const vLeftBrowExtra = vLeftBrow.extra;
+  const vRightBrowExtra = vRightBrow.extra;
 
   // Full 20-point outer lip contour + inner wet-line (head-local ordered!)
   const [mouthLeft, mouthRight] = orderPairLocalU(toPt(rawLm[61]), toPt(rawLm[291]));
@@ -2636,9 +2997,10 @@ export async function detectHeadCapsuleWithMediaPipe(
         const allowedMask = new Uint8Array(totalOut);
         const hairMask = new Uint8Array(totalOut);
         const seedMask = new Uint8Array(totalOut);
+        const clothesOrNeckMask = new Uint8Array(totalOut);
         const clothesV: number[] = [];
 
-        const hairFloorV = faceVMax + faceH * 0.14;
+        const hairFloorV = faceVMax + faceH * 0.02;
         // Below-jaw side hair is retained (static lower segment), not truncated:
         // it enters the mask laterally so the renderer can keep it in the base
         // layer instead of wall-filling the jaw-side crescent.
@@ -2667,7 +3029,7 @@ export async function detectHeadCapsuleWithMediaPipe(
           }
         }
         const hairAlpha = new Uint8Array(totalOut);
-        const accFloorV = faceVMax + faceH * 0.05;
+        const accFloorV = faceVMax + faceH * 0.025;
 
         // Fill MediaPipe's exact 36-pt face oval into seedMask so shadowed cheeks, beards,
         // or glasses lenses stay 100% solid AND anchor the connected-component filter.
@@ -2692,6 +3054,7 @@ export async function detectHeadCapsuleWithMediaPipe(
             const loc = toLocal(px, py);
 
             if (cat === SEG_CLOTHES) {
+              clothesOrNeckMask[outIdx] = 1;
               if (Math.abs(loc.u) < faceWidth * 0.65 && loc.v > faceVMax - faceH * 0.05) {
                 clothesV.push(loc.v);
               }
@@ -2700,13 +3063,15 @@ export async function detectHeadCapsuleWithMediaPipe(
             if (Math.abs(loc.u) > hairMaxHalfW) continue;
 
             if (cat === SEG_FACE_SKIN) {
-              if (loc.v <= faceVMax + faceH * 0.06) {
+              if (loc.v <= faceVMax + faceH * 0.02) {
                 allowedMask[outIdx] = 1;
+              } else {
+                clothesOrNeckMask[outIdx] = 1;
               }
             } else if (cat === SEG_HAIR) {
               if (
                 loc.v <= hairFloorV ||
-                (loc.v <= hairRetainFloorV && Math.abs(loc.u) > faceWidth * 0.36)
+                (loc.v <= hairRetainFloorV && Math.abs(loc.u) > faceWidth * 0.44)
               ) {
                 allowedMask[outIdx] = 1;
                 hairMask[outIdx] = 1;
@@ -2715,8 +3080,10 @@ export async function detectHeadCapsuleWithMediaPipe(
                 // in true soft alpha where it has an opinion.
               }
             } else if (cat === SEG_BODY_SKIN) {
-              if (loc.v <= faceVMax + faceH * 0.02 && Math.abs(loc.u) <= faceWidth * 0.96) {
+              if (loc.v <= faceVMax - faceH * 0.02 && Math.abs(loc.u) <= faceWidth * 0.92) {
                 allowedMask[outIdx] = 1;
+              } else {
+                clothesOrNeckMask[outIdx] = 1;
               }
             } else if (cat === SEG_OTHERS) {
               if (
@@ -2754,11 +3121,12 @@ export async function detectHeadCapsuleWithMediaPipe(
               const prob = sampleHairProb(ox, oy);
               if (prob < 0.32) continue;
               const outIdx = oy * segOutSize + ox;
+              if (clothesOrNeckMask[outIdx]) continue;
               const px2 = ((ox + 0.5) / segOutSize) * 1000;
               const loc2 = toLocal(px2, py2);
               if (Math.abs(loc2.u) > hairMaxHalfW) continue;
               if (loc2.v > hairRetainFloorV) continue;
-              if (loc2.v > hairFloorV && Math.abs(loc2.u) <= faceWidth * 0.36) continue;
+              if (loc2.v > hairFloorV && Math.abs(loc2.u) <= faceWidth * 0.44) continue;
               // Soft alpha ramp: prob 0.25 -> 0, 0.75 -> opaque.
               const softAlpha = Math.round(clamp((prob - 0.25) / 0.5, 0, 1) * 255);
               hairAlpha[outIdx] = Math.max(hairAlpha[outIdx], softAlpha);
@@ -2918,8 +3286,8 @@ export async function detectHeadCapsuleWithMediaPipe(
           capUMax = Math.max(faceUMax + faceWidth * 0.09, segUMax + padSide);
           capVMin = Math.min(faceVMin - faceH * 0.22, segVMin - padTop);
           capVMax = Math.max(
-            faceVMax + faceH * 0.04,
-            Math.min(faceVMax + faceH * 0.12, segVMax + faceH * 0.04)
+            faceVMax + faceH * 0.015,
+            Math.min(faceVMax + faceH * 0.05, segVMax + faceH * 0.02)
           );
         }
 
@@ -3072,17 +3440,7 @@ export async function detectHeadCapsuleWithMediaPipe(
   // Build complete FaceLandmarks preserving user's unrelated customization configs.
   const updated = cloneLandmarks(baseLandmarks);
   applyExtractedEyesToLandmarks(updated, extractedEyes, false);
-
-  updated.leftBrow = vLeftBrow.peak;
-  updated.leftBrowInner = vLeftBrow.inner;
-  updated.leftBrowPeak = vLeftBrow.peak;
-  updated.leftBrowTail = vLeftBrow.tail;
-  updated.leftBrowExtra = vLeftBrowExtra;
-  updated.rightBrow = vRightBrow.peak;
-  updated.rightBrowInner = vRightBrow.inner;
-  updated.rightBrowPeak = vRightBrow.peak;
-  updated.rightBrowTail = vRightBrow.tail;
-  updated.rightBrowExtra = vRightBrowExtra;
+  applyExtractedBrowsToLandmarks(updated, extractedBrows, true);
 
   updated.mouthLeft = mouthLeft;
   updated.mouthRight = mouthRight;
