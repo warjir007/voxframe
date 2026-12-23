@@ -48,8 +48,28 @@ export function computeNaturalBlinkInto(
   const baseIdx = Math.floor(timeSec / slot);
   let left = 0;
   let right = 0;
-  const isSlow = expression === 'sad' || expression === 'bored' || expression === 'fatigued';
-  const holdFrac = isSlow ? 0.20 : 0.11;
+  const isSlow =
+    expression === 'sad' ||
+    expression === 'bored' ||
+    expression === 'fatigued' ||
+    expression === 'ashamed';
+  const isWarm =
+    expression === 'happy' ||
+    expression === 'joy' ||
+    expression === 'amused' ||
+    expression === 'trust' ||
+    expression === 'confident';
+  const isJittery =
+    expression === 'anxious' ||
+    expression === 'shy' ||
+    expression === 'confused';
+  const isSharpAlert =
+    expression === 'angry' ||
+    expression === 'suspicious' ||
+    expression === 'skeptical' ||
+    expression === 'surprise' ||
+    expression === 'shocked';
+  const holdFrac = isSlow ? 0.24 : isWarm ? 0.16 : isSharpAlert ? 0.07 : 0.11;
   // Real speakers suppress blinks on stressed syllables and release them at
   // clause boundaries. Emphasis attenuates the periodic blink; the phrase-pause
   // path below adds a deliberate blink shortly after the voice drops out.
@@ -60,7 +80,14 @@ export function computeNaturalBlinkInto(
     const hash2 = hash01(c * 17.3 + 5.1);
     const triggerTime = c * slot + slot * 0.45 + (hash - 0.5) * (slot * 0.24);
     const durJitter = 0.90 + hash2 * 0.20;
-    const blinkDur = (isSlow ? profile.blinkDurSec + hash * 0.18 : profile.blinkDurSec) * durJitter;
+    const baseDur = isSlow
+      ? profile.blinkDurSec + hash * 0.22
+      : isWarm
+        ? profile.blinkDurSec + 0.055 + hash * 0.04
+        : isSharpAlert
+          ? Math.max(0.14, profile.blinkDurSec * 0.88)
+          : profile.blinkDurSec;
+    const blinkDur = baseDur * durJitter;
     const peakAmp = (isSlow ? 1.0 : 0.96 + 0.04 * hash2) * emphasisGate;
     const lrDelay = 0.004 + hash2 * 0.005;
 
@@ -69,14 +96,30 @@ export function computeNaturalBlinkInto(
     if (l > left) left = l;
     if (r > right) right = r;
 
-    // Occasional natural double-blink (~12% of active conversational/alert blinks)
-    if (!isSlow && hash2 > 0.88 && slot > blinkDur * 2.2) {
-      const secondStart = triggerTime + blinkDur * 0.90 + 0.045;
-      const secondDur = blinkDur * 0.86;
-      const l2 = evalBlinkEnvelope(timeSec - secondStart, secondDur, 0.08) * 0.95 * emphasisGate;
-      const r2 = evalBlinkEnvelope(timeSec - secondStart - lrDelay, secondDur, 0.08) * 0.95 * emphasisGate;
+    // Occasional natural double-blink (more frequent for anxious/shy/confused, suppressed for slow/alert)
+    const doubleThresh = isJittery ? 0.62 : isWarm ? 0.86 : 0.88;
+    if (!isSlow && !isSharpAlert && hash2 > doubleThresh && slot > blinkDur * 2.15) {
+      const secondStart = triggerTime + blinkDur * 0.88 + (isJittery ? 0.032 : 0.045);
+      const secondDur = blinkDur * (isJittery ? 0.78 : 0.86);
+      const l2 = evalBlinkEnvelope(timeSec - secondStart, secondDur, isJittery ? 0.06 : 0.08) * 0.96 * emphasisGate;
+      const r2 = evalBlinkEnvelope(timeSec - secondStart - lrDelay, secondDur, isJittery ? 0.06 : 0.08) * 0.96 * emphasisGate;
       if (l2 > left) left = l2;
       if (r2 > right) right = r2;
+    }
+
+    // Drowsy micro-nodding half-blink between full blinks for fatigued/bored moods
+    if (
+      (expression === 'fatigued' || expression === 'bored') &&
+      hash2 > 0.35 &&
+      slot > 2.2
+    ) {
+      const microStart = triggerTime + slot * (0.44 + hash * 0.14);
+      const microDur = 0.52 + hash2 * 0.30;
+      const microPeak = (expression === 'fatigued' ? 0.68 : 0.50) * emphasisGate;
+      const ml = evalBlinkEnvelope(timeSec - microStart, microDur, 0.28) * microPeak;
+      const mr = evalBlinkEnvelope(timeSec - microStart - lrDelay * 1.4, microDur, 0.28) * microPeak;
+      if (ml > left) left = ml;
+      if (mr > right) right = mr;
     }
   }
 
@@ -88,7 +131,7 @@ export function computeNaturalBlinkInto(
     const h = hash01(bucket * 19.7 + 3.1);
     const h2 = hash01(bucket * 5.3 + 11.9);
     const triggerTime = pauseStartSec + Math.min(pauseMs / 1000 * 0.5, 0.10 + h * 0.10);
-    const blinkDur = (isSlow ? profile.blinkDurSec + 0.1 : profile.blinkDurSec) * (0.92 + h2 * 0.16);
+    const blinkDur = (isSlow ? profile.blinkDurSec + 0.12 : isWarm ? profile.blinkDurSec + 0.05 : profile.blinkDurSec) * (0.92 + h2 * 0.16);
     const lrDelay = 0.004 + h2 * 0.005;
     const l = evalBlinkEnvelope(timeSec - triggerTime, blinkDur, holdFrac);
     const r = evalBlinkEnvelope(timeSec - triggerTime - lrDelay, blinkDur, holdFrac);

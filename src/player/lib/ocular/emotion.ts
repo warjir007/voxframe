@@ -1273,11 +1273,12 @@ ${sideOcularNote}${animalOcularNote}
   - Negative values (\`-0.01\` to \`-1.0\`): Looking DOWN (e.g. sad downcast gaze, fatigued, shy glance).
 
 - \`eyelidClosure\` (Eyelid Aperture & Closure Delta):
-  - Valid Range: -0.35 to 1.0
+  - Valid Range: -0.35 to 1.0 (runtime emotion closure supports -0.26 wide-eye up to +0.62 heavy/squint lids while keeping full blink headroom).
   - \`0.0\`: Resting natural baseline eyelid opening.
   - Negative values (\`-0.05\` to \`-0.35\`): WIDENED eye aperture / alert / shocked (e.g. surprise: -0.22, shocked: -0.28).
-  - Positive values (\`+0.10\` to \`+0.55\`): Crescent squint / heavy droopy lids (e.g. happy: 0.22, angry: 0.28, sad: 0.34, fatigued: 0.48).
+  - Positive values (\`+0.10\` to \`+0.58\`): Crescent squint / heavy droopy lids (e.g. happy: 0.22, angry: 0.28, sad: 0.34, fatigued: 0.48, bored: 0.44).
   - \`1.0\`: Eyelids completely shut.
+  - Note: Runtime layers realistic per-emotion dynamic eyeball choreography onto these baselines (e.g. side-eye/eye-roll for \`sarcastic\`/\`bored\`, shy downcast avert & peek-back for \`shy\`/\`ashamed\`, darting scans for \`anxious\`, upward recall holds for \`thoughtful\`, narrowed lateral checks for \`suspicious\`/\`skeptical\`, warm crinkle pulses for \`happy\`/\`joy\`, and drowsy micro-nodding half-blinks for \`fatigued\`/\`bored\`).
 
 - \`pupilDilation\` (Sympathetic Arousal Pupil Scaling Multiplier):
   - Valid Range: 0.60 to 1.40 (default 1.0)

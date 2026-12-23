@@ -242,9 +242,9 @@ export function renderEyeStage(frame: EyeStageContext): void {
       const shPeakDrv = liveGazeActive ? ((isLeftSide ? oc.browPeakLeft : oc.browPeakRight) ?? 0) : 0;
       const shTailDrv = liveGazeActive ? ((isLeftSide ? oc.browTailLeft : oc.browTailRight) ?? 0) : 0;
       const shAvgBrow = 0.3 * shInnerDrv + 0.48 * shPeakDrv + 0.22 * shTailDrv;
-      const shBlinkTaper = 1 - smoothstep(0.12, 0.72, Math.max(0, effectiveClosure));
+      const shBlinkTaper = 1 - smoothstep(0.22, 0.84, Math.max(0, effectiveClosure));
       const shLink = eyeMuscleLinkScale * (subBrowDeformActive ? 1.0 : 0.42) * shBlinkTaper;
-      const shOuterSquint = liveGazeActive ? Math.min(0.14, Math.max(0, oc.squint ?? 0) * 0.1 * perioTension) : 0;
+      const shOuterSquint = liveGazeActive ? Math.min(0.16, Math.max(0, oc.squint ?? 0) * 0.12 * perioTension) : 0;
       // Closure deltas (+ = lid closes more) in 0.02 steps so the sprite cache stays effective.
       const q02 = (v: number) => Math.round(Math.max(-0.5, Math.min(0.5, v)) * 50);
       const qShIn = q02(
@@ -483,7 +483,7 @@ export function renderEyeStage(frame: EyeStageContext): void {
         const clS = Math.max(0, Math.min(1.0, clNorm + shIn * bIn + shOut * bOut + shMid * bMid));
         const curUp = vUp + (meetV - vUp) * clS;
         const rawCurLo =
-          vLo + (meetV - vLo) * Math.min(1.0, clS * 0.92 + eyeLowerLidDrv * 0.35 + shLow * bOut);
+          vLo + (meetV - vLo) * Math.min(1.0, clS * 0.92 + eyeLowerLidDrv * 0.48 + shLow * bOut);
         const curLo = Math.max(curUp, rawCurLo);
         _natCurUpV[s] = curUp;
         _natCurLoV[s] = curLo;
@@ -570,16 +570,16 @@ export function renderEyeStage(frame: EyeStageContext): void {
           ? Math.max(0.40, Math.cos(perspYawRadEye * (isFarEye ? 0.92 : 0.48)))
           : 1;
       const maxShiftX = Math.max(
-        2.2 * sx,
-        Math.min(chordLen * 0.25, Math.max(chordLen * 0.46 - irisRx * 0.62, chordLen * 0.16))
+        2.4 * sx,
+        Math.min(chordLen * 0.30, Math.max(chordLen * 0.50 - irisRx * 0.56, chordLen * 0.20))
       );
       const maxShiftY = Math.max(
-        1.8 * sy,
-        Math.min(eyeOpenH * 0.30, Math.max(eyeOpenH * 0.44 - irisRy * 0.40, eyeOpenH * 0.16))
+        2.0 * sy,
+        Math.min(eyeOpenH * 0.36, Math.max(eyeOpenH * 0.48 - irisRy * 0.34, eyeOpenH * 0.20))
       );
       const shiftX = lookX * maxShiftX * irisPerspScaleX;
       const shiftY = -lookY * maxShiftY;
-      const doPupilShift = Math.abs(shiftX) >= 0.15 || Math.abs(shiftY) >= 0.15;
+      const doPupilShift = Math.abs(shiftX) >= 0.10 || Math.abs(shiftY) >= 0.10;
       const irisDstCx = irisCx + shiftX;
       const irisDstCy = irisCy + shiftY;
       const invIrisRx = 1.0 / irisRx;
@@ -781,11 +781,13 @@ export function renderEyeStage(frame: EyeStageContext): void {
                   const cornerAO = hasCustomSclera
                     ? Math.max(0.93, 1.0 - 0.07 * uCen * uCen)
                     : Math.max(0.88, 1.0 - 0.12 * uCen * uCen);
+                  const curTopDist = Math.max(0, v - curUp);
+                  const dynShadowReach = rimFeather * (needBlink ? 2.8 : 2.2);
                   const lidShadow =
-                    topDist < rimFeather * 2.2
+                    curTopDist < dynShadowReach
                       ? hasCustomSclera
-                        ? 0.94 + 0.06 * (topDist / (rimFeather * 2.2))
-                        : 0.91 + 0.09 * (topDist / (rimFeather * 2.2))
+                        ? 0.93 + 0.07 * (curTopDist / dynShadowReach)
+                        : 0.88 + 0.12 * (curTopDist / dynShadowReach)
                       : 1.0;
                   const innerPinkScale = hasCustomSclera ? (scleraLuma > 120 ? 0.25 : 0) : 0.45;
                   const innerPink = uFrac < 0.14 ? (1 - uFrac / 0.14) * 10 * innerPinkScale : 0;
@@ -826,9 +828,11 @@ export function renderEyeStage(frame: EyeStageContext): void {
                     srcY = pInnerY + uy * clampedU + ny * srcV;
                     sampleBilinearInto(sourcePixels, width, height, srcX, srcY, _natRgbScratch);
 
+                    const curIrTopDist = Math.max(0, v - curUp);
+                    const irShadowReach = rimFeather * (needBlink ? 2.6 : 2.1);
                     const irLidShade =
-                      topDist < rimFeather * 2.1
-                        ? 0.80 + 0.20 * (topDist / (rimFeather * 2.1))
+                      curIrTopDist < irShadowReach
+                        ? 0.76 + 0.24 * (curIrTopDist / irShadowReach)
                         : 1.0;
                     irR = _natRgbScratch[0] * irLidShade;
                     irG = _natRgbScratch[1] * irLidShade;
