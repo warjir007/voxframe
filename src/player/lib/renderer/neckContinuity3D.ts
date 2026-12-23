@@ -1,29 +1,22 @@
-// True 3D Linear-Blend-Skinned (LBS) neck continuity layer & dynamic jaw-neck AO.
+// Unified neck section of the head 3D mesh (rebuilt from scratch).
 //
-// Seamlessly integrated motion between the rotating 3D head mesh
-// (`headFaceMesh3D` / `headSphere3D`) and the stationary portrait torso/collar:
-//   - Upper neck (`w = 1.0`) follows a per-axis share (NECK_FOLLOW_*) of the pose,
-//     rotating about the same pivot (`uPivot`), projection center (`uProjCenter`),
-//     and perspective distance (`uInvCamDist`) as the head mesh. The head mesh is
-//     drawn on top and its under-chin band fades out, so the neck silhouette is
-//     not dragged 1:1 with the chin yet no crack shows at the seam. The top band
-//     under the chin still follows the head fully (chinLock), otherwise the chin
-//     outline baked into the neck texture shows as a ghost.
-//   - Lower neck transitions via a single C1 smoothstep down to the effective
-//     weight collar (max(collarY, chin+0.55*faceH)); the texture alpha fade at
-//     the real collarY pins the shirt/collar motionless with zero distortion.
-//   - Respects the exact MediaPipe / hand-refined neck silhouette below `chinY`
-//     (zero hair/collar/wall bleed) while keeping a seamless submental skin cap
-//     extended upward behind the chin so nodding up never exposes a bare gap.
-//   - Per-row anatomical width sampling makes `nx` (-1..+1) hug the real curved
-//     neck contour at every height rather than a fixed rectangle.
-//   - Zero impact on lip-sync performance (single tiny 32×36 WebGL mesh; zero
-//     per-frame allocation; exits immediately at rest pose).
+// The neck is no longer a separately-tuned "transition" layer with hand-picked
+// follow ratios, chin locks, edge pins, or protect-mask fusion floors. It is the
+// LOWER SECTION OF THE SAME 3D HEAD MESH:
+//   - Same pivot (uPivot), projection center (uProjCenter), perspective
+//     (uInvCamDist) and R = Rz(roll) * Rx(pitch) * Ry(yaw) rotation as
+//     headFaceMesh3D / headSphere3D.
+//   - The whole neck band under the chin rotates RIGIDLY with the head (w = 1),
+//     exactly like the under-chin band of the head mesh, so the two surfaces are
+//     one continuous body: zero shear, zero crack, zero ghost at any pose.
+//   - A single C1 smoothstep ramps the weight down to 0 exactly at the effective
+//     weight collar (max(collarY, chin + 0.55 * faceH)); the texture alpha fade
+//     at the real collarY keeps the shirt/collar perfectly motionless.
+//   - Per-row anatomical width sampling hugs the real curved neck contour.
+//
+// Debug: debugWeights renders a weight heatmap + mesh contour bands instead
+// of skin (same convention as before).
 
-import type { ChinProtectMaskRaster } from './chinProtectMask';
-import { sampleChinProtectMask01 } from './chinProtectMask';
-import type { DepthMapRaster } from './depthMap';
-import { sampleDepthMap01 } from './depthMap';
 import { smoothstep } from './math';
 import type { HeadLayerCache, HeadSphereGeometry, NeckRegionMeta } from './headSphere3D';
 
@@ -39,23 +32,19 @@ export interface NeckContinuityParams {
   roll: number;
   isMiniature: boolean;
   effScale: number;
-  chinProtectMask?: ChinProtectMaskRaster | null;
-  depthMap?: DepthMapRaster | null;
+  /** Accepted for API compatibility; unused (all protect-mask fusion removed). */
+  chinProtectMask?: unknown | null;
+  depthMap?: unknown | null;
   depthStrength?: number;
   /** Debug: render neck weight heatmap + mesh contour bands instead of skin. */
   debugWeights?: boolean;
 }
 
-/** Share of the head rotation the top of the neck follows (0 = still, 1 = rigid with head). */
-const NECK_FOLLOW_YAW = 0.25;
-const NECK_FOLLOW_PITCH = 0.4;
-const NECK_FOLLOW_ROLL = 0.7;
-
 const GRID_COLS = 32;
 const GRID_ROWS = 36;
 const FLOATS_PER_VERT = 5; // baseX, baseY, restZ, weight, nx (-1..1 along real row contour)
 
-const VERT_SRC = `
+const VERT_SRC = \`
 attribute vec3 aRest;
 attribute float aWeight;
 attribute float aNx;
@@ -78,29 +67,12 @@ void main() {
   float w = aWeight;
   float nx = aNx;
 
-  // Lower outer silhouette tapers gently ONLY in the lower half (w < 0.72) so the neck
-  // rotates cleanly in place without detaching from shoulders or smearing the background.
-  float lowerZone = 1.0 - smoothstep(0.42, 0.88, w);
-  // Lock the outer columns completely so shoulders beside the neck never move.
-  // Only the hidden top band (w near 1) stays free.
-  float lowerEdgePin = smoothstep(0.55, 0.92, abs(nx)) * (1.0 - smoothstep(0.82, 0.98, w));
-  float effW = clamp(w * (1.0 - lowerEdgePin), 0.0, 1.0);
-
-  // Weighted-angle rotation (neck-head-fix doc §3/§4): scale the ANGLES by the
-  // skinning weight instead of linearly interpolating rest/head positions.
-  // Position lerp (classic LBS) cuts the chord of the rotation arc, thinning
-  // and folding the mid-neck; rotating by w*angle keeps every neck cross
-  // section on its arc so neck width is preserved.
-  // effW=0 is the rest pose (collar locked).
-  // Per-axis follow ratios: the neck only takes a share of the head pose, so
-  // the mid/upper neck silhouette is not dragged along with the chin. The head
-  // mesh is drawn on top, so the two layers need not match 1:1 at the seam.
-  // The top band (under the chin) still follows the head fully, otherwise the
-  // chin outline baked into the neck texture shows as a ghost.
-  float chinLock = smoothstep(0.78, 1.0, effW);
-  float wy = uYaw * effW * mix(${NECK_FOLLOW_YAW.toFixed(2)}, 1.0, chinLock);
-  float wp = uPitch * effW * mix(${NECK_FOLLOW_PITCH.toFixed(2)}, 1.0, chinLock);
-  float wr = uRoll * effW * mix(${NECK_FOLLOW_ROLL.toFixed(2)}, 1.0, chinLock);
+  // One rigid body with the head: every cross section rotates by w * angle on
+  // its own arc (not a linear position lerp, which would cut the rotation chord
+  // and fold/thin the mid-neck). w = 1 under the chin -> 0 at the collar.
+  float wy = uYaw * w;
+  float wp = uPitch * w;
+  float wr = uRoll * w;
   float cy = cos(wy); float sy = sin(wy);
   float cp = cos(wp); float sp = sin(wp);
   float cr = cos(wr); float sr = sin(wr);
@@ -122,21 +94,20 @@ void main() {
   gl_Position = vec4(ndcX, ndcY, 0.0, 1.0);
 
   vUv = aRest.xy / uViewport;
-  vWeight = effW;
+  vWeight = w;
   vNx = nx;
 
   // Subtle cylindrical sternocleidomastoid depth shading matching the rotating head,
   // fading cleanly to 1.0 at rest pose and at the pinned collar line.
   float turnMag = smoothstep(0.0, 0.28, abs(uYaw) + abs(uPitch));
-  float yawShade = -sin(uYaw) * nx * 0.065 * effW;
-  // Nod-down darkens the throat; nod-up stretches/exposes it, so brighten up to +3%.
-  float pitchShade = (-max(0.0, -uPitch) * 0.08 + clamp(uPitch / 0.28, 0.0, 1.0) * 0.03) * effW;
+  float yawShade = -sin(uYaw) * nx * 0.065 * w;
+  float pitchShade = (-max(0.0, -uPitch) * 0.08 + clamp(uPitch / 0.28, 0.0, 1.0) * 0.03) * w;
   float sideFeather = 1.0 - smoothstep(0.75, 1.0, abs(nx)) * 0.6;
   vShade = clamp(1.0 + (yawShade + pitchShade) * turnMag * sideFeather, 0.84, 1.06);
 }
-`;
+\`;
 
-const FRAG_SRC = `
+const FRAG_SRC = \`
 precision mediump float;
 
 uniform sampler2D uNeckTex;
@@ -154,8 +125,6 @@ void main() {
   float alpha = col.a * uPoseAlpha;
   if (alpha < 0.004) discard;
   if (uDebugWeights > 0.5) {
-    // Weight heatmap (blue root 0 -> green mid -> red top 1) with mesh
-    // contour bands: horizontal every 0.1 weight, vertical every 0.125 nx.
     float wgt = clamp(vWeight, 0.0, 1.0);
     vec3 heat = wgt < 0.5
       ? mix(vec3(0.1, 0.2, 0.9), vec3(0.1, 0.85, 0.3), wgt * 2.0)
@@ -168,7 +137,7 @@ void main() {
   }
   gl_FragColor = vec4(col.rgb * vShade * alpha, alpha);
 }
-`;
+\`;
 
 interface NeckGlState {
   canvas: HTMLCanvasElement;
@@ -198,7 +167,7 @@ interface NeckGlState {
 let _glState: NeckGlState | null = null;
 let _glUnavailable = false;
 
-// Offscreen cached composite of stationary neck + extended submental skin bridge.
+// Offscreen cached composite of neck skin + extended submental skin bridge.
 let _neckTexCanvas: HTMLCanvasElement | null = null;
 let _neckTexCtx: CanvasRenderingContext2D | null = null;
 let _neckMaskAlphaCanvas: HTMLCanvasElement | null = null;
@@ -377,8 +346,8 @@ function fillRotMat3(yaw: number, pitch: number, roll: number, out: Float32Array
 }
 
 /**
- * Compute exact screen-space displacement of the neck-top jawline anchor under
- * the same 3D rigid head rotation & rest-pose-relative perspective projection.
+ * Exact screen-space position of the neck-top jawline anchor under the same
+ * rigid head rotation & perspective projection (used by the contact shadow).
  */
 function computeProjectedJawPoint(
   sphere: HeadSphereGeometry,
@@ -419,8 +388,7 @@ function computeProjectedJawPoint(
 
 /**
  * Rebuild the cached composite neck texture + true anatomical contour mask +
- * per-row neck width table. Only runs when `maskVersion`, `neck.maskVersion`,
- * or canvas size changes — zero per-frame allocation!
+ * per-row neck width table. Only runs when the mask/silhouette/size changes.
  */
 function ensureNeckCompositeCache(
   sourceCanvas: HTMLCanvasElement,
@@ -429,7 +397,7 @@ function ensureNeckCompositeCache(
   width: number,
   height: number
 ): boolean {
-  const key = `${layerCache.maskVersion}:NM${neck.maskVersion ?? 0}:${width}x${height}:${Math.round(neck.edgeL)}:${Math.round(neck.edgeR)}:${Math.round(neck.collarY)}`;
+  const key = layerCache.maskVersion + ':NM' + (neck.maskVersion ?? 0) + ':' + width + 'x' + height + ':' + Math.round(neck.edgeL) + ':' + Math.round(neck.edgeR) + ':' + Math.round(neck.collarY);
   if (key === _cachedCompositeKey && _neckTexCanvas && _neckMaskAlphaCanvas && _rowCenterX && _rowHalfW) {
     return true;
   }
@@ -457,8 +425,9 @@ function ensureNeckCompositeCache(
   const tCtx = _neckTexCtx;
   const mCtx = _neckMaskAlphaCtx;
 
-  // Extend the concealed submental skin bridge generously UP behind the chin so
-  // nodding up 30° or turning sideways 35° NEVER exposes a horizontal crack or wall slit!
+  // Extend the concealed submental skin bridge up behind the chin so the neck
+  // section overlaps the head mesh under-chin band generously: the two are one
+  // rigid body now, and overlap guarantees no crack can ever open at the seam.
   const plugTopY = Math.max(0, Math.round(neck.chinY - neck.faceH * 0.36));
   const softX = Math.max(5, Math.min(18, Math.round(neck.featherX * 0.9)));
   const x0 = Math.max(0, Math.floor(neck.edgeL - softX));
@@ -467,9 +436,7 @@ function ensureNeckCompositeCache(
   const y1 = Math.min(height, Math.ceil(neck.collarY));
   if (x1 <= x0 + 6 || y1 <= y0 + 8) return false;
 
-  // 1. Compose clean stationary neck + extended submental mirror plug (from bgPatchCanvas).
-  //    Using sourceCanvas below chinY keeps real skin grain/creases razor-sharp, while
-  //    bgPatchCanvas seamlessly bridges above chinY without ever grabbing teeth/lips/hair.
+  // 1. Compose clean neck skin + extended submental mirror plug (from bgPatchCanvas).
   tCtx.clearRect(0, 0, width, height);
   tCtx.save();
   tCtx.drawImage(sourceCanvas, 0, 0, width, height);
@@ -479,14 +446,11 @@ function ensureNeckCompositeCache(
   tCtx.drawImage(layerCache.bgPatchCanvas, 0, 0, width, height);
   tCtx.restore();
 
-  // Note: `sourceCanvas` (minus `eraseCanvas`) + `bgPatchCanvas` already form a smooth
-  // C1-feathered transition across the chin line with zero hard horizontal seam edge!
-
   // 2. Build true feathered neck silhouette mask:
-  //    - Below chinY: strictly obeys MediaPipe/refined `neck.maskCanvas` (or column fallback)
-  //      so hair, earrings, collar, shirt, and background stay 100% locked!
-  //    - Above chinY: unions a smooth tapered submental skin dome so even a tightly trimmed
-  //      neck mask NEVER leaves a crack or opening beneath the jaw on head turns or nods!
+  //    - Below chinY: strictly obeys MediaPipe/refined neck.maskCanvas (or column fallback)
+  //      so hair, earrings, collar, shirt, and background stay 100% locked.
+  //    - Above chinY: unions a smooth tapered submental skin dome hidden behind the
+  //      head mesh so the rigid neck never exposes a gap beneath the jaw.
   mCtx.clearRect(0, 0, width, height);
   const wSpan = Math.max(1, x1 - x0);
   const collarFadeH = Math.max(10, Math.round((y1 - y0) * 0.22));
@@ -500,7 +464,7 @@ function ensureNeckCompositeCache(
     mCtx.drawImage(neck.maskCanvas, 0, 0, width, height);
     mCtx.restore();
 
-    // Soft submental cap above `bridgeSplitY` so jaw turns/tilts never uncover a gap.
+    // Soft submental cap above bridgeSplitY so jaw turns/tilts never uncover a gap.
     const capH = Math.max(8, bridgeSplitY - y0);
     const capHalfW = Math.max(12, neck.width * 0.48);
     const capCx = neck.centerX;
@@ -530,7 +494,7 @@ function ensureNeckCompositeCache(
     mCtx.restore();
   }
 
-  // Softly fade top of concealed submental plug & bottom collar edge (keeps collar 100% locked).
+  // Softly fade top of concealed submental plug & bottom collar edge (collar 100% locked).
   mCtx.save();
   mCtx.globalCompositeOperation = 'destination-in';
   const vGrad = mCtx.createLinearGradient(0, y0, 0, y1);
@@ -548,7 +512,7 @@ function ensureNeckCompositeCache(
   mCtx.drawImage(_neckTexCanvas, 0, 0, width, height);
   mCtx.restore();
 
-  // Precompute per-row centerX & halfW from the real silhouette alpha for natural cylindrical LBS.
+  // Precompute per-row centerX & halfW from the real silhouette alpha.
   const rCx = new Float32Array(GRID_ROWS + 1);
   const rHw = new Float32Array(GRID_ROWS + 1);
   const fallbackCx = neck.centerX;
@@ -594,22 +558,18 @@ function ensureNeckCompositeCache(
 }
 
 /**
- * Populate the 32×36 Linear-Blend-Skinned neck vertex buffer.
- *   - `w = 1.0` strictly from concealed plug down to `chinY + 0.02 * faceH`
- *     the shader then scales each pose axis by NECK_FOLLOW_* (the chin band still follows fully).
- *   - Single C1 smoothstep transition down to `w = 0.0` at the effective
- *     weight collar max(collarY, chin+0.55*faceH); alpha fade at the real
- *     collarY keeps clothing distortion at zero.
- *   - `restZ` blends smoothly from mandible underside curvature into torso plane.
+ * Populate the 32x36 skinned neck vertex buffer.
+ *   - w = 1.0 strictly across the chin/submental seam (rigid with the head, exactly
+ *     like the under-chin band of the head 3D mesh), then one C1 smoothstep down to
+ *     0.0 at the effective weight collar max(collarY, chin + 0.55 * faceH). The
+ *     texture alpha fade at the real collarY keeps clothing distortion at zero.
+ *   - restZ blends smoothly from mandible underside curvature into the torso plane.
  */
 function buildNeckMeshVerts(
   sphere: HeadSphereGeometry,
   neck: NeckRegionMeta,
   width: number,
-  height: number,
-  chinProtectMask?: ChinProtectMaskRaster | null,
-  depthMap?: DepthMapRaster | null,
-  depthStrength = 1
+  height: number
 ): void {
   const padX = Math.max(6, Math.round(neck.featherX * 0.9));
   const x0 = Math.max(0, neck.edgeL - padX);
@@ -617,22 +577,7 @@ function buildNeckMeshVerts(
   const y0 = _cachedPlugTopY;
   const y1 = _cachedCollarY;
 
-  const hasProtect = Boolean(chinProtectMask && chinProtectMask.width > 0 && chinProtectMask.height > 0);
-  const pScaleX = hasProtect ? chinProtectMask!.width / width : 0;
-  const pScaleY = hasProtect ? chinProtectMask!.height / height : 0;
-
-  const effDepthStr = depthMap && depthStrength > 0.004 ? Math.max(0, Math.min(1.8, depthStrength)) : 0;
-  const neckMidD =
-    effDepthStr > 0 && depthMap
-      ? sampleDepthMap01(depthMap, neck.centerX, (neck.chinY + y1) * 0.5, width, height)
-      : 0.5;
-  const depthZScale = sphere.rz * 0.28 * effDepthStr;
-
   const wTopY = neck.chinY + neck.faceH * 0.02;
-  // Weight-transition collar floor: stretch the LBS weight ramp over at least
-  // chin+0.55*faceH even when the detected collar is shallow, so the shear
-  // gradient (max slope 1.5/span) stays gentle. The texture alpha fade still
-  // pins at the real collarY (y1), so the collar itself never moves visibly.
   const wCollarY = Math.max(y1, neck.chinY + neck.faceH * 0.55);
   const jawFrontZ = Math.max(
     sphere.pivotZ + sphere.rz * 0.28,
@@ -644,9 +589,6 @@ function buildNeckMeshVerts(
   for (let r = 0; r <= GRID_ROWS; r++) {
     const tv = r / GRID_ROWS;
     const py = y0 + (y1 - y0) * tv;
-    // 1.0 strictly across chin/submental seam -> single C1 smoothstep ramp ->
-    // 0.0 at the effective weight collar. (No second smoothstep: composing
-    // smoothstep(smoothstep) steepened the mid-neck gradient ~1.5x.)
     const baseW = 1 - smoothstep(wTopY, wCollarY, py);
 
     const rowCx = _rowCenterX ? _rowCenterX[r] : neck.centerX;
@@ -657,53 +599,23 @@ function buildNeckMeshVerts(
       const px = x0 + (x1 - x0) * tu;
       const nx = Math.max(-1, Math.min(1, (px - rowCx) / rowHw));
 
-      // Cylindrical cross-section depth matching mandible underside -> flat torso base.
+      // Cylindrical cross-section depth: mandible underside curvature -> flat torso base.
       const cylDepth = Math.sqrt(Math.max(0.0, 1 - nx * nx * 0.85));
-      let restZ = torsoZ + (jawFrontZ - torsoZ) * cylDepth * (0.28 + 0.72 * baseW);
-
-      // Blend gently clamped real Depth Anything V2 cervical relief into restZ
-      // so real chin-to-throat depth step guides perspective without mesh inversion.
-      if (effDepthStr > 0 && depthMap) {
-        const dHere = sampleDepthMap01(depthMap, px, py, width, height);
-        const relD = Math.max(-0.26, Math.min(0.30, dHere - neckMidD));
-        const edgeFade = 1 - smoothstep(0.75, 1.0, Math.abs(nx)) * 0.65;
-        restZ += relD * depthZScale * (0.35 + 0.65 * baseW) * edgeFade;
-      }
-
-      let w = baseW;
-      if (hasProtect && w > 0.001) {
-        const protect = sampleChinProtectMask01(
-          chinProtectMask!.alpha,
-          chinProtectMask!.width,
-          chinProtectMask!.height,
-          px,
-          py,
-          pScaleX,
-          pScaleY
-        );
-        w *= 1 - protect;
-      }
-      if (hasProtect) {
-        // Fusion floor: above the chin the neck must track the head almost
-        // rigidly or the seam shears open, so the protect mask may only shave
-        // 15% there; the floor tapers out below the chin where pinning the
-        // painted region is safe.
-        const floorW = 0.85 * (1 - smoothstep(neck.chinY, neck.chinY + neck.faceH * 0.18, py));
-        if (w < floorW) w = floorW;
-      }
+      const restZ = torsoZ + (jawFrontZ - torsoZ) * cylDepth * (0.28 + 0.72 * baseW);
 
       _vertScratch[vp++] = px;
       _vertScratch[vp++] = py;
       _vertScratch[vp++] = restZ;
-      _vertScratch[vp++] = w;
+      _vertScratch[vp++] = baseW;
       _vertScratch[vp++] = nx;
     }
   }
 }
 
 /**
- * Render the 3D LBS-skinned neck continuity layer on top of the base portrait
- * (beneath the larynx micro-pulse, jaw AO shadow, and rotating 3D head mesh).
+ * Render the neck section of the head 3D mesh (rigid sub-chin band, single C1
+ * blend to the pinned collar) on top of the base portrait, beneath the rotating
+ * 3D head mesh and the jaw AO contact shadow.
  */
 export function renderNeckTransitionLayer(params: NeckContinuityParams): void {
   const {
@@ -718,9 +630,6 @@ export function renderNeckTransitionLayer(params: NeckContinuityParams): void {
     roll,
     isMiniature,
     effScale,
-    chinProtectMask,
-    depthMap,
-    depthStrength = 1,
     debugWeights = false,
   } = params;
 
@@ -738,7 +647,7 @@ export function renderNeckTransitionLayer(params: NeckContinuityParams): void {
   }
 
   fillRotMat3(yaw, pitch, roll, _rotMat3);
-  buildNeckMeshVerts(sphere, neck, width, height, chinProtectMask, depthMap, depthStrength);
+  buildNeckMeshVerts(sphere, neck, width, height);
 
   const { gl } = state;
   gl.useProgram(state.program);
@@ -825,8 +734,6 @@ export function renderJawContactShadow(params: NeckContinuityParams): void {
     roll,
     isMiniature,
     effScale,
-    depthMap,
-    depthStrength = 1,
   } = params;
 
   const neck = layerCache.neckMeta;
@@ -857,16 +764,9 @@ export function renderJawContactShadow(params: NeckContinuityParams): void {
   const nodDown = Math.max(0, Math.min(1, -pitch / 0.28));
   const nodUp = Math.max(0, Math.min(1, pitch / 0.28));
   const yawAmt = Math.min(1, Math.abs(yaw) / 0.45);
-  let depthAoMod = 1.0;
-  if (depthMap && depthStrength > 0.004) {
-    const chinD = sampleDepthMap01(depthMap, neck.centerX, neck.chinY - neck.faceH * 0.04, width, height);
-    const throatD = sampleDepthMap01(depthMap, neck.centerX, neck.chinY + neck.faceH * 0.14, width, height);
-    const depthStep = Math.max(-0.18, Math.min(0.42, chinD - throatD));
-    depthAoMod = Math.max(0.76, Math.min(1.38, 1.0 + (depthStep - 0.08) * 0.85 * Math.min(1.4, depthStrength)));
-  }
   const aoAlpha = Math.min(
     0.20,
-    poseFade * (0.08 + nodDown * 0.11 + yawAmt * 0.04 - nodUp * 0.03) * depthAoMod
+    poseFade * (0.08 + nodDown * 0.11 + yawAmt * 0.04 - nodUp * 0.03)
   );
   if (aoAlpha <= 0.005) return;
 
@@ -881,9 +781,9 @@ export function renderJawContactShadow(params: NeckContinuityParams): void {
   sCtx.rotate(roll * 0.78);
   sCtx.scale(rx, ry);
   const grad = sCtx.createRadialGradient(0, -0.08, 0.05, 0, 0, 1.0);
-  grad.addColorStop(0, `rgba(28, 16, 12, ${aoAlpha.toFixed(4)})`);
-  grad.addColorStop(0.45, `rgba(34, 20, 16, ${(aoAlpha * 0.50).toFixed(4)})`);
-  grad.addColorStop(0.8, `rgba(38, 24, 18, ${(aoAlpha * 0.14).toFixed(4)})`);
+  grad.addColorStop(0, 'rgba(28, 16, 12, ' + aoAlpha.toFixed(4) + ')');
+  grad.addColorStop(0.45, 'rgba(34, 20, 16, ' + (aoAlpha * 0.50).toFixed(4) + ')');
+  grad.addColorStop(0.8, 'rgba(38, 24, 18, ' + (aoAlpha * 0.14).toFixed(4) + ')');
   grad.addColorStop(1, 'rgba(38, 24, 18, 0)');
   sCtx.fillStyle = grad;
   sCtx.beginPath();
