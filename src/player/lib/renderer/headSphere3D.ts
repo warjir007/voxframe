@@ -1009,17 +1009,26 @@ function retainStaticLowerHair(
   const ed = eImg.data;
   const bandTop = Math.max(0, Math.floor(chinY - faceH * 0.62));
   const bandBot = Math.min(height - 1, Math.ceil(chinY + faceH * 0.95));
+  // Lateral ramp: no retention inside 0.32*rx (chin/neck column, no static
+  // ghost), smooth ramp out to full retention by 0.55*rx. The erase band at
+  // the jaw sides sits at/near the disc rim (>= ~0.6*rx), so full-strength
+  // coverage there is preserved and the wall crescent stays covered.
   const lateralMin = sphere.rx * 0.32;
+  const lateralFull = sphere.rx * 0.55;
   const smooth = (t: number) => { const c = Math.max(0, Math.min(1, t)); return c * c * (3 - 2 * c); };
   let touched = false;
   for (let y = bandTop; y <= bandBot; y++) {
-    // Segment weight: mid hair (above chin) partial, lower hair full.
-    const segW = 0.88 + 0.12 * smooth((y - (chinY - faceH * 0.28)) / Math.max(1, faceH * 0.42));
+    // Segment weight (three-segment partition): mid hair beside the jaw is
+    // mostly moving-layer (0.45 retained at chin-0.28*faceH), ramping to
+    // fully static lower hair by chin+0.35*faceH.
+    const segW = 0.45 + 0.55 * smooth((y - (chinY - faceH * 0.28)) / Math.max(1, faceH * 0.63));
     const topFade = smooth((y - bandTop) / Math.max(1, faceH * 0.3));
     const rowW = segW * topFade;
     if (rowW <= 0.01) continue;
     for (let x = 0; x < width; x++) {
-      if (Math.abs(x - sphere.cx) < lateralMin) continue;
+      const latDist = Math.abs(x - sphere.cx);
+      if (latDist < lateralMin) continue;
+      const latW = smooth((latDist - lateralMin) / Math.max(1, lateralFull - lateralMin));
       const i = y * width + x;
       const p = i * 4;
       const ea = ed[p + 3];
@@ -1040,8 +1049,15 @@ function retainStaticLowerHair(
         const lum = 0.2126 * sourcePixels[p] + 0.7152 * sourcePixels[p + 1] + 0.0722 * sourcePixels[p + 2];
         if (lum > 185) continue; // no wall estimate: only retain clearly non-bright strands
       }
-      const uncovered = Math.max(belowJaw ? 0.72 : 0, Math.min(1, (235 - ma) / 110));
-      const keep = rowW * uncovered;
+      // Where the moving mask does not cover (ma low) retention stays at
+      // full rowW so the erase band never wall-fills; where it does cover
+      // (ma >= 235) below the jaw, retain only the segW share as the static
+      // copy for poses that vacate the rest footprint (no flat 0.72 floor).
+      const uncovered = Math.max(belowJaw ? Math.min(1, segW + 0.22) : 0, Math.min(1, (235 - ma) / 110));
+      // Partition share (segW) applies only where the moving layer covers;
+      // where it does not cover (ma low) retention must stay near-full or
+      // the erase rim wall-fills as a grey arc through the hair.
+      const keep = topFade * uncovered * latW;
       if (keep <= 0.02) continue;
       ed[p + 3] = Math.round(ea * (1 - keep));
       touched = true;
@@ -1609,7 +1625,10 @@ export function getHeadLayerCache(
 
   // Three-segment hair: retain mid/lower hair beside the jaw in the base
   // layer where the moving layer cannot cover the erase disc (wall crescent).
-  if (!hasTransparentBg) {
+  // Respect a manual seg mask / unified hair-region mask exactly like the
+  // side-hair keep above: user-painted hair moves as one unit, and erased
+  // pixels stay erased — retention must not resurrect them on the base layer.
+  if (!hasTransparentBg && !isManualSegMask && !hairUnionCanvas) {
     retainStaticLowerHair(eCtx, mCtx, sourcePixels, width, height, sphere, chinY, faceH);
   }
 
@@ -2172,7 +2191,9 @@ export function getHeadLayerCache(
       collarY = Math.max(
         minCollarY,
         Math.min(
-          height - 1,
+          // Same cap the colour-probe path uses: a neck mask running to the
+          // bottom of frame must not drag the LBS pin into the torso.
+          maxCollarY,
           Math.round(((neckRasterForLayer.maxY + 1) / neckRasterForLayer.height) * height)
         )
       );

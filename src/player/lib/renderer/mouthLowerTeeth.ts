@@ -76,7 +76,8 @@ export function drawLowerTeethLocal(
   }
 
   const balanceFactor = Math.max(0.5, Math.min(2.0, teethBalance));
-  const toothH = Math.min(8.8, Math.max(4.4, mouthWidth * 0.088)) / balanceFactor;
+  // Analogous relative clamp for lower teeth: 0.088*w in [4.2, 0.12*w].
+  const toothH = Math.max(4.2, Math.min(mouthWidth * 0.12, mouthWidth * 0.088)) / balanceFactor;
 
   const safeSpreadScale = Math.max(0.75, Math.min(1.36, teethSpreadScale));
   const qMouthW = Math.round(mouthWidth * 4);

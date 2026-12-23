@@ -23,6 +23,10 @@ const _activeEdgeVisemes: WeightedEdgeViseme[] = Array.from({ length: 12 }, () =
 }));
 let _activeEdgeVisemeCount = 0;
 let _hasExtraEdgeInFrame = false;
+// One-pole smoothing slot for the emotion mouth-shape weight (tau ~90ms) so
+// expression onsets/offsets and speech-activity changes cannot pop the mouth.
+let _wEmoSmooth = 0;
+let _wEmoSmoothTimeSec = -1;
 
 function accumulateRawEdgeOffsets(w: number, ea: VisemeEdgeAnchors | undefined): void {
   if (w <= 0.0005 || !ea) return;
@@ -210,32 +214,51 @@ export function resolveExpressiveOralPose(frame: ExpressiveOralPoseContext): Exp
       emoPuckerOpen *= Math.min(1.25, puckerEmoCoup * emoIntScale);
     }
 
+    // Speech activity gates the emotion laugh/pucker biases too (previously
+    // only the custom emotion mouth shape honoured speechBlend, so a laugh /
+    // pucker expression could pry open or round a bilabial closure mid-word).
+    const speechActivity = isLive
+      ? Math.max(
+          smoothstep(0.04, 0.20, rawOpenness),
+          smoothstep(0.18, 0.50, Math.abs(rawSpread)),
+          smoothstep(0.18, 0.50, rawRoundness),
+          smoothstep(0.20, 0.55, rawLipPress),
+          smoothstep(0.20, 0.55, rawLabiodental)
+        )
+      : 0;
+    const speechBiasDamp = isLive ? 1 - speechActivity * 0.78 : 1;
+    // Hard bilabial guard: above lipPress 0.45 no emotion opening at all, and
+    // spread/roundness floors fade out fully by 0.8 so M/B/P seals stay shut.
+    const bilabialFloorGuard = 1 - smoothstep(0.45, 0.8, rawLipPress);
+
     const idleLaugh = expressiveCfg.bigLaugh.idleAmount;
     const idlePucker = expressiveCfg.oPucker.idleAmount;
-    const laughBias = Math.min(1.05, Math.max(idleLaugh, emoLaugh));
-    const puckerBias = Math.min(1.05, Math.max(idlePucker, emoPucker));
+    const laughBias = Math.min(1.05, Math.max(idleLaugh, emoLaugh)) * speechBiasDamp;
+    const puckerBias = Math.min(1.05, Math.max(idlePucker, emoPucker)) * speechBiasDamp;
 
     if (puckerBias > 0.02 && puckerBias >= laughBias * 0.9) {
-      const targetIdleOOpen = Math.max(idlePucker * 0.34, emoPuckerOpen);
+      const puckerOpenAdd = rawLipPress > 0.45 ? 0 : Math.max(idlePucker * 0.34, emoPuckerOpen);
       if (adjRawOpen < 0.08) {
         const silentMix = 1 - adjRawOpen / 0.08;
-        adjRawOpen = Math.max(adjRawOpen, targetIdleOOpen * silentMix);
-        adjRawSpread = Math.min(adjRawSpread, -0.42 * Math.min(1, puckerBias));
+        adjRawOpen = Math.max(adjRawOpen, puckerOpenAdd * silentMix);
+        adjRawSpread = Math.min(adjRawSpread, -0.42 * Math.min(1, puckerBias) * bilabialFloorGuard);
       } else {
-        adjRawSpread = Math.max(-0.55, adjRawSpread - 0.18 * Math.min(1, puckerBias));
+        adjRawSpread = Math.max(-0.55, adjRawSpread - 0.18 * Math.min(1, puckerBias) * bilabialFloorGuard);
       }
       adjRawRound = Math.max(
         adjRawRound,
-        Math.min(1, puckerBias * (1 - Math.max(0, rawSpread) * 0.65))
+        Math.min(1, puckerBias * (1 - Math.max(0, rawSpread) * 0.65)) * bilabialFloorGuard
       );
     } else if (laughBias > 0.02) {
       const targetLaughOpen = idleLaugh > emoLaugh ? idleLaugh * 0.48 : Math.max(0, emoLaugh - 0.25) * 0.58;
+      const laughOpenAdd = rawLipPress > 0.45 ? 0 : targetLaughOpen;
       if (adjRawOpen < 0.08) {
         const silentMix = 1 - adjRawOpen / 0.08;
-        adjRawOpen = Math.max(adjRawOpen, targetLaughOpen * silentMix);
+        adjRawOpen = Math.max(adjRawOpen, laughOpenAdd * silentMix);
       }
       const speechFade = 1 - Math.min(0.85, adjRawRound * 0.85);
-      const smileSpreadAdd = laughBias * (adjRawOpen < 0.08 ? 0.74 : 0.44) * speechFade;
+      const smileSpreadAdd =
+        laughBias * (adjRawOpen < 0.08 ? 0.74 : 0.44) * speechFade * bilabialFloorGuard;
       adjRawSpread = Math.min(0.85, Math.max(adjRawSpread, smileSpreadAdd * 0.85) + (adjRawOpen >= 0.08 ? smileSpreadAdd * 0.35 : 0));
     }
 
@@ -521,18 +544,22 @@ export function resolveExpressiveOralPose(frame: ExpressiveOralPoseContext): Exp
     }
 
     // Custom expression-linked mouth shape & anchor-sculpted contour (speech-safe blending)
-    if (activeEmoShape && emoShapeStrength > 0.005) {
+    if (activeEmoShape) {
       const speechBlend = Math.max(0, Math.min(1, activeEmoShape.speechBlend ?? 0.22));
-      const speechActivity = isLive
-        ? Math.max(
-            smoothstep(0.04, 0.20, rawOpenness),
-            smoothstep(0.18, 0.50, Math.abs(rawSpread)),
-            smoothstep(0.18, 0.50, rawRoundness),
-            smoothstep(0.20, 0.55, rawLipPress),
-            smoothstep(0.20, 0.55, rawLabiodental)
-          )
-        : 0;
-      const wEmo = Math.min(1, emoShapeStrength * (1 - speechActivity * (1 - speechBlend)));
+      const wEmoTarget =
+        emoShapeStrength > 0.005
+          ? Math.min(1, emoShapeStrength * (1 - speechActivity * (1 - speechBlend)))
+          : 0;
+      // 90ms one-pole so wEmo cannot step when speech starts/stops or the
+      // expression flips; snap after a long gap (pause / first frame).
+      const wEmoDt = timeSec - _wEmoSmoothTimeSec;
+      if (_wEmoSmoothTimeSec < 0 || wEmoDt <= 0 || wEmoDt > 0.5) {
+        _wEmoSmooth = wEmoTarget;
+      } else {
+        _wEmoSmooth += (wEmoTarget - _wEmoSmooth) * (1 - Math.exp(-wEmoDt / 0.09));
+      }
+      _wEmoSmoothTimeSec = timeSec;
+      const wEmo = _wEmoSmooth;
       if (wEmo > 0.005) {
         const pose = activeEmoShape.pose;
         if (pose) {
@@ -550,6 +577,16 @@ export function resolveExpressiveOralPose(frame: ExpressiveOralPoseContext): Exp
         if (activeEmoShape.edgeAnchors) {
           accumulateRawEdgeOffsets(wEmo, activeEmoShape.edgeAnchors);
         }
+      }
+    }
+
+    // Cap the summed live edge offsets (viseme tuning + phoneme + emotion can
+    // stack) at ±0.10 of mouthWidth per component. Non-live sculpting preview
+    // keeps the full authored range so the editor shows what was sculpted.
+    if (isLive) {
+      for (let k = 0; k < 16; k++) {
+        const v = _visemeEdgeOffsets[k];
+        _visemeEdgeOffsets[k] = v < -0.1 ? -0.1 : v > 0.1 ? 0.1 : v;
       }
     }
 

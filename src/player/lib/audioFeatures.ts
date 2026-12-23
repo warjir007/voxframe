@@ -856,8 +856,10 @@ export function buildAudioTimelineFromSamples(
   }
 
   // Zero-phase 3-tap conditioning on bilabial/labiodental channels + context-adaptive asymmetrical closing decay:
-  // - Inside rapid connected speech or before an immediate next syllable: crisp ~68ms dip so beats stay distinct.
-  // - Into real pauses / phrase endings: soft ~125ms breath-paced decay so jaw settles naturally.
+  // - Inside rapid connected speech or before an immediate next syllable: crisp ~30ms dip so beats stay distinct.
+  // - Into real pauses / phrase endings: soft ~55ms breath-paced decay so jaw settles naturally.
+  // (Taus shortened from 68/125ms: the longer holds smeared closures and
+  // made the mouth lag the audio on syllable offsets.)
   if (frameCount >= 3) {
     const rawPressArr = new Float32Array(frameCount);
     const rawLabioArr = new Float32Array(frameCount);
@@ -868,10 +870,10 @@ export function buildAudioTimelineFromSamples(
       rawOpenCopy[f] = frames[f].openness;
     }
     const invFps = 1 / Math.max(20, fps);
-    const pauseReleaseDecay = Math.exp(-invFps / 0.125);
-    const fastValleyDecay = Math.exp(-invFps / 0.068);
-    const pauseCornerDecay = Math.exp(-invFps / 0.14);
-    const fastCornerDecay = Math.exp(-invFps / 0.088);
+    const pauseReleaseDecay = Math.exp(-invFps / 0.055);
+    const fastValleyDecay = Math.exp(-invFps / 0.030);
+    const pauseCornerDecay = Math.exp(-invFps / 0.065);
+    const fastCornerDecay = Math.exp(-invFps / 0.040);
     const nextLook = Math.max(2, Math.round(fps * 0.065));
     for (let f = 0; f < frameCount; f++) {
       const fM = f > 0 ? f - 1 : 0;

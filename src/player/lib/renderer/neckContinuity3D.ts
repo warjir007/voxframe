@@ -8,14 +8,15 @@
 //     (`uProjCenter`), and perspective distance (`uInvCamDist`) as the head mesh.
 //     Under ANY yaw, pitch, or roll angle, chin and upper neck move 1:1 together —
 //     making a crack, slit, or separation mathematically impossible.
-//   - Lower neck transitions via a C1-smooth cubic S-curve down to `collarY`,
-//     where `w = 0.0` pins the shirt/collar 100% motionless with zero distortion.
+//   - Lower neck transitions via a single C1 smoothstep down to the effective
+//     weight collar (max(collarY, chin+0.55*faceH)); the texture alpha fade at
+//     the real collarY pins the shirt/collar motionless with zero distortion.
 //   - Respects the exact MediaPipe / hand-refined neck silhouette below `chinY`
 //     (zero hair/collar/wall bleed) while keeping a seamless submental skin cap
 //     extended upward behind the chin so nodding up never exposes a bare gap.
 //   - Per-row anatomical width sampling makes `nx` (-1..+1) hug the real curved
 //     neck contour at every height rather than a fixed rectangle.
-//   - Zero impact on lip-sync performance (single tiny 28×20 WebGL mesh; zero
+//   - Zero impact on lip-sync performance (single tiny 32×36 WebGL mesh; zero
 //     per-frame allocation; exits immediately at rest pose).
 
 import type { ChinProtectMaskRaster } from './chinProtectMask';
@@ -42,8 +43,8 @@ export interface NeckContinuityParams {
   depthStrength?: number;
 }
 
-const GRID_COLS = 28;
-const GRID_ROWS = 20;
+const GRID_COLS = 32;
+const GRID_ROWS = 36;
 const FLOATS_PER_VERT = 5; // baseX, baseY, restZ, weight, nx (-1..1 along real row contour)
 
 const VERT_SRC = `
@@ -99,7 +100,8 @@ void main() {
   // fading cleanly to 1.0 at rest pose and at the pinned collar line.
   float turnMag = smoothstep(0.0, 0.28, abs(uYaw) + abs(uPitch));
   float yawShade = -sin(uYaw) * nx * 0.065 * effW;
-  float pitchShade = -max(0.0, -uPitch) * 0.08 * effW;
+  // Nod-down darkens the throat; nod-up stretches/exposes it, so brighten up to +3%.
+  float pitchShade = (-max(0.0, -uPitch) * 0.08 + clamp(uPitch / 0.28, 0.0, 1.0) * 0.03) * effW;
   float sideFeather = 1.0 - smoothstep(0.75, 1.0, abs(nx)) * 0.6;
   vShade = clamp(1.0 + (yawShade + pitchShade) * turnMag * sideFeather, 0.84, 1.06);
 }
@@ -545,11 +547,12 @@ function ensureNeckCompositeCache(
 }
 
 /**
- * Populate the 28×20 Linear-Blend-Skinned neck vertex buffer.
+ * Populate the 32×36 Linear-Blend-Skinned neck vertex buffer.
  *   - `w = 1.0` strictly from concealed plug down to `chinY + 0.02 * faceH`
  *     so upper neck matches `headFaceMesh3D` 1:1 (zero crack or split!).
- *   - C1 cubic S-curve transition down to `w = 0.0` at `collarY`
- *     (zero collar/clothing distortion!).
+ *   - Single C1 smoothstep transition down to `w = 0.0` at the effective
+ *     weight collar max(collarY, chin+0.55*faceH); alpha fade at the real
+ *     collarY keeps clothing distortion at zero.
  *   - `restZ` blends smoothly from mandible underside curvature into torso plane.
  */
 function buildNeckMeshVerts(
@@ -579,6 +582,11 @@ function buildNeckMeshVerts(
   const depthZScale = sphere.rz * 0.28 * effDepthStr;
 
   const wTopY = neck.chinY + neck.faceH * 0.02;
+  // Weight-transition collar floor: stretch the LBS weight ramp over at least
+  // chin+0.55*faceH even when the detected collar is shallow, so the shear
+  // gradient (max slope 1.5/span) stays gentle. The texture alpha fade still
+  // pins at the real collarY (y1), so the collar itself never moves visibly.
+  const wCollarY = Math.max(y1, neck.chinY + neck.faceH * 0.55);
   const jawFrontZ = Math.max(
     sphere.pivotZ + sphere.rz * 0.28,
     Math.min(sphere.rz * 0.16, sphere.pivotZ + sphere.rz * 0.44)
@@ -589,9 +597,10 @@ function buildNeckMeshVerts(
   for (let r = 0; r <= GRID_ROWS; r++) {
     const tv = r / GRID_ROWS;
     const py = y0 + (y1 - y0) * tv;
-    // 1.0 strictly across chin/submental seam -> smooth C1 ramp -> 0.0 at pinned collarY.
-    const rawW = 1 - smoothstep(wTopY, y1, py);
-    const baseW = rawW * rawW * (3 - 2 * rawW);
+    // 1.0 strictly across chin/submental seam -> single C1 smoothstep ramp ->
+    // 0.0 at the effective weight collar. (No second smoothstep: composing
+    // smoothstep(smoothstep) steepened the mid-neck gradient ~1.5x.)
+    const baseW = 1 - smoothstep(wTopY, wCollarY, py);
 
     const rowCx = _rowCenterX ? _rowCenterX[r] : neck.centerX;
     const rowHw = _rowHalfW ? _rowHalfW[r] : Math.max(10, (neck.edgeR - neck.edgeL) * 0.5);
@@ -626,6 +635,14 @@ function buildNeckMeshVerts(
           pScaleY
         );
         w *= 1 - protect;
+      }
+      if (hasProtect) {
+        // Fusion floor: above the chin the neck must track the head almost
+        // rigidly or the seam shears open, so the protect mask may only shave
+        // 15% there; the floor tapers out below the chin where pinning the
+        // painted region is safe.
+        const floorW = 0.85 * (1 - smoothstep(neck.chinY, neck.chinY + neck.faceH * 0.18, py));
+        if (w < floorW) w = floorW;
       }
 
       _vertScratch[vp++] = px;
@@ -663,7 +680,7 @@ export function renderNeckTransitionLayer(params: NeckContinuityParams): void {
   if (!neck || !neck.hasValidNeck || neck.width < 10) return;
 
   const poseMag = Math.hypot(yaw, pitch) + Math.abs(roll) * 0.7;
-  if (poseMag < 0.0015) return;
+  if (poseMag < 0.0012) return;
 
   const state = initNeckGl(width, height);
   if (!state) return;
@@ -694,7 +711,7 @@ export function renderNeckTransitionLayer(params: NeckContinuityParams): void {
 
   // Ramp in quickly & smoothly from the very first fraction of a degree so there is
   // never a lag frame or sudden seam pop between chin and neck.
-  const poseAlpha = smoothstep(0.0015, 0.028, poseMag);
+  const poseAlpha = smoothstep(0.0012, 0.02, poseMag);
   const invCamDist = 1.0 / (Math.max(width, height) * 3.0);
 
   gl.uniform2f(state.locViewport, width, height);
@@ -798,7 +815,7 @@ export function renderJawContactShadow(params: NeckContinuityParams): void {
     depthAoMod = Math.max(0.76, Math.min(1.38, 1.0 + (depthStep - 0.08) * 0.85 * Math.min(1.4, depthStrength)));
   }
   const aoAlpha = Math.min(
-    0.26,
+    0.20,
     poseFade * (0.08 + nodDown * 0.11 + yawAmt * 0.04 - nodUp * 0.03) * depthAoMod
   );
   if (aoAlpha <= 0.005) return;

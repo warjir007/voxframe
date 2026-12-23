@@ -10,7 +10,7 @@ import { getThroatConfigFast } from '../../../core/anchorStorage';
 import { getChinProtectMaskRaster } from './chinProtectMask';
 import { smoothstep } from './math';
 import { applyThroatMicroWarp } from './warp';
-import { computeHeadSafeLimits, softSaturateRange } from './headProxy';
+import { applyCombinedPoseBudget, computeHeadSafeLimits, softSaturateRange } from './headProxy';
 import { buildHeadContourPolygons } from './contour';
 import {
   clearBaseHeadRegion,
@@ -239,9 +239,15 @@ export function resolveHeadPose(frame: HeadPoseContext): HeadPoseResolved {
   // into missing backside geometry.
   const portraitYawDeg = Math.abs(cg.autoEstYawDeg) >= 8 ? cg.autoEstYawDeg : 0;
   const safe = computeHeadSafeLimits(portraitYawDeg);
-  const headPitchC = softSaturateRange(sm.pitch, safe.pitchMin, safe.pitchMax);
-  const headYawC = softSaturateRange(sm.yaw, safe.yawMin, safe.yawMax);
-  const headRollC = softSaturateRange(sm.roll, safe.rollMin, safe.rollMax);
+  const satPitch = softSaturateRange(sm.pitch, safe.pitchMin, safe.pitchMax);
+  const satYaw = softSaturateRange(sm.yaw, safe.yawMin, safe.yawMax);
+  const satRoll = softSaturateRange(sm.roll, safe.rollMin, safe.rollMax);
+  // Corner-of-the-box poses (all axes near limit) over-stretch the fusion;
+  // ease the whole pose back to the combined ellipsoid budget.
+  const budgeted = applyCombinedPoseBudget(satYaw, satPitch, satRoll);
+  const headPitchC = budgeted.pitch;
+  const headYawC = budgeted.yaw;
+  const headRollC = budgeted.roll;
 
   const hasHeadPose =
     rigidHeadEnabled &&

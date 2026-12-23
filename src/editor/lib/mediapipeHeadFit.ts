@@ -1280,6 +1280,8 @@ interface BestFaceDetection {
   usedEyeRoiRefine: boolean;
   usedWasmEnhance: boolean;
   faceSpanRatio: number;
+  /** Set when the lite quality gate flags suspect geometry; detection is kept, only tagged. */
+  lowConfidence?: string;
 }
 
 /**
@@ -1619,11 +1621,13 @@ function detectBestFaceLandmarks(
     const halfNorm = headSideNorm * 0.5;
     const roiX0Norm = clamp(baseBounds.cx - halfNorm, 0, Math.max(0, 1 - headSideNorm));
     const roiY0Norm = clamp(baseBounds.cy - halfNorm * 1.05, 0, Math.max(0, 1 - headSideNorm));
-    const headRoiSize = clamp(
-      Math.round(Math.max(src.effectiveOrigWidth * headSideNorm, 720)),
-      640,
-      1024
-    );
+    // Cap upsampling at 1.25x native pixels: beyond that the landmarker only
+    // sees interpolated blur (and USM amplifies it). Floor 384 keeps the model
+    // input large enough on small photos. ROI mapping is normalized, so the
+    // canvas size does not affect coordinate inverse mapping.
+    const headNativePx = (usedContrast ? canvas.width : src.effectiveOrigWidth) * headSideNorm;
+    const headRoiTarget = clamp(Math.round(Math.max(headNativePx, 720)), 640, 1024);
+    const headRoiSize = clamp(Math.round(Math.min(headRoiTarget, headNativePx * 1.25)), 384, 1024);
 
     const headRawCanvas = usedContrast
       ? (() => {
@@ -1725,7 +1729,10 @@ function detectBestFaceLandmarks(
     const halfEye = eyeSideNorm * 0.5;
     const eyeX0 = clamp(eyeBox.cx - halfEye, 0, Math.max(0, 1 - eyeSideNorm));
     const eyeY0 = clamp(eyeBox.cy - halfEye * 0.84, 0, Math.max(0, 1 - eyeSideNorm));
-    const eyeRoiSize = clamp(Math.round(Math.max(src.effectiveOrigWidth * eyeSideNorm, 640)), 512, 832);
+    // Same 1.25x native upsample cap as the head ROI (floor 384).
+    const eyeNativePx = src.effectiveOrigWidth * eyeSideNorm;
+    const eyeRoiTarget = clamp(Math.round(Math.max(eyeNativePx, 640)), 512, 832);
+    const eyeRoiSize = clamp(Math.round(Math.min(eyeRoiTarget, eyeNativePx * 1.25)), 384, 832);
     const eyeCanvas = src.cropNormalizedSquare(eyeX0, eyeY0, eyeSideNorm, eyeRoiSize);
     const { usedWasm } = enhanceCanvasWithWasmUsm(eyeCanvas, {
       sharpAmount: 0.50,
@@ -1771,6 +1778,24 @@ function detectBestFaceLandmarks(
     }
   }
 
+  // Lite quality gate: flag (never reject) suspect geometry so summaries can
+  // warn instead of silently baking a bad fit. Finite coords + inter-eye
+  // distance vs face width in a plausible anatomical band.
+  let lowConfidence: string | undefined;
+  {
+    const finalBounds = computeNormalizedFaceBounds(rawLm);
+    const faceWidthNorm = finalBounds.maxX - finalBounds.minX;
+    const eyeRatio = faceWidthNorm > 0 ? finalBounds.eyeSpan / faceWidthNorm : 0;
+    const allFinite = rawLm
+      .slice(0, 468)
+      .every((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y));
+    if (!allFinite) {
+      lowConfidence = '关键点坐标异常';
+    } else if (!(eyeRatio >= 0.25 && eyeRatio <= 0.6)) {
+      lowConfidence = `眼距/脸宽比 ${round2(eyeRatio)} 异常`;
+    }
+  }
+
   return {
     rawLm,
     matrixData,
@@ -1781,6 +1806,7 @@ function detectBestFaceLandmarks(
     usedEyeRoiRefine,
     usedWasmEnhance,
     faceSpanRatio: round2(baseBounds.span),
+    ...(lowConfidence ? { lowConfidence } : {}),
   };
 }
 
@@ -2602,7 +2628,10 @@ export async function detectHeadCapsuleWithMediaPipe(
         const mw = mask.width;
         const mh = mask.height;
         const data = mask.getAsUint8Array();
-        const segOutSize = 256;
+        // 512 grid matches the HairSegmenter confidence resolution so soft
+        // hair edges survive the bake (calibration-time only; mask PNG is
+        // still a plain alpha data URL, backward compatible).
+        const segOutSize = 512;
         const totalOut = segOutSize * segOutSize;
         const allowedMask = new Uint8Array(totalOut);
         const hairMask = new Uint8Array(totalOut);
@@ -2681,7 +2710,9 @@ export async function detectHeadCapsuleWithMediaPipe(
               ) {
                 allowedMask[outIdx] = 1;
                 hairMask[outIdx] = 1;
-                hairAlpha[outIdx] = 255;
+                // hairAlpha stays 0 here: 0 means "no confidence sample" and
+                // renders fully opaque; the HairSegmenter fusion below fills
+                // in true soft alpha where it has an opinion.
               }
             } else if (cat === SEG_BODY_SKIN) {
               if (loc.v <= faceVMax + faceH * 0.02 && Math.abs(loc.u) <= faceWidth * 0.96) {
@@ -2700,15 +2731,27 @@ export async function detectHeadCapsuleWithMediaPipe(
         }
 
         // Fuse HairSegmenter confidence: strong hair probability adds hair the
-        // 256 multiclass missed (incl. below-jaw strands); soft probability is
-        // kept as alpha for the baked mask edge.
+        // multiclass missed (incl. below-jaw strands); soft probability is
+        // kept as true alpha for the baked mask edge. Bilinear sampling so
+        // the 512 confidence map does not alias against the output grid.
         if (hairProb && hairProbW > 0 && hairProbH > 0) {
+          const sampleHairProb = (ox: number, oy: number): number => {
+            const fx = clamp(((ox + 0.5) / segOutSize) * hairProbW - 0.5, 0, hairProbW - 1);
+            const fy = clamp(((oy + 0.5) / segOutSize) * hairProbH - 0.5, 0, hairProbH - 1);
+            const x0 = Math.floor(fx);
+            const y0 = Math.floor(fy);
+            const x1 = Math.min(hairProbW - 1, x0 + 1);
+            const y1 = Math.min(hairProbH - 1, y0 + 1);
+            const tx = fx - x0;
+            const ty = fy - y0;
+            const top = hairProb[y0 * hairProbW + x0] * (1 - tx) + hairProb[y0 * hairProbW + x1] * tx;
+            const bot = hairProb[y1 * hairProbW + x0] * (1 - tx) + hairProb[y1 * hairProbW + x1] * tx;
+            return top * (1 - ty) + bot * ty;
+          };
           for (let oy = 0; oy < segOutSize; oy++) {
-            const sy2 = Math.min(hairProbH - 1, Math.floor(((oy + 0.5) / segOutSize) * hairProbH));
             const py2 = ((oy + 0.5) / segOutSize) * 1000;
             for (let ox = 0; ox < segOutSize; ox++) {
-              const sx2 = Math.min(hairProbW - 1, Math.floor(((ox + 0.5) / segOutSize) * hairProbW));
-              const prob = hairProb[sy2 * hairProbW + sx2];
+              const prob = sampleHairProb(ox, oy);
               if (prob < 0.32) continue;
               const outIdx = oy * segOutSize + ox;
               const px2 = ((ox + 0.5) / segOutSize) * 1000;
@@ -2716,7 +2759,9 @@ export async function detectHeadCapsuleWithMediaPipe(
               if (Math.abs(loc2.u) > hairMaxHalfW) continue;
               if (loc2.v > hairRetainFloorV) continue;
               if (loc2.v > hairFloorV && Math.abs(loc2.u) <= faceWidth * 0.36) continue;
-              hairAlpha[outIdx] = Math.max(hairAlpha[outIdx], Math.round(prob * 255));
+              // Soft alpha ramp: prob 0.25 -> 0, 0.75 -> opaque.
+              const softAlpha = Math.round(clamp((prob - 0.25) / 0.5, 0, 1) * 255);
+              hairAlpha[outIdx] = Math.max(hairAlpha[outIdx], softAlpha);
               if (prob >= 0.55) {
                 allowedMask[outIdx] = 1;
                 hairMask[outIdx] = 1;
@@ -2734,16 +2779,13 @@ export async function detectHeadCapsuleWithMediaPipe(
         const hairU: number[] = [];
         const hairV: number[] = [];
         const hairBoundaryPts: { u: number; v: number; ang: number; r: number }[] = [];
-        let bangLeftMaxV = -Infinity;
-        let bangCenterMaxV = -Infinity;
-        let bangRightMaxV = -Infinity;
-        let bangLeftU = -faceWidth * 0.28;
-        let bangCenterU = 0;
-        let bangRightU = faceWidth * 0.28;
-        let tipLeftMaxV = -Infinity;
-        let tipRightMaxV = -Infinity;
-        let tipLeftU = -faceWidth * 0.55;
-        let tipRightU = faceWidth * 0.55;
+        // Bang/tip anchor candidates: resolved by percentile below so one
+        // stray strand/noise pixel cannot drag an anchor to an extreme.
+        const bangLeftPts: { u: number; v: number }[] = [];
+        const bangCenterPts: { u: number; v: number }[] = [];
+        const bangRightPts: { u: number; v: number }[] = [];
+        const tipLeftPts: { u: number; v: number }[] = [];
+        const tipRightPts: { u: number; v: number }[] = [];
 
         const segCanvas = document.createElement('canvas');
         segCanvas.width = segOutSize;
@@ -2753,22 +2795,53 @@ export async function detectHeadCapsuleWithMediaPipe(
         const segOutData = segImg?.data ?? null;
 
         const headCoreV = faceVMin * 0.35;
+        // Soft-alpha fringe outside the geometry mask: only written when it
+        // hugs the connected final mask (<=1px at any prob, <=2px when
+        // prob >= ~0.4 i.e. alpha >= 77), so disconnected soft noise that
+        // the connected-component filter removed cannot flood back in.
+        const nearFinalMask = (ox: number, oy: number, radius: number): boolean => {
+          for (let dy = -radius; dy <= radius; dy++) {
+            const yy = oy + dy;
+            if (yy < 0 || yy >= segOutSize) continue;
+            for (let dx = -radius; dx <= radius; dx++) {
+              const xx = ox + dx;
+              if (xx < 0 || xx >= segOutSize) continue;
+              if (finalMask[yy * segOutSize + xx]) return true;
+            }
+          }
+          return false;
+        };
         for (let oy = 0; oy < segOutSize; oy++) {
           const py = ((oy + 0.5) / segOutSize) * 1000;
           const rowOut = oy * segOutSize;
           for (let ox = 0; ox < segOutSize; ox++) {
             const idx = rowOut + ox;
-            if (!finalMask[idx]) continue;
+            if (!finalMask[idx]) {
+              if (
+                segOutData &&
+                hairAlpha[idx] > 0 &&
+                (nearFinalMask(ox, oy, 1) || (hairAlpha[idx] >= 77 && nearFinalMask(ox, oy, 2)))
+              ) {
+                const op = idx * 4;
+                segOutData[op] = 255;
+                segOutData[op + 1] = 255;
+                segOutData[op + 2] = 255;
+                segOutData[op + 3] = hairAlpha[idx];
+              }
+              continue;
+            }
 
             if (segOutData) {
               const op = idx * 4;
               segOutData[op] = 255;
               segOutData[op + 1] = 255;
               segOutData[op + 2] = 255;
-              segOutData[op + 3] = hairMask[idx] && hairAlpha[idx] > 0 ? Math.max(160, hairAlpha[idx]) : 255;
+              // True soft alpha for hair with a confidence sample; opaque
+              // for solid geometry / multiclass-only hair (hairAlpha 0).
+              segOutData[op + 3] = hairMask[idx] && hairAlpha[idx] > 0 ? hairAlpha[idx] : 255;
             }
 
-            // Stride 2 for fast quantile & hair hull extraction while keeping full 256px mask output.
+            // Stride 2 for fast quantile & hair hull extraction while keeping full 512px mask output.
             if ((ox & 1) === 0 && (oy & 1) === 0) {
               const px = ((ox + 0.5) / segOutSize) * 1000;
               const loc = toLocal(px, py);
@@ -2782,25 +2855,20 @@ export async function detectHeadCapsuleWithMediaPipe(
 
                 // Forehead bangs descending above eye line (v < -eyeSpan * 0.12)
                 if (loc.v < -eyeSpan * 0.12 && loc.v >= faceVMin - faceH * 0.45) {
-                  if (loc.u >= -faceWidth * 0.44 && loc.u < -faceWidth * 0.14 && loc.v > bangLeftMaxV) {
-                    bangLeftMaxV = loc.v;
-                    bangLeftU = loc.u;
-                  } else if (Math.abs(loc.u) <= faceWidth * 0.14 && loc.v > bangCenterMaxV) {
-                    bangCenterMaxV = loc.v;
-                    bangCenterU = loc.u;
-                  } else if (loc.u > faceWidth * 0.14 && loc.u <= faceWidth * 0.44 && loc.v > bangRightMaxV) {
-                    bangRightMaxV = loc.v;
-                    bangRightU = loc.u;
+                  if (loc.u >= -faceWidth * 0.44 && loc.u < -faceWidth * 0.14) {
+                    bangLeftPts.push({ u: loc.u, v: loc.v });
+                  } else if (Math.abs(loc.u) <= faceWidth * 0.14) {
+                    bangCenterPts.push({ u: loc.u, v: loc.v });
+                  } else if (loc.u > faceWidth * 0.14 && loc.u <= faceWidth * 0.44) {
+                    bangRightPts.push({ u: loc.u, v: loc.v });
                   }
                 }
 
                 // Side hair / sideburn tips near or below cheek level
-                if (loc.u < -faceWidth * 0.38 && loc.v > tipLeftMaxV) {
-                  tipLeftMaxV = loc.v;
-                  tipLeftU = loc.u;
-                } else if (loc.u > faceWidth * 0.38 && loc.v > tipRightMaxV) {
-                  tipRightMaxV = loc.v;
-                  tipRightU = loc.u;
+                if (loc.u < -faceWidth * 0.38) {
+                  tipLeftPts.push({ u: loc.u, v: loc.v });
+                } else if (loc.u > faceWidth * 0.38) {
+                  tipRightPts.push({ u: loc.u, v: loc.v });
                 }
 
                 const du = loc.u;
@@ -2866,28 +2934,54 @@ export async function detectHeadCapsuleWithMediaPipe(
           hairLeftPt = fromLocal(hMinU, Math.min(0, hMinV * 0.3));
           hairRightPt = fromLocal(hMaxU, Math.min(0, hMinV * 0.3));
 
-          if (Number.isFinite(bangLeftMaxV)) hairBangLeftPt = fromLocal(bangLeftU, bangLeftMaxV);
-          if (Number.isFinite(bangCenterMaxV)) hairBangCenterPt = fromLocal(bangCenterU, bangCenterMaxV);
-          if (Number.isFinite(bangRightMaxV)) hairBangRightPt = fromLocal(bangRightU, bangRightMaxV);
-          if (Number.isFinite(tipLeftMaxV)) hairTipLeftPt = fromLocal(tipLeftU, Math.min(hairRetainFloorV, tipLeftMaxV));
-          if (Number.isFinite(tipRightMaxV)) hairTipRightPt = fromLocal(tipRightU, Math.min(hairRetainFloorV, tipRightMaxV));
+          // Percentile anchors: v at ~90th percentile of the band, u the
+          // median u of the top decile — robust to single stray pixels.
+          const percentileAnchor = (
+            pts: { u: number; v: number }[]
+          ): { u: number; v: number } | null => {
+            if (pts.length === 0) return null;
+            const byV = [...pts].sort((a, b) => a.v - b.v);
+            const v90 = percentile(byV.map((p) => p.v), 0.9);
+            const topCount = Math.max(1, Math.ceil(byV.length * 0.1));
+            const topUs = byV.slice(byV.length - topCount).map((p) => p.u).sort((a, b) => a - b);
+            return { u: percentile(topUs, 0.5), v: v90 };
+          };
+          const bangLeft = percentileAnchor(bangLeftPts);
+          const bangCenter = percentileAnchor(bangCenterPts);
+          const bangRight = percentileAnchor(bangRightPts);
+          const tipLeft = percentileAnchor(tipLeftPts);
+          const tipRight = percentileAnchor(tipRightPts);
+          if (bangLeft) hairBangLeftPt = fromLocal(bangLeft.u, bangLeft.v);
+          if (bangCenter) hairBangCenterPt = fromLocal(bangCenter.u, bangCenter.v);
+          if (bangRight) hairBangRightPt = fromLocal(bangRight.u, bangRight.v);
+          if (tipLeft) hairTipLeftPt = fromLocal(tipLeft.u, Math.min(hairRetainFloorV, tipLeft.v));
+          if (tipRight) hairTipRightPt = fromLocal(tipRight.u, Math.min(hairRetainFloorV, tipRight.v));
 
           // Sample up to 8 outer upper-crown/side silhouette points across angular bins (-170°..-10°).
+          // Per bin: ~95th percentile radius, representative point = median
+          // u/v of the top decile by radius (not the single farthest pixel).
           if (hairBoundaryPts.length >= 30) {
             const numBins = 8;
-            const binBest: ({ u: number; v: number; r: number } | null)[] = new Array(numBins).fill(null);
+            const binPts: { u: number; v: number; r: number }[][] = Array.from(
+              { length: numBins },
+              () => []
+            );
             for (const bp of hairBoundaryPts) {
               const deg = (bp.ang * 180) / Math.PI;
               if (deg > -10 || deg < -170) continue;
               const binIdx = Math.min(numBins - 1, Math.max(0, Math.floor(((deg + 170) / 160) * numBins)));
-              const cur = binBest[binIdx];
-              if (!cur || bp.r > cur.r) {
-                binBest[binIdx] = bp;
-              }
+              binPts[binIdx].push(bp);
             }
-            hairExtraPts = binBest
-              .filter((p): p is { u: number; v: number; r: number } => p !== null)
-              .map((p) => fromLocal(p.u, p.v));
+            hairExtraPts = binPts
+              .filter((pts) => pts.length > 0)
+              .map((pts) => {
+                const byR = [...pts].sort((a, b) => a.r - b.r);
+                const topCount = Math.max(1, Math.ceil(byR.length * 0.1));
+                const top = byR.slice(byR.length - topCount);
+                const medU = percentile(top.map((p) => p.u).sort((a, b) => a - b), 0.5);
+                const medV = percentile(top.map((p) => p.v).sort((a, b) => a - b), 0.5);
+                return fromLocal(medU, medV);
+              });
           }
         }
 
@@ -3070,6 +3164,9 @@ export async function detectHeadCapsuleWithMediaPipe(
   }
   if (Math.abs(headPitchDeg) >= 10) {
     parts.push(`俯仰 ${headPitchDeg > 0 ? '+' : ''}${headPitchDeg}°`);
+  }
+  if (best.lowConfidence) {
+    parts.push(`低置信度（${best.lowConfidence}，建议检查锚点）`);
   }
 
   return {

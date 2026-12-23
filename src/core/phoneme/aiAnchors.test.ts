@@ -30,11 +30,12 @@ assert.equal(patched.cornerLift, -0.5, 'cornerLift clamped');
 assert.equal(patched.edgeAnchors?.ll?.du, 0.38, 'anchor du clamped');
 assert.equal(patched.edgeAnchors?.ll?.dv, 0.1);
 assert.ok(r1.appliedJson.includes(target.id), 'applied JSON shown');
-// original store untouched (pure)
+// original store untouched (pure): keeps its default contour, not the patch
 assert.equal(
-  store.languages['zh-CN']!.phonemes.find((p) => p.id === target.id)?.edgeAnchors,
-  undefined
+  store.languages['zh-CN']!.phonemes.find((p) => p.id === target.id)?.edgeAnchors?.ll?.du,
+  target.edgeAnchors?.ll?.du
 );
+assert.notEqual(target.edgeAnchors?.ll?.du, 0.38);
 
 // 2. Reset one phoneme's anchors
 const r2 = applyAiPhonemeAnchorPatch(r1.store, {

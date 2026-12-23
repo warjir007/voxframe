@@ -981,8 +981,10 @@ export function sampleSpeechScheduleInto(
   sampleScheduleScalarAtSec(schedule, Math.max(0, baseScheduleSec - cornerLag), speed, _visScratchCorner);
 
   const shapeScale = safeSens < 1 ? Math.pow(safeSens, 0.7) : 1;
-  const lipPressVal = _visScratchLip.lipPress * shapeScale;
-  const labioVal = (_visScratchLip.labiodental ?? 0) * shapeScale;
+  // Bilabial/labiodental seals are exempt from sensitivity scaling: quiet
+  // speech still fully closes for M/B/P and tucks for F/V.
+  const lipPressVal = _visScratchLip.lipPress;
+  const labioVal = _visScratchLip.labiodental ?? 0;
   const bilabialGate = 1 - quintic01((lipPressVal - 0.24) / 0.44);
   const jawDropMult = Math.max(0.5, Math.min(1.5, _visScratchJaw.jawDrop ?? 1.0));
   const rawOpen = _visScratchJaw.openness * jawDropMult * bilabialGate;

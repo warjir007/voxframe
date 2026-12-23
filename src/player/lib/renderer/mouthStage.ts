@@ -260,12 +260,15 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
   const openPerimeterNarrowCheek =
     Math.max(0, openness - 0.10) * 0.085 * (1 - Math.min(1, posSpreadVal * 1.1)) * (1 - bilabialHint * 0.7);
   const spreadExtend =
-    posSpreadVal * 0.38 * Math.min(1.6, expressiveCfg.bigLaugh.widthBoost) * animMouthMult;
+    posSpreadVal * 0.20 * Math.min(1.6, expressiveCfg.bigLaugh.widthBoost) * animMouthMult;
+  // Roundness and negative spread describe the same pucker; take the larger
+  // term instead of summing (the sum double-counted and over-pinched width).
   const puckerPinch =
-    (roundness * 0.36 + negSpreadVal * 0.22) * Math.min(1.6, expressiveCfg.oPucker.pinchStrength) +
+    Math.max(roundness * 0.36, negSpreadVal * 0.22) *
+      Math.min(1.15, expressiveCfg.oPucker.pinchStrength) +
     openPerimeterNarrowCheek;
   const widthModForCheek = Math.max(
-    0.32,
+    0.42,
     Math.min(1.72, (1 + spreadExtend - puckerPinch) * (1 + (tunedWidthScale - 1) * 0.65))
   );
   const cheekTopReach = cg.cheekTopReach;
@@ -335,7 +338,11 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       // Smooth bilabial B/P/M seal attenuation without amplifying rapid vertical jaw snap
       const sealAtten =
         1 - smoothstep(0.36, 0.84, bilabialSeal) * (1 - smoothstep(0.04, 0.24, rawOpen));
-      const effectiveOpenness = rawOpen * sealAtten;
+      // Seal floor: even a wide raw opening cannot hold the mouth open
+      // against a strong bilabial seal (sealAtten alone faded out as rawOpen
+      // rose, letting laugh/emotion opening break M/B/P closure).
+      const effectiveOpenness =
+        rawOpen * sealAtten * (1 - smoothstep(0.62, 0.9, bilabialSeal) * 0.85);
 
       // Two-phase TMJ mandible kinematics: Phase 1 condylar hinge rotation (0..0.42), Phase 2 anterior glide (0.36..1.0)
       const jawHingePhase = smoothstep(0.0, 0.42, effectiveOpenness);
@@ -424,7 +431,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       const openPerimeterAdjust =
         (openness - effectiveOpenness) * 0.08 * (1 - Math.min(1, posSpreadVal * 1.15));
       const widthMod = Math.max(
-        0.30,
+        0.42,
         Math.min(
           1.72,
           ((widthModForCheek + openPerimeterAdjust) * (1 - oAspectMix) + targetOWidthMod * oAspectMix) *
@@ -513,10 +520,13 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       let cavSubH = 2;
       let cavData: Uint8ClampedArray | null = null;
 
+      // Dental arch tracks the (clamped) mouth width modulation so teeth
+      // narrow with a pucker and widen with a laugh instead of staying put.
+      const oralWidthScale = Math.max(0.55, Math.min(1.25, widthMod));
       const teethSpreadScale = Math.max(
         0.65,
         Math.min(1.52, (1 + posSpreadVal * 0.32 * expressiveCfg.bigLaugh.widthBoost) * (1 + (tunedWidthScale - 1) * 0.35))
-      );
+      ) * oralWidthScale;
       const puckerTeethHide = Math.max(
         0,
         Math.min(
@@ -722,22 +732,24 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           }
 
           const isAnimCav = mouthStyle === 'anime' || mouthStyle === 'chibi' || mouthStyle === 'cartoon';
+          // Tooth height scales with mouth width (relative clamp, no absolute
+          // px cap) and matches the heights drawn in mouthUpper/LowerTeeth.
           const upperToothH =
             mouthStyle === 'lips'
-              ? Math.min(11.4, Math.max(5.4, mouthWidth * 0.114))
+              ? Math.max(4.5, Math.min(mouthWidth * 0.16, mouthWidth * 0.118))
               : isAnimCav
-                ? Math.min(10.0, Math.max(4.6, mouthWidth * 0.10))
+                ? Math.max(4.5, Math.min(mouthWidth * 0.16, mouthWidth * 0.102))
                 : mouthStyle === 'bunny'
-                  ? Math.min(9.4, Math.max(4.2, mouthWidth * 0.094))
+                  ? Math.max(4.5, Math.min(mouthWidth * 0.16, mouthWidth * 0.096))
                   : mouthStyle === 'cat' || mouthStyle === 'muzzle'
-                    ? Math.min(8.4, Math.max(3.8, mouthWidth * 0.082))
+                    ? Math.max(4.5, Math.min(mouthWidth * 0.16, mouthWidth * 0.09))
                     : 0;
           const lowerToothH =
             mouthStyle === 'lips' || isAnimCav
-              ? Math.min(8.8, Math.max(4.4, mouthWidth * (mouthStyle === 'lips' ? 0.088 : 0.072))) /
+              ? Math.max(4.2, Math.min(mouthWidth * 0.12, mouthWidth * (mouthStyle === 'lips' ? 0.088 : 0.072))) /
                 Math.max(0.5, Math.min(2.0, teethBalance))
               : mouthStyle === 'cat' || mouthStyle === 'muzzle'
-                ? Math.min(7.4, Math.max(3.6, mouthWidth * 0.068)) /
+                ? Math.max(4.2, Math.min(mouthWidth * 0.12, mouthWidth * 0.068)) /
                   Math.max(0.5, Math.min(2.0, teethBalance))
                 : 0;
 
@@ -763,8 +775,11 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           const topEdgeCenter = Math.min(topEdgeCenterRaw, 0.5 * (topEdgeCenterRaw + botEdgeCenterRaw));
           const botEdgeCenter = Math.max(botEdgeCenterRaw, 0.5 * (topEdgeCenterRaw + botEdgeCenterRaw));
 
+          // Upper teeth hang from the skull: anchor to the rest inner-lip
+          // LUT centre, not the moving upper-lip edge (lip lift / edge
+          // anchors reveal more tooth, they must not drag the teeth up).
           const upperTeethAnchorY =
-            topEdgeCenter -
+            ulInnerRestC -
             upperToothH * (mouthStyle === 'lips' ? 0.34 : 0.28) -
             laughTeethReveal * upperToothH * 0.14;
           const upperTeethEdgeY = upperTeethAnchorY + upperToothH;
@@ -792,7 +807,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             upperTeethEdgeY,
             tongueFloorY,
             lowerTeethCrownY,
-            mouthWidth,
+            mouthWidth * oralWidthScale,
             effectiveOpenness,
             tongueLift,
             tongueCurl,

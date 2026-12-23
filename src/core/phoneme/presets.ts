@@ -11,6 +11,108 @@ import type {
   PhonemePresetId,
   PhonemePresetPack,
 } from './types';
+import type { VisemeEdgeAnchors } from '../types';
+
+/** Deep-copy edge anchors so preset entries never share mutable offsets. */
+function cloneEdgeAnchors(ea: VisemeEdgeAnchors | undefined): VisemeEdgeAnchors | undefined {
+  if (!ea) return undefined;
+  const out: VisemeEdgeAnchors = {};
+  if (ea.ml) out.ml = { ...ea.ml };
+  if (ea.ulL) out.ulL = { ...ea.ulL };
+  if (ea.ul) out.ul = { ...ea.ul };
+  if (ea.ulR) out.ulR = { ...ea.ulR };
+  if (ea.mr) out.mr = { ...ea.mr };
+  if (ea.llR) out.llR = { ...ea.llR };
+  if (ea.ll) out.ll = { ...ea.ll };
+  if (ea.llL) out.llL = { ...ea.llL };
+  if (ea.extraPoints && ea.extraPoints.length > 0) {
+    out.extraPoints = ea.extraPoints.map((pt) => ({ ...pt }));
+  }
+  return out;
+}
+
+/**
+ * Small symmetric default lip-edge contours for the key phoneme groups, so
+ * built-in presets articulate with a sculpted rim out of the box instead of
+ * relying solely on openness/spread/roundness. du/dv are fractions of mouth
+ * width (ml du>0 / mr du<0 = corners drawn in; dv<0 = up, dv>0 = down).
+ * Keyed by phoneme id (zh + en + Preston Blair) so every pack gets them;
+ * an explicitly authored edgeAnchors always wins.
+ */
+const DEFAULT_EDGE_ANCHORS: Record<string, VisemeEdgeAnchors> = (() => {
+  // Bilabial seal m/b/p: lips meet, corners drawn slightly in and down.
+  const bilabial: VisemeEdgeAnchors = {
+    ml: { du: 0.012, dv: 0.004 }, mr: { du: -0.012, dv: 0.004 },
+    ulL: { du: 0.004, dv: 0.006 }, ul: { du: 0, dv: 0.01 }, ulR: { du: -0.004, dv: 0.006 },
+    llL: { du: 0.004, dv: -0.006 }, ll: { du: 0, dv: -0.01 }, llR: { du: -0.004, dv: -0.006 },
+  };
+  // Labiodental f/v: lower lip tucked up under the upper teeth.
+  const labiodental: VisemeEdgeAnchors = {
+    ml: { du: -0.006, dv: 0.002 }, mr: { du: 0.006, dv: 0.002 },
+    ul: { du: 0, dv: -0.004 },
+    llL: { du: 0.008, dv: -0.012 }, ll: { du: 0, dv: -0.018 }, llR: { du: -0.008, dv: -0.012 },
+  };
+  // Open a/AA: jaw dropped, lower rim down, corners slightly in.
+  const openA: VisemeEdgeAnchors = {
+    ml: { du: 0.006, dv: 0.008 }, mr: { du: -0.006, dv: 0.008 },
+    ul: { du: 0, dv: -0.01 },
+    llL: { du: 0.006, dv: 0.018 }, ll: { du: 0, dv: 0.028 }, llR: { du: -0.006, dv: 0.018 },
+  };
+  // Rounded o/OW/AO: corners gathered, vertical oval.
+  const roundO: VisemeEdgeAnchors = {
+    ml: { du: 0.03, dv: 0.004 }, mr: { du: -0.03, dv: 0.004 },
+    ulL: { du: 0.01, dv: -0.008 }, ul: { du: 0, dv: -0.014 }, ulR: { du: -0.01, dv: -0.008 },
+    llL: { du: 0.01, dv: 0.01 }, ll: { du: 0, dv: 0.016 }, llR: { du: -0.01, dv: 0.01 },
+  };
+  // Tight pucker u/ü/UW: stronger corner gather, small round aperture.
+  const puckerU: VisemeEdgeAnchors = {
+    ml: { du: 0.042, dv: 0.002 }, mr: { du: -0.042, dv: 0.002 },
+    ulL: { du: 0.014, dv: -0.006 }, ul: { du: 0, dv: -0.01 }, ulR: { du: -0.014, dv: -0.006 },
+    llL: { du: 0.014, dv: 0.008 }, ll: { du: 0, dv: 0.012 }, llR: { du: -0.014, dv: 0.008 },
+  };
+  // Spread i/IY: corners out and lifted.
+  const spreadI: VisemeEdgeAnchors = {
+    ml: { du: -0.028, dv: -0.012 }, mr: { du: 0.028, dv: -0.012 },
+    ulL: { du: -0.008, dv: -0.006 }, ul: { du: 0, dv: -0.006 }, ulR: { du: 0.008, dv: -0.006 },
+    ll: { du: 0, dv: 0.004 },
+  };
+  // Mid e/EH: moderate spread with a small opening.
+  const midE: VisemeEdgeAnchors = {
+    ml: { du: -0.018, dv: -0.006 }, mr: { du: 0.018, dv: -0.006 },
+    ul: { du: 0, dv: -0.008 },
+    llL: { du: -0.004, dv: 0.006 }, ll: { du: 0, dv: 0.01 }, llR: { du: 0.004, dv: 0.006 },
+  };
+  // Retroflex/postalveolar zh/ch/sh/r: slight protrusion, corners in.
+  const retroflex: VisemeEdgeAnchors = {
+    ml: { du: 0.014, dv: 0.002 }, mr: { du: -0.014, dv: 0.002 },
+    ulL: { du: 0.005, dv: -0.004 }, ul: { du: 0, dv: -0.006 }, ulR: { du: -0.005, dv: -0.004 },
+    ll: { du: 0, dv: 0.008 },
+  };
+  // Sibilant s/z/c: teeth near, corners slightly out and lifted.
+  const sibilant: VisemeEdgeAnchors = {
+    ml: { du: -0.014, dv: -0.004 }, mr: { du: 0.014, dv: -0.004 },
+    ul: { du: 0, dv: 0.002 },
+    ll: { du: 0, dv: -0.002 },
+  };
+  const map: Record<string, VisemeEdgeAnchors> = {};
+  const assign = (ids: string[], ea: VisemeEdgeAnchors) => {
+    for (const id of ids) map[id] = ea;
+  };
+  assign(['m', 'b', 'p', 'M', 'B', 'P', 'PB_A'], bilabial);
+  assign(['f', 'v', 'F', 'V', 'PB_G'], labiodental);
+  assign(['a', 'AA', 'PB_D'], openA);
+  assign(['o', 'OW', 'AO', 'PB_E'], roundO);
+  assign(['u', 'ü', 'UW', 'PB_F'], puckerU);
+  assign(['i', 'IY'], spreadI);
+  assign(['e', 'EH', 'PB_C'], midE);
+  assign(['zh', 'ch', 'sh', 'r', 'ZH', 'CH', 'SH', 'R'], retroflex);
+  assign(['s', 'z', 'c', 'S', 'Z'], sibilant);
+  return map;
+})();
+
+function defaultEdgeAnchorsFor(id: string, symbol: string): VisemeEdgeAnchors | undefined {
+  return cloneEdgeAnchors(DEFAULT_EDGE_ANCHORS[id] ?? DEFAULT_EDGE_ANCHORS[symbol]);
+}
 
 function entry(
   def: Omit<PhonemeEntry, 'lipPress' | 'labiodental' | 'tongueCurl' | 'tongueBlade' | 'tongueProtrusion' | 'weight' | 'aliases' | 'examples'> & {
@@ -24,6 +126,8 @@ function entry(
     examples?: string[];
   }
 ): PhonemeEntry {
+  const edgeAnchors =
+    cloneEdgeAnchors(def.edgeAnchors) ?? defaultEdgeAnchorsFor(def.id, def.symbol);
   return {
     id: def.id,
     symbol: def.symbol,
@@ -40,10 +144,19 @@ function entry(
     labiodental: def.labiodental ?? 0,
     weight: def.weight ?? 1.0,
     ...(def.soundSensitivity !== undefined ? { soundSensitivity: def.soundSensitivity } : {}),
+    // Timing / morphology / sculpted-contour fields must pass through, not be
+    // dropped by this whitelist (authored values were silently lost before).
+    ...(def.holdRatio !== undefined ? { holdRatio: def.holdRatio } : {}),
+    ...(def.transitionRatio !== undefined ? { transitionRatio: def.transitionRatio } : {}),
+    ...(def.minDurationMs !== undefined ? { minDurationMs: def.minDurationMs } : {}),
+    ...(def.cornerLift !== undefined ? { cornerLift: def.cornerLift } : {}),
+    ...(def.jawDrop !== undefined ? { jawDrop: def.jawDrop } : {}),
+    ...(def.tongueRetract !== undefined ? { tongueRetract: def.tongueRetract } : {}),
     tongueLift: def.tongueLift,
     tongueCurl: def.tongueCurl ?? 0,
     tongueBlade: def.tongueBlade ?? 0,
     tongueProtrusion: def.tongueProtrusion ?? 0,
+    ...(edgeAnchors ? { edgeAnchors } : {}),
     sourcePreset: def.sourcePreset,
   };
 }
@@ -587,9 +700,13 @@ export function getDefaultPresetForLanguage(lang: PhonemeLanguageCode): PhonemeP
 }
 
 export function clonePhonemes(list: readonly PhonemeEntry[]): PhonemeEntry[] {
-  return list.map((p) => ({
-    ...p,
-    examples: [...p.examples],
-    aliases: [...p.aliases],
-  }));
+  return list.map((p) => {
+    const edgeAnchors = cloneEdgeAnchors(p.edgeAnchors);
+    return {
+      ...p,
+      examples: [...p.examples],
+      aliases: [...p.aliases],
+      ...(edgeAnchors ? { edgeAnchors } : { edgeAnchors: undefined }),
+    };
+  });
 }

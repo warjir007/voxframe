@@ -110,7 +110,9 @@ export function computeHeadSafeLimits(portraitYawDeg: number): HeadSafeLimits {
   const maxTotalYaw =
     FRONTAL_YAW_LIMIT + Math.min(PROFILE_EXTRA_YAW, absBase * 0.9);
   const roomSameDir = Math.max(0, maxTotalYaw - absBase);
-  const roomBack = Math.min(MAX_YAW_TRAVEL, maxTotalYaw + absBase);
+  // Turning back past frontal may not exceed the frontal limit on the
+  // opposite side: opposite total yaw = roomBack - absBase <= 28deg.
+  const roomBack = Math.min(MAX_YAW_TRAVEL, FRONTAL_YAW_LIMIT + absBase);
   let yawMin: number;
   let yawMax: number;
   if (portraitYaw >= 0) {
@@ -151,4 +153,30 @@ export function softSaturateRange(x: number, lo: number, hi: number): number {
     return kneeLo - span * Math.tanh((kneeLo - x) / span);
   }
   return x;
+}
+
+const COMBINED_POSE_BUDGET = 1.2;
+
+/**
+ * Combined-pose budget, applied after per-axis soft saturation. Each axis is
+ * individually safe at its limit, but yaw+pitch+roll all near their limits
+ * at once over-stretches the head/neck fusion (the corner of the box is much
+ * further from rest than any face). Normalise by the per-axis limits; when
+ * the ellipsoid radius exceeds 1.2, scale all three angles down together so
+ * the pose direction is preserved and only its magnitude eases back.
+ * Single-axis poses are untouched (max radius 1.0 frontal), and the scale
+ * factor is continuous at the budget boundary, so there is no pop.
+ */
+export function applyCombinedPoseBudget(
+  yaw: number,
+  pitch: number,
+  roll: number
+): { yaw: number; pitch: number; roll: number } {
+  const q =
+    (yaw / FRONTAL_YAW_LIMIT) ** 2 +
+    (pitch / PITCH_LIMIT) ** 2 +
+    (roll / ROLL_LIMIT) ** 2;
+  if (q <= COMBINED_POSE_BUDGET * COMBINED_POSE_BUDGET) return { yaw, pitch, roll };
+  const scale = COMBINED_POSE_BUDGET / Math.sqrt(q);
+  return { yaw: yaw * scale, pitch: pitch * scale, roll: roll * scale };
 }

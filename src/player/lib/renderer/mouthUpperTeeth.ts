@@ -44,16 +44,18 @@ export function drawUpperTeethLocal(
   const puckerDim = 1 - Math.max(0, Math.min(1, puckerTeethHide)) * 0.85;
   const enamelLum = lumScale * brightMul * (0.62 + 0.38 * teethVisibility) * puckerDim;
   const gumFade = Math.min(1, 0.45 + 0.55 * teethVisibility) * puckerDim;
+  // Relative clamp (no absolute px cap) so tooth height scales with mouth
+  // width on large faces / close crops: coeff * mouthWidth in [4.5, 0.16*w].
   const toothH =
     (mouthStyle === 'lips'
-      ? Math.min(11.8, Math.max(5.8, mouthWidth * 0.118))
+      ? Math.max(4.5, Math.min(mouthWidth * 0.16, mouthWidth * 0.118))
       : isAnimStyle
-        ? Math.min(10.2, Math.max(4.8, mouthWidth * 0.102))
+        ? Math.max(4.5, Math.min(mouthWidth * 0.16, mouthWidth * 0.102))
         : mouthStyle === 'bunny'
-          ? Math.min(9.8, Math.max(4.6, mouthWidth * 0.096))
+          ? Math.max(4.5, Math.min(mouthWidth * 0.16, mouthWidth * 0.096))
           : mouthStyle === 'cat'
-            ? Math.min(9.0, Math.max(4.4, mouthWidth * 0.09))
-            : Math.min(8.8, Math.max(4.2, mouthWidth * 0.088))) * teethBalance;
+            ? Math.max(4.5, Math.min(mouthWidth * 0.16, mouthWidth * 0.09))
+            : Math.max(4.5, Math.min(mouthWidth * 0.16, mouthWidth * 0.088))) * teethBalance;
 
   if (toothH < 2) return;
 
