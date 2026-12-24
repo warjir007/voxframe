@@ -1,0 +1,232 @@
+// Duplex behaviour engine (plan §5-§7, §9): per-frame entry point.
+// Continuous attend posture blended from state + scheduled micro-actions
+// + barge-in yielding. Emits events; stopping TTS is the dialogue layer's
+// job (plan §6) — the engine only ducks the mouth and looks at the user.
+//
+// Debug: the last input frames are ring-buffered for record/replay; the
+// panel reads getBehaviorDebug(). Export mode must pass enabled=false
+// (no microphone), which zeroes offsets.
+
+import { ActionScheduler } from './actions';
+import { createBehaviorState, updateState } from './state';
+import {
+  DEFAULT_BEHAVIOR_CONFIG, ZERO_OFFSETS,
+  type BehaviorConfig, type BehaviorEvent, type BehaviorInput,
+  type BehaviorOffsets, type BehaviorState,
+} from './types';
+
+export interface BehaviorTickResult {
+  state: BehaviorState;
+  offsets: BehaviorOffsets;
+  events: BehaviorEvent[];
+}
+
+const RECORD_CAP = 60 * 30; // 30 s at 60 fps
+
+export class BehaviorEngine {
+  readonly state: BehaviorState = createBehaviorState();
+  private readonly scheduler: ActionScheduler;
+  private config: BehaviorConfig;
+  private readonly offsets: BehaviorOffsets = { ...ZERO_OFFSETS };
+  private readonly events: BehaviorEvent[] = [];
+  private tiltSign = 1;
+  private prevAttend = 0;
+  private prevSpeaking = 0;
+  private prevUserVoiced = false;
+  private userVoicedSinceMs = -1;
+  private yieldFiredForMs = -1;
+  private nodArmedAtMs = -1;
+  recording: BehaviorInput[] = [];
+  isRecording = false;
+
+  constructor(config: Partial<BehaviorConfig> = {}) {
+    this.config = { ...DEFAULT_BEHAVIOR_CONFIG, ...config, actions: { ...DEFAULT_BEHAVIOR_CONFIG.actions, ...config.actions } };
+    this.scheduler = new ActionScheduler(this.config.seed);
+  }
+
+  setConfig(config: Partial<BehaviorConfig>): void {
+    this.config = { ...this.config, ...config, actions: { ...this.config.actions, ...config.actions } };
+  }
+
+  get currentConfig(): BehaviorConfig {
+    return this.config;
+  }
+
+  startRecording(): void {
+    this.recording = [];
+    this.isRecording = true;
+  }
+
+  stopRecording(): BehaviorInput[] {
+    this.isRecording = false;
+    return this.recording;
+  }
+
+  /** Replay recorded inputs through a fresh engine; deterministic (seeded). */
+  static replay(inputs: BehaviorInput[], config: Partial<BehaviorConfig> = {}): BehaviorOffsets[] {
+    const engine = new BehaviorEngine(config);
+    return inputs.map((i) => ({ ...engine.tick(i).offsets }));
+  }
+
+  tick(input: BehaviorInput): BehaviorTickResult {
+    const out = this.offsets;
+    Object.assign(out, ZERO_OFFSETS);
+    this.events.length = 0;
+    if (this.isRecording && this.recording.length < RECORD_CAP) {
+      this.recording.push({
+        ...input,
+        agent: { ...input.agent },
+        user: { ...input.user },
+        agentAhead: input.agentAhead ? { ...input.agentAhead } : null,
+      });
+    }
+    if (!this.config.enabled || this.config.intensity <= 0) {
+      // Disabled: state decays to rest, offsets stay zero (plan stage 1:
+      // 关闭时画面无变化).
+      updateState(this.state, { ...input, agent: { ...input.agent, voiced: false }, user: { ...input.user, voiced: false, onset: false }, typing: false, micPressed: false, agentJustAsked: false });
+      publishBehaviorDebug(this.state, out, this.events);
+      return { state: this.state, offsets: out, events: this.events };
+    }
+
+    const s = updateState(this.state, input);
+    const now = input.nowMs;
+    const intensity = Math.max(0, Math.min(1.5, this.config.intensity));
+
+    // ---- continuous attend posture (plan §5) ----
+    const attend = Math.max(s.listening, s.onsetProb) * (1 - s.speaking);
+    if (this.prevAttend < 0.25 && attend >= 0.25) {
+      // Draw the tilt side once per attend rise, not per frame.
+      this.tiltSign = (Math.floor(now / 1000) + this.config.seed) % 2 === 0 ? 1 : -1;
+    }
+    this.prevAttend = attend;
+    out.pitchDeg += 1.5 * attend;
+    out.rollDeg += this.tiltSign * 2.5 * attend;
+    out.browRaise += 0.12 * s.onsetProb + 0.20 * s.yielding;
+    out.eyeWiden += 0.08 * s.onsetProb;
+
+    // ---- micro-action triggers ----
+    const fire = (id: Parameters<ActionScheduler['trigger']>[0], reason: string) => {
+      if (!this.config.actions[id]) return;
+      if (this.scheduler.trigger(id, now)) {
+        this.events.push({ type: 'action', action: id, reason, atMs: now });
+      }
+    };
+
+    // Nod (backchannel): listening and the user pauses 250-500 ms.
+    if (s.listening > 0.5 && !input.user.voiced && input.user.pauseMs >= 250 && input.user.pauseMs <= 500) {
+      if (this.nodArmedAtMs < 0) {
+        fire('nod', '倾听中用户停顿，点头附和');
+        this.nodArmedAtMs = now;
+      }
+    } else if (input.user.voiced) {
+      this.nodArmedAtMs = -1;
+    }
+    // Brow flash: user stress (loud onset) or interruption.
+    if (input.user.onset && (input.user.rms > 0.08 || s.speaking > 0.4)) {
+      fire('browFlash', s.speaking > 0.4 ? '被打断，抬眉' : '用户重音，抬眉');
+    }
+    // Blink on turn switch (agent stops / user starts).
+    if ((this.prevSpeaking > 0.5 && s.speaking <= 0.5) || input.user.onset) {
+      fire('blink', '轮次切换眨眼');
+    }
+    // Pre-speech mouth part: agent voice ahead, currently silent.
+    if (input.agentAhead?.voiced && !input.agent.voiced && s.speaking < 0.1) {
+      fire('mouthPart', '开口前吸气张嘴');
+    }
+    // Gaze avert while thinking: user stopped >600 ms, agent not speaking.
+    if (!input.user.voiced && input.user.pauseMs > 600 && s.speaking < 0.1 && s.engagement > 0.25) {
+      fire('gazeAvert', '思考，看别处');
+    }
+    this.prevSpeaking = s.speaking;
+
+    // ---- barge-in yielding (plan §6) ----
+    if (input.user.voiced) {
+      if (!this.prevUserVoiced) this.userVoicedSinceMs = now;
+    } else {
+      this.userVoicedSinceMs = -1;
+      this.yieldFiredForMs = -1;
+    }
+    this.prevUserVoiced = input.user.voiced;
+    const userVoicedMs = this.userVoicedSinceMs >= 0 ? now - this.userVoicedSinceMs : 0;
+    if (s.yielding > 0.6 && userVoicedMs > 200) {
+      // Duck the mouth toward rest and look at the user; the dialogue
+      // layer stops/duck TTS on the yield event.
+      out.mouthDuck = Math.min(1, s.yielding);
+      out.gazeX *= 0.2;
+      out.gazeY *= 0.2;
+      if (this.yieldFiredForMs !== this.userVoicedSinceMs) {
+        this.yieldFiredForMs = this.userVoicedSinceMs;
+        this.events.push({ type: 'yield', reason: '用户打断，让话', atMs: now });
+      }
+    }
+
+    this.scheduler.apply(now, out);
+
+    // Master intensity + safety clamps (offsets are additive over pose).
+    out.yawDeg = clamp(out.yawDeg * intensity, -8, 8);
+    out.pitchDeg = clamp(out.pitchDeg * intensity, -6, 8);
+    out.rollDeg = clamp(out.rollDeg * intensity, -6, 6);
+    out.browRaise = clamp(out.browRaise * intensity, 0, 0.6);
+    out.eyeWiden = clamp(out.eyeWiden * intensity, 0, 0.3);
+    out.gazeX = clamp(out.gazeX * intensity, -0.6, 0.6);
+    out.gazeY = clamp(out.gazeY * intensity, -0.45, 0.45);
+    out.mouthPart = clamp(out.mouthPart * intensity, 0, 0.2);
+    out.blink = clamp(out.blink, 0, 1);
+    out.mouthDuck = clamp(out.mouthDuck, 0, 1);
+
+    publishBehaviorDebug(s, out, this.events);
+    return { state: s, offsets: out, events: this.events };
+  }
+
+  reset(): void {
+    Object.assign(this.state, createBehaviorState());
+    this.scheduler.reset();
+    this.prevAttend = 0;
+    this.prevSpeaking = 0;
+    this.prevUserVoiced = false;
+    this.userVoicedSinceMs = -1;
+    this.yieldFiredForMs = -1;
+    this.nodArmedAtMs = -1;
+  }
+}
+
+function clamp(v: number, min: number, max: number): number {
+  return v < min ? min : v > max ? max : v;
+}
+
+// ---- debug publish (panel reads; render loop writes) ----
+export interface BehaviorDebugSnapshot {
+  state: BehaviorState;
+  offsets: BehaviorOffsets;
+  lastEvents: BehaviorEvent[];
+  history: { speaking: number; listening: number; yielding: number }[];
+}
+
+let debugSnapshot: BehaviorDebugSnapshot | null = null;
+const debugListeners = new Set<() => void>();
+let lastPublishMs = 0;
+
+function publishBehaviorDebug(state: BehaviorState, offsets: BehaviorOffsets, events: BehaviorEvent[]): void {
+  const now = performance.now();
+  if (now - lastPublishMs < 120 && events.length === 0) return;
+  lastPublishMs = now;
+  const history = debugSnapshot?.history ?? [];
+  history.push({ speaking: state.speaking, listening: state.listening, yielding: state.yielding });
+  if (history.length > 120) history.shift();
+  debugSnapshot = {
+    state: { ...state },
+    offsets: { ...offsets },
+    lastEvents: events.length ? [...events] : (debugSnapshot?.lastEvents ?? []),
+    history,
+  };
+  for (const fn of debugListeners) fn();
+}
+
+export function getBehaviorDebug(): BehaviorDebugSnapshot | null {
+  return debugSnapshot;
+}
+
+export function subscribeBehaviorDebug(fn: () => void): () => void {
+  debugListeners.add(fn);
+  return () => debugListeners.delete(fn);
+}

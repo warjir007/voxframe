@@ -344,7 +344,7 @@ export function usePortraitBufferAudioLogic(appCtx: AfterRefSyncLogic) {
       throw new Error('Microphone API is not supported in this browser.');
     }
     return await navigator.mediaDevices.getUserMedia({
-      audio: true,
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       video: false,
     });
   };

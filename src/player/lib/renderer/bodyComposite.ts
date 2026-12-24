@@ -6,9 +6,9 @@
 
 import { evaluateLiveBodyPose, hasActiveHandJointAngles, inpaintArmRestFootprint, renderSkinnedArmAndHand } from '../bodyRigEngine';
 import { SideArmPart } from './types';
-import { applyBodyMotionWarp } from './warp';
+import { applyBodyMotionWarp, applyChestBreathWarp } from './warp';
 import type { ArmGestureRig, CachedMouthGeometry } from './types';
-import type { BodyMotionConfig, BodyRigState, EvaluatedRigAnimation, ExternalMotionDriveFrame, GesturePoseState } from '../../../core/types';
+import type { BodyMotionConfig, BodyRigState, EvaluatedRigAnimation, ExternalMotionDriveFrame, GesturePoseState, HeartbeatState } from '../../../core/types';
 import type { BodySegRigCache } from '../bodyRigEngine';
 
 /** Deferred front-of-torso arm renderer produced by the body composite. */
@@ -47,6 +47,7 @@ export interface BodyCompositeContext {
   groundedShearX: number;
   hbActive: number;
   hbPulse: number;
+  heartbeat: HeartbeatState | null | undefined;
   isBounceMode: boolean | undefined;
   isMacroCloseUp: boolean;
   isMiniature: boolean;
@@ -78,7 +79,7 @@ export interface BodyCompositeResult {
 
 /** Draw the base portrait and body/arms under the global body transform (left pushed on the canvas state stack). */
 export function renderBodyComposite(frame: BodyCompositeContext): BodyCompositeResult {
-  const { outCtx, sourceCanvas, sourcePixels, width, height, timeSec, isLive, gesture, armRig, bodyMotion, bodyRig, bodySegCache, externalMotionDrive, evaluatedAnimation, editingAnchors, animSpineY, bodyFloatY, bodyScaleX, bodyScaleY, breatheY, chin, chinSpan, ctx, effScale, footPivotY, groundedShearX, hbActive, hbPulse, isBounceMode, isMacroCloseUp, isMiniature, le, mouthCenterX, mouthWidth, offY, openness, poseLeanY, re, speechBob, totalSwayX, totalTilt } = frame;
+  const { outCtx, sourceCanvas, sourcePixels, width, height, timeSec, isLive, gesture, armRig, bodyMotion, bodyRig, bodySegCache, externalMotionDrive, evaluatedAnimation, editingAnchors, animSpineY, bodyFloatY, bodyScaleX, bodyScaleY, breatheY, chin, chinSpan, ctx, effScale, footPivotY, groundedShearX, hbActive, hbPulse, heartbeat, isBounceMode, isMacroCloseUp, isMiniature, le, mouthCenterX, mouthWidth, offY, openness, poseLeanY, re, speechBob, totalSwayX, totalTilt } = frame;
   const applyGlobalBodyTransform = (targetCtx: CanvasRenderingContext2D) => {
     const pivotX = width * 0.5;
     const effPivotY = footPivotY;
@@ -144,29 +145,18 @@ export function renderBodyComposite(frame: BodyCompositeContext): BodyCompositeR
     );
   }
 
-  // 1b. Physiological Chest Heartbeat Expansion
-  if (isLive && hbActive > 0.02) {
-    const chestTopFloor = chin.y + Math.max(24, chinSpan * 0.2);
-    const availableChestH = height * 0.95 - chestTopFloor;
-    const chestX = Math.max(width * 0.25, Math.min(width * 0.75, mouthCenterX));
-    const chestY = chestTopFloor + Math.max(16, availableChestH * 0.52);
-    const chestRx = Math.max(56, width * 0.22);
-    const chestRy = Math.max(14, Math.min(availableChestH * 0.46, (height - chin.y) * 0.34));
-
-    if (isLive && hbActive > 0.02 && hbPulse > 0.01 && availableChestH > 26) {
-      const chestScale = 1 + hbPulse * 0.012;
-      ctx.save();
-      ctx.beginPath();
-      ctx.ellipse(chestX, chestY, chestRx, chestRy, 0, 0, Math.PI * 2);
-      ctx.clip();
-      ctx.globalAlpha = 0.72;
-      ctx.translate(chestX, chestY - hbPulse * 1.4);
-      ctx.scale(chestScale, chestScale);
-      ctx.translate(-chestX, -chestY);
-      ctx.drawImage(sourceCanvas, 0, 0, width, height);
-      ctx.restore();
-    }
-
+  // 1b. Breathing + heartbeat mesh-local displacement. The old
+  // translucent scaled overlay (0.72 alpha ellipse) ghosted and showed
+  // its boundary; the warp resamples source pixels with a smooth weight
+  // field instead (breath-heartbeat plan §二).
+  if (isLive && hbActive > 0.02 && heartbeat && sourcePixels) {
+    applyChestBreathWarp(ctx, sourcePixels, width, height, chin, chinSpan, mouthCenterX, {
+      breathLevel: (heartbeat.breathLevel ?? 0) * hbActive,
+      shoulderLevel: (heartbeat.shoulderLevel ?? heartbeat.breathLevel ?? 0) * hbActive,
+      chestDispPx: (heartbeat.chestDispPx ?? hbPulse * 0.45) * hbActive,
+      neckPulse: (heartbeat.neckPulse ?? hbPulse * 0.35) * hbActive,
+      deepBreath: Boolean(heartbeat.deepBreath),
+    });
   }
 
   // 1c. 2D Rigged Arms (2-Bone IK + LBS Skinning + Z-Layering) & Shoulder Lift Fallback

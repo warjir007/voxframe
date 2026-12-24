@@ -144,6 +144,30 @@ export const PARAM_DEFS: readonly ParamDef[] = [
   tuning('mouth.micro.idleEnabled', '空闲随机微表情（1开0关）', 0, 1, 1, 'ratio', 'tuning', 'micro', 1),
   rt('breath.rateMul', '呼吸速率倍率', 0.4, 2, 1, 'emotion', 'emotion'),
   rt('blink.rateMul', '眨眼频率倍率', 0.4, 2, 1, 'emotion', 'emotion'),
+  // breath.* / heart.* — physiology (breath-heartbeat plan §4). Panel is
+  // the single entry; each can be switched off independently (0 depth /
+  // 0 visibility). heart.sound is registered for the optional S1/S2 sound
+  // (default off; no audio consumer wired yet, panel disables it).
+  tuning('breath.rate', '呼吸频率（次/分）', 6, 30, 14, 'ratio', 'tuning', 'physiology', 0.5),
+  tuning('breath.depth', '呼吸深度', 0, 2, 1, 'ratio', 'tuning', 'physiology'),
+  tuning('heart.bpm', '静息心率（bpm）', 40, 120, 72, 'ratio', 'tuning', 'physiology', 1),
+  tuning('heart.visibility', '心跳可见度', 0, 2, 1, 'ratio', 'tuning', 'physiology'),
+  tuning('heart.sound', '心跳音效（1开0关）', 0, 1, 0, 'ratio', 'tuning', 'physiology', 1),
+  tuning('heart.cartoon', '夸张心跳·卡通（1开0关）', 0, 1, 0, 'ratio', 'tuning', 'physiology', 1),
+  // behavior.* — duplex behaviour (listening/speaking/yielding). Tuning:
+  // master switch, intensity, per-action switches. Runtime state values
+  // are written by the behaviour engine for the debug panel.
+  tuning('behavior.enabled', '双工行为（1开0关）', 0, 1, 1, 'ratio', 'tuning', 'behavior', 1),
+  tuning('behavior.intensity', '双工行为强度', 0, 1.5, 1, 'ratio', 'tuning', 'behavior'),
+  tuning('behavior.nod', '点头附和（1开0关）', 0, 1, 1, 'ratio', 'tuning', 'behavior', 1),
+  tuning('behavior.browFlash', '抬眉反应（1开0关）', 0, 1, 1, 'ratio', 'tuning', 'behavior', 1),
+  tuning('behavior.gazeAvert', '思考看别处（1开0关）', 0, 1, 1, 'ratio', 'tuning', 'behavior', 1),
+  tuning('behavior.mouthPart', '吸气张嘴（1开0关）', 0, 1, 1, 'ratio', 'tuning', 'behavior', 1),
+  rt('behavior.speaking', '行为·说话', 0, 1, 0, 'behavior', 'behavior'),
+  rt('behavior.listening', '行为·倾听', 0, 1, 0, 'behavior', 'behavior'),
+  rt('behavior.onsetProb', '行为·对方起音概率', 0, 1, 0, 'behavior', 'behavior'),
+  rt('behavior.yielding', '行为·让话', 0, 1, 0, 'behavior', 'behavior'),
+  rt('behavior.engagement', '行为·参与度', 0, 1, 0, 'behavior', 'behavior'),
   // Personality (slowest timescale) — tuning layer, panel is single entry.
   tuning('emotion.personality.baselineV', '性格·愉悦基线', -1, 1, 0.08, 'ratio', 'tuning', 'emotion'),
   tuning('emotion.personality.baselineA', '性格·唤醒基线', -1, 1, 0, 'ratio', 'tuning', 'emotion'),
@@ -172,6 +196,7 @@ const UNWIRED_IDS = new Set([
   'hair.sway.amplitude', 'hair.sway.damping', 'hair.layerWeight',
   'eyes.open.left', 'eyes.open.right', 'eyes.gaze.x', 'eyes.gaze.y',
   'render.featherWidth',
+  'heart.sound', // S1/S2 sound not wired yet; lub/dub are produced
 ]);
 for (const def of PARAM_DEFS) if (UNWIRED_IDS.has(def.id)) def.wired = false;
 

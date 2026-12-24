@@ -784,6 +784,136 @@ export function applyThroatMicroWarp(
 }
 
 /**
+ * Chest breathing + heartbeat mesh-local displacement (breath-heartbeat
+ * plan): replaces the old translucent scaled-overlay ellipse (ghosting +
+ * hard boundary) with a smooth weight-field warp sampled from the source
+ * pixels. Chest lifts and widens with breath level (centre-weighted,
+ * decaying outward), shoulders follow the delayed level, the neck sides
+ * carry the weak cardiac pulse, and background / frame edges stay fixed.
+ * Resting cardiac chest displacement is <= 0.5 px at 720 canvas.
+ */
+export function applyChestBreathWarp(
+  ctx: CanvasRenderingContext2D,
+  sourcePixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  chin: { x: number; y: number },
+  chinSpan: number,
+  mouthCenterX: number,
+  phys: {
+    breathLevel: number;
+    shoulderLevel: number;
+    chestDispPx: number;
+    neckPulse: number;
+    deepBreath: boolean;
+  },
+): void {
+  const faceH = Math.max(40, chinSpan);
+  const scale = height / 720;
+  const chestTop = chin.y + Math.max(18, faceH * 0.16);
+  const chestBottom = Math.min(height - 2, chestTop + Math.max(60, (height - chin.y) * 0.72));
+  if (chestBottom - chestTop < 30) return;
+  const cx = Math.max(width * 0.3, Math.min(width * 0.7, mouthCenterX));
+  const halfW = Math.max(50, width * 0.30);
+  const roiX = Math.max(0, Math.floor(cx - halfW - 4));
+  const roiR = Math.min(width, Math.ceil(cx + halfW + 4));
+  const roiY = Math.max(0, Math.floor(chin.y + faceH * 0.02));
+  const roiB = Math.min(height, Math.ceil(chestBottom + 4));
+  const roiW = roiR - roiX;
+  const roiH = roiB - roiY;
+  if (roiW < 12 || roiH < 12) return;
+
+  const breathAmp = phys.breathLevel * faceH * 0.012 * (phys.deepBreath ? 1.5 : 1);
+  const shoulderAmp = phys.shoulderLevel * Math.min(2, faceH * 0.008);
+  const heartAmp = phys.chestDispPx * scale;
+  if (Math.abs(breathAmp) < 0.03 && heartAmp < 0.02 && phys.neckPulse < 0.02) return;
+
+  const { throatCanvas, throatCtx, throatImageData, throatImageU32 } =
+    getReusableThroatBuffers(roiW, roiH);
+  if (!throatCtx || !throatImageData || !throatImageU32) return;
+  const bufW = throatCanvas.width;
+  const out = throatImageData.data;
+  for (let py = 0; py < roiH; py++) {
+    throatImageU32.fill(0, py * bufW, py * bufW + roiW);
+  }
+  const maxSrcX = width - 1.001;
+  const maxSrcY = height - 1.001;
+  const srcStride = width * 4;
+  const neckY = chin.y + faceH * 0.18;
+  const neckHalf = Math.max(14, faceH * 0.16);
+  let hasWritten = false;
+
+  for (let py = 0; py < roiH; py++) {
+    const gy = roiY + py;
+    // Vertical weight: 0 at chin/collar top, full through chest, 0 at
+    // the bottom edge so background and frame stay fixed.
+    const vTop = smoothstep(chestTop - faceH * 0.1, chestTop + faceH * 0.22, gy);
+    const vBottom = 1 - smoothstep(chestBottom - faceH * 0.25, chestBottom, gy);
+    const vW = vTop * vBottom;
+    const shoulderW =
+      smoothstep(chin.y + faceH * 0.05, chin.y + faceH * 0.3, gy) *
+      (1 - smoothstep(chin.y + faceH * 0.55, chin.y + faceH * 0.95, gy));
+    const neckDy = (gy - neckY) / Math.max(10, faceH * 0.16);
+    const neckRowW = Math.exp(-(neckDy * neckDy));
+    if (vW <= 0.002 && shoulderW <= 0.002 && neckRowW <= 0.002) continue;
+    const rowOutOff = py * bufW;
+    for (let px = 0; px < roiW; px++) {
+      const gx = roiX + px;
+      const nx = (gx - cx) / halfW;
+      if (Math.abs(nx) > 1) continue;
+      const edgeX = 1 - smoothstep(0.72, 1, Math.abs(nx));
+      const centreW = Math.exp(-(nx * nx) * 1.6);
+      const w = vW * edgeX;
+      // Shoulder band sits wider than the chest centre.
+      const shoulderBand = Math.exp(-Math.pow((Math.abs(nx) - 0.62) / 0.34, 2));
+      const dispY =
+        -breathAmp * w * (0.35 + 0.65 * centreW) -
+        heartAmp * w * centreW -
+        shoulderAmp * shoulderW * shoulderBand * edgeX;
+      const dispX =
+        Math.sign(nx) * breathAmp * 0.45 * w * Math.abs(nx) * centreW +
+        Math.sign(gx - cx) *
+          phys.neckPulse *
+          0.35 *
+          scale *
+          neckRowW *
+          Math.exp(-Math.pow((Math.abs(gx - cx) - neckHalf) / Math.max(6, faceH * 0.07), 2));
+      if (Math.abs(dispX) < 0.01 && Math.abs(dispY) < 0.01) continue;
+      const sIdx = (gy * width + gx) * 4;
+      if (sourcePixels[sIdx + 3] < 24) continue;
+      const sx = Math.max(0, Math.min(maxSrcX, gx - dispX));
+      const sy = Math.max(0, Math.min(maxSrcY, gy - dispY));
+      const x0i = sx | 0;
+      const y0i = sy | 0;
+      const fx = sx - x0i;
+      const fy = sy - y0i;
+      const omx = 1 - fx;
+      const omy = 1 - fy;
+      const si00 = y0i * srcStride + x0i * 4;
+      const si10 = si00 + 4;
+      const si01 = si00 + srcStride;
+      const si11 = si01 + 4;
+      const oIdx = (rowOutOff + px) * 4;
+      out[oIdx] =
+        sourcePixels[si00] * omx * omy + sourcePixels[si10] * fx * omy +
+        sourcePixels[si01] * omx * fy + sourcePixels[si11] * fx * fy;
+      out[oIdx + 1] =
+        sourcePixels[si00 + 1] * omx * omy + sourcePixels[si10 + 1] * fx * omy +
+        sourcePixels[si01 + 1] * omx * fy + sourcePixels[si11 + 1] * fx * fy;
+      out[oIdx + 2] =
+        sourcePixels[si00 + 2] * omx * omy + sourcePixels[si10 + 2] * fx * omy +
+        sourcePixels[si01 + 2] * omx * fy + sourcePixels[si11 + 2] * fx * fy;
+      const cover = Math.max(w, shoulderW * shoulderBand, neckRowW * 0.6);
+      out[oIdx + 3] = Math.round(sourcePixels[sIdx + 3] * Math.min(1, cover / 0.12));
+      hasWritten = true;
+    }
+  }
+  if (!hasWritten) return;
+  throatCtx.putImageData(throatImageData, 0, 0, 0, 0, roiW, roiH);
+  ctx.drawImage(throatCanvas, 0, 0, roiW, roiH, roiX, roiY, roiW, roiH);
+}
+
+/**
  * Automatically detects outstretched side arms against a relatively uniform
  * backdrop (e.g. mascot/full-body portraits) and builds seamless background-inpainted
  * patches + shoulder-anchored arm cutouts so gestures wave without ghost duplicates.

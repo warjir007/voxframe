@@ -1122,11 +1122,22 @@ export interface GesturePoseState {
 
 export interface HeartbeatState {
   bpm: number;
-  phase01: number;     // 0..1 within current cardiac cycle
+  phase01: number;     // 0..1 within current cardiac cycle (integrated)
   lub: number;         // 0..1 S1 primary pulse
   dub: number;         // 0..1 S2 secondary pulse
-  pulse: number;       // 0..1 combined arterial envelope
+  pulse: number;       // 0..1 visual single-peak envelope (fast rise, slow fall)
   breathPhase: number; // -1..1 respiratory wave
+  // Breath/heartbeat plan outputs (optional for legacy producers).
+  breathLevel?: number;   // 0 exhaled .. ~1 inhaled
+  breathRate?: number;    // breaths per minute target
+  inhaling?: boolean;
+  deepBreath?: boolean;
+  shoulderLevel?: number; // breath level delayed ~100 ms
+  headLevel?: number;     // breath level delayed further
+  hrSmooth?: number;      // smoothed heart rate (bpm)
+  chestDispPx?: number;   // chest displacement px at 720 canvas (rest <= 0.5)
+  neckPulse?: number;     // 0..1 weak neck-side pulse
+  flush?: number;         // 0..1 slight facial flush
 }
 
 export type BodyMotionMode = 'tentacles' | 'sway' | 'bounce';

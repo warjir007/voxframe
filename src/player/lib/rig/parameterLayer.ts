@@ -57,6 +57,11 @@ import {
   appraiseLabel, appraiseMarker, appraiseProsody, appraiseUserState,
   type EmotionMarker, type EmotionSource,
 } from '../emotion/appraisal';
+import { BehaviorEngine } from '../behavior/engine';
+import {
+  ZERO_OFFSETS,
+  type BehaviorInput, type BehaviorOffsets, type BehaviorState,
+} from '../behavior/types';
 
 export type ExpressionSource =
   | 'manual' // user picked a preset in the UI (auto-expression off)
@@ -183,6 +188,58 @@ export class RigParameterStore {
   private lastMicro: MicroParams | null = null;
   private wasSpeaking = false;
   private pauseSinceMs = 0;
+  /** Duplex behaviour: continuous additive offsets channel (plan §2).
+   *  The intent interface previously accepted only discrete expression
+   *  ids; behaviour offsets are summed over pose/ocular by the render
+   *  loop after manual/animation channels, then clamped there. */
+  readonly behavior = new BehaviorEngine();
+  private behaviorOffsetsState: BehaviorOffsets = { ...ZERO_OFFSETS };
+  private behaviorEvaluator = new ParamEvaluator();
+  private behaviorSnapshot: ParamSnapshot | null = null;
+
+  setBehaviorOffsets(offsets: BehaviorOffsets): void {
+    this.behaviorOffsetsState = offsets;
+  }
+
+  get behaviorOffsets(): BehaviorOffsets {
+    return this.behaviorOffsetsState;
+  }
+
+  get lastBehaviorSnapshot(): ParamSnapshot | null {
+    return this.behaviorSnapshot;
+  }
+
+  /**
+   * Advance the duplex behaviour engine one frame. Config comes from
+   * registry tuning params (panel single entry); state values are
+   * submitted as registry runtime intents for the debug panel.
+   * Export mode passes enabled=false -> offsets zero.
+   */
+  updateBehavior(input: BehaviorInput, enabled = true): { state: BehaviorState; offsets: BehaviorOffsets; yielded: boolean } {
+    this.behavior.setConfig({
+      enabled: enabled && getParamValue('behavior.enabled') >= 0.5,
+      intensity: getParamValue('behavior.intensity'),
+      actions: {
+        nod: getParamValue('behavior.nod') >= 0.5,
+        browFlash: getParamValue('behavior.browFlash') >= 0.5,
+        blink: true,
+        gazeAvert: getParamValue('behavior.gazeAvert') >= 0.5,
+        mouthPart: getParamValue('behavior.mouthPart') >= 0.5,
+      },
+    });
+    const { state, offsets, events } = this.behavior.tick(input);
+    this.setBehaviorOffsets(offsets);
+    const intents: ParamIntent[] = [
+      { id: 'behavior.speaking', value: state.speaking, priority: 30, source: 'behavior' },
+      { id: 'behavior.listening', value: state.listening, priority: 30, source: 'behavior' },
+      { id: 'behavior.onsetProb', value: state.onsetProb, priority: 30, source: 'behavior' },
+      { id: 'behavior.yielding', value: state.yielding, priority: 30, source: 'behavior' },
+      { id: 'behavior.engagement', value: state.engagement, priority: 30, source: 'behavior' },
+    ];
+    this.behaviorEvaluator.setLayers({ character: mergedTuningOverrides() });
+    this.behaviorSnapshot = this.behaviorEvaluator.evaluate(intents, input.dt * 1000);
+    return { state, offsets, yielded: events.some((e) => e.type === 'yield') };
+  }
 
   get microParams(): MicroParams | null { return this.lastMicro; }
   triggerMicro(kind: MicroTriggerKind, nowMs: number, intensity = 0.6): void {

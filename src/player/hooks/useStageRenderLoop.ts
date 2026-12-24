@@ -25,6 +25,9 @@ import {
   setActiveSpeechPhonemeEdgeAnchors,
 } from '../api/phonemeVisemes';
 import { computeHeartbeatState } from '../api/physiologyMotion';
+import { UserFeatureTracker, agentFeature, SILENT_FEAT } from '../lib/behavior/features';
+import type { AudioFeat } from '../lib/behavior/types';
+import { getParamValue } from '../../core/params/tuningStore';
 import { sampleSubtitleAt, drawCanvasSubtitles } from '../api/subtitleEngine';
 import { useEffect } from 'react';
 import { REST_TONGUE } from '../lib/phoneme/tongueModel';
@@ -37,6 +40,11 @@ const _oneEuroOut = { next: 0, vel: 0 };
 let _smoothJawTeethGap = 0;
 let _smoothTongueBack = 0;
 const _smoothTongue: TongueArticulation = { ...REST_TONGUE };
+// Duplex behaviour scratch (zero-allocation two-channel features).
+const _userFeatTracker = new UserFeatureTracker();
+const _agentFeat: AudioFeat = { ...SILENT_FEAT };
+const _agentAheadFeat: AudioFeat = { ...SILENT_FEAT };
+const _aheadVisemeScratch = createEmptyVisemeState();
 
 function smoothstep01(t: number): number {
   if (t <= 0) return 0;
@@ -249,6 +257,8 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
           let peakHz = 0;
           let f0Hz = 0;
           let micRawRms = -1;
+          let agentAheadOpen = 0;
+          let agentAheadDb = -60;
           let isPrecomputedSource = false;
 
           const analyser = analyserRef.current;
@@ -313,6 +323,18 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
                 viseme.phonemeEdgeB,
                 viseme.phonemeEdgeWB
               );
+              // Duplex lookahead: agent voice 200 ms ahead (pre-speech
+              // inhale + mouth-part scheduling from the timeline).
+              const ahead = sampleTimelineAtInto(
+                activePlayback.timeline,
+                Math.min(dur - 0.0001, elapsed + 0.2),
+                sensitivityRef.current,
+                _aheadVisemeScratch,
+                verticalSensitivityRef.current,
+                horizontalSensitivityRef.current
+              );
+              agentAheadOpen = ahead.openness;
+              agentAheadDb = ahead.volumeDb;
             }
           } else if (isLiveRef.current && liveCallChunksRef.current.length > 0 && audioCtx) {
             isPrecomputedSource = true;
@@ -362,6 +384,25 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
                 viseme.phonemeEdgeB,
                 viseme.phonemeEdgeWB
               );
+              const aheadT = nowT + 0.2;
+              if (aheadT <= chunk.endTime) {
+                const ahead = sampleTimelineAtInto(
+                  chunk.timeline,
+                  Math.min(chunk.timeline.duration - 0.0001, Math.max(0, aheadT - chunk.startTime)),
+                  sensitivityRef.current,
+                  _aheadVisemeScratch,
+                  verticalSensitivityRef.current,
+                  horizontalSensitivityRef.current
+                );
+                agentAheadOpen = ahead.openness;
+                agentAheadDb = ahead.volumeDb;
+              } else {
+                const next = liveCallChunksRef.current.find((c) => c.startTime > chunk.startTime);
+                if (next && next.startTime - nowT < 0.45) {
+                  agentAheadOpen = 0.3;
+                  agentAheadDb = -30;
+                }
+              }
             }
           } else if (isLiveRef.current && speechSynthRef.current.active) {
             isPrecomputedSource = true;
@@ -1086,7 +1127,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             lipPress: smoothLipPressRef.current,
             labiodental: smoothLabiodentalRef.current,
           }, dtMs);
-          const openness = composedMouth.openness;
+          let openness = composedMouth.openness;
           const spread = composedMouth.spread;
           const roundness = composedMouth.roundness;
           const tongueLift = composedMouth.tongueLift;
@@ -1106,10 +1147,18 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             isLiveRef.current && heartbeatEnabledRef.current
               ? computeHeartbeatState(
                   timeSec,
-                  heartbeatBpmRef.current,
+                  (getParamValue('heart.bpm') !== 72 ? getParamValue('heart.bpm') : heartbeatBpmRef.current),
                   openness,
                   liveBreathPauseMs,
-                  breathStateRef.current
+                  breathStateRef.current,
+                  {
+                    arousal: rig.emotionOutput?.vad.a ?? 0,
+                    speechAhead: agentAheadOpen > 0.05 || agentAheadDb > -44,
+                    breathRate: getParamValue('breath.rate') * (rig.emotionChannels?.breathRateMul ?? 1),
+                    breathDepth: getParamValue('breath.depth'),
+                    heartVisibility: getParamValue('heart.visibility'),
+                    cartoonHeart: getParamValue('heart.cartoon') >= 0.5,
+                  }
                 )
               : null;
 
@@ -1560,6 +1609,33 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
           avatarExpressionRef.current = rigExpression;
           rig.lastMirroredExpression = rigExpression;
 
+          // Duplex behaviour: two-channel features -> continuous state ->
+          // additive offsets (manual/animation -> pose/ocular -> +behaviour
+          // -> clamp). User channel only exists when the mic is analysed
+          // locally; in Live Call the Gemini interrupted event remains the
+          // barge-in path and listening stays neutral here.
+          const userFeat = micRawRms >= 0 && micActiveRef.current
+            ? _userFeatTracker.update(micRawRms, micNoiseFloorRef.current, nowMs, f0Hz > 0 ? f0Hz : null)
+            : SILENT_FEAT;
+          const behavior = rig.updateBehavior({
+            nowMs,
+            dt: dtMs / 1000,
+            agent: agentFeature(openness, volumeDb, livePauseMs, f0Hz > 0 ? f0Hz : null, _agentFeat),
+            agentAhead: agentFeature(agentAheadOpen, agentAheadDb, 0, null, _agentAheadFeat),
+            user: userFeat,
+            micPressed: micActiveRef.current && audioModeRef.current === 'microphone',
+            typing: false,
+            agentJustAsked: /[?？]\s*$/.test(frameSubtitleText) && livePauseMs < 2500,
+          }, isLiveRef.current);
+          const behaviorOffsets = behavior.offsets;
+          if (behavior.state.speaking < 0.1 && behaviorOffsets.mouthPart > 0) {
+            openness = Math.min(1, openness + behaviorOffsets.mouthPart);
+          }
+          if (behaviorOffsets.mouthDuck > 0) {
+            // Yielding: mouth returns toward rest within ~150 ms.
+            openness *= 1 - behaviorOffsets.mouthDuck * 0.85;
+          }
+
           const effectiveOcularTransitionMs =
             emotionTransitionMsRef.current <= 5
               ? emotionTransitionMsRef.current
@@ -1585,7 +1661,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
                 emphasis: isVocalEmphasis,
                 isLive: isLiveRef.current,
                 previewEmotionOnly: !isLiveRef.current,
-                eyebrowRaise: eyebrowRaiseRef.current + emotionChannels.browRaise * 0.35,
+                eyebrowRaise: eyebrowRaiseRef.current + emotionChannels.browRaise * 0.35 + behaviorOffsets.browRaise,
                 emotionArousal: emotionChannels.arousal,
                 browLidCoupling: browLidCouplingRef.current,
                 browSensitivity:
@@ -1638,7 +1714,24 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
           // so the two closures do not stack into a double blink.
           const photoBlinkActive = !!closedEyeCanvasRef.current;
           const blinkComposed = rig.composePhotoBlink(liveOcular, photoBlinkActive);
-          const renderOcular = blinkComposed.ocular;
+          let renderOcular = blinkComposed.ocular;
+          if (renderOcular && isLiveRef.current) {
+            const DEG = Math.PI / 180;
+            renderOcular = {
+              ...renderOcular,
+              headYaw: (renderOcular.headYaw ?? 0) + behaviorOffsets.yawDeg * DEG,
+              headPitch: (renderOcular.headPitch ?? 0) + behaviorOffsets.pitchDeg * DEG,
+              headTiltRad: (renderOcular.headTiltRad ?? 0) + behaviorOffsets.rollDeg * DEG,
+              eyeBallX: Math.max(-0.6, Math.min(0.6, renderOcular.eyeBallX + behaviorOffsets.gazeX)),
+              eyeBallY: Math.max(-0.45, Math.min(0.45, renderOcular.eyeBallY + behaviorOffsets.gazeY)),
+              gazeXNorm: Math.max(-0.6, Math.min(0.6, renderOcular.gazeXNorm + behaviorOffsets.gazeX)),
+              gazeYNorm: Math.max(-0.45, Math.min(0.45, renderOcular.gazeYNorm - behaviorOffsets.gazeY)),
+              eyeLOpen: Math.min(1.35, renderOcular.eyeLOpen * (1 + behaviorOffsets.eyeWiden)),
+              eyeROpen: Math.min(1.35, renderOcular.eyeROpen * (1 + behaviorOffsets.eyeWiden)),
+              blinkLeft: Math.max(renderOcular.blinkLeft ?? 0, behaviorOffsets.blink),
+              blinkRight: Math.max(renderOcular.blinkRight ?? 0, behaviorOffsets.blink),
+            };
+          }
           // Duchenne coupling: true-smile micro-expression raises eye smile.
           if (renderOcular && microParams.eyeSmile > 0.001) {
             renderOcular.eyeLSmile = Math.max(renderOcular.eyeLSmile ?? 0, microParams.eyeSmile);

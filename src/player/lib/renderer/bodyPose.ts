@@ -43,8 +43,10 @@ export function resolveBodySway(frame: BodySwayContext): BodySwayResult {
   const { landmarks, timeSec, heartbeat, gesture, bodyMotion, effIsLive, openness } = frame;
   // Organic multi-harmonic body sway, breathing, cardiac micro-bob, and sentence pose
   // Keep speech-coupled head bob damped & low-frequency so fast syllable bursts don't shake the head
+  // Head/body follow the delayed breath level (chest first, shoulders
+  // +100 ms, head later — breath plan §三 timing table).
   const breatheY = heartbeat
-    ? heartbeat.breathPhase * 1.9
+    ? ((heartbeat.headLevel ?? heartbeat.breathLevel ?? 0.42) - 0.42) * 3.2
     : Math.sin(timeSec * 1.38) * 1.5;
   const speechBobAmp = 0.2 + 0.24 * Math.min(1, openness);
   const speechBob = effIsLive
