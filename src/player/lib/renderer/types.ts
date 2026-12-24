@@ -103,6 +103,9 @@ export interface RenderFrameParams {
   emotionCorner?: number;
   /** Mouth-corner micro-expressions L/R + nasolabial (registry pipeline). */
   micro?: import('../emotion/microExpression').MicroParams | null;
+  /** Choreography blush 0..1 (curious-shy plan §4). */
+  blush?: number;
+  blushAnimeLines?: boolean;
   customBgImage?: HTMLImageElement | null;
   isolateSubjectCutout?: boolean;
   headTurnDebug?: { yaw: number; pitch: number; rollRad: number; hairSway?: number } | null;

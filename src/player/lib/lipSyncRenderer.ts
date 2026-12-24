@@ -129,6 +129,8 @@ export function renderLipSyncFrame({
   emotionIntensity = 0.6,
   emotionCorner = 0,
   micro = null,
+  blush = 0,
+  blushAnimeLines = false,
   customBgImage = null,
   isolateSubjectCutout = true,
   headTurnDebug = null,
@@ -266,7 +268,7 @@ export function renderLipSyncFrame({
   }
 
   // 5. Face-attached wireframe debug + face VFX (also baked onto the 3D head sphere when rotated)
-  const overlayCtx = { outCtx, faceCtx, width, height, landmarks, timeSec, isLive, skinLuminance, expression, browLidCoupling, vfxMode, bodyRig, bodySegCache, showBodySkeletonOverlay, editingAnchors, previewMaxEyelidClosure, showMeshDeformOverlay, faceRigWire, activeOcular, browCfg, cg, chin, effExpression, effEyebrowRaise, effIsLive, effOcularInput, hasManualIkOrExternal, le, leBot, leInner, leOuter, leTop, mouthCenterX, mouthCenterY, openness, pendingFallbackLeftAngle, pendingFallbackLeftLift, pendingFallbackLeftPart, pendingFallbackLeftWave, pendingFallbackRightAngle, pendingFallbackRightLift, pendingFallbackRightPart, pendingFallbackRightWave, re, reBot, reInner, reOuter, reTop, renderLbsSideRef, size, solvedBody };
+  const overlayCtx = { outCtx, faceCtx, width, height, landmarks, timeSec, isLive, skinLuminance, expression, browLidCoupling, vfxMode, blush: mouthStyle === 'lips' ? blush : 0, blushAnimeLines, bodyRig, bodySegCache, showBodySkeletonOverlay, editingAnchors, previewMaxEyelidClosure, showMeshDeformOverlay, faceRigWire, activeOcular, browCfg, cg, chin, effExpression, effEyebrowRaise, effIsLive, effOcularInput, hasManualIkOrExternal, le, leBot, leInner, leOuter, leTop, mouthCenterX, mouthCenterY, openness, pendingFallbackLeftAngle, pendingFallbackLeftLift, pendingFallbackLeftPart, pendingFallbackLeftWave, pendingFallbackRightAngle, pendingFallbackRightLift, pendingFallbackRightPart, pendingFallbackRightWave, re, reBot, reInner, reOuter, reTop, renderLbsSideRef, size, solvedBody };
   renderFaceDebugAndVfx(overlayCtx);
 
   // 6. Composite the true 3D head layer onto outCtx:

@@ -5,6 +5,10 @@ import { useEffect, useState } from 'react';
 import {
   getBehaviorDebug, subscribeBehaviorDebug,
 } from '../../../player/lib/behavior/engine';
+import {
+  requestBehaviorPlay, requestBehaviorCancel, type CuriousVariant,
+} from '../../../player/lib/behavior/choreography';
+import { chipCls } from './PickerSheet';
 
 function Bar({ label, value }: { label: string; value: number }) {
   const pct = Math.max(0, Math.min(100, value * 100));
@@ -21,13 +25,50 @@ function Bar({ label, value }: { label: string; value: number }) {
 
 export function BehaviorDebugPanel() {
   const [, setTick] = useState(0);
+  const [intensity, setIntensity] = useState(0.6);
+  const [speed, setSpeed] = useState(1);
+  const [variant, setVariant] = useState<CuriousVariant>('standard');
   useEffect(() => subscribeBehaviorDebug(() => setTick((t) => t + 1)), []);
+
+  const choreoControls = (
+    <div className="space-y-1.5" data-choreography-debug>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button type="button" className={chipCls(false)}
+          onClick={() => requestBehaviorPlay('curious', { intensity, speed, variant, side: 'left' })}>
+          ▶ 好奇
+        </button>
+        <button type="button" className={chipCls(false)}
+          onClick={() => requestBehaviorPlay('shy', { intensity, speed })}>
+          ▶ 害羞
+        </button>
+        <button type="button" className={chipCls(false)} onClick={() => requestBehaviorCancel()}>
+          取消
+        </button>
+        {([0.3, 0.6, 1.0] as const).map((v) => (
+          <button key={v} type="button" className={chipCls(intensity === v)}
+            onClick={() => setIntensity(v)}>{v.toFixed(1)}</button>
+        ))}
+        <button type="button" className={chipCls(speed === 0.25)}
+          onClick={() => setSpeed(speed === 0.25 ? 1 : 0.25)}>0.25×</button>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {([['standard', '标准'], ['puzzled', '疑惑'], ['surprised', '惊喜好奇']] as const).map(([v, label]) => (
+          <button key={v} type="button" className={chipCls(variant === v)}
+            onClick={() => setVariant(v)}>{label}</button>
+        ))}
+        <span className="text-[10px] text-slate-500">强度/脸红开关在参数注册表 behavior 组</span>
+      </div>
+    </div>
+  );
   const snap = getBehaviorDebug();
   if (!snap) {
     return (
-      <p className="text-[11px] text-slate-500">
-        双工行为引擎尚未运行（开始表演/通话后显示说话/倾听/让话状态）。开关与强度在上方参数注册表的「behavior」组。
-      </p>
+      <div className="space-y-2">
+        {choreoControls}
+        <p className="text-[11px] text-slate-500">
+          双工行为引擎尚未运行（开始表演/通话后显示状态；播放好奇/害羞需先开始表演）。
+        </p>
+      </div>
     );
   }
   const { state, offsets, lastEvents, history } = snap;
@@ -35,6 +76,7 @@ export function BehaviorDebugPanel() {
     history.map((p, i) => `${(i / Math.max(1, history.length - 1)) * 100},${95 - p[key] * 90}`).join(' ');
   return (
     <div className="space-y-2" data-behavior-debug>
+      {choreoControls}
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="h-14 w-full rounded bg-slate-50">
         <polyline points={points('speaking')} fill="none" stroke="#2563eb" strokeWidth="1.2" />
         <polyline points={points('listening')} fill="none" stroke="#059669" strokeWidth="1.2" />
@@ -53,7 +95,10 @@ export function BehaviorDebugPanel() {
       <p className="text-[11px] leading-snug text-slate-500">
         偏移：点头 {offsets.pitchDeg.toFixed(1)}° · 歪头 {offsets.rollDeg.toFixed(1)}° ·
         抬眉 {offsets.browRaise.toFixed(2)} · 视线 {offsets.gazeX.toFixed(2)}/{offsets.gazeY.toFixed(2)} ·
-        张嘴 {offsets.mouthPart.toFixed(2)} · 压嘴 {offsets.mouthDuck.toFixed(2)}
+        张嘴 {offsets.mouthPart.toFixed(2)} · 压嘴 {offsets.mouthDuck.toFixed(2)} ·
+        前倾 {offsets.leanIn.toFixed(2)} · 脸红 {offsets.blush.toFixed(2)} ·
+        嘴角 {offsets.cornerPull.toFixed(2)} · 抿嘴 {offsets.lipPressSoft.toFixed(2)} ·
+        眼笑 {offsets.eyeSmile.toFixed(2)} · 耸肩 {offsets.shoulderLift.toFixed(2)}
       </p>
       {lastEvents.length > 0 && (
         <p className="text-[11px] leading-snug text-slate-500">

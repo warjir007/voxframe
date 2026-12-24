@@ -48,14 +48,34 @@ export interface BehaviorOffsets {
   mouthPart: number;
   /** 0..1 mouth ducking while yielding the floor (barge-in). */
   mouthDuck: number;
+  // Curious/shy choreography channels (curious-shy plan §1).
+  /** Forward lean 0..1 (curious); negative = withdraw (shy). */
+  leanIn: number;
+  /** Cheek blush 0..1; renderer caps opacity ~0.25, soft-light/multiply. */
+  blush: number;
+  /** Mouth-corner pull 0..1 (reuses micro-expression cornerPull). */
+  cornerPull: number;
+  /** Soft lip press 0..1; gated off while speaking (lip priority). */
+  lipPressSoft: number;
+  /** Duchenne eye smile 0..1. */
+  eyeSmile: number;
+  /** Shoulder shrug/lift 0..1. */
+  shoulderLift: number;
+  /** Asymmetric brow raise (curious near/far side). */
+  browRaiseL: number;
+  browRaiseR: number;
+  /** Inner-brow draw (puzzled variant). */
+  browInner: number;
 }
 
 export const ZERO_OFFSETS: BehaviorOffsets = {
   yawDeg: 0, pitchDeg: 0, rollDeg: 0, browRaise: 0, eyeWiden: 0,
   gazeX: 0, gazeY: 0, blink: 0, mouthPart: 0, mouthDuck: 0,
+  leanIn: 0, blush: 0, cornerPull: 0, lipPressSoft: 0, eyeSmile: 0,
+  shoulderLift: 0, browRaiseL: 0, browRaiseR: 0, browInner: 0,
 };
 
-export type BehaviorActionId = 'nod' | 'browFlash' | 'blink' | 'mouthPart' | 'gazeAvert';
+export type BehaviorActionId = 'nod' | 'browFlash' | 'blink' | 'mouthPart' | 'gazeAvert' | 'curious' | 'shy';
 
 export interface BehaviorEvent {
   type: 'action' | 'yield';
@@ -66,6 +86,8 @@ export interface BehaviorEvent {
 
 export interface BehaviorConfig {
   enabled: boolean;
+  curiousEnabled: boolean;
+  shyEnabled: boolean;
   /** 0..1.5 master intensity. */
   intensity: number;
   actions: Record<BehaviorActionId, boolean>;
@@ -74,7 +96,9 @@ export interface BehaviorConfig {
 
 export const DEFAULT_BEHAVIOR_CONFIG: BehaviorConfig = {
   enabled: true,
+  curiousEnabled: true,
+  shyEnabled: true,
   intensity: 1,
-  actions: { nod: true, browFlash: true, blink: true, mouthPart: true, gazeAvert: true },
+  actions: { nod: true, browFlash: true, blink: true, mouthPart: true, gazeAvert: true, curious: true, shy: true },
   seed: 987654321,
 };

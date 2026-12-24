@@ -10,7 +10,7 @@ export interface ActionSpec {
   cooldownMs: number;
 }
 
-export const ACTION_SPECS: Record<BehaviorActionId, ActionSpec> = {
+export const ACTION_SPECS: Record<Exclude<BehaviorActionId, 'curious' | 'shy'>, ActionSpec> = {
   nod: { attackMs: 160, releaseMs: 300, cooldownMs: 2500 },
   browFlash: { attackMs: 120, releaseMs: 350, cooldownMs: 3000 },
   blink: { attackMs: 60, releaseMs: 100, cooldownMs: 1500 },
@@ -27,7 +27,7 @@ export function actionEnvelope(tMs: number, attackMs: number, releaseMs: number)
 }
 
 interface ActiveAction {
-  id: BehaviorActionId;
+  id: Exclude<BehaviorActionId, 'curious' | 'shy'>;
   startMs: number;
   amplitude: number;
   gazeSign: number;
@@ -50,7 +50,7 @@ export class ActionScheduler {
   }
 
   /** Fire if cooldown elapsed. Returns true when the action started. */
-  trigger(id: BehaviorActionId, nowMs: number): boolean {
+  trigger(id: Exclude<BehaviorActionId, 'curious' | 'shy'>, nowMs: number): boolean {
     const spec = ACTION_SPECS[id];
     const last = this.lastFiredMs[id] ?? -Infinity;
     if (nowMs - last < spec.cooldownMs) return false;

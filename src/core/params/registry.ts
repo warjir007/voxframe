@@ -168,6 +168,18 @@ export const PARAM_DEFS: readonly ParamDef[] = [
   rt('behavior.onsetProb', '行为·对方起音概率', 0, 1, 0, 'behavior', 'behavior'),
   rt('behavior.yielding', '行为·让话', 0, 1, 0, 'behavior', 'behavior'),
   rt('behavior.engagement', '行为·参与度', 0, 1, 0, 'behavior', 'behavior'),
+  // Curious/shy choreography (curious-shy plan §1/§4/§5). Runtime channels
+  // written by the behaviour engine; tuning is the single panel entry.
+  tuning('behavior.curious.enabled', '好奇编排（1开0关）', 0, 1, 1, 'ratio', 'tuning', 'behavior', 1),
+  tuning('behavior.shy.enabled', '害羞编排（1开0关）', 0, 1, 1, 'ratio', 'tuning', 'behavior', 1),
+  tuning('behavior.blush.strength', '脸红强度', 0, 1.5, 1, 'ratio', 'tuning', 'behavior'),
+  tuning('behavior.blush.animeLines', '脸红斜线·动漫（1开0关）', 0, 1, 0, 'ratio', 'tuning', 'behavior', 1),
+  rt('behavior.leanIn', '行为·前倾', -0.6, 1, 0, 'behavior', 'behavior'),
+  rt('behavior.blush', '行为·脸红', 0, 1, 0, 'behavior', 'behavior'),
+  rt('behavior.cornerPull', '行为·嘴角上提', 0, 1, 0, 'behavior', 'behavior'),
+  rt('behavior.lipPressSoft', '行为·轻抿嘴', 0, 1, 0, 'behavior', 'behavior'),
+  rt('behavior.eyeSmile', '行为·眼笑', 0, 1, 0, 'behavior', 'behavior'),
+  rt('behavior.shoulderLift', '行为·耸肩', 0, 1, 0, 'behavior', 'behavior'),
   // Personality (slowest timescale) — tuning layer, panel is single entry.
   tuning('emotion.personality.baselineV', '性格·愉悦基线', -1, 1, 0.08, 'ratio', 'tuning', 'emotion'),
   tuning('emotion.personality.baselineA', '性格·唤醒基线', -1, 1, 0, 'ratio', 'tuning', 'emotion'),
@@ -228,8 +240,8 @@ export type ParamValues = Record<string, number>;
  */
 export const CHARACTER_TYPE_PRESETS: Record<CharacterType, ParamValues> = {
   human: {},
-  anime: { 'expression.intensity': 1, 'head.yaw.limit': 34, 'head.pitch.limit': 20, 'mouth.nasolabial.strength': 0 },
-  animal: { 'head.yaw.limit': 22, 'head.pitch.limit': 12, 'render.lipReliefStrength': 0, 'mouth.nasolabial.strength': 0 },
+  anime: { 'expression.intensity': 1, 'head.yaw.limit': 34, 'head.pitch.limit': 20, 'mouth.nasolabial.strength': 0, 'behavior.blush.animeLines': 1 },
+  animal: { 'head.yaw.limit': 22, 'head.pitch.limit': 12, 'render.lipReliefStrength': 0, 'mouth.nasolabial.strength': 0, 'behavior.blush.strength': 0 },
 };
 
 export interface ResolveLayers {

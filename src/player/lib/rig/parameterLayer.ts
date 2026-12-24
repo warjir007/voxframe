@@ -58,6 +58,7 @@ import {
   type EmotionMarker, type EmotionSource,
 } from '../emotion/appraisal';
 import { BehaviorEngine } from '../behavior/engine';
+import { takeBehaviorPlayRequest, type ChoreographyContext, type ChoreographyId, type ChoreographyTrigger, type PlayOptions } from '../behavior/choreography';
 import {
   ZERO_OFFSETS,
   type BehaviorInput, type BehaviorOffsets, type BehaviorState,
@@ -216,8 +217,13 @@ export class RigParameterStore {
    * Export mode passes enabled=false -> offsets zero.
    */
   updateBehavior(input: BehaviorInput, enabled = true): { state: BehaviorState; offsets: BehaviorOffsets; yielded: boolean } {
+    // Debug-panel play requests (single entry) consumed here.
+    const req = takeBehaviorPlayRequest();
+    if (req.cancel) this.behavior.cancelChoreography(input.nowMs);
     this.behavior.setConfig({
       enabled: enabled && getParamValue('behavior.enabled') >= 0.5,
+      curiousEnabled: getParamValue('behavior.curious.enabled') >= 0.5,
+      shyEnabled: getParamValue('behavior.shy.enabled') >= 0.5,
       intensity: getParamValue('behavior.intensity'),
       actions: {
         nod: getParamValue('behavior.nod') >= 0.5,
@@ -225,8 +231,11 @@ export class RigParameterStore {
         blink: true,
         gazeAvert: getParamValue('behavior.gazeAvert') >= 0.5,
         mouthPart: getParamValue('behavior.mouthPart') >= 0.5,
+        curious: getParamValue('behavior.curious.enabled') >= 0.5,
+        shy: getParamValue('behavior.shy.enabled') >= 0.5,
       },
     });
+    if (req.play) this.behavior.play(req.play.id, input.nowMs, req.play.opts);
     const { state, offsets, events } = this.behavior.tick(input);
     this.setBehaviorOffsets(offsets);
     const intents: ParamIntent[] = [
@@ -235,10 +244,27 @@ export class RigParameterStore {
       { id: 'behavior.onsetProb', value: state.onsetProb, priority: 30, source: 'behavior' },
       { id: 'behavior.yielding', value: state.yielding, priority: 30, source: 'behavior' },
       { id: 'behavior.engagement', value: state.engagement, priority: 30, source: 'behavior' },
+      { id: 'behavior.leanIn', value: offsets.leanIn, priority: 30, source: 'behavior' },
+      { id: 'behavior.blush', value: offsets.blush, priority: 30, source: 'behavior' },
+      { id: 'behavior.cornerPull', value: offsets.cornerPull, priority: 30, source: 'behavior' },
+      { id: 'behavior.lipPressSoft', value: offsets.lipPressSoft, priority: 30, source: 'behavior' },
+      { id: 'behavior.eyeSmile', value: offsets.eyeSmile, priority: 30, source: 'behavior' },
+      { id: 'behavior.shoulderLift', value: offsets.shoulderLift, priority: 30, source: 'behavior' },
     ];
     this.behaviorEvaluator.setLayers({ character: mergedTuningOverrides() });
     this.behaviorSnapshot = this.behaviorEvaluator.evaluate(intents, input.dt * 1000);
     return { state, offsets, yielded: events.some((e) => e.type === 'yield') };
+  }
+
+  /** behavior.play('curious'|'shy') passthrough (plan §6). */
+  playBehavior(id: ChoreographyId, nowMs: number, opts: PlayOptions = {}) {
+    return this.behavior.play(id, nowMs, opts);
+  }
+  triggerBehavior(kind: ChoreographyTrigger, nowMs: number, intensity = 0.6) {
+    return this.behavior.triggerChoreography(kind, nowMs, intensity);
+  }
+  setBehaviorContext(ctx: ChoreographyContext): void {
+    this.behavior.setChoreographyContext(ctx);
   }
 
   get microParams(): MicroParams | null { return this.lastMicro; }
@@ -316,6 +342,15 @@ export class RigParameterStore {
         this.micro.trigger('compliment', intent.nowMs, intent.intensity ?? 0.6);
       } else if (['thoughtful', 'thinking', 'curious'].includes(intent.id)) {
         this.micro.trigger('thinking', intent.nowMs, intent.intensity ?? 0.6);
+      }
+      // Curious/shy choreography rides the emotion label (plan §2/§3
+      // triggers); acoustic inference is too frequent, schedule re-asserts.
+      if (intent.source !== 'acoustic') {
+        if (intent.id === 'curious') {
+          this.behavior.play('curious', intent.nowMs, { intensity: intent.intensity ?? 0.6 });
+        } else if (intent.id === 'shy') {
+          this.behavior.play('shy', intent.nowMs, { intensity: intent.intensity ?? 0.6 });
+        }
       }
     }
     this.emotion.submit(appraiseLabel(

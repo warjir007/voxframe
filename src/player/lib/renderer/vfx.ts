@@ -316,10 +316,16 @@ export function renderAvatarVfx(
     reTop: { x: number; y: number };
     reBot: { x: number; y: number };
   },
-  skinLuminance = 0.65
+  skinLuminance = 0.65,
+  /** Choreography blush channel 0..1 (curious-shy plan §4); drawn even
+   *  when VFX mode is none, max-combined with blush-glow to avoid double. */
+  blush = 0,
+  blushAnimeLines = false,
+  headYawRad = 0
 ) {
   const activeVfx = vfxMode === 'auto-emotion' ? resolveEmotionVfx(expression) : vfxMode;
-  if (activeVfx === 'none') return;
+  const blushStrength = Math.max(activeVfx === 'blush-glow' ? 1 : 0, Math.min(1, Math.max(0, blush)));
+  if (activeVfx === 'none' && blushStrength <= 0.003) return;
 
   const eyeMidX = (le.x + re.x) * 0.5;
   const eyeMidY = (le.y + re.y) * 0.5;
@@ -769,8 +775,8 @@ export function renderAvatarVfx(
     drawBolt(le.x - eyeSpan * 0.55, le.y - eyeSpan * 0.52, -2.55, eyeSpan * 0.58 * pulseScale, '#facc15');
     drawBolt(re.x + eyeSpan * 0.55, re.y - eyeSpan * 0.52, -0.58, eyeSpan * 0.58 * pulseScale, '#facc15');
     drawBolt(eyeMidX, eyeMidY - eyeSpan * 0.92, -Math.PI * 0.5, eyeSpan * 0.45 * pulseScale, '#38bdf8');
-  } else if (activeVfx === 'blush-glow') {
-    const pulse = 0.9 + Math.sin(timeSec * 1.85) * 0.1;
+  } else if (activeVfx === 'blush-glow' || (activeVfx === 'none' && blushStrength > 0.003)) {
+    const pulse = (0.9 + Math.sin(timeSec * 1.85) * 0.1) * blushStrength;
     const faceAngle = Math.max(
       -0.42,
       Math.min(0.42, Math.atan2(re.y - le.y, Math.max(8, re.x - le.x)))
@@ -787,7 +793,7 @@ export function renderAvatarVfx(
     );
     const lum = Math.max(0.2, Math.min(0.92, skinLuminance));
     // Lighter skin benefits from rich capillary multiply; deeper skin gains extra subsurface warm scatter
-    const multiplyGain = (0.34 + (lum - 0.5) * 0.12) * pulse;
+    const multiplyGain = Math.min(0.34, (0.34 + (lum - 0.5) * 0.12) * pulse); // core alpha <=~0.25
     const scatterGain = (0.14 + (1 - lum) * 0.22) * pulse;
 
     const drawGaussianFlush = (
@@ -827,7 +833,8 @@ export function renderAvatarVfx(
       ctx.save();
       ctx.globalCompositeOperation = composite;
 
-      const renderCheek = (eyePt: { x: number; y: number }, side: -1 | 1) => {
+      const renderCheek = (eyePt: { x: number; y: number }, side: -1 | 1, sideScale = 1) => {
+        const sStrength = strength * sideScale;
         // Malar apple center: slightly outward from eye center, ~43% down toward mouth
         const baseU = side * eyeSpan * 0.05;
         const baseV = eyeToMouth * 0.43;
@@ -845,7 +852,7 @@ export function renderAvatarVfx(
           cheekTilt,
           rgbCore,
           rgbMid,
-          strength * 0.74
+          sStrength * 0.74
         );
 
         // 2) Upper cheekbone core (richer hemoglobin concentration on malar prominence)
@@ -857,7 +864,7 @@ export function renderAvatarVfx(
           cheekTilt,
           rgbCore,
           rgbMid,
-          strength * 0.56
+          sStrength * 0.56
         );
 
         // 3) Paranasal inner feather (softly blends toward upper nose side)
@@ -869,7 +876,7 @@ export function renderAvatarVfx(
           faceAngle,
           rgbCore,
           rgbMid,
-          strength * 0.38
+          sStrength * 0.38
         );
 
         // 4) Outer zygomatic / temple feather
@@ -881,7 +888,7 @@ export function renderAvatarVfx(
           cheekTilt * 1.15,
           rgbCore,
           rgbMid,
-          strength * 0.32
+          sStrength * 0.32
         );
 
         // 5) Subtle lower-eyelid rim warmth
@@ -893,12 +900,15 @@ export function renderAvatarVfx(
           faceAngle,
           rgbCore,
           rgbMid,
-          strength * 0.22
+          sStrength * 0.22
         );
       };
 
-      renderCheek(le, -1);
-      renderCheek(re, 1);
+      // Side turn: far cheek weakens (plan §4). headYawRad > 0 turns
+      // toward image-right, so the image-left cheek is far.
+      const farFade = Math.min(0.55, Math.abs(headYawRad) * 1.1);
+      renderCheek(le, -1, headYawRad > 0 ? 1 - farFade : 1);
+      renderCheek(re, 1, headYawRad < 0 ? 1 - farFade : 1);
 
       // Subtle nasal bridge & mid-face shy warmth connecting both cheeks
       const bridgeX = eyeMidX + vx * (eyeToMouth * 0.31);
@@ -921,6 +931,25 @@ export function renderAvatarVfx(
     renderBlushLayers('multiply', multiplyGain, '208, 62, 66', '218, 86, 86');
     // Pass 2: Soft-light subsurface warm bounce (prevents muddiness on shadowed/darker tones)
     renderBlushLayers('soft-light', scatterGain, '246, 98, 92', '236, 82, 84');
+    if (blushAnimeLines && blushStrength > 0.03) {
+      // Optional anime diagonal hatch on both cheeks (plan §4).
+      ctx.save();
+      ctx.strokeStyle = `rgba(232, 90, 100, ${(0.4 * blushStrength).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1.2, eyeSpan * 0.018);
+      ctx.lineCap = 'round';
+      for (const [eyePt, side] of [[le, -1], [re, 1]] as const) {
+        const cx = eyePt.x + ux * side * eyeSpan * 0.05 + vx * eyeToMouth * 0.43;
+        const cy = eyePt.y + uy * side * eyeSpan * 0.05 + vy * eyeToMouth * 0.43;
+        for (let i = -1; i <= 1; i++) {
+          const ox = ux * i * eyeSpan * 0.09, oy = uy * i * eyeSpan * 0.09;
+          ctx.beginPath();
+          ctx.moveTo(cx + ox - eyeSpan * 0.07, cy + oy + eyeToMouth * 0.07);
+          ctx.lineTo(cx + ox + eyeSpan * 0.07, cy + oy - eyeToMouth * 0.07);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
   } else if (activeVfx === 'sleepy-zzz') {
     const bob = Math.sin(timeSec * 2.0) * eyeSpan * 0.05;
     const zCount = 3;

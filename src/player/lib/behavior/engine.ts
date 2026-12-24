@@ -8,6 +8,10 @@
 // (no microphone), which zeroes offsets.
 
 import { ActionScheduler } from './actions';
+import {
+  ChoreographyPlayer, type ChoreographyContext, type ChoreographyHandle,
+  type ChoreographyId, type ChoreographyTrigger, type PlayOptions,
+} from './choreography';
 import { createBehaviorState, updateState } from './state';
 import {
   DEFAULT_BEHAVIOR_CONFIG, ZERO_OFFSETS,
@@ -26,6 +30,7 @@ const RECORD_CAP = 60 * 30; // 30 s at 60 fps
 export class BehaviorEngine {
   readonly state: BehaviorState = createBehaviorState();
   private readonly scheduler: ActionScheduler;
+  readonly choreography = new ChoreographyPlayer();
   private config: BehaviorConfig;
   private readonly offsets: BehaviorOffsets = { ...ZERO_OFFSETS };
   private readonly events: BehaviorEvent[] = [];
@@ -42,6 +47,34 @@ export class BehaviorEngine {
   constructor(config: Partial<BehaviorConfig> = {}) {
     this.config = { ...DEFAULT_BEHAVIOR_CONFIG, ...config, actions: { ...DEFAULT_BEHAVIOR_CONFIG.actions, ...config.actions } };
     this.scheduler = new ActionScheduler(this.config.seed);
+  }
+
+  /** behavior.play('curious'|'shy', opts) — cancellable timeline (plan §6). */
+  play(id: ChoreographyId, nowMs: number, opts: PlayOptions = {}): ChoreographyHandle | null {
+    if (!this.config.enabled) return null;
+    if (id === 'curious' && !this.config.curiousEnabled) return null;
+    if (id === 'shy' && !this.config.shyEnabled) return null;
+    const handle = this.choreography.play(id, nowMs, opts);
+    if (handle) {
+      this.events.push({
+        type: 'action', action: id,
+        reason: id === 'curious' ? '好奇编排' : '害羞编排', atMs: nowMs,
+      });
+    }
+    return handle;
+  }
+
+  triggerChoreography(kind: ChoreographyTrigger, nowMs: number, intensity = 0.6): ChoreographyHandle | null {
+    if (!this.config.enabled) return null;
+    return this.choreography.trigger(kind, nowMs, intensity);
+  }
+
+  setChoreographyContext(ctx: ChoreographyContext): void {
+    this.choreography.setContext(ctx);
+  }
+
+  cancelChoreography(nowMs: number): void {
+    this.choreography.cancel(nowMs);
   }
 
   setConfig(config: Partial<BehaviorConfig>): void {
@@ -83,6 +116,8 @@ export class BehaviorEngine {
     if (!this.config.enabled || this.config.intensity <= 0) {
       // Disabled: state decays to rest, offsets stay zero (plan stage 1:
       // 关闭时画面无变化).
+      this.choreography.cancel(input.nowMs);
+      this.choreography.apply(input.nowMs, { ...ZERO_OFFSETS });
       updateState(this.state, { ...input, agent: { ...input.agent, voiced: false }, user: { ...input.user, voiced: false, onset: false }, typing: false, micPressed: false, agentJustAsked: false });
       publishBehaviorDebug(this.state, out, this.events);
       return { state: this.state, offsets: out, events: this.events };
@@ -161,11 +196,21 @@ export class BehaviorEngine {
     }
 
     this.scheduler.apply(now, out);
+    // Curious/shy choreography (additive). Speech lip priority: mouth
+    // channels fade out while the agent is speaking (plan §5).
+    const mouthBefore = { part: out.mouthPart, pull: out.cornerPull, press: out.lipPressSoft };
+    this.choreography.apply(now, out);
+    if (s.speaking > 0.05) {
+      const gate = Math.max(0, 1 - s.speaking);
+      out.mouthPart = mouthBefore.part + (out.mouthPart - mouthBefore.part) * gate;
+      out.cornerPull = mouthBefore.pull + (out.cornerPull - mouthBefore.pull) * gate;
+      out.lipPressSoft = mouthBefore.press + (out.lipPressSoft - mouthBefore.press) * gate;
+    }
 
     // Master intensity + safety clamps (offsets are additive over pose).
-    out.yawDeg = clamp(out.yawDeg * intensity, -8, 8);
+    out.yawDeg = clamp(out.yawDeg * intensity, -10, 10);
     out.pitchDeg = clamp(out.pitchDeg * intensity, -6, 8);
-    out.rollDeg = clamp(out.rollDeg * intensity, -6, 6);
+    out.rollDeg = clamp(out.rollDeg * intensity, -8, 8);
     out.browRaise = clamp(out.browRaise * intensity, 0, 0.6);
     out.eyeWiden = clamp(out.eyeWiden * intensity, 0, 0.3);
     out.gazeX = clamp(out.gazeX * intensity, -0.6, 0.6);
@@ -173,6 +218,15 @@ export class BehaviorEngine {
     out.mouthPart = clamp(out.mouthPart * intensity, 0, 0.2);
     out.blink = clamp(out.blink, 0, 1);
     out.mouthDuck = clamp(out.mouthDuck, 0, 1);
+    out.leanIn = clamp(out.leanIn * intensity, -0.6, 1);
+    out.blush = clamp(out.blush * intensity, 0, 1);
+    out.cornerPull = clamp(out.cornerPull * intensity, 0, 1);
+    out.lipPressSoft = clamp(out.lipPressSoft * intensity, 0, 1);
+    out.eyeSmile = clamp(out.eyeSmile * intensity, 0, 1);
+    out.shoulderLift = clamp(out.shoulderLift * intensity, 0, 1);
+    out.browRaiseL = clamp(out.browRaiseL * intensity, 0, 0.6);
+    out.browRaiseR = clamp(out.browRaiseR * intensity, 0, 0.6);
+    out.browInner = clamp(out.browInner * intensity, 0, 1);
 
     publishBehaviorDebug(s, out, this.events);
     return { state: s, offsets: out, events: this.events };
@@ -181,6 +235,7 @@ export class BehaviorEngine {
   reset(): void {
     Object.assign(this.state, createBehaviorState());
     this.scheduler.reset();
+    this.choreography.reset();
     this.prevAttend = 0;
     this.prevSpeaking = 0;
     this.prevUserVoiced = false;

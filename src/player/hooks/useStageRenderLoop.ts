@@ -1631,6 +1631,14 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
           if (behavior.state.speaking < 0.1 && behaviorOffsets.mouthPart > 0) {
             openness = Math.min(1, openness + behaviorOffsets.mouthPart);
           }
+          // Choreography mouth channels: soft press only when not speaking
+          // (engine already gates by speaking state; lip priority §5).
+          const effLipPress = behaviorOffsets.lipPressSoft > 0 && behavior.state.speaking < 0.1
+            ? Math.max(lipPress, behaviorOffsets.lipPressSoft * 0.9)
+            : lipPress;
+          if (behaviorOffsets.lipPressSoft > 0 && behavior.state.speaking < 0.1) {
+            openness *= 1 - behaviorOffsets.lipPressSoft * 0.55;
+          }
           if (behaviorOffsets.mouthDuck > 0) {
             // Yielding: mouth returns toward rest within ~150 ms.
             openness *= 1 - behaviorOffsets.mouthDuck * 0.85;
@@ -1720,7 +1728,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             renderOcular = {
               ...renderOcular,
               headYaw: (renderOcular.headYaw ?? 0) + behaviorOffsets.yawDeg * DEG,
-              headPitch: (renderOcular.headPitch ?? 0) + behaviorOffsets.pitchDeg * DEG,
+              headPitch: (renderOcular.headPitch ?? 0) + (behaviorOffsets.pitchDeg + behaviorOffsets.leanIn * 1.5) * DEG,
               headTiltRad: (renderOcular.headTiltRad ?? 0) + behaviorOffsets.rollDeg * DEG,
               eyeBallX: Math.max(-0.6, Math.min(0.6, renderOcular.eyeBallX + behaviorOffsets.gazeX)),
               eyeBallY: Math.max(-0.45, Math.min(0.45, renderOcular.eyeBallY + behaviorOffsets.gazeY)),
@@ -1730,13 +1738,28 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               eyeROpen: Math.min(1.35, renderOcular.eyeROpen * (1 + behaviorOffsets.eyeWiden)),
               blinkLeft: Math.max(renderOcular.blinkLeft ?? 0, behaviorOffsets.blink),
               blinkRight: Math.max(renderOcular.blinkRight ?? 0, behaviorOffsets.blink),
+              browLY: (renderOcular.browLY ?? 0) + behaviorOffsets.browRaiseL * 0.8,
+              browRY: (renderOcular.browRY ?? 0) + behaviorOffsets.browRaiseR * 0.8,
+              browPeakLeft: (renderOcular.browPeakLeft ?? 0) + behaviorOffsets.browRaiseL - behaviorOffsets.browInner * 0.5,
+              browPeakRight: (renderOcular.browPeakRight ?? 0) + behaviorOffsets.browRaiseR - behaviorOffsets.browInner * 0.5,
             };
           }
           // Duchenne coupling: true-smile micro-expression raises eye smile.
-          if (renderOcular && microParams.eyeSmile > 0.001) {
-            renderOcular.eyeLSmile = Math.max(renderOcular.eyeLSmile ?? 0, microParams.eyeSmile);
-            renderOcular.eyeRSmile = Math.max(renderOcular.eyeRSmile ?? 0, microParams.eyeSmile);
+          const choreoEyeSmile = Math.max(microParams.eyeSmile, behaviorOffsets.eyeSmile);
+          if (renderOcular && choreoEyeSmile > 0.001) {
+            renderOcular.eyeLSmile = Math.max(renderOcular.eyeLSmile ?? 0, choreoEyeSmile);
+            renderOcular.eyeRSmile = Math.max(renderOcular.eyeRSmile ?? 0, choreoEyeSmile);
           }
+          const effMicro = behaviorOffsets.cornerPull > 0.001
+            ? {
+                ...microParams,
+                cornerPullL: Math.min(1, microParams.cornerPullL + behaviorOffsets.cornerPull),
+                cornerPullR: Math.min(1, microParams.cornerPullR + behaviorOffsets.cornerPull * 0.92),
+                cheekRaiseL: Math.min(1, microParams.cheekRaiseL + behaviorOffsets.cornerPull * 0.6),
+                cheekRaiseR: Math.min(1, microParams.cheekRaiseR + behaviorOffsets.cornerPull * 0.55),
+                eyeSmile: choreoEyeSmile,
+              }
+            : microParams;
           const poseComposed = rig.composePose({
             freezeSway: freezeSwayNow,
             gesture: gestureState,
@@ -1783,7 +1806,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             jawTeethGap,
             tongueBack,
             tongue: tongueModel,
-            lipPress,
+            lipPress: effLipPress,
             labiodental,
             speechRate: targetSpeechRate,
             peakHz,
@@ -1792,7 +1815,9 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             eyelidColorLeft: prepared.eyelidColorLeft,
             eyelidColorRight: prepared.eyelidColorRight,
             skinLuminance: prepared.skinLuminance,
-            heartbeat: poseComposed.heartbeat,
+            heartbeat: poseComposed.heartbeat && behaviorOffsets.shoulderLift > 0.001
+              ? { ...poseComposed.heartbeat, shoulderLevel: (poseComposed.heartbeat.shoulderLevel ?? 0) + behaviorOffsets.shoulderLift * 0.9 }
+              : poseComposed.heartbeat,
             heartbeatIntensity: poseComposed.heartbeatIntensity,
             gesture: poseComposed.gesture,
             armRig: prepared.armRig,
@@ -1803,8 +1828,8 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             photoBlinkRight: blinkComposed.photoBlinkRight,
             eyebrowRaise: eyebrowRaiseRef.current,
             browLidCoupling: browLidCouplingRef.current,
-            avatarScale: avatarScaleRef.current,
-            avatarOffsetY: avatarOffsetYRef.current,
+            avatarScale: avatarScaleRef.current * (1 + behaviorOffsets.leanIn * 0.035),
+            avatarOffsetY: avatarOffsetYRef.current - behaviorOffsets.shoulderLift * 5 - behaviorOffsets.leanIn * 3,
             backdropMode: backdropModeRef.current,
             teethBalance: teethBalanceRef.current,
             teethGap: teethGapRef.current,
@@ -1828,7 +1853,9 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               previewEyeInEditorRef.current && placingEyeStepRef.current === 'idle',
             emotionIntensity: mouthIntensity,
             emotionCorner: emotionChannels.mouthCorner,
-            micro: microParams,
+            micro: effMicro,
+            blush: behaviorOffsets.blush * getParamValue('behavior.blush.strength'),
+            blushAnimeLines: getParamValue('behavior.blush.animeLines') >= 0.5,
             customBgImage: customBgImgRef.current,
             isolateSubjectCutout: isolateSubjectCutoutRef.current,
             showMeshDeformOverlay: isEditingAnchorsNow && showAnchorMeshOverlayRef.current,

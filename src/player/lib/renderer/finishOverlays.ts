@@ -27,6 +27,8 @@ export interface FinishOverlaysContext {
   expression: AvatarExpression;
   browLidCoupling: number;
   vfxMode: AvatarVfxMode;
+  blush?: number;
+  blushAnimeLines?: boolean;
   bodyRig: BodyRigState | null | undefined;
   bodySegCache: BodySegRigCache | null | undefined;
   showBodySkeletonOverlay: boolean;
@@ -166,7 +168,10 @@ export function renderFaceDebugAndVfx(frame: FinishOverlaysContext): void {
     chin,
     openness,
     { leInner, leOuter, leTop, leBot, reInner, reOuter, reTop, reBot },
-    skinLuminance
+    skinLuminance,
+    frame.blush ?? 0,
+    frame.blushAnimeLines ?? false,
+    frame.activeOcular?.headYaw ?? 0
   );
 }
 
