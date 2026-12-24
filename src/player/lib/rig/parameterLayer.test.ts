@@ -114,4 +114,43 @@ check('preset switch while speaking changes expression only, mouth stays speech'
   assert.equal(rig.expressionState.id, 'angry');
 });
 
+check('producer switch frame equivalence: composed mouth equals producer input', () => {
+  const rig = new RigParameterStore();
+  // Deterministic sweep incl. closure, labiodental, round, tongue extremes.
+  for (let i = 0; i < 240; i++) {
+    const ph = i / 240 * Math.PI * 4;
+    const input = {
+      openness: Math.max(0, Math.sin(ph)) * 0.9,
+      spread: Math.sin(ph * 0.7) * 0.8,
+      roundness: Math.max(0, Math.cos(ph)) * 0.95,
+      tongueLift: 0.04 + Math.max(0, Math.sin(ph * 1.3)) * 0.9,
+      tongueCurl: Math.max(0, Math.sin(ph * 0.5)) * 0.85,
+      tongueBlade: Math.max(0, Math.cos(ph * 0.9)) * 0.9,
+      tongueProtrusion: i % 60 === 0 ? 1 : 0,
+      teethGap: Math.max(0, Math.sin(ph)) * 0.7,
+      tongueBack: Math.max(0, Math.cos(ph * 1.1)) * 0.9,
+      tongue: {
+        tipUp: Math.abs(Math.sin(ph)), tipFront: Math.abs(Math.cos(ph * 0.6)),
+        bladeUp: Math.abs(Math.sin(ph * 0.8)), bodyUp: Math.abs(Math.cos(ph * 0.4)),
+        bodyFront: 0.5 + Math.sin(ph * 0.3) * 0.5, curl: Math.abs(Math.sin(ph * 0.5)),
+        groove: i % 40 === 0 ? 0.9 : 0, lateral: i % 50 === 0 ? 0.9 : 0,
+      },
+      lipPress: i % 80 < 4 ? 0.97 : 0,
+      labiodental: i % 90 < 4 ? 0.96 : 0,
+    };
+    if (input.lipPress > 0.9) input.openness = 0; // timeline closure frames
+    const out = rig.composeMouth('speech', input, 16.667);
+    assert.deepEqual(out, input, `frame ${i}`);
+  }
+  assert.equal(rig.lastMouthSnapshot?.sources['mouth.jaw.open'], 'speech');
+});
+
+check('press transition frames are not rescaled by the constraint guard', () => {
+  const rig = new RigParameterStore();
+  const out = rig.composeMouth('speech', { ...REST_MOUTH, openness: 0.12, lipPress: 0.6 }, 16.667);
+  assert.equal(out.openness, 0.12);
+  const bad = rig.composeMouth('speech', { ...REST_MOUTH, openness: 0.8, lipPress: 0.97 }, 16.667);
+  assert.ok(bad.openness < 0.03); // inconsistent state still guarded
+});
+
 console.log(`\n${passed} parameter-layer checks passed`);

@@ -45,6 +45,8 @@
 import type { TongueArticulation } from '../../../core/phoneme/types';
 import { REST_TONGUE } from '../phoneme/tongueModel';
 import type { AvatarExpression } from '../../../core/types';
+import { ParamEvaluator, type ParamIntent, type ParamSnapshot } from '../../../core/params/evaluate';
+import { mergedTuningOverrides } from '../../../core/params/tuningStore';
 
 export type ExpressionSource =
   | 'manual' // user picked a preset in the UI (auto-expression off)
@@ -147,6 +149,16 @@ export class RigParameterStore {
   /** Last expression id mirrored back to legacy refs/UI by the render loop. */
   lastMirroredExpression: AvatarExpression = 'neutral';
   private mouthSource: MouthSource = 'idle';
+  /** Mouth/tongue evaluation pipeline (registry intents -> arbitration ->
+   *  blend -> constraints -> smoothing -> clamp -> reused snapshot). */
+  private readonly mouthEvaluator = new ParamEvaluator();
+  private mouthSnapshot: ParamSnapshot | null = null;
+  private readonly mouthIntents: ParamIntent[] = [];
+
+  /** Last evaluated mouth/tongue snapshot (renderer/debug read-only). */
+  get lastMouthSnapshot(): ParamSnapshot | null {
+    return this.mouthSnapshot;
+  }
 
   get expressionState(): Readonly<ExpressionChannelState> {
     return this.expression;
@@ -236,9 +248,62 @@ export class RigParameterStore {
    * rest pose; speech/oral-debug params pass through untouched. This never
    * reads or writes the expression channel.
    */
-  composeMouth(source: MouthSource, params: MouthParams): MouthParams {
+  composeMouth(source: MouthSource, params: MouthParams, dtMs = 16.667): MouthParams {
     this.mouthSource = source;
-    return source === 'idle' ? { ...REST_MOUTH } : params;
+    const p = source === 'idle' ? REST_MOUTH : params;
+    const priority = source === 'speech' ? 40 : source === 'oral-debug' ? 30 : 10;
+    const t = p.tongue;
+    const submit = (id: string, value: number) => {
+      this.mouthIntents.push({ id, value, priority, source });
+    };
+    this.mouthIntents.length = 0;
+    submit('mouth.jaw.open', p.openness);
+    submit('mouth.teethGap', p.teethGap);
+    submit('mouth.spread', p.spread);
+    submit('mouth.round', p.roundness);
+    submit('mouth.press', p.lipPress);
+    submit('mouth.labiodental', p.labiodental);
+    submit('tongue.tip.up', t.tipUp);
+    submit('tongue.tip.front', t.tipFront);
+    submit('tongue.blade.up', t.bladeUp);
+    submit('tongue.body.up', t.bodyUp);
+    submit('tongue.body.front', t.bodyFront);
+    submit('tongue.curl', t.curl);
+    submit('tongue.groove', t.groove);
+    submit('tongue.lateral', t.lateral);
+    submit('tongue.lift', p.tongueLift);
+    submit('tongue.protrusion', p.tongueProtrusion);
+    submit('tongue.back', p.tongueBack);
+    submit('tongue.blade.legacy', p.tongueBlade);
+    submit('tongue.curl.legacy', p.tongueCurl);
+    // Tuning overrides (panel) form the character layer under runtime.
+    this.mouthEvaluator.setLayers({ character: mergedTuningOverrides() });
+    const snap = this.mouthEvaluator.evaluate(this.mouthIntents, dtMs);
+    this.mouthSnapshot = snap;
+    const v = snap.values;
+    return {
+      openness: v['mouth.jaw.open'],
+      spread: v['mouth.spread'],
+      roundness: v['mouth.round'],
+      tongueLift: v['tongue.lift'],
+      tongueCurl: v['tongue.curl.legacy'],
+      tongueBlade: v['tongue.blade.legacy'],
+      tongueProtrusion: v['tongue.protrusion'],
+      teethGap: v['mouth.teethGap'],
+      tongueBack: v['tongue.back'],
+      tongue: {
+        tipUp: v['tongue.tip.up'],
+        tipFront: v['tongue.tip.front'],
+        bladeUp: v['tongue.blade.up'],
+        bodyUp: v['tongue.body.up'],
+        bodyFront: v['tongue.body.front'],
+        curl: v['tongue.curl'],
+        groove: v['tongue.groove'],
+        lateral: v['tongue.lateral'],
+      },
+      lipPress: v['mouth.press'],
+      labiodental: v['mouth.labiodental'],
+    };
   }
 
   /**

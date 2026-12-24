@@ -12,7 +12,7 @@
 // implementation. Angles are radians; positive yaw turns the face towards the
 // viewer's right, positive pitch nods up, positive roll tilts clockwise.
 
-import { paramDefault } from '../../../core/params/registry';
+import { getParamValue } from '../../../core/params/tuningStore';
 
 export interface HeadProxyGeometry {
   cx: number;
@@ -90,11 +90,11 @@ export interface HeadSafeLimits {
 }
 
 const DEG = Math.PI / 180;
-const FRONTAL_YAW_LIMIT = paramDefault('head.yaw.limit') * DEG;
-const PROFILE_EXTRA_YAW = paramDefault('head.profileExtraYaw') * DEG;
-const MAX_YAW_TRAVEL = paramDefault('head.maxYawTravel') * DEG;
-const PITCH_LIMIT = paramDefault('head.pitch.limit') * DEG;
-const ROLL_LIMIT = paramDefault('head.roll.limit') * DEG;
+const frontalYawLimit = () => getParamValue('head.yaw.limit') * DEG;
+const profileExtraYaw = () => getParamValue('head.profileExtraYaw') * DEG;
+const maxYawTravel = () => getParamValue('head.maxYawTravel') * DEG;
+const pitchLimit = () => getParamValue('head.pitch.limit') * DEG;
+const rollLimit = () => getParamValue('head.roll.limit') * DEG;
 const SOFT_KNEE = 0.85;
 
 /**
@@ -110,11 +110,11 @@ export function computeHeadSafeLimits(portraitYawDeg: number): HeadSafeLimits {
   const portraitYaw = Math.max(-80 * DEG, Math.min(80 * DEG, portraitYawDeg * DEG));
   const absBase = Math.abs(portraitYaw);
   const maxTotalYaw =
-    FRONTAL_YAW_LIMIT + Math.min(PROFILE_EXTRA_YAW, absBase * 0.9);
+    frontalYawLimit() + Math.min(profileExtraYaw(), absBase * 0.9);
   const roomSameDir = Math.max(0, maxTotalYaw - absBase);
   // Turning back past frontal may not exceed the frontal limit on the
   // opposite side: opposite total yaw = roomBack - absBase <= 28deg.
-  const roomBack = Math.min(MAX_YAW_TRAVEL, FRONTAL_YAW_LIMIT + absBase);
+  const roomBack = Math.min(maxYawTravel(), frontalYawLimit() + absBase);
   let yawMin: number;
   let yawMax: number;
   if (portraitYaw >= 0) {
@@ -127,10 +127,10 @@ export function computeHeadSafeLimits(portraitYawDeg: number): HeadSafeLimits {
   return {
     yawMin,
     yawMax,
-    pitchMin: -PITCH_LIMIT,
-    pitchMax: PITCH_LIMIT,
-    rollMin: -ROLL_LIMIT,
-    rollMax: ROLL_LIMIT,
+    pitchMin: -pitchLimit(),
+    pitchMax: pitchLimit(),
+    rollMin: -rollLimit(),
+    rollMax: rollLimit(),
     maxTotalYaw,
   };
 }
@@ -175,9 +175,9 @@ export function applyCombinedPoseBudget(
   roll: number
 ): { yaw: number; pitch: number; roll: number } {
   const q =
-    (yaw / FRONTAL_YAW_LIMIT) ** 2 +
-    (pitch / PITCH_LIMIT) ** 2 +
-    (roll / ROLL_LIMIT) ** 2;
+    (yaw / frontalYawLimit()) ** 2 +
+    (pitch / pitchLimit()) ** 2 +
+    (roll / rollLimit()) ** 2;
   if (q <= COMBINED_POSE_BUDGET * COMBINED_POSE_BUDGET) return { yaw, pitch, roll };
   const scale = COMBINED_POSE_BUDGET / Math.sqrt(q);
   return { yaw: yaw * scale, pitch: pitch * scale, roll: roll * scale };

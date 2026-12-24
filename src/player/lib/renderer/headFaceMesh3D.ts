@@ -10,7 +10,7 @@
 //     plus optional subtle 3D inertial flex on the upper crown hair tips (`uHairRot`).
 
 import { DEFAULT_FACEMESH_DEPTH, DEFAULT_HAIR_SWAY } from '../../../core/anchors/headSphere';
-import { paramDefault } from '../../../core/params/registry';
+import { getParamValue } from '../../../core/params/tuningStore';
 import type { HeadFaceMeshData, HeadSphereConfig } from '../../../core/types';
 import {
   FACE_MESH_OVAL_LOOP,
@@ -292,7 +292,7 @@ const _baseZ = new Float32Array(FACE_MESH_VERTEX_COUNT);
 
 const NECK_ROWS = 10;
 /** Height of the flexible strip under the jaw, as a fraction of face height. */
-const NECK_BAND = paramDefault('neck.band'); // registry neck.band
+const neckBand = () => getParamValue('neck.band'); // registry neck.band
 const NECK_FLOATS = 6; // x, y, z, edgeAlpha, outerMix (always 0), follow
 /** Jaw-line vertices (x, y, z) from the last head upload; the neck top row reuses them exactly. */
 let _jawVerts: number[][] = [];
@@ -456,7 +456,7 @@ function drawWeldedNeck(
       const [jx, jy, jz] = _jawVerts[c];
       const side = c === 0 || c === cols - 1;
       const targetX = neck.edgeL - pad + (neck.edgeR - neck.edgeL + 2 * pad) * ((jx - x0) / span);
-      const bottomY = Math.max(jy + 4, Math.min(neck.collarY, jy + neck.faceH * NECK_BAND));
+      const bottomY = Math.max(jy + 4, Math.min(neck.collarY, jy + neck.faceH * neckBand()));
       verts[vp++] = jx + (targetX - jx) * smooth(t * 2.5);
       verts[vp++] = jy + (bottomY - jy) * t;
       verts[vp++] = jz + (sphere.pivotZ - jz) * smooth(t);

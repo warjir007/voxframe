@@ -3,7 +3,7 @@
 // Moved verbatim from renderLipSyncFrame; behaviour unchanged.
 
 import { getGlassesConfigFast } from '../../../core/anchorStorage';
-import { paramDefault } from '../../../core/params/registry';
+import { getParamValue } from '../../../core/params/tuningStore';
 import { resolveOralPaletteFast } from '../../../core/dentalConfig';
 import { getChinProtectMaskRaster, sampleChinProtectMask01 } from './chinProtectMask';
 import { getGlassesProtectMask } from './eye';
@@ -214,7 +214,7 @@ function recordCanvasNormPt(
 }
 
 /** Strength of the dynamic lip relief shading (0 disables). Registry: render.lipReliefStrength. */
-const LIP_3D_STRENGTH = paramDefault('render.lipReliefStrength');
+const lip3dStrength = () => getParamValue('render.lipReliefStrength');
 
 /** Deform the mouth/jaw ROI and composite the oral cavity. */
 export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
@@ -2637,9 +2637,10 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
 
           // Dynamic lip relief: seam shade, darker upper lip, soft lower-lip
           // highlight and under-lip shadow. Fades to zero at rest and corners.
-          if (LIP_3D_STRENGTH > 0 && hx < 1) {
+          const lip3d = lip3dStrength();
+          if (lip3d > 0 && hx < 1) {
             const active = Math.min(1, Math.max(effectiveOpenness * 3, roundness * 1.8));
-            const k3d = LIP_3D_STRENGTH * active * (1 - hx * hx) * (1 - chinProt01);
+            const k3d = lip3d * active * (1 - hx * hx) * (1 - chinProt01);
             const upH = topEdge - outerTopEdge;
             const lowH = outerBotEdge - botEdge;
             if (k3d > 0.002) {

@@ -34,6 +34,12 @@ export interface ParamDef {
   owner: string;
   blend: ParamBlend;
   smoothing?: { attackMs: number; releaseMs: number };
+  /** 'producer' = upstream already smoothed (OneEuro/timeline); evaluator
+   *  must not smooth again or lip-sync gains a second lag stage. */
+  smoothingAppliedBy?: 'producer' | 'evaluator';
+  /** False = defined for completeness, no consumer reads it yet (panel
+   *  shows it disabled instead of pretending it does something). */
+  wired?: boolean;
   ui?: { group: string; advanced: boolean; step: number };
   /** Schema version that introduced the parameter. */
   since: number;
@@ -60,10 +66,10 @@ const tuning = (
 
 export const PARAM_DEFS: readonly ParamDef[] = [
   // mouth.* — owned by the speech timeline / mic / oral-debug channel.
-  rt('mouth.jaw.open', '下颌开口', 0, 1, 0, 'speech', 'mouth', { smoothing: { attackMs: 22, releaseMs: 55 } }),
+  rt('mouth.jaw.open', '下颌开口', 0, 1, 0, 'speech', 'mouth', { smoothing: { attackMs: 22, releaseMs: 55 }, smoothingAppliedBy: 'producer' }),
   rt('mouth.teethGap', '上下齿距', 0, 1, 0, 'speech', 'mouth'),
-  rt('mouth.spread', '展唇', -1, 1, 0, 'speech', 'mouth', { smoothing: { attackMs: 40, releaseMs: 65 } }),
-  rt('mouth.round', '圆唇', 0, 1, 0, 'speech', 'mouth', { smoothing: { attackMs: 50, releaseMs: 65 } }),
+  rt('mouth.spread', '展唇', -1, 1, 0, 'speech', 'mouth', { smoothing: { attackMs: 40, releaseMs: 65 }, smoothingAppliedBy: 'producer' }),
+  rt('mouth.round', '圆唇', 0, 1, 0, 'speech', 'mouth', { smoothing: { attackMs: 50, releaseMs: 65 }, smoothingAppliedBy: 'producer' }),
   rt('mouth.press', '闭唇压紧', 0, 1, 0, 'speech', 'mouth'),
   rt('mouth.labiodental', '唇齿', 0, 1, 0, 'speech', 'mouth'),
   // tongue.* — four-point articulation model.
@@ -75,6 +81,15 @@ export const PARAM_DEFS: readonly ParamDef[] = [
   rt('tongue.curl', '卷舌', 0, 1, 0, 'speech', 'tongue'),
   rt('tongue.groove', '舌中凹槽', 0, 1, 0, 'speech', 'tongue'),
   rt('tongue.lateral', '舌侧降低', 0, 1, 0, 'speech', 'tongue'),
+  // Legacy scalar tongue channels still consumed by the renderer alongside
+  // the four-point model; registered so the producer switch covers them.
+  rt('tongue.lift', '舌抬升（兼容）', 0, 1, 0.04, 'speech', 'tongue'),
+  rt('tongue.protrusion', '舌前伸（兼容）', 0, 1, 0, 'speech', 'tongue'),
+  rt('tongue.back', '舌根抬起', 0, 1, 0, 'speech', 'tongue'),
+  // Legacy blade/curl scalars are damped separately from the four-point
+  // model upstream; separate ids keep the producer switch frame-exact.
+  rt('tongue.blade.legacy', '舌叶（兼容标量）', 0, 1, 0, 'speech', 'tongue', { ui: { group: 'tongue', advanced: true, step: 0.01 } }),
+  rt('tongue.curl.legacy', '卷舌（兼容标量）', 0, 1, 0, 'speech', 'tongue', { ui: { group: 'tongue', advanced: true, step: 0.01 } }),
   // head.* — pose (deg) and its limits.
   rt('head.yaw', '转头', -60, 60, 0, 'pose', 'head', { unit: 'deg', ui: { group: 'head', advanced: false, step: 0.5 } }),
   rt('head.pitch', '点头', -30, 30, 0, 'pose', 'head', { unit: 'deg', ui: { group: 'head', advanced: false, step: 0.5 } }),
@@ -112,6 +127,18 @@ export const PARAM_DEFS: readonly ParamDef[] = [
   tuning('mouth.anticipation.openMs', '开口提前量', 1, 500, 22, 'ms', 'tuning', 'mouth', 1),
   tuning('mouth.anticipation.roundMs', '圆唇提前量', 1, 500, 50, 'ms', 'tuning', 'mouth', 1),
 ];
+
+// Defined but not yet consumed by any producer/renderer. The generated
+// panel disables these instead of offering dead sliders; remove an id here
+// when its consumer is wired.
+const UNWIRED_IDS = new Set([
+  'head.yaw', 'head.pitch', 'head.roll', 'head.reliefScale',
+  'neck.follow.yaw', 'neck.follow.pitch', 'neck.follow.roll',
+  'hair.sway.amplitude', 'hair.sway.damping', 'hair.layerWeight',
+  'eyes.open.left', 'eyes.open.right', 'eyes.gaze.x', 'eyes.gaze.y',
+  'brows.raise', 'expression.intensity', 'render.featherWidth',
+]);
+for (const def of PARAM_DEFS) if (UNWIRED_IDS.has(def.id)) def.wired = false;
 
 const BY_ID = new Map(PARAM_DEFS.map((d) => [d.id, d]));
 

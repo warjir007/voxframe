@@ -1085,7 +1085,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             tongue: { ..._smoothTongue },
             lipPress: smoothLipPressRef.current,
             labiodental: smoothLabiodentalRef.current,
-          });
+          }, dtMs);
           const openness = composedMouth.openness;
           const spread = composedMouth.spread;
           const roundness = composedMouth.roundness;

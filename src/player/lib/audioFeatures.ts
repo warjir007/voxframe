@@ -1,5 +1,5 @@
 import type { VisemeEdgeAnchors } from '../../core/types';
-import { paramDefault } from '../../core/params/registry';
+import { getParamValue } from '../../core/params/tuningStore';
 import type { TongueArticulation } from '../../core/phoneme/types';
 
 export type { TongueArticulation };
@@ -883,10 +883,10 @@ export function buildAudioTimelineFromSamples(
       rawOpenCopy[f] = frames[f].openness;
     }
     const invFps = 1 / Math.max(20, fps);
-    const pauseReleaseDecay = Math.exp(-invFps / (paramDefault('mouth.decay.pauseMs') / 1000));
-    const fastValleyDecay = Math.exp(-invFps / (paramDefault('mouth.decay.fastMs') / 1000));
-    const pauseCornerDecay = Math.exp(-invFps / (paramDefault('mouth.decay.cornerPauseMs') / 1000));
-    const fastCornerDecay = Math.exp(-invFps / (paramDefault('mouth.decay.cornerFastMs') / 1000));
+    const pauseReleaseDecay = Math.exp(-invFps / (getParamValue('mouth.decay.pauseMs') / 1000));
+    const fastValleyDecay = Math.exp(-invFps / (getParamValue('mouth.decay.fastMs') / 1000));
+    const pauseCornerDecay = Math.exp(-invFps / (getParamValue('mouth.decay.cornerPauseMs') / 1000));
+    const fastCornerDecay = Math.exp(-invFps / (getParamValue('mouth.decay.cornerFastMs') / 1000));
     const nextLook = Math.max(2, Math.round(fps * 0.065));
     for (let f = 0; f < frameCount; f++) {
       const fM = f > 0 ? f - 1 : 0;
@@ -915,8 +915,8 @@ export function buildAudioTimelineFromSamples(
     }
     // Anticipation pass (timeline is precomputed, so we can look ahead): ease
     // into opening and start lip rounding early instead of snapping on onset.
-    const openLead = Math.exp(-invFps / (paramDefault('mouth.anticipation.openMs') / 1000));
-    const roundLead = Math.exp(-invFps / (paramDefault('mouth.anticipation.roundMs') / 1000));
+    const openLead = Math.exp(-invFps / (getParamValue('mouth.anticipation.openMs') / 1000));
+    const roundLead = Math.exp(-invFps / (getParamValue('mouth.anticipation.roundMs') / 1000));
     for (let f = frameCount - 2; f >= 0; f--) {
       const cur = frames[f];
       const next = frames[f + 1];

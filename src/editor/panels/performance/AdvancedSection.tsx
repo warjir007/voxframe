@@ -10,6 +10,7 @@ import {
 import { EmotionOcularPanel } from '../EmotionOcularPanel';
 import { CollapsibleSection } from '../../ui/primitives';
 import { chipCls } from './PickerSheet';
+import { ParamRegistryPanel } from './ParamRegistryPanel';
 import type { PerformanceTabProps } from './types';
 
 type Props = Pick<PerformanceTabProps,
@@ -49,6 +50,10 @@ export function AdvancedSection(props: Props) {
     externalDriveError, handleApplyExternalDriveJson, setManualGestureOverride } = props;
   return (
     <div className="space-y-3">
+      <CollapsibleSection title="参数注册表（调参 · 全局/角色覆盖）">
+        <ParamRegistryPanel />
+      </CollapsibleSection>
+
       <CollapsibleSection title="情绪 → 眼部映射（瞳孔/眼睑/生理微动 · JSON/AI 规则）">
           <EmotionOcularPanel
     analysis={analysis}

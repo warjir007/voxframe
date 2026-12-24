@@ -37,7 +37,12 @@ const POSE_BUDGET = 1.44; // (yaw/28)^2+(pitch/16)^2+(roll/9)^2 <= 1.44
  */
 export function applyConstraints(values: ParamValues): void {
   const press = values['mouth.press'] ?? 0;
-  if (press > 0 && values['mouth.jaw.open'] !== undefined) {
+  // Guard only inconsistent producer states (strong press with a wide-open
+  // jaw). Normal speech frames already carry closure in the timeline and
+  // the renderer seals via bilabialSeal; scaling every transition frame
+  // here would change composed openness downstream (gesture/acoustic
+  // sampling) and break frame equivalence with the pre-switch path.
+  if (press >= 0.9 && (values['mouth.jaw.open'] ?? 0) > 0.25) {
     values['mouth.jaw.open'] *= 1 - Math.min(1, press);
   }
   const yaw = values['head.yaw'] ?? 0;
@@ -120,7 +125,7 @@ export class ParamEvaluator {
     for (const def of PARAM_DEFS) {
       const t = clampParam(def.id, target[def.id] ?? def.default);
       const cur = this.values[def.id] ?? def.default;
-      this.values[def.id] = def.smoothing
+      this.values[def.id] = def.smoothing && def.smoothingAppliedBy !== 'producer'
         ? clampParam(def.id, smoothToward(cur, t, dtMs, def.smoothing.attackMs, def.smoothing.releaseMs))
         : t;
     }
