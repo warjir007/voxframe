@@ -15,7 +15,7 @@ import { chipCls } from './PickerSheet';
 
 const GROUP_LABELS: Record<string, string> = {
   mouth: '口型', tongue: '舌头', head: '头部', neck: '颈部', hair: '头发',
-  eyes: '眼睛', brows: '眉毛', expression: '表情', render: '渲染', emotion: '情绪',
+  eyes: '眼睛', brows: '眉毛', expression: '表情', render: '渲染', emotion: '情绪', micro: '微表情',
 };
 
 function formatValue(def: ParamDef, v: number): string {

@@ -59,8 +59,26 @@ function segBell(
   return bell * end;
 }
 
-// Nasolabial fold: alar base -> lateral to the mouth corner.
-const NASO = makeSeg(0.34, -0.55, 0.62, 0.06);
+// Nasolabial fold: alar base (MediaPipe 98 image-left / 327 image-right)
+// -> outward-bulging mid control -> lateral to the mouth corner
+// (61 image-left / 291 image-right). Mouth-local normalised coords,
+// mirrored per side by the caller via |u|. Curved two-segment path with
+// variable width: wider/deeper upper, fading lower (plan §2). No hard
+// line: soft bell shadow inside, faint ridge highlight outside.
+const NASO_A = makeSeg(0.34, -0.55, 0.53, -0.27);
+const NASO_B = makeSeg(0.53, -0.27, 0.62, 0.06);
+
+function nasoShade(x: number, y: number): number {
+  // t along fold 0 (nose wing) -> 1 (mouth corner)
+  const aBell = segBell(NASO_A, x, y, 0.042);
+  const bBell = segBell(NASO_B, x, y, 0.03);
+  const dark = Math.max(aBell, bBell * 0.55); // upper deep, lower fade
+  const ridge = Math.max(
+    segBell(NASO_A, x, y, 0.034, -0.04),
+    segBell(NASO_B, x, y, 0.026, -0.032) * 0.55,
+  );
+  return ridge * 0.02 - dark * 0.085;
+}
 // Commissure fan: two short perioral micro-lines radiating out from each corner.
 const CORNER_UP = makeSeg(0.52, -0.04, 0.66, -0.13);
 const CORNER_DN = makeSeg(0.52, 0.04, 0.66, 0.13);
@@ -101,9 +119,7 @@ export function samplePerioralCreaseShade(
 
   let out = 0;
   if (nasoDrive > 0.0005) {
-    const dark = segBell(NASO, xAbs, y, NASO_W);
-    const ridge = segBell(NASO, xAbs, y, NASO_HL_W, NASO_HL_OFFSET);
-    out += nasoDrive * (ridge * NASO_HL_GAIN - dark * NASO_GAIN);
+    out += nasoDrive * nasoShade(xAbs, y);
   }
   if (cornerDrive > 0.0005) {
     const lines =
@@ -120,5 +136,5 @@ export function samplePerioralCreaseShade(
   }
 
   out *= skinGuard;
-  return Math.max(-0.12, Math.min(0.05, out));
+  return Math.max(-0.16, Math.min(0.06, out));
 }

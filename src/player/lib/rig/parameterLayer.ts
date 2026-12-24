@@ -50,6 +50,10 @@ import { mergedTuningOverrides, getParamValue } from '../../../core/params/tunin
 import { EmotionEngine, type EmotionOutput } from '../emotion/state';
 import { EmotionPlanner, type EmotionChannels } from '../emotion/planner';
 import {
+  MicroExpressionEngine, getMicroDebugOverride,
+  type MicroParams, type MicroTriggerKind,
+} from '../emotion/microExpression';
+import {
   appraiseLabel, appraiseMarker, appraiseProsody, appraiseUserState,
   type EmotionMarker, type EmotionSource,
 } from '../emotion/appraisal';
@@ -174,6 +178,16 @@ export class RigParameterStore {
   private emotionSnapshot: ParamSnapshot | null = null;
   private lastEmotionOutput: EmotionOutput | null = null;
   private lastEmotionChannels: EmotionChannels | null = null;
+  /** Mouth-corner micro-expressions (nasolabial plan): triggers + idle. */
+  readonly micro = new MicroExpressionEngine();
+  private lastMicro: MicroParams | null = null;
+  private wasSpeaking = false;
+  private pauseSinceMs = 0;
+
+  get microParams(): MicroParams | null { return this.lastMicro; }
+  triggerMicro(kind: MicroTriggerKind, nowMs: number, intensity = 0.6): void {
+    this.micro.trigger(kind, nowMs, intensity);
+  }
 
   get emotionOutput(): EmotionOutput | null {
     return this.lastEmotionOutput;
@@ -238,6 +252,15 @@ export class RigParameterStore {
       manual: 'manual', explicit: 'explicit', schedule: 'schedule',
       'text-classify': 'text', acoustic: 'text', system: 'context',
     };
+    // Micro-expression triggers (plan §3): compliment-like labels smile,
+    // thinking draws a corner in. Schedule re-asserts every frame, skip it.
+    if (intent.source !== 'schedule') {
+      if (['happy', 'joy', 'trust', 'shy', 'love'].includes(intent.id)) {
+        this.micro.trigger('compliment', intent.nowMs, intent.intensity ?? 0.6);
+      } else if (['thoughtful', 'thinking', 'curious'].includes(intent.id)) {
+        this.micro.trigger('thinking', intent.nowMs, intent.intensity ?? 0.6);
+      }
+    }
     this.emotion.submit(appraiseLabel(
       intent.id,
       intent.intensity ?? 0.6,
@@ -282,8 +305,8 @@ export class RigParameterStore {
   updateEmotion(
     nowMs: number,
     dtMs: number,
-    opts: { speaking?: boolean; press?: number } = {},
-  ): { output: EmotionOutput; channels: EmotionChannels } {
+    opts: { speaking?: boolean; press?: number; roundness?: number } = {},
+  ): { output: EmotionOutput; channels: EmotionChannels; micro: MicroParams } {
     this.emotion.setPersonality({
       baseline: {
         v: getParamValue('emotion.personality.baselineV'),
@@ -298,6 +321,27 @@ export class RigParameterStore {
     const channels = this.emotionPlanner.plan(
       output, nowMs, dtMs, Boolean(opts.speaking), opts.press ?? 0,
     );
+    // Sentence-end / pause triggers from speech transitions (plan §3).
+    const speakingNow = Boolean(opts.speaking);
+    if (this.wasSpeaking && !speakingNow) {
+      this.micro.trigger('sentence-end', nowMs, 0.55);
+      this.pauseSinceMs = nowMs;
+    } else if (!speakingNow && this.pauseSinceMs > 0 && nowMs - this.pauseSinceMs > 900) {
+      this.micro.trigger('pause', nowMs, 0.4);
+      this.pauseSinceMs = 0;
+    }
+    if (speakingNow) this.pauseSinceMs = 0;
+    this.wasSpeaking = speakingNow;
+    this.micro.setManual(getMicroDebugOverride());
+    const micro = this.micro.update(nowMs, {
+      speaking: speakingNow,
+      press: opts.press ?? 0,
+      roundness: opts.roundness ?? 0,
+      valence: output.vad.v,
+      intensity: output.intensity * getParamValue('mouth.micro.intensity'),
+      idleEnabled: getParamValue('mouth.micro.idleEnabled') >= 0.5,
+    });
+    this.lastMicro = micro;
     const intents: ParamIntent[] = [
       { id: 'emotion.v', value: output.vad.v, priority: 30, source: 'emotion' },
       { id: 'emotion.a', value: output.vad.a, priority: 30, source: 'emotion' },
@@ -309,6 +353,17 @@ export class RigParameterStore {
       { id: 'brows.raise', value: channels.browRaise, priority: 30, source: 'emotion' },
       { id: 'breath.rateMul', value: channels.breathRateMul, priority: 30, source: 'emotion' },
       { id: 'blink.rateMul', value: channels.blinkRateMul, priority: 30, source: 'emotion' },
+      { id: 'mouth.cornerPull.left', value: micro.cornerPullL, priority: 30, source: 'emotion' },
+      { id: 'mouth.cornerPull.right', value: micro.cornerPullR, priority: 30, source: 'emotion' },
+      { id: 'mouth.cornerDown.left', value: micro.cornerDownL, priority: 30, source: 'emotion' },
+      { id: 'mouth.cornerDown.right', value: micro.cornerDownR, priority: 30, source: 'emotion' },
+      { id: 'mouth.dimple.left', value: micro.dimpleL, priority: 30, source: 'emotion' },
+      { id: 'mouth.dimple.right', value: micro.dimpleR, priority: 30, source: 'emotion' },
+      { id: 'mouth.cheekRaise.left', value: micro.cheekRaiseL, priority: 30, source: 'emotion' },
+      { id: 'mouth.cheekRaise.right', value: micro.cheekRaiseR, priority: 30, source: 'emotion' },
+      { id: 'mouth.nasolabial.left', value: micro.nasolabialL, priority: 30, source: 'emotion' },
+      { id: 'mouth.nasolabial.right', value: micro.nasolabialR, priority: 30, source: 'emotion' },
+      { id: 'eyes.smile', value: micro.eyeSmile, priority: 30, source: 'emotion' },
       { id: 'head.roll', value: channels.headRollDeg, priority: 20, source: 'emotion' },
       { id: 'head.pitch', value: channels.headPitchDeg, priority: 20, source: 'emotion' },
     ];
@@ -316,7 +371,7 @@ export class RigParameterStore {
     this.emotionSnapshot = this.emotionEvaluator.evaluate(intents, dtMs);
     this.lastEmotionOutput = output;
     this.lastEmotionChannels = channels;
-    return { output, channels };
+    return { output, channels, micro };
   }
 
   /**

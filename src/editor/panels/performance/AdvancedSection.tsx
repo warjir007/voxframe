@@ -12,6 +12,7 @@ import { CollapsibleSection } from '../../ui/primitives';
 import { chipCls } from './PickerSheet';
 import { ParamRegistryPanel } from './ParamRegistryPanel';
 import { EmotionDebugPanel } from './EmotionDebugPanel';
+import { MicroExpressionPanel } from './MicroExpressionPanel';
 import type { PerformanceTabProps } from './types';
 
 type Props = Pick<PerformanceTabProps,
@@ -57,6 +58,10 @@ export function AdvancedSection(props: Props) {
 
       <CollapsibleSection title="情绪系统（V/A/D 轨迹 · 来源贡献）">
         <EmotionDebugPanel />
+      </CollapsibleSection>
+
+      <CollapsibleSection title="嘴角微表情 · 法令纹（左右独立调试）">
+        <MicroExpressionPanel />
       </CollapsibleSection>
 
       <CollapsibleSection title="情绪 → 眼部映射（瞳孔/眼睑/生理微动 · JSON/AI 规则）">

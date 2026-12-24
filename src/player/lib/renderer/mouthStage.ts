@@ -80,6 +80,7 @@ export interface MouthStageContext {
   activeEdgeVisemes?: WeightedEdgeViseme[];
   activeEdgeVisemeCount?: number;
   emotionCorner?: number;
+  micro?: import('../emotion/microExpression').MicroParams | null;
   hasExtraEdgeAnchors?: boolean;
 }
 
@@ -219,7 +220,7 @@ const lip3dStrength = () => getParamValue('render.lipReliefStrength');
 
 /** Deform the mouth/jaw ROI and composite the oral cavity. */
 export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
-  const { sourcePixels, width, height, landmarks, mouthStyle, timeSec, isLive, skinLuminance, teethBalance, teethGap, dentalConfig, editingAnchors, showMeshDeformOverlay, activeOcular, cg, chin, chinSpan, cosT, ctx, dentalHash, effIsLive, expressiveCfg, halfW, hasHeadPose, hbLub, hfCrispness, labiodental, le, lipPress, ll, ml, mouthCenterX, mouthCenterY, mouthWidth, mr, openness, perspCfg, perspEnabled, perspFarDampen, perspPitchDeg, perspYawDeg, re, roundness, widthScale = 1.0, sinT, size, spread, theta, tongueBlade, tongueCurl, tongueLift, tongueProtrusion, jawTeethGap = 0, tongueBack = 0, tongue, ul, edgeOffsets, hasEdgeAnchors = false, activeEdgeVisemes, activeEdgeVisemeCount = 0, hasExtraEdgeAnchors = false, emotionCorner = 0 } = frame;
+  const { sourcePixels, width, height, landmarks, mouthStyle, timeSec, isLive, skinLuminance, teethBalance, teethGap, dentalConfig, editingAnchors, showMeshDeformOverlay, activeOcular, cg, chin, chinSpan, cosT, ctx, dentalHash, effIsLive, expressiveCfg, halfW, hasHeadPose, hbLub, hfCrispness, labiodental, le, lipPress, ll, ml, mouthCenterX, mouthCenterY, mouthWidth, mr, openness, perspCfg, perspEnabled, perspFarDampen, perspPitchDeg, perspYawDeg, re, roundness, widthScale = 1.0, sinT, size, spread, theta, tongueBlade, tongueCurl, tongueLift, tongueProtrusion, jawTeethGap = 0, tongueBack = 0, tongue, ul, edgeOffsets, hasEdgeAnchors = false, activeEdgeVisemes, activeEdgeVisemeCount = 0, hasExtraEdgeAnchors = false, emotionCorner = 0, micro = null } = frame;
   const tunedWidthScale = Math.max(0.5, Math.min(1.65, widthScale));
   const hasEdge = Boolean(hasEdgeAnchors && edgeOffsets);
   const eaMlU = hasEdge ? edgeOffsets![0] * mouthWidth : 0;
@@ -486,6 +487,26 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       // closure frames stay pixel-exact (speech lip priority, plan §4).
       const emotionCornerLift = emotionCorner * mouthWidth * 0.06 * (1 - bilabialSeal);
       const cornerLift = baseCornerLift + jawCornerDrop + speechCornerLift + emotionCornerLift;
+      // Micro-expressions (plan §3/§4): corner travel capped at 4% of mouth
+      // width, lip priority already applied by the engine (closure zeroes,
+      // round scales pull); re-apply seal here so debug/manual values can
+      // never break bilabial closure.
+      const microSeal = 1 - bilabialSeal;
+      const microPullL = (micro?.cornerPullL ?? 0) * microSeal;
+      const microPullR = (micro?.cornerPullR ?? 0) * microSeal;
+      const microDownL = (micro?.cornerDownL ?? 0) * microSeal;
+      const microDownR = (micro?.cornerDownR ?? 0) * microSeal;
+      const microDimpleL = (micro?.dimpleL ?? 0) * microSeal;
+      const microDimpleR = (micro?.dimpleR ?? 0) * microSeal;
+      const microCheekL = micro?.cheekRaiseL ?? 0;
+      const microCheekR = micro?.cheekRaiseR ?? 0;
+      // Character type (plan §5): human uses registry strength (default
+      // 0.7); anime/cartoon and animal styles draw no nasolabial fold,
+      // corner motion remains.
+      const nasoStrength = mouthStyle === 'lips'
+        ? getParamValue('mouth.nasolabial.strength') : 0;
+      const microNasoL = (micro?.nasolabialL ?? 0) * nasoStrength;
+      const microNasoR = (micro?.nasolabialR ?? 0) * nasoStrength;
 
       const lumScale = Math.max(0.76, Math.min(1.04, 0.72 + skinLuminance * 0.45));
       const cavityMidV = 0.5 * (ulLocalV + llLocalV);
@@ -1470,10 +1491,40 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             cPosSpread * 0.75 * (0.3 + 0.7 * cSmileGate) +
             ocularCheekSmile * 0.50
         );
+      // Existing-fold detection (plan §2): sample source luminance along
+      // the fold path vs just outside it; a photo that already has the
+      // fold only gets depth modulation, never a second line.
+      const existingFold = (side: number): number => {
+        if (!sourcePixels) return 0;
+        let dark = 0, n = 0;
+        for (let i = 0; i <= 8; i++) {
+          const t = i / 8;
+          const pu = side * (0.36 + 0.24 * t) * mouthWidth;
+          const pv = (-0.5 + 0.52 * t) * mouthWidth;
+          const lumAt = (u: number, v: number) => {
+            const x = Math.round(mouthCenterX + u * cosT - v * sinT);
+            const y = Math.round(mouthCenterY + u * sinT + v * cosT);
+            if (x < 0 || y < 0 || x >= width || y >= height) return -1;
+            const idx = (y * width + x) * 4;
+            return (sourcePixels[idx] + sourcePixels[idx + 1] + sourcePixels[idx + 2]) / 765;
+          };
+          const on = lumAt(pu, pv);
+          const off = lumAt(pu + side * mouthWidth * 0.09, pv);
+          if (on >= 0 && off >= 0) { dark += Math.max(0, off - on); n++; }
+        }
+        return n ? Math.min(1, (dark / n) * 6) : 0;
+      };
+      const farNasoGain = perspEnabled ? Math.max(0.25, 1 - Math.abs(Math.sin((perspYawDeg * Math.PI) / 180)) * 0.55) : 1; // far side weaker in yaw
+      const microNasoDriveL = microNasoL * (farSideSign < 0 ? farNasoGain : 1)
+        * (1 - 0.55 * existingFold(-1));
+      const microNasoDriveR = microNasoR * (farSideSign > 0 ? farNasoGain : 1)
+        * (1 - 0.55 * existingFold(1));
       const hasSpeechCreases =
         creaseNasoDrive > 0.001 ||
         creaseCornerDrive > 0.001 ||
-        creaseMalarDrive > 0.001;
+        creaseMalarDrive > 0.001 ||
+        microNasoDriveL > 0.001 || microNasoDriveR > 0.001 ||
+        microDimpleL > 0.001 || microDimpleR > 0.001;
 
       const cWNaso = cg.cheekWNaso;
       const cWMalar = cg.cheekWMalar;
@@ -1496,12 +1547,16 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         const wb = cWBuccal[vIdx];
         const wj = cWJaw[vIdx];
         const pn = cPinNorm[vIdx];
+        // Apple-cheek raise per side rides the existing CHEEK mesh malar
+        // weights (distance falloff via wm/pin), no new deformation.
+        const sideCheek = cSide[vIdx] < 0 ? microCheekL : microCheekR;
+        const sideNaso = cSide[vIdx] < 0 ? microNasoL : microNasoR;
         cheekVertDispU[vIdx] =
-          (wn * nasoDu + wm * malarDu + wb * buccalDu + wj * jawDu) * pn * cSide[vIdx];
+          (wn * nasoDu + wm * (malarDu + sideCheek * mouthWidth * 0.03) + wb * buccalDu + wj * jawDu) * pn * cSide[vIdx];
         cheekVertDispV[vIdx] =
-          (wn * nasoDv + wm * malarDv + wb * buccalDv + wj * jawDv) * pn;
+          (wn * nasoDv + wm * (malarDv - sideCheek * mouthWidth * 0.055) + wb * buccalDv + wj * jawDv) * pn;
         cheekVertShade[vIdx] =
-          (malarShadeGain * wm - nasoShadeGain * wn - buccalShadeGain * wb) * pin;
+          (malarShadeGain * wm + sideCheek * 0.02 * wm - (nasoShadeGain + sideNaso * 0.02) * wn - buccalShadeGain * wb) * pin;
       }
 
       const cheekSpanU = cg.cheekSpanU;
@@ -1579,8 +1634,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         obliquePoutGain > 0.01 && posSpreadVal > 0.18
           ? posSpreadVal * mouthWidth * 0.048 * obliquePoutGain
           : 0;
-      const effSpanL = Math.max(6, baseSpanL * widthModLBase + (farSideSign < 0 ? sideOPoutPx : 0) - eaMlU);
-      const effSpanR = Math.max(6, baseSpanR * widthModRBase + (farSideSign > 0 ? sideOPoutPx : 0) + eaMrU);
+      const effSpanL = Math.max(6, baseSpanL * widthModLBase + (farSideSign < 0 ? sideOPoutPx : 0) - eaMlU + (microPullL * 0.018 - microDimpleL * 0.028) * mouthWidth);
+      const effSpanR = Math.max(6, baseSpanR * widthModRBase + (farSideSign > 0 ? sideOPoutPx : 0) + eaMrU + (microPullR * 0.018 - microDimpleR * 0.028) * mouthWidth);
       const widthModL = hasEdge ? effSpanL / Math.max(4, baseSpanL) : widthModLBase;
       const widthModR = hasEdge ? effSpanR / Math.max(4, baseSpanR) : widthModRBase;
       const invEffSpanL = 1 / effSpanL;
@@ -1592,9 +1647,11 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           ? 0.024 * Math.sin(timeSec * 0.85)
           : 0;
       const cornerLiftL =
-        cornerLift * (farSideSign < 0 ? farCornerGain : 1) * (1 + liveAsymWave) + pitchCornerBias - eaMlV * 0.35;
+        cornerLift * (farSideSign < 0 ? farCornerGain : 1) * (1 + liveAsymWave) + pitchCornerBias - eaMlV * 0.35
+        + (microPullL * 0.04 - microDownL * 0.035) * mouthWidth;
       const cornerLiftR =
-        cornerLift * (farSideSign > 0 ? farCornerGain : 1) * (1 - liveAsymWave) + pitchCornerBias - eaMrV * 0.35;
+        cornerLift * (farSideSign > 0 ? farCornerGain : 1) * (1 - liveAsymWave) + pitchCornerBias - eaMrV * 0.35
+        + (microPullR * 0.04 - microDownR * 0.035) * mouthWidth;
       const jawApertureShearU = jawShearSlope !== 0 ? jawShearSlope * jawDropCenter * 0.55 : 0;
 
       // Bake per-viseme 8-point mouth-edge deformation LUTs when custom edge anchors are active (257 samples, zero GC)
@@ -2621,12 +2678,13 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
               hx < 1.05 && v > outerTopEdge - 1 && v < outerBotEdge + 1;
             if (!insideLipBand) {
               const invMouthW = 1 / Math.max(1, mouthWidth);
+              const sideSign = u >= 0 ? 1 : -1;
               shade += samplePerioralCreaseShade(
                 absU * invMouthW,
                 v * invMouthW,
-                creaseNasoDrive,
-                creaseCornerDrive,
-                creaseMalarDrive,
+                creaseNasoDrive + (sideSign < 0 ? microNasoDriveL : microNasoDriveR) * 2.2,
+                creaseCornerDrive + (sideSign < 0 ? microDimpleL : microDimpleR) * 0.8,
+                creaseMalarDrive + (sideSign < 0 ? microCheekL : microCheekR) * 0.5,
                 cheekColorGuard
               );
             }

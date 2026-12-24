@@ -101,6 +101,8 @@ export interface RenderFrameParams {
   emotionIntensity?: number;
   /** Emotion-engine mouth-corner tint -1..1 (additive, closure-safe). */
   emotionCorner?: number;
+  /** Mouth-corner micro-expressions L/R + nasolabial (registry pipeline). */
+  micro?: import('../emotion/microExpression').MicroParams | null;
   customBgImage?: HTMLImageElement | null;
   isolateSubjectCutout?: boolean;
   headTurnDebug?: { yaw: number; pitch: number; rollRad: number; hairSway?: number } | null;

@@ -1535,9 +1535,9 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
           }
           rig.syncManualIntensity(targetEmotionIntensityRef.current, nowMs);
           const currentInt = avatarEmotionIntensityRef.current;
-          const { output: emotionOutput, channels: emotionChannels } = rig.updateEmotion(
+          const { output: emotionOutput, channels: emotionChannels, micro: microParams } = rig.updateEmotion(
             nowMs, dtMs,
-            { speaking: isLiveRef.current && openness > 0.05, press: lipPress },
+            { speaking: isLiveRef.current && openness > 0.05, press: lipPress, roundness },
           );
           // Legacy producers still set a target intensity; blend it as a
           // gain so existing sliders/tool intensities keep their meaning.
@@ -1639,6 +1639,11 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
           const photoBlinkActive = !!closedEyeCanvasRef.current;
           const blinkComposed = rig.composePhotoBlink(liveOcular, photoBlinkActive);
           const renderOcular = blinkComposed.ocular;
+          // Duchenne coupling: true-smile micro-expression raises eye smile.
+          if (renderOcular && microParams.eyeSmile > 0.001) {
+            renderOcular.eyeLSmile = Math.max(renderOcular.eyeLSmile ?? 0, microParams.eyeSmile);
+            renderOcular.eyeRSmile = Math.max(renderOcular.eyeRSmile ?? 0, microParams.eyeSmile);
+          }
           const poseComposed = rig.composePose({
             freezeSway: freezeSwayNow,
             gesture: gestureState,
@@ -1730,6 +1735,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               previewEyeInEditorRef.current && placingEyeStepRef.current === 'idle',
             emotionIntensity: mouthIntensity,
             emotionCorner: emotionChannels.mouthCorner,
+            micro: microParams,
             customBgImage: customBgImgRef.current,
             isolateSubjectCutout: isolateSubjectCutoutRef.current,
             showMeshDeformOverlay: isEditingAnchorsNow && showAnchorMeshOverlayRef.current,

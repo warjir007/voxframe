@@ -124,6 +124,24 @@ export const PARAM_DEFS: readonly ParamDef[] = [
   rt('emotion.mood.v', '心境·愉悦', -1, 1, 0, 'emotion', 'emotion'),
   rt('emotion.mood.a', '心境·唤醒', -1, 1, 0, 'emotion', 'emotion'),
   rt('mouth.corner', '嘴角情绪叠加', -1, 1, 0, 'emotion', 'mouth', { blend: 'add' }),
+  // Mouth-corner micro-expressions + nasolabial (plan §1), L/R independent,
+  // owned by the micro-expression engine; debug panel is the manual entry.
+  rt('mouth.cornerPull.left', '嘴角上提·左', 0, 1, 0, 'emotion', 'micro'),
+  rt('mouth.cornerPull.right', '嘴角上提·右', 0, 1, 0, 'emotion', 'micro'),
+  rt('mouth.cornerDown.left', '嘴角下压·左', 0, 1, 0, 'emotion', 'micro'),
+  rt('mouth.cornerDown.right', '嘴角下压·右', 0, 1, 0, 'emotion', 'micro'),
+  rt('mouth.dimple.left', '嘴角窝·左', 0, 1, 0, 'emotion', 'micro'),
+  rt('mouth.dimple.right', '嘴角窝·右', 0, 1, 0, 'emotion', 'micro'),
+  rt('mouth.cheekRaise.left', '苹果肌·左', 0, 1, 0, 'emotion', 'micro'),
+  rt('mouth.cheekRaise.right', '苹果肌·右', 0, 1, 0, 'emotion', 'micro'),
+  rt('mouth.nasolabial.left', '法令纹·左', 0, 1, 0, 'emotion', 'micro'),
+  rt('mouth.nasolabial.right', '法令纹·右', 0, 1, 0, 'emotion', 'micro'),
+  rt('eyes.smile', '眼笑（真笑耦合）', 0, 1, 0, 'emotion', 'micro'),
+  // Character-type defaults (plan §5): human strength 0.6-0.8 (0.7),
+  // anime/animal nasolabial off via presets below; corner motion stays.
+  tuning('mouth.nasolabial.strength', '法令纹强度（角色）', 0, 1.5, 0.7, 'ratio', 'tuning', 'micro'),
+  tuning('mouth.micro.intensity', '微表情强度', 0, 2, 1, 'ratio', 'tuning', 'micro'),
+  tuning('mouth.micro.idleEnabled', '空闲随机微表情（1开0关）', 0, 1, 1, 'ratio', 'tuning', 'micro', 1),
   rt('breath.rateMul', '呼吸速率倍率', 0.4, 2, 1, 'emotion', 'emotion'),
   rt('blink.rateMul', '眨眼频率倍率', 0.4, 2, 1, 'emotion', 'emotion'),
   // Personality (slowest timescale) — tuning layer, panel is single entry.
@@ -185,8 +203,8 @@ export type ParamValues = Record<string, number>;
  */
 export const CHARACTER_TYPE_PRESETS: Record<CharacterType, ParamValues> = {
   human: {},
-  anime: { 'expression.intensity': 1, 'head.yaw.limit': 34, 'head.pitch.limit': 20 },
-  animal: { 'head.yaw.limit': 22, 'head.pitch.limit': 12, 'render.lipReliefStrength': 0 },
+  anime: { 'expression.intensity': 1, 'head.yaw.limit': 34, 'head.pitch.limit': 20, 'mouth.nasolabial.strength': 0 },
+  animal: { 'head.yaw.limit': 22, 'head.pitch.limit': 12, 'render.lipReliefStrength': 0, 'mouth.nasolabial.strength': 0 },
 };
 
 export interface ResolveLayers {
