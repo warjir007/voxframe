@@ -44,6 +44,7 @@ const _smoothTongue: TongueArticulation = { ...REST_TONGUE };
 const _userFeatTracker = new UserFeatureTracker();
 const _agentFeat: AudioFeat = { ...SILENT_FEAT };
 const _agentAheadFeat: AudioFeat = { ...SILENT_FEAT };
+let _prevEmphasis = false;
 const _aheadVisemeScratch = createEmptyVisemeState();
 
 function smoothstep01(t: number): number {
@@ -1725,13 +1726,41 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
           let renderOcular = blinkComposed.ocular;
           if (renderOcular && isLiveRef.current) {
             const DEG = Math.PI / 180;
+            // Layered head motion (head-motion plan) is the sole writer
+            // of the daily pose: emotion base + semantic gesture + beat
+            // + gaze (eye-lead) + physiology, daily-limited 12/8/6.
+            // Behaviour choreography rides in as the gaze-layer pose
+            // (pitchDeg + = down there, renderer pitch + = up).
+            // Head-turn debug / animation clips add downstream in
+            // headPose under the special 28/16/9 renderer box.
+            const emphasisEdge = isVocalEmphasis && !_prevEmphasis;
+            _prevEmphasis = isVocalEmphasis;
+            const headPoseDeg = rig.updateHeadMotion({
+              nowMs,
+              dtMs,
+              emotion: rigExpression,
+              emotionIntensity: avatarEmotionIntensityRef.current,
+              speaking: openness > 0.05,
+              emphasisEdge,
+              pauseMs: livePauseMs,
+              text: frameSubtitleText,
+              gazeX: behaviorOffsets.gazeX,
+              gazeY: behaviorOffsets.gazeY,
+              choreo: {
+                yaw: behaviorOffsets.yawDeg,
+                pitch: -(behaviorOffsets.pitchDeg + behaviorOffsets.leanIn * 1.5),
+                roll: behaviorOffsets.rollDeg,
+              },
+              breathPhase: heartbeat ? heartbeat.breathPhase : null,
+              special: false,
+            });
             renderOcular = {
               ...renderOcular,
-              headYaw: (renderOcular.headYaw ?? 0) + behaviorOffsets.yawDeg * DEG,
-              headPitch: (renderOcular.headPitch ?? 0) + (behaviorOffsets.pitchDeg + behaviorOffsets.leanIn * 1.5) * DEG,
-              headTiltRad: (renderOcular.headTiltRad ?? 0) + behaviorOffsets.rollDeg * DEG,
-              eyeBallX: Math.max(-0.6, Math.min(0.6, renderOcular.eyeBallX + behaviorOffsets.gazeX)),
-              eyeBallY: Math.max(-0.45, Math.min(0.45, renderOcular.eyeBallY + behaviorOffsets.gazeY)),
+              headYaw: headPoseDeg.yaw * DEG,
+              headPitch: headPoseDeg.pitch * DEG,
+              headTiltRad: headPoseDeg.roll * DEG,
+              eyeBallX: Math.max(-0.6, Math.min(0.6, renderOcular.eyeBallX + behaviorOffsets.gazeX + headPoseDeg.gazeCompX)),
+              eyeBallY: Math.max(-0.45, Math.min(0.45, renderOcular.eyeBallY + behaviorOffsets.gazeY + headPoseDeg.gazeCompY)),
               gazeXNorm: Math.max(-0.6, Math.min(0.6, renderOcular.gazeXNorm + behaviorOffsets.gazeX)),
               gazeYNorm: Math.max(-0.45, Math.min(0.45, renderOcular.gazeYNorm - behaviorOffsets.gazeY)),
               eyeLOpen: Math.min(1.35, renderOcular.eyeLOpen * (1 + behaviorOffsets.eyeWiden)),

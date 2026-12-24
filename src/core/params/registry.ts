@@ -100,6 +100,15 @@ export const PARAM_DEFS: readonly ParamDef[] = [
   tuning('head.profileExtraYaw', '侧脸额外转头', 0, 40, 16, 'deg', 'tuning', 'head', 0.5),
   tuning('head.maxYawTravel', '转头总行程上限', 0, 90, 60, 'deg', 'tuning', 'head', 0.5),
   tuning('head.reliefScale', '面部浮雕强度', 0, 2, 1, 'ratio', 'tuning', 'head'),
+  // head.motion.* — layered head motion (head-motion plan §7). Daily
+  // limits are the everyday composer box; head.*.limit above stays the
+  // special-action renderer box (28/16/9).
+  tuning('head.motion.intensity', '头部动作强度', 0, 2, 1, 'ratio', 'tuning', 'head'),
+  tuning('head.motion.frequency', '头部动作频率', 0, 2, 1, 'ratio', 'tuning', 'head'),
+  tuning('head.limit.yawDaily', '日常转头限幅', 0, 28, 12, 'deg', 'tuning', 'head', 0.5),
+  tuning('head.limit.pitchDaily', '日常点头限幅', 0, 16, 8, 'deg', 'tuning', 'head', 0.5),
+  tuning('head.limit.rollDaily', '日常歪头限幅', 0, 9, 6, 'deg', 'tuning', 'head', 0.5),
+  tuning('head.lag.eyeMs', '眼先行·头跟随延迟', 60, 120, 90, 'ms', 'tuning', 'head', 5),
   // neck.*
   tuning('neck.band', '颈部柔性带高（脸高比）', 0, 0.5, 0.14, 'ratio', 'tuning', 'neck'),
   tuning('neck.follow.yaw', '颈部跟随·转头', 0, 1, 0.25, 'ratio', 'tuning', 'neck'),
@@ -203,7 +212,7 @@ export const PARAM_DEFS: readonly ParamDef[] = [
 // panel disables these instead of offering dead sliders; remove an id here
 // when its consumer is wired.
 const UNWIRED_IDS = new Set([
-  'head.yaw', 'head.pitch', 'head.roll', 'head.reliefScale',
+  'head.reliefScale',
   'neck.follow.yaw', 'neck.follow.pitch', 'neck.follow.roll',
   'hair.sway.amplitude', 'hair.sway.damping', 'hair.layerWeight',
   'eyes.open.left', 'eyes.open.right', 'eyes.gaze.x', 'eyes.gaze.y',

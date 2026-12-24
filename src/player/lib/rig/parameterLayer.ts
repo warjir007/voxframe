@@ -58,6 +58,9 @@ import {
   type EmotionMarker, type EmotionSource,
 } from '../emotion/appraisal';
 import { BehaviorEngine } from '../behavior/engine';
+import {
+  HeadMotionEngine, type HeadGestureKind, type HeadMotionInput, type HeadMotionOutput,
+} from '../headMotion';
 import { takeBehaviorPlayRequest, type ChoreographyContext, type ChoreographyId, type ChoreographyTrigger, type PlayOptions } from '../behavior/choreography';
 import {
   ZERO_OFFSETS,
@@ -196,6 +199,39 @@ export class RigParameterStore {
   readonly behavior = new BehaviorEngine();
   private behaviorOffsetsState: BehaviorOffsets = { ...ZERO_OFFSETS };
   private behaviorEvaluator = new ParamEvaluator();
+  /** Layered head motion composer (head-motion plan); sole writer of
+   *  the daily head pose. Debug/animation special poses add downstream. */
+  readonly headMotion = new HeadMotionEngine();
+  private headEvaluator = new ParamEvaluator();
+  private headSnapshot: ParamSnapshot | null = null;
+
+  get lastHeadSnapshot(): ParamSnapshot | null { return this.headSnapshot; }
+
+  /** LLM semantic-gesture marker (peak-aligned); keyword fallback is
+   *  inside the engine when no marker arrives. */
+  scheduleHeadGesture(kind: HeadGestureKind, peakAtMs: number, intensity = 1): boolean {
+    return this.headMotion.scheduleGesture(kind, peakAtMs, intensity, true);
+  }
+
+  updateHeadMotion(input: HeadMotionInput): HeadMotionOutput {
+    this.headMotion.setConfig({
+      intensity: getParamValue('head.motion.intensity')
+        * Math.max(0.2, Math.min(1.8, getParamValue('emotion.personality.expressiveness'))),
+      frequency: getParamValue('head.motion.frequency'),
+      dailyYawDeg: getParamValue('head.limit.yawDaily'),
+      dailyPitchDeg: getParamValue('head.limit.pitchDaily'),
+      dailyRollDeg: getParamValue('head.limit.rollDaily'),
+      eyeLagMs: getParamValue('head.lag.eyeMs'),
+    });
+    const out = this.headMotion.tick(input);
+    this.headEvaluator.setLayers({ character: mergedTuningOverrides() });
+    this.headSnapshot = this.headEvaluator.evaluate([
+      { id: 'head.yaw', value: out.yaw, priority: 30, source: 'headMotion' },
+      { id: 'head.pitch', value: out.pitch, priority: 30, source: 'headMotion' },
+      { id: 'head.roll', value: out.roll, priority: 30, source: 'headMotion' },
+    ], input.dtMs);
+    return out;
+  }
   private behaviorSnapshot: ParamSnapshot | null = null;
 
   setBehaviorOffsets(offsets: BehaviorOffsets): void {

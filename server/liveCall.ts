@@ -160,6 +160,11 @@ export function attachLiveCallWebSocket(httpServer: http.Server, ctx: ServerCont
             d: { type: Type.NUMBER, description: 'Dominance/control -1..1. Optional.' },
             confidence: { type: Type.NUMBER, description: 'Confidence 0..1 in this emotion read. Optional, default 0.8.' },
             reason: { type: Type.STRING, description: 'Short reason, e.g. user mentioned overtime. Optional.' },
+            head_gesture: {
+              type: Type.STRING,
+              description: 'Optional semantic head gesture timed to the stressed word: affirm (nod), negate (shake), uncertain (tilt), enumerate, emphasis. Omit for most replies.',
+            },
+            gesture_delay_ms: { type: Type.NUMBER, description: 'Ms from now until the stressed word the gesture peaks on (0-3000). Optional.' },
           },
           required: ['emotion', 'intensity'],
         },
@@ -405,7 +410,7 @@ STRICT OUTPUT RULES:
                       }
                     })();
                   } else if (call.name === 'set_emotion') {
-                    const args = call.args as { emotion?: unknown; intensity?: unknown; v?: unknown; a?: unknown; d?: unknown; confidence?: unknown; reason?: unknown };
+                    const args = call.args as { emotion?: unknown; intensity?: unknown; v?: unknown; a?: unknown; d?: unknown; confidence?: unknown; reason?: unknown; head_gesture?: unknown; gesture_delay_ms?: unknown };
                     const rawEmotionArg =
                       typeof args?.emotion === 'string'
                         ? args.emotion.toLowerCase().trim()
@@ -455,6 +460,8 @@ STRICT OUTPUT RULES:
                       d: typeof args?.d === 'number' ? args.d : undefined,
                       confidence: typeof args?.confidence === 'number' ? args.confidence : undefined,
                       reason: typeof args?.reason === 'string' ? args.reason.slice(0, 120) : undefined,
+                      headGesture: typeof args?.head_gesture === 'string' ? args.head_gesture.slice(0, 24) : undefined,
+                      gestureDelayMs: typeof args?.gesture_delay_ms === 'number' ? Math.max(0, Math.min(3000, args.gesture_delay_ms)) : undefined,
                     });
                     if (!closed && session) {
                       session.sendToolResponse({

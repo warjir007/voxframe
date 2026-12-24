@@ -652,6 +652,18 @@ export function useLiveCallLogic(appCtx: AfterStageRenderLoop & { stopRecording:
               // continuous emotion engine (confidence-weighted fusion).
               const marker = parseEmotionMarker(msg.marker);
               if (marker) rigParamsRef.current.submitEmotionMarker(marker, performance.now());
+              // LLM semantic head-gesture marker (head-motion plan §3):
+              // peak aligned to the stressed word; keyword fallback in
+              // the engine covers replies without a marker.
+              const hg = (msg.marker as { headGesture?: unknown; gestureDelayMs?: unknown } | undefined);
+              if (hg && typeof hg.headGesture === 'string'
+                && ['affirm', 'negate', 'uncertain', 'enumerate', 'emphasis'].includes(hg.headGesture)) {
+                const delay = typeof hg.gestureDelayMs === 'number' && Number.isFinite(hg.gestureDelayMs)
+                  ? Math.max(0, Math.min(3000, hg.gestureDelayMs)) : 150;
+                rigParamsRef.current.scheduleHeadGesture(
+                  hg.headGesture as 'affirm' | 'negate' | 'uncertain' | 'enumerate' | 'emphasis',
+                  performance.now() + delay, rawInt);
+              }
               avatarExpressionRef.current = baseExpr;
               rigParamsRef.current.lastMirroredExpression = baseExpr;
               setAvatarExpression(baseExpr);
