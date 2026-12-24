@@ -1,0 +1,238 @@
+// Parameter registry — single definition source for rig parameters.
+//
+// Every parameter's range, default, layer, owner, blend rule, smoothing and
+// UI metadata live here exactly once. Types, defaults, validation and (later)
+// generated UI controls derive from PARAM_DEFS instead of restating numbers
+// in presets, validators and renderer constants.
+//
+// Length-like parameters are ratios of face height / head width, never px,
+// so a character behaves identically at any render size.
+//
+// Layers: identity/calibration persist with the character, tuning is a
+// global default with per-character override, runtime is never saved.
+// Resolution order: global default -> character-type preset -> character
+// override -> runtime intent.
+//
+// Behaviour contract: every default below equals the value previously
+// hard-coded at its use site, so migrating a constant into the registry
+// changes nothing until a caller explicitly overrides it.
+
+export type ParamLayer = 'identity' | 'calibration' | 'tuning' | 'runtime';
+export type ParamUnit = 'ratio' | 'deg' | 'ms';
+export type ParamBlend = 'override' | 'add' | 'multiply' | 'max';
+export type CharacterType = 'human' | 'anime' | 'animal';
+
+export interface ParamDef {
+  id: string;
+  label: string;
+  min: number;
+  max: number;
+  default: number;
+  unit: ParamUnit;
+  layer: ParamLayer;
+  /** Unique writer of this parameter. */
+  owner: string;
+  blend: ParamBlend;
+  smoothing?: { attackMs: number; releaseMs: number };
+  ui?: { group: string; advanced: boolean; step: number };
+  /** Schema version that introduced the parameter. */
+  since: number;
+}
+
+export const PARAMS_SCHEMA_VERSION = 1;
+
+const rt = (
+  id: string, label: string, min: number, max: number, def: number,
+  owner: string, group: string, extra: Partial<ParamDef> = {},
+): ParamDef => ({
+  id, label, min, max, default: def, unit: 'ratio', layer: 'runtime',
+  owner, blend: 'override', ui: { group, advanced: false, step: 0.01 },
+  since: 1, ...extra,
+});
+
+const tuning = (
+  id: string, label: string, min: number, max: number, def: number,
+  unit: ParamUnit, owner: string, group: string, step = 0.01,
+): ParamDef => ({
+  id, label, min, max, default: def, unit, layer: 'tuning', owner,
+  blend: 'override', ui: { group, advanced: true, step }, since: 1,
+});
+
+export const PARAM_DEFS: readonly ParamDef[] = [
+  // mouth.* — owned by the speech timeline / mic / oral-debug channel.
+  rt('mouth.jaw.open', '下颌开口', 0, 1, 0, 'speech', 'mouth', { smoothing: { attackMs: 22, releaseMs: 55 } }),
+  rt('mouth.teethGap', '上下齿距', 0, 1, 0, 'speech', 'mouth'),
+  rt('mouth.spread', '展唇', -1, 1, 0, 'speech', 'mouth', { smoothing: { attackMs: 40, releaseMs: 65 } }),
+  rt('mouth.round', '圆唇', 0, 1, 0, 'speech', 'mouth', { smoothing: { attackMs: 50, releaseMs: 65 } }),
+  rt('mouth.press', '闭唇压紧', 0, 1, 0, 'speech', 'mouth'),
+  rt('mouth.labiodental', '唇齿', 0, 1, 0, 'speech', 'mouth'),
+  // tongue.* — four-point articulation model.
+  rt('tongue.tip.up', '舌尖高低', 0, 1, 0, 'speech', 'tongue'),
+  rt('tongue.tip.front', '舌尖前后', 0, 1, 0, 'speech', 'tongue'),
+  rt('tongue.blade.up', '舌叶抬高', 0, 1, 0, 'speech', 'tongue'),
+  rt('tongue.body.up', '舌体高低', 0, 1, 0, 'speech', 'tongue'),
+  rt('tongue.body.front', '舌体前后', 0, 1, 0, 'speech', 'tongue'),
+  rt('tongue.curl', '卷舌', 0, 1, 0, 'speech', 'tongue'),
+  rt('tongue.groove', '舌中凹槽', 0, 1, 0, 'speech', 'tongue'),
+  rt('tongue.lateral', '舌侧降低', 0, 1, 0, 'speech', 'tongue'),
+  // head.* — pose (deg) and its limits.
+  rt('head.yaw', '转头', -60, 60, 0, 'pose', 'head', { unit: 'deg', ui: { group: 'head', advanced: false, step: 0.5 } }),
+  rt('head.pitch', '点头', -30, 30, 0, 'pose', 'head', { unit: 'deg', ui: { group: 'head', advanced: false, step: 0.5 } }),
+  rt('head.roll', '歪头', -20, 20, 0, 'pose', 'head', { unit: 'deg', ui: { group: 'head', advanced: false, step: 0.5 } }),
+  tuning('head.yaw.limit', '转头限幅', 0, 60, 28, 'deg', 'tuning', 'head', 0.5),
+  tuning('head.pitch.limit', '点头限幅', 0, 30, 16, 'deg', 'tuning', 'head', 0.5),
+  tuning('head.roll.limit', '歪头限幅', 0, 20, 9, 'deg', 'tuning', 'head', 0.5),
+  tuning('head.profileExtraYaw', '侧脸额外转头', 0, 40, 16, 'deg', 'tuning', 'head', 0.5),
+  tuning('head.maxYawTravel', '转头总行程上限', 0, 90, 60, 'deg', 'tuning', 'head', 0.5),
+  tuning('head.reliefScale', '面部浮雕强度', 0, 2, 1, 'ratio', 'tuning', 'head'),
+  // neck.*
+  tuning('neck.band', '颈部柔性带高（脸高比）', 0, 0.5, 0.14, 'ratio', 'tuning', 'neck'),
+  tuning('neck.follow.yaw', '颈部跟随·转头', 0, 1, 0.25, 'ratio', 'tuning', 'neck'),
+  tuning('neck.follow.pitch', '颈部跟随·点头', 0, 1, 0.4, 'ratio', 'tuning', 'neck'),
+  tuning('neck.follow.roll', '颈部跟随·歪头', 0, 1, 0.7, 'ratio', 'tuning', 'neck'),
+  // hair.*
+  tuning('hair.sway.amplitude', '头发摆动幅度', 0, 2, 1, 'ratio', 'tuning', 'hair'),
+  tuning('hair.sway.damping', '头发摆动阻尼', 0, 1, 0.5, 'ratio', 'tuning', 'hair'),
+  tuning('hair.layerWeight', '头发分层权重', 0, 1, 1, 'ratio', 'tuning', 'hair'),
+  // eyes.* / brows.* / expression.*
+  rt('eyes.open.left', '左眼睁开', 0, 1.35, 1, 'ocular', 'eyes'),
+  rt('eyes.open.right', '右眼睁开', 0, 1.35, 1, 'ocular', 'eyes'),
+  rt('eyes.gaze.x', '视线左右', -1, 1, 0, 'ocular', 'eyes'),
+  rt('eyes.gaze.y', '视线上下', -1, 1, 0, 'ocular', 'eyes'),
+  rt('brows.raise', '抬眉', -1, 1, 0, 'ocular', 'brows', { blend: 'add' }),
+  rt('expression.intensity', '表情强度', 0, 1, 1, 'expression', 'expression'),
+  // render.* — migrated renderer constants.
+  tuning('render.lipReliefStrength', '唇部浮雕明暗强度', 0, 3, 1.28, 'ratio', 'tuning', 'render'),
+  tuning('render.featherWidth', '边缘羽化宽度（脸高比）', 0, 0.2, 0.02, 'ratio', 'tuning', 'render', 0.001),
+  // mouth decay / anticipation taus (ms), previously literals in audioFeatures.
+  tuning('mouth.decay.pauseMs', '停顿开口衰减', 1, 500, 55, 'ms', 'tuning', 'mouth', 1),
+  tuning('mouth.decay.fastMs', '连读开口衰减', 1, 500, 30, 'ms', 'tuning', 'mouth', 1),
+  tuning('mouth.decay.cornerPauseMs', '停顿嘴角衰减', 1, 500, 65, 'ms', 'tuning', 'mouth', 1),
+  tuning('mouth.decay.cornerFastMs', '连读嘴角衰减', 1, 500, 40, 'ms', 'tuning', 'mouth', 1),
+  tuning('mouth.anticipation.openMs', '开口提前量', 1, 500, 22, 'ms', 'tuning', 'mouth', 1),
+  tuning('mouth.anticipation.roundMs', '圆唇提前量', 1, 500, 50, 'ms', 'tuning', 'mouth', 1),
+];
+
+const BY_ID = new Map(PARAM_DEFS.map((d) => [d.id, d]));
+
+export function getParamDef(id: string): ParamDef | undefined {
+  return BY_ID.get(id);
+}
+
+/** Registry default; throws on unknown id so typos fail loudly in dev. */
+export function paramDefault(id: string): number {
+  const def = BY_ID.get(id);
+  if (!def) throw new Error(`unknown param: ${id}`);
+  return def.default;
+}
+
+export function clampParam(id: string, value: number): number {
+  const def = BY_ID.get(id);
+  if (!def || !Number.isFinite(value)) return def?.default ?? value;
+  return Math.min(def.max, Math.max(def.min, value));
+}
+
+export type ParamValues = Record<string, number>;
+
+/**
+ * Character-type presets. Human is the identity preset (all defaults);
+ * anime/animal only take effect when a caller explicitly resolves with
+ * that type, so existing characters are unaffected.
+ */
+export const CHARACTER_TYPE_PRESETS: Record<CharacterType, ParamValues> = {
+  human: {},
+  anime: { 'expression.intensity': 1, 'head.yaw.limit': 34, 'head.pitch.limit': 20 },
+  animal: { 'head.yaw.limit': 22, 'head.pitch.limit': 12, 'render.lipReliefStrength': 0 },
+};
+
+export interface ResolveLayers {
+  characterType?: CharacterType;
+  /** Per-character persisted overrides (calibration/tuning). */
+  character?: ParamValues;
+  /** Runtime intents for this frame; never persisted. */
+  runtime?: ParamValues;
+}
+
+/** global default -> type preset -> character override -> runtime, clamped. */
+export function resolveParams(layers: ResolveLayers = {}): ParamValues {
+  const out: ParamValues = {};
+  for (const def of PARAM_DEFS) out[def.id] = def.default;
+  const apply = (values?: ParamValues) => {
+    if (!values) return;
+    for (const [id, v] of Object.entries(values)) {
+      if (BY_ID.has(id) && Number.isFinite(v)) out[id] = clampParam(id, v);
+    }
+  };
+  if (layers.characterType) apply(CHARACTER_TYPE_PRESETS[layers.characterType]);
+  apply(layers.character);
+  apply(layers.runtime);
+  return out;
+}
+
+export interface ParamWarning {
+  id: string;
+  message: string;
+}
+
+/** Validate persisted values: unknown ids and out-of-range values warn. */
+export function validateParams(values: ParamValues): ParamWarning[] {
+  const warnings: ParamWarning[] = [];
+  for (const [id, v] of Object.entries(values)) {
+    const def = BY_ID.get(id);
+    if (!def) warnings.push({ id, message: 'unknown param (kept as-is)' });
+    else if (!Number.isFinite(v)) warnings.push({ id, message: 'not a finite number' });
+    else if (v < def.min || v > def.max) {
+      warnings.push({ id, message: `out of range [${def.min}, ${def.max}], clamped` });
+    }
+  }
+  return warnings;
+}
+
+/** Legacy flat field names -> registry ids, for old character files. */
+export const LEGACY_PARAM_NAMES: Record<string, string> = {
+  openness: 'mouth.jaw.open',
+  teethGap: 'mouth.teethGap',
+  spread: 'mouth.spread',
+  roundness: 'mouth.round',
+  lipPress: 'mouth.press',
+  labiodental: 'mouth.labiodental',
+  tongueCurl: 'tongue.curl',
+  tongueBlade: 'tongue.blade.up',
+  lip3dStrength: 'render.lipReliefStrength',
+  neckBand: 'neck.band',
+};
+
+export interface MigratedParams {
+  paramsVersion: number;
+  values: ParamValues;
+  /** Unknown fields preserved verbatim so nothing is lost on round-trip. */
+  unknown: Record<string, unknown>;
+  warnings: ParamWarning[];
+}
+
+/**
+ * Migrate a persisted param bag to the current schema. Legacy names are
+ * mapped, known values clamped with warnings, unknown fields preserved.
+ * A bag with no paramsVersion is treated as version 0 (legacy flat names).
+ */
+export function migrateParams(raw: Record<string, unknown> | null | undefined): MigratedParams {
+  const values: ParamValues = {};
+  const unknown: Record<string, unknown> = {};
+  const warnings: ParamWarning[] = [];
+  if (raw) {
+    for (const [key, v] of Object.entries(raw)) {
+      if (key === 'paramsVersion') continue;
+      const id = BY_ID.has(key) ? key : LEGACY_PARAM_NAMES[key];
+      if (id && typeof v === 'number') {
+        if (v < BY_ID.get(id)!.min || v > BY_ID.get(id)!.max) {
+          warnings.push({ id, message: `out of range, clamped from ${v}` });
+        }
+        values[id] = clampParam(id, v);
+      } else {
+        unknown[key] = v;
+        warnings.push({ id: key, message: 'unknown field (preserved)' });
+      }
+    }
+  }
+  return { paramsVersion: PARAMS_SCHEMA_VERSION, values, unknown, warnings };
+}

@@ -10,6 +10,7 @@
 //     plus optional subtle 3D inertial flex on the upper crown hair tips (`uHairRot`).
 
 import { DEFAULT_FACEMESH_DEPTH, DEFAULT_HAIR_SWAY } from '../../../core/anchors/headSphere';
+import { paramDefault } from '../../../core/params/registry';
 import type { HeadFaceMeshData, HeadSphereConfig } from '../../../core/types';
 import {
   FACE_MESH_OVAL_LOOP,
@@ -291,7 +292,7 @@ const _baseZ = new Float32Array(FACE_MESH_VERTEX_COUNT);
 
 const NECK_ROWS = 10;
 /** Height of the flexible strip under the jaw, as a fraction of face height. */
-const NECK_BAND = 0.14;
+const NECK_BAND = paramDefault('neck.band'); // registry neck.band
 const NECK_FLOATS = 6; // x, y, z, edgeAlpha, outerMix (always 0), follow
 /** Jaw-line vertices (x, y, z) from the last head upload; the neck top row reuses them exactly. */
 let _jawVerts: number[][] = [];

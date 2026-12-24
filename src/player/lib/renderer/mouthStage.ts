@@ -3,6 +3,7 @@
 // Moved verbatim from renderLipSyncFrame; behaviour unchanged.
 
 import { getGlassesConfigFast } from '../../../core/anchorStorage';
+import { paramDefault } from '../../../core/params/registry';
 import { resolveOralPaletteFast } from '../../../core/dentalConfig';
 import { getChinProtectMaskRaster, sampleChinProtectMask01 } from './chinProtectMask';
 import { getGlassesProtectMask } from './eye';
@@ -212,8 +213,8 @@ function recordCanvasNormPt(
   outY[idx] = (mB * sx + mD * sy + mF) * invCh;
 }
 
-/** Strength of the dynamic lip relief shading (0 disables). */
-const LIP_3D_STRENGTH = 1.28;
+/** Strength of the dynamic lip relief shading (0 disables). Registry: render.lipReliefStrength. */
+const LIP_3D_STRENGTH = paramDefault('render.lipReliefStrength');
 
 /** Deform the mouth/jaw ROI and composite the oral cavity. */
 export function renderMouthStage(frame: MouthStageContext): MouthStageResult {

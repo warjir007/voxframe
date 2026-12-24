@@ -12,6 +12,8 @@
 // implementation. Angles are radians; positive yaw turns the face towards the
 // viewer's right, positive pitch nods up, positive roll tilts clockwise.
 
+import { paramDefault } from '../../../core/params/registry';
+
 export interface HeadProxyGeometry {
   cx: number;
   cy: number;
@@ -88,11 +90,11 @@ export interface HeadSafeLimits {
 }
 
 const DEG = Math.PI / 180;
-const FRONTAL_YAW_LIMIT = 28 * DEG;
-const PROFILE_EXTRA_YAW = 16 * DEG;
-const MAX_YAW_TRAVEL = 60 * DEG;
-const PITCH_LIMIT = 16 * DEG;
-const ROLL_LIMIT = 9 * DEG;
+const FRONTAL_YAW_LIMIT = paramDefault('head.yaw.limit') * DEG;
+const PROFILE_EXTRA_YAW = paramDefault('head.profileExtraYaw') * DEG;
+const MAX_YAW_TRAVEL = paramDefault('head.maxYawTravel') * DEG;
+const PITCH_LIMIT = paramDefault('head.pitch.limit') * DEG;
+const ROLL_LIMIT = paramDefault('head.roll.limit') * DEG;
 const SOFT_KNEE = 0.85;
 
 /**
