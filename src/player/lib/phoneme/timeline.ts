@@ -5,6 +5,10 @@ import { UNSTRESSED_EN_FUNCTION_WORDS, wordToVisemes } from './english';
 import { _emptyPhVis, _visScratch, _visScratchA, _visScratchB, _visScratchCorner, _visScratchJaw, _visScratchLip, _visScratchRound, _visScratchTongue, computePhonemeSoundSensitivity, computeWordSoundGain, interpArticulationInto, quintic01, resolveTeethGap, resolveTongueBack } from './core';
 import { clearActiveSpeechPhonemeEdgeAnchors, getCustomMandarinPhoneme, resolveMandarinPhoneme, setActiveSpeechPhonemeEdgeAnchors } from './customLibrary';
 import { PrecomputedAudioTimeline, VISUAL_AUDIO_LEAD_SEC, VisemeState, applyDynamicSensitivityCurve, createEmptyVisemeState } from '../audioFeatures';
+import { REST_TONGUE, cloneTongue, deriveTongue } from './tongueModel';
+
+const _visScratchTongueBlade: PhonemeViseme = { ..._emptyPhVis };
+const _visScratchTongueBody: PhonemeViseme = { ..._emptyPhVis };
 
 export function pinyinToVisemes(pinyin: string): PhonemeViseme[] {
   let initial = '';
@@ -365,6 +369,8 @@ export function consolidateKeyVisemes(seq: PhonemeViseme[]): PhonemeViseme[] {
         labiodental: Math.max(prev.labiodental ?? 0, cur.labiodental ?? 0),
         teethGap: Math.min(resolveTeethGap(prev), resolveTeethGap(cur)),
         tongueBack: Math.max(resolveTongueBack(prev), resolveTongueBack(cur)),
+        tongue: cloneTongue(deriveTongue(cur.tongueLift >= prev.tongueLift ? cur : prev)),
+        tongueKey: prev.tongueKey || cur.tongueKey,
         weight: Math.min(0.42, Math.max(prev.weight, cur.weight) + 0.06),
       };
       continue;
@@ -660,6 +666,10 @@ export function copyPhonemeVisemeInto(src: PhonemeViseme, out: PhonemeViseme): P
   out.tongueRetract = src.tongueRetract ?? 0;
   out.teethGap = resolveTeethGap(src);
   out.tongueBack = resolveTongueBack(src);
+  out.tongue = cloneTongue(deriveTongue(src));
+  out.tongueKey = src.tongueKey;
+  out.arpabet = src.arpabet;
+  out.stress = src.stress;
   out.holdRatio = src.holdRatio ?? 0.35;
   out.transitionRatio = src.transitionRatio ?? 0.40;
   out.minDurationMs = src.minDurationMs ?? 0;
@@ -958,6 +968,7 @@ export function sampleSpeechScheduleInto(
     out.labiodental = 0;
     out.teethGap = 0;
     out.tongueBack = 0;
+    out.tongue = { ...REST_TONGUE };
     out.speechRate = 1.0;
     out.stress = 0;
     out.soundSensitivity = 1.0;
@@ -995,6 +1006,7 @@ export function sampleSpeechScheduleInto(
     out.labiodental = 0;
     out.teethGap = 0;
     out.tongueBack = 0;
+    out.tongue = { ...REST_TONGUE };
     out.speechRate = speed;
     out.stress = 0;
     out.soundSensitivity = 1.0;
@@ -1011,12 +1023,19 @@ export function sampleSpeechScheduleInto(
   const roundLead = 0.040 * speedScale;
   const jawLead = 0.030 * speedScale;
   const lipLead = 0.012 * speedScale;
-  const tongueLead = 0.020 * speedScale;
+  // Tongue articulator leads follow plan transition ratios tip 30ms /
+  // blade 45ms / body 80ms scaled into the lead budget: the slow body gets
+  // the most anticipation, the fast tip the least.
+  const tongueTipLead = 0.014 * speedScale;
+  const tongueBladeLead = 0.021 * speedScale;
+  const tongueBodyLead = 0.034 * speedScale;
   const cornerLag = 0.011 * speedScale;
   sampleScheduleScalarAtSec(schedule, baseScheduleSec + roundLead, speed, _visScratchRound);
   sampleScheduleScalarAtSec(schedule, baseScheduleSec + jawLead, speed, _visScratchJaw);
   sampleScheduleScalarAtSec(schedule, baseScheduleSec + lipLead, speed, _visScratchLip);
-  sampleScheduleScalarAtSec(schedule, baseScheduleSec + tongueLead, speed, _visScratchTongue);
+  sampleScheduleScalarAtSec(schedule, baseScheduleSec + tongueTipLead, speed, _visScratchTongue);
+  sampleScheduleScalarAtSec(schedule, baseScheduleSec + tongueBladeLead, speed, _visScratchTongueBlade);
+  sampleScheduleScalarAtSec(schedule, baseScheduleSec + tongueBodyLead, speed, _visScratchTongueBody);
   sampleScheduleScalarAtSec(schedule, Math.max(0, baseScheduleSec - cornerLag), speed, _visScratchCorner);
 
   const shapeScale = safeSens < 1 ? Math.pow(safeSens, 0.7) : 1;
@@ -1058,6 +1077,28 @@ export function sampleSpeechScheduleInto(
   out.tongueProtrusion = Math.max(0, (_visScratchTongue.tongueProtrusion ?? 0) * (1 - fineTongueRetract * 0.85) * shapeScale);
   out.teethGap = Math.max(0, Math.min(1, resolveTeethGap(_visScratchJaw) * bilabialGate * shapeScale));
   out.tongueBack = Math.max(0, Math.min(1, resolveTongueBack(_visScratchTongue) * shapeScale));
+  {
+    const tipT = deriveTongue(_visScratchTongue);
+    const bladeT = deriveTongue(_visScratchTongueBlade);
+    const bodyT = deriveTongue(_visScratchTongueBody);
+    const rest = REST_TONGUE;
+    const dev = (v: number, r: number) => r + (v - r) * shapeScale;
+    out.tongue = {
+      tipUp: dev(tipT.tipUp, rest.tipUp),
+      tipFront: dev(tipT.tipFront, rest.tipFront),
+      bladeUp: bladeT.bladeUp * shapeScale,
+      bodyUp: dev(bodyT.bodyUp, rest.bodyUp),
+      bodyFront: dev(bodyT.bodyFront, rest.bodyFront),
+      curl: bladeT.curl * shapeScale,
+      groove: tipT.groove * shapeScale,
+      lateral: tipT.lateral * shapeScale,
+    };
+    // Visibility floor (plan §6): TH/DH interdental tip and L tip contact
+    // need ~0.12 minimum opening or the tongue is clipped away entirely.
+    if ((out.tongue.tipFront >= 0.85 || (out.tongue.tipUp >= 0.9 && out.tongue.lateral >= 0.45)) && out.lipPress < 0.3) {
+      out.openness = Math.max(out.openness, 0.12 * shapeScale);
+    }
+  }
   out.cornerLift = cornerLiftVal;
   out.jawDrop = jawDropMult;
   out.tongueRetract = fineTongueRetract;
@@ -1407,6 +1448,7 @@ export function applyPhonemesToAudioTimeline(
         tongueProtrusion: 0,
         teethGap: frame.openness * 0.8,
         tongueBack: 0,
+        tongue: { ...REST_TONGUE },
         lipPress: frame.lipPress * 0.45,
         labiodental: 0,
         soundSensitivity: frame.soundSensitivity ?? 1.0,
@@ -1563,6 +1605,17 @@ export function applyPhonemesToAudioTimeline(
       tongueProtrusion: targetProt * effFade,
       teethGap: Math.max(0, Math.min(1, resolveTeethGap(phon) * (0.35 + 0.65 * effFade) * (phonLipPress >= 0.5 ? 1 : Math.min(1.15, blendedOpen / Math.max(0.2, phonOpenness))))),
       tongueBack: resolveTongueBack(phon) * effFade,
+      tongue: (() => {
+        const t = deriveTongue(phon);
+        const r = REST_TONGUE;
+        const dev = (v: number, rv: number) => rv + (v - rv) * effFade;
+        return {
+          tipUp: dev(t.tipUp, r.tipUp), tipFront: dev(t.tipFront, r.tipFront),
+          bladeUp: t.bladeUp * effFade, bodyUp: dev(t.bodyUp, r.bodyUp),
+          bodyFront: dev(t.bodyFront, r.bodyFront), curl: t.curl * effFade,
+          groove: t.groove * effFade, lateral: t.lateral * effFade,
+        };
+      })(),
       lipPress: fusedLipPress,
       labiodental: fusedLabio,
       soundSensitivity: fusedSoundSens,

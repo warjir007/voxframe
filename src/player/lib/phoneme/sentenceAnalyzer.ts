@@ -119,6 +119,7 @@ function visemeToPose(v: PhonemeViseme): OralDebugPoseParams {
     tongueProtrusion: v.tongueProtrusion ?? 0,
     teethGap: v.teethGap ?? v.openness * 0.8,
     tongueBack: v.tongueBack ?? 0,
+    ...(v.tongue ? { tongue: { ...v.tongue } } : {}),
   };
 }
 
@@ -198,6 +199,7 @@ function entryToViseme(entry: PhonemeEntry): PhonemeViseme {
     tongueProtrusion: entry.tongueProtrusion,
     teethGap: entry.teethGap ?? entry.openness * 0.8,
     tongueBack: entry.tongueBack ?? 0,
+    ...(entry.tongue ? { tongue: { ...entry.tongue } } : {}),
     weight: entry.weight,
     cornerLift: entry.cornerLift,
     jawDrop: entry.jawDrop,

@@ -1,4 +1,5 @@
 import type { MouthStyle } from './types';
+import type { TongueArticulation } from './phoneme/types';
 
 export interface OralDebugPoseParams {
   openness: number;
@@ -12,6 +13,7 @@ export interface OralDebugPoseParams {
   tongueProtrusion: number;
   teethGap?: number;
   tongueBack?: number;
+  tongue?: TongueArticulation;
 }
 
 export const DEFAULT_ORAL_DEBUG_POSE: OralDebugPoseParams = {

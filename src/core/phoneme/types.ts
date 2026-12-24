@@ -20,6 +20,30 @@ export type PrestonBlairShape = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 
 
 export type PhonemeCategory = 'vowel' | 'diphthong' | 'consonant' | 'silence';
 
+/**
+ * Four-point tongue articulation model (tip / blade / body / root), all 0..1.
+ * Legacy tongueLift/Curl/Blade/Protrusion remain as a compatibility mapping
+ * (see player/lib/phoneme/tongueModel.ts derive/apply helpers).
+ */
+export interface TongueArticulation {
+  /** Tongue-tip height: 1 = touching alveolar ridge/upper teeth. */
+  tipUp: number;
+  /** Tongue-tip frontness: 1 = interdental (between teeth), 0 = retracted. */
+  tipFront: number;
+  /** Tongue-blade raise (postalveolar/palatal constriction). */
+  bladeUp: number;
+  /** Tongue-body height (vowel height / dorsum raise). */
+  bodyUp: number;
+  /** Tongue-body frontness: 1 = front vowel, 0 = back vowel/velar. */
+  bodyFront: number;
+  /** Retroflex curl (R/ER/zh-group). */
+  curl: number;
+  /** Midline groove (S/Z sibilant channel). */
+  groove: number;
+  /** Lateral lowering for airflow around the sides (L). */
+  lateral: number;
+}
+
 export interface PhonemeEntry {
   /** Stable unique ID within its language table (e.g. "AA", "TH", "zh", "ü", "custom_1"). */
   id: string;
@@ -87,6 +111,10 @@ export interface PhonemeEntry {
   teethGap?: number;
   /** Tongue-root/dorsum raise 0..1 for g/k/h/-ng/u (default 0 when absent). */
   tongueBack?: number;
+  /** Four-point tongue model; derived from legacy fields when absent. */
+  tongue?: TongueArticulation;
+  /** Key-contact phoneme (TH/DH/L/T/D/N/K/G/NG): contact must not be smoothed away. */
+  tongueKey?: boolean;
 
   /** Optional per-phoneme sculpted lip-edge anchor offsets (in normalized mouth coords). */
   edgeAnchors?: VisemeEdgeAnchors;

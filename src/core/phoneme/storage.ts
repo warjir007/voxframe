@@ -108,6 +108,20 @@ export function clampPhonemeEntry(raw: unknown, fallbackId = 'custom'): PhonemeE
       ? clamp(src.tongueBack, 0, 1, 0)
       : undefined;
 
+  const tongueSrc = (src.tongue && typeof src.tongue === 'object') ? src.tongue as unknown as Record<string, unknown> : null;
+  const tongue = tongueSrc
+    ? {
+        tipUp: clamp(tongueSrc.tipUp, 0, 1, 0.04),
+        tipFront: clamp(tongueSrc.tipFront, 0, 1, 0.45),
+        bladeUp: clamp(tongueSrc.bladeUp, 0, 1, 0),
+        bodyUp: clamp(tongueSrc.bodyUp, 0, 1, 0.25),
+        bodyFront: clamp(tongueSrc.bodyFront, 0, 1, 0.5),
+        curl: clamp(tongueSrc.curl, 0, 1, 0),
+        groove: clamp(tongueSrc.groove, 0, 1, 0),
+        lateral: clamp(tongueSrc.lateral, 0, 1, 0),
+      }
+    : undefined;
+
   const edgeAnchors = clampVisemeEdgeAnchors(src.edgeAnchors);
 
   return {
@@ -138,6 +152,8 @@ export function clampPhonemeEntry(raw: unknown, fallbackId = 'custom'): PhonemeE
     ...(tongueRetract !== undefined ? { tongueRetract } : {}),
     ...(teethGap !== undefined ? { teethGap } : {}),
     ...(tongueBack !== undefined ? { tongueBack } : {}),
+    ...(tongue ? { tongue } : {}),
+    ...(src.tongueKey === true ? { tongueKey: true } : {}),
     ...(edgeAnchors ? { edgeAnchors } : {}),
     sourcePreset:
       typeof src.sourcePreset === 'string' ? src.sourcePreset.slice(0, 40) : 'custom',

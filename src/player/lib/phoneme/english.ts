@@ -3,6 +3,8 @@ import { PhonemeViseme } from './types';
 import { CJK_PINYIN_CACHE, NEUTRAL_SCHWA_CHARS, ensureCjkPinyinCache, isCjkChar } from './mandarin';
 import { consolidateKeyVisemes } from './timeline';
 import { getCustomEnglishPhoneme, resolveEnglishPhoneme } from './customLibrary';
+import { applyTongueToLegacy, cloneTongue } from './tongueModel';
+import type { TongueArticulation } from '../../../core/phoneme/types';
 
 export const DIGRAPH_RULES: Array<[string, PhonemeViseme]> = [
   ['th', { openness: 0.28, spread: 0.20, roundness: 0.0, tongueLift: 0.54, tongueCurl: 0, tongueBlade: 0.14, tongueProtrusion: 0.82, lipPress: 0.0, weight: 0.44 }],
@@ -75,6 +77,226 @@ export const SINGLE_RULES: Record<string, PhonemeViseme> = {
   u: { openness: 0.25, spread: -1.0, roundness: 0.96, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.08, tongueProtrusion: 0, lipPress: 0.0, weight: 1.20 },
 };
 
+
+// ============================================================================
+// ARPAbet phoneme table (CMUdict source) with four-point tongue model.
+// Tongue values from tongue-articulation-plan §3/§4 (American English);
+// mouth values aligned with core/phoneme/presets ARPAbet entries.
+// Tuple: [tipUp, tipFront, bladeUp, bodyUp, bodyFront, curl, groove, lateral]
+// ============================================================================
+type TongueTuple = [number, number, number, number, number, number, number, number];
+
+function arpVis(
+  openness: number, spread: number, roundness: number, weight: number,
+  t: TongueTuple, extra: Partial<PhonemeViseme> = {}
+): PhonemeViseme {
+  const tongue: TongueArticulation = {
+    tipUp: t[0], tipFront: t[1], bladeUp: t[2], bodyUp: t[3],
+    bodyFront: t[4], curl: t[5], groove: t[6], lateral: t[7],
+  };
+  const v: PhonemeViseme = {
+    openness, spread, roundness, tongueLift: 0, lipPress: 0, weight, ...extra,
+  };
+  applyTongueToLegacy(v, tongue);
+  return v;
+}
+
+export const ARPABET_VISEMES: Record<string, PhonemeViseme> = {
+  // Vowels: bodyUp/bodyFront per plan §4
+  IY: arpVis(0.20, 1.0, 0.0, 1.32, [0.12, 0.62, 0.80, 0.90, 0.90, 0, 0, 0], { teethGap: 0.10 }),
+  IH: arpVis(0.32, 0.66, 0.0, 1.0, [0.12, 0.58, 0.58, 0.75, 0.75, 0, 0, 0], { teethGap: 0.16 }),
+  EH: arpVis(0.52, 0.50, 0.0, 1.24, [0.08, 0.55, 0.38, 0.50, 0.75, 0, 0, 0], { teethGap: 0.34 }),
+  AE: arpVis(0.80, 0.44, 0.0, 1.28, [0.06, 0.55, 0.20, 0.20, 0.80, 0, 0, 0], { teethGap: 0.62 }),
+  AA: arpVis(0.96, 0.0, 0.0, 1.38, [0.02, 0.45, 0.04, 0.10, 0.25, 0, 0, 0], { teethGap: 0.80 }),
+  AO: arpVis(0.68, -0.44, 0.86, 1.34, [0.02, 0.40, 0.06, 0.30, 0.20, 0.10, 0, 0], { teethGap: 0.50 }),
+  UH: arpVis(0.34, -0.58, 0.78, 1.06, [0.04, 0.38, 0.10, 0.70, 0.25, 0.10, 0, 0], { teethGap: 0.24 }),
+  UW: arpVis(0.25, -1.0, 0.98, 1.36, [0.04, 0.35, 0.08, 0.90, 0.15, 0.15, 0, 0], { teethGap: 0.18 }),
+  AH: arpVis(0.50, 0.08, 0.04, 1.0, [0.06, 0.48, 0.14, 0.45, 0.50, 0, 0, 0], { teethGap: 0.36 }),
+  ER: arpVis(0.42, -0.06, 0.30, 1.08, [0.50, 0.42, 0.18, 0.55, 0.45, 0.60, 0, 0], { teethGap: 0.30 }),
+  // Consonants per plan §3
+  T: arpVis(0.28, 0.20, 0.0, 0.28, [1.0, 0.70, 0.14, 0.35, 0.55, 0, 0, 0], { teethGap: 0.20, tongueKey: true, minDurationMs: 40 }),
+  D: arpVis(0.28, 0.20, 0.0, 0.28, [1.0, 0.70, 0.14, 0.35, 0.55, 0, 0, 0], { teethGap: 0.20, tongueKey: true, minDurationMs: 40 }),
+  N: arpVis(0.30, 0.20, 0.0, 0.32, [1.0, 0.70, 0.18, 0.35, 0.55, 0, 0, 0], { teethGap: 0.20, tongueKey: true, minDurationMs: 40 }),
+  S: arpVis(0.14, 0.48, 0.0, 0.42, [0.70, 0.68, 0.30, 0.45, 0.60, 0, 0.90, 0], { teethGap: 0.05 }),
+  Z: arpVis(0.14, 0.48, 0.0, 0.38, [0.70, 0.68, 0.30, 0.45, 0.60, 0, 0.90, 0], { teethGap: 0.05 }),
+  SH: arpVis(0.24, -0.22, 0.56, 0.46, [0.55, 0.40, 0.80, 0.60, 0.45, 0.35, 0.30, 0], { teethGap: 0.14 }),
+  ZH: arpVis(0.24, -0.20, 0.52, 0.44, [0.55, 0.40, 0.80, 0.60, 0.45, 0.35, 0.30, 0], { teethGap: 0.14 }),
+  CH: arpVis(0.23, -0.18, 0.50, 0.42, [0.65, 0.40, 0.80, 0.60, 0.45, 0.35, 0.20, 0], { teethGap: 0.12 }),
+  JH: arpVis(0.24, -0.18, 0.46, 0.38, [0.60, 0.40, 0.80, 0.60, 0.45, 0.30, 0.20, 0], { teethGap: 0.12 }),
+  TH: arpVis(0.28, 0.20, 0.0, 0.46, [0.55, 1.0, 0.20, 0.35, 0.55, 0, 0, 0], { teethGap: 0.18, tongueKey: true, minDurationMs: 40 }),
+  DH: arpVis(0.28, 0.20, 0.0, 0.42, [0.55, 1.0, 0.20, 0.35, 0.55, 0, 0, 0], { teethGap: 0.18, tongueKey: true, minDurationMs: 40 }),
+  L: arpVis(0.30, 0.20, 0.0, 0.36, [1.0, 0.70, 0.14, 0.35, 0.55, 0, 0, 0.90], { teethGap: 0.22, tongueKey: true, minDurationMs: 40 }),
+  R: arpVis(0.30, -0.22, 0.35, 0.40, [0.45, 0.42, 0.25, 0.55, 0.35, 0.60, 0, 0], { teethGap: 0.22 }),
+  K: arpVis(0.30, 0.06, 0.0, 0.26, [0.0, 0.35, 0.25, 1.0, 0.20, 0, 0, 0], { teethGap: 0.24, tongueKey: true, minDurationMs: 40 }),
+  G: arpVis(0.30, 0.06, 0.0, 0.26, [0.0, 0.35, 0.25, 1.0, 0.20, 0, 0, 0], { teethGap: 0.24, tongueKey: true, minDurationMs: 40 }),
+  NG: arpVis(0.26, 0.06, 0.0, 0.38, [0.0, 0.35, 0.30, 1.0, 0.20, 0, 0, 0], { teethGap: 0.20, tongueKey: true, minDurationMs: 40 }),
+  Y: arpVis(0.22, 0.86, 0.0, 0.46, [0.10, 0.60, 0.85, 0.85, 0.85, 0, 0, 0], { teethGap: 0.14 }),
+  W: arpVis(0.25, -0.96, 0.96, 0.56, [0.0, 0.35, 0.08, 0.70, 0.15, 0, 0, 0], { teethGap: 0.18 }),
+  P: arpVis(0.0, 0.0, 0.0, 0.41, [0.05, 0.45, 0.05, 0.30, 0.50, 0, 0, 0], { lipPress: 0.98, teethGap: 0.12 }),
+  B: arpVis(0.0, 0.0, 0.0, 0.38, [0.05, 0.45, 0.05, 0.30, 0.50, 0, 0, 0], { lipPress: 0.96, teethGap: 0.12 }),
+  M: arpVis(0.0, 0.0, 0.0, 0.44, [0.05, 0.45, 0.05, 0.30, 0.50, 0, 0, 0], { lipPress: 0.98, teethGap: 0.12 }),
+  F: arpVis(0.15, 0.20, 0.0, 0.48, [0.05, 0.45, 0.05, 0.30, 0.50, 0, 0, 0], { labiodental: 0.96, lipPress: 0.05, teethGap: 0.10 }),
+  V: arpVis(0.15, 0.20, 0.0, 0.44, [0.05, 0.45, 0.05, 0.30, 0.50, 0, 0, 0], { labiodental: 0.95, lipPress: 0.05, teethGap: 0.10 }),
+  HH: arpVis(0.35, 0.06, 0.0, 0.20, [0.05, 0.45, 0.10, 0.35, 0.50, 0, 0, 0], { teethGap: 0.26 }),
+};
+
+const ARPABET_VOWELS = new Set(['AA','AE','AH','AO','AW','AY','EH','ER','EY','IH','IY','OW','OY','UH','UW']);
+// Diphthongs slide between vowel targets (plan §4), never a static average.
+const DIPHTHONG_SLIDES: Record<string, [string, string]> = {
+  EY: ['EH', 'IY'], AY: ['AA', 'IH'], OY: ['AO', 'IH'], AW: ['AA', 'UH'], OW: ['AO', 'UH'],
+};
+
+export interface ArpabetToken { phone: string; stress: number }
+
+/**
+ * Convert a CMUdict ARPAbet sequence to visemes: stress amplitude (unstressed
+ * x0.7), diphthong slides, dark L, American flapping (~30ms tip tap),
+ * CH/JH closure-then-release, and P/B/M/F/V/HH tongue anticipation of the
+ * following vowel.
+ */
+export function arpabetToVisemes(tokens: ArpabetToken[]): PhonemeViseme[] {
+  const out: PhonemeViseme[] = [];
+  const isVowelAt = (i: number) => i >= 0 && i < tokens.length && ARPABET_VOWELS.has(tokens[i].phone);
+  for (let i = 0; i < tokens.length; i++) {
+    const { phone, stress } = tokens[i];
+    const slide = DIPHTHONG_SLIDES[phone];
+    if (slide) {
+      const amp = stress === 0 ? 0.7 : stress === 2 ? 0.85 : 1;
+      const [a, b] = slide;
+      const va = { ...ARPABET_VISEMES[a], tongue: cloneTongue(ARPABET_VISEMES[a].tongue!), arpabet: phone, stress, weight: ARPABET_VISEMES[a].weight * 0.62 * (stress === 0 ? 0.85 : 1) };
+      const vb = { ...ARPABET_VISEMES[b], tongue: cloneTongue(ARPABET_VISEMES[b].tongue!), arpabet: phone, stress, weight: ARPABET_VISEMES[b].weight * 0.45 * (stress === 0 ? 0.85 : 1) };
+      va.openness *= amp; vb.openness *= amp;
+      out.push(va, vb);
+      continue;
+    }
+    const base = ARPABET_VISEMES[phone];
+    if (!base) continue;
+    // User-customized entry for this phoneme wins over the built-in table.
+    const resolved = resolveEnglishPhoneme(phone.toLowerCase(), base);
+    const v: PhonemeViseme = { ...resolved, tongue: resolved.tongue ? cloneTongue(resolved.tongue) : undefined, arpabet: phone };
+    if (ARPABET_VOWELS.has(phone)) {
+      v.stress = stress;
+      const amp = stress === 0 ? 0.7 : stress === 2 ? 0.85 : 1;
+      if (amp !== 1) {
+        v.openness *= amp;
+        if (v.teethGap !== undefined) v.teethGap *= amp;
+        v.weight *= stress === 0 ? 0.85 : 0.95;
+        if (v.tongue) {
+          // Unstressed vowels centralize: body drifts toward rest position.
+          v.tongue.bodyUp = 0.25 + (v.tongue.bodyUp - 0.25) * amp;
+          v.tongue.bodyFront = 0.5 + (v.tongue.bodyFront - 0.5) * amp;
+          applyTongueToLegacy(v, v.tongue);
+        }
+      }
+    }
+    // Dark L: coda L (after a vowel and word-final or before a consonant)
+    // adds root retraction; intervocalic onset L (hello) stays light.
+    if (phone === 'L' && isVowelAt(i - 1) && !isVowelAt(i + 1) && v.tongue) {
+      v.tongue = { ...v.tongue, tipUp: 0.9, bodyUp: 0.6, bodyFront: 0.2, lateral: 0.5 };
+      applyTongueToLegacy(v, v.tongue);
+    }
+    // American flapping: intervocalic T/D before an unstressed vowel is a
+    // ~30ms tongue-tip tap, not a full stop contact (water, city).
+    if ((phone === 'T' || phone === 'D') && isVowelAt(i - 1) && isVowelAt(i + 1) && tokens[i + 1].stress === 0) {
+      v.weight = 0.12;
+      v.minDurationMs = 30;
+      v.tongueKey = false;
+      if (v.tongue) {
+        v.tongue = { ...v.tongue, tipUp: 0.75 };
+        applyTongueToLegacy(v, v.tongue);
+      }
+    }
+    // CH/JH: blade closure first, then fricative release.
+    if (phone === 'CH' || phone === 'JH') {
+      const closure: PhonemeViseme = {
+        ...v, openness: 0.12, teethGap: 0.06, weight: v.weight * 0.45,
+        tongue: v.tongue ? { ...v.tongue, bladeUp: 0.95 } : undefined,
+      };
+      if (closure.tongue) applyTongueToLegacy(closure, closure.tongue);
+      v.weight *= 0.75;
+      out.push(closure, v);
+      continue;
+    }
+    out.push(v);
+  }
+  // P/B/M/F/V/HH: tongue pre-positions for the following vowel (HH fully).
+  for (let i = 0; i < out.length; i++) {
+    const ph = out[i].arpabet;
+    if (!ph || !['P', 'B', 'M', 'F', 'V', 'HH'].includes(ph)) continue;
+    const next = out[i + 1];
+    if (!next?.tongue) continue;
+    const cur = out[i].tongue ?? { tipUp: 0.05, tipFront: 0.45, bladeUp: 0.05, bodyUp: 0.3, bodyFront: 0.5, curl: 0, groove: 0, lateral: 0 };
+    out[i].tongue = ph === 'HH'
+      ? cloneTongue(next.tongue)
+      : { ...cur, bladeUp: next.tongue.bladeUp, bodyUp: next.tongue.bodyUp, bodyFront: next.tongue.bodyFront, curl: next.tongue.curl };
+    applyTongueToLegacy(out[i], out[i].tongue!);
+  }
+  return out;
+}
+
+// ============================================================================
+// CMUdict (compact lazy-loaded asset). Full dictionary is 3.6MB / ~126k words
+// (BSD-2-Clause, Carnegie Mellon University); shipping it in the JS bundle
+// would tax every mobile load, so a compact re-encoding (2.77MB raw,
+// ~830KB gzip, first pronunciation per word) lives in
+// public/cmudict-compact.txt and is fetched once, only when English text is
+// spoken. Until it arrives (or if the fetch fails offline), the spelling
+// rules below remain the G2P fallback.
+// ============================================================================
+const CMUDICT_PHONES = ['AA','AE','AH','AO','AW','AY','B','CH','D','DH','EH','ER','EY','F','G','HH','IH','IY','JH','K','L','M','N','NG','OW','OY','P','R','S','SH','T','TH','UH','UW','V','W','Y','Z','ZH'];
+let cmudictMap: Map<string, ArpabetToken[]> | null = null;
+let cmudictLoadPromise: Promise<boolean> | null = null;
+
+export function parseCmudictCompact(text: string): Map<string, ArpabetToken[]> {
+  const map = new Map<string, ArpabetToken[]>();
+  for (const line of text.split('\n')) {
+    if (!line || line.startsWith('#')) continue;
+    const tab = line.indexOf('\t');
+    if (tab <= 0) continue;
+    const word = line.slice(0, tab);
+    const codes = line.slice(tab + 1);
+    const tokens: ArpabetToken[] = [];
+    for (let i = 0; i < codes.length; i++) {
+      const c = codes.charCodeAt(i);
+      if (c >= 0x100 && c < 0x200) {
+        const idx = Math.floor((c - 0x100) / 3);
+        tokens.push({ phone: CMUDICT_PHONES[idx], stress: (c - 0x100) % 3 });
+      } else if (c >= 0x200 && c < 0x300) {
+        tokens.push({ phone: CMUDICT_PHONES[c - 0x200], stress: 0 });
+      }
+    }
+    if (tokens.length) map.set(word, tokens);
+  }
+  return map;
+}
+
+/** Inject dictionary text directly (tests / offline bundles). */
+export function loadCmudictText(text: string): number {
+  cmudictMap = parseCmudictCompact(text);
+  return cmudictMap.size;
+}
+
+export function isCmudictLoaded(): boolean {
+  return cmudictMap !== null;
+}
+
+/** Fetch the compact dictionary once; resolves false when unavailable. */
+export function ensureCmudictLoaded(): Promise<boolean> {
+  if (cmudictMap) return Promise.resolve(true);
+  if (cmudictLoadPromise) return cmudictLoadPromise;
+  if (typeof fetch === 'undefined') return Promise.resolve(false);
+  const base = (import.meta as any)?.env?.BASE_URL ?? '/';
+  cmudictLoadPromise = fetch(`${base}cmudict-compact.txt`)
+    .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
+    .then((text) => { loadCmudictText(text); return true; })
+    .catch(() => { cmudictLoadPromise = null; return false; });
+  return cmudictLoadPromise;
+}
+
+export function lookupCmudict(word: string): ArpabetToken[] | null {
+  return cmudictMap?.get(word) ?? null;
+}
+
 export function wordToVisemes(rawWord: string): PhonemeViseme[] {
   const trimmed = rawWord.trim();
   if (!trimmed) return [];
@@ -126,6 +348,12 @@ export function wordToVisemes(rawWord: string): PhonemeViseme[] {
 
   const lower = trimmed.toLowerCase().replace(/[^a-z0-9]/g, '');
   if (!lower) return [];
+
+  // CMUdict first when loaded; trigger the one-time lazy fetch otherwise and
+  // fall through to the small built-in dict + spelling-rule G2P for this word.
+  const cmu = lookupCmudict(lower);
+  if (cmu) return arpabetToVisemes(cmu);
+  if (!isCmudictLoaded()) void ensureCmudictLoaded();
 
   const dictMatch = ENGLISH_PRONUNCIATION_DICT.get(lower);
   if (dictMatch) {

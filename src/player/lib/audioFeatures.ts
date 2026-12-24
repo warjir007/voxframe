@@ -1,4 +1,7 @@
 import type { VisemeEdgeAnchors } from '../../core/types';
+import type { TongueArticulation } from '../../core/phoneme/types';
+
+export type { TongueArticulation };
 
 export interface VisemeState {
   openness: number;         // 0..1 vertical jaw drop
@@ -25,6 +28,7 @@ export interface VisemeState {
   tongueRetract?: number;    // 0..1 pharyngeal root retraction
   teethGap?: number;         // 0..1 vertical teeth separation (default openness*0.8)
   tongueBack?: number;       // 0..1 tongue-root raise (g/k/h/-ng/u)
+  tongue?: TongueArticulation; // four-point tongue model (derived from legacy when absent)
 }
 
 export interface PrecomputedAudioTimeline {
@@ -166,6 +170,7 @@ export function createEmptyVisemeState(): VisemeState {
     f0Hz: 0,
     teethGap: 0,
     tongueBack: 0,
+    tongue: { tipUp: 0.04, tipFront: 0.45, bladeUp: 0, bodyUp: 0.25, bodyFront: 0.5, curl: 0, groove: 0, lateral: 0 },
   };
 }
 
@@ -976,6 +981,7 @@ export function sampleTimelineAtInto(
     out.labiodental = 0;
     out.teethGap = 0;
     out.tongueBack = 0;
+    out.tongue = { tipUp: 0.04, tipFront: 0.45, bladeUp: 0, bodyUp: 0.25, bodyFront: 0.5, curl: 0, groove: 0, lateral: 0 };
     out.speechRate = 1.0;
     out.stress = 0;
     out.soundSensitivity = 1.0;
@@ -1039,6 +1045,18 @@ export function sampleTimelineAtInto(
     catmullRomClamped(p0.tongueBack ?? 0, a.tongueBack ?? 0, b.tongueBack ?? 0, p3.tongueBack ?? 0, t) * shapeScale,
     0, 1
   );
+  {
+    const tg = (f: VisemeState) => f.tongue;
+    const rest = { tipUp: 0.04, tipFront: 0.45, bladeUp: 0, bodyUp: 0.25, bodyFront: 0.5, curl: 0, groove: 0, lateral: 0 };
+    const pick = (f: VisemeState, k: keyof TongueArticulation) => tg(f)?.[k] ?? rest[k];
+    const interpK = (k: keyof TongueArticulation) =>
+      rest[k] + (catmullRomClamped(pick(p0, k), pick(a, k), pick(b, k), pick(p3, k), t) - rest[k]) * shapeScale;
+    out.tongue = {
+      tipUp: interpK('tipUp'), tipFront: interpK('tipFront'), bladeUp: interpK('bladeUp'),
+      bodyUp: interpK('bodyUp'), bodyFront: interpK('bodyFront'), curl: interpK('curl'),
+      groove: interpK('groove'), lateral: interpK('lateral'),
+    };
+  }
   out.lipPress = catmullRomClamped(p0.lipPress, a.lipPress, b.lipPress, p3.lipPress, t) * shapeScale;
   out.labiodental = catmullRomClamped(p0.labiodental, a.labiodental, b.labiodental, p3.labiodental, t) * shapeScale;
   out.speechRate = a.speechRate + (b.speechRate - a.speechRate) * t;

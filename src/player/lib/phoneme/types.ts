@@ -1,4 +1,7 @@
 import type { VisemeEdgeAnchors } from '../../../core/types';
+import type { TongueArticulation } from '../../../core/phoneme/types';
+
+export type { TongueArticulation };
 
 // Split from phonemeVisemes.ts (behaviour-preserving modularization): types responsibility.
 export interface PhonemeViseme {
@@ -12,6 +15,10 @@ export interface PhonemeViseme {
   tongueRetract?: number;    // 0..1 pharyngeal root retraction
   teethGap?: number;         // 0..1 vertical upper/lower teeth separation (default openness*0.8)
   tongueBack?: number;       // 0..1 tongue-root/dorsum raise for g/k/h/-ng/u (default 0)
+  tongue?: TongueArticulation; // four-point tongue model (derived from legacy fields when absent)
+  tongueKey?: boolean;       // key-contact phoneme: tip/body contact preserved through coarticulation
+  arpabet?: string;          // source ARPAbet symbol when built from CMUdict (debug/flap/dark-L)
+  stress?: number;           // vowel stress 0/1/2 from CMUdict (undefined for consonants)
   lipPress: number;          // 0..1 bilabial B/P/M complete seal compression
   labiodental?: number;      // 0..1 lower lip gently tucked against upper teeth (F/V/PH)
   cornerLift?: number;       // -0.5..+0.5 fine commissure corner raise/lower

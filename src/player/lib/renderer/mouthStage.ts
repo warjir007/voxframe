@@ -72,6 +72,7 @@ export interface MouthStageContext {
   tongueProtrusion: number;
   jawTeethGap?: number;
   tongueBack?: number;
+  tongue?: import('../../../core/phoneme/types').TongueArticulation;
   ul: CachedMouthGeometry['ul'];
   edgeOffsets?: Float32Array;
   hasEdgeAnchors?: boolean;
@@ -216,7 +217,7 @@ const LIP_3D_STRENGTH = 1.28;
 
 /** Deform the mouth/jaw ROI and composite the oral cavity. */
 export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
-  const { sourcePixels, width, height, landmarks, mouthStyle, timeSec, isLive, skinLuminance, teethBalance, teethGap, dentalConfig, editingAnchors, showMeshDeformOverlay, activeOcular, cg, chin, chinSpan, cosT, ctx, dentalHash, effIsLive, expressiveCfg, halfW, hasHeadPose, hbLub, hfCrispness, labiodental, le, lipPress, ll, ml, mouthCenterX, mouthCenterY, mouthWidth, mr, openness, perspCfg, perspEnabled, perspFarDampen, perspPitchDeg, perspYawDeg, re, roundness, widthScale = 1.0, sinT, size, spread, theta, tongueBlade, tongueCurl, tongueLift, tongueProtrusion, jawTeethGap = 0, tongueBack = 0, ul, edgeOffsets, hasEdgeAnchors = false, activeEdgeVisemes, activeEdgeVisemeCount = 0, hasExtraEdgeAnchors = false } = frame;
+  const { sourcePixels, width, height, landmarks, mouthStyle, timeSec, isLive, skinLuminance, teethBalance, teethGap, dentalConfig, editingAnchors, showMeshDeformOverlay, activeOcular, cg, chin, chinSpan, cosT, ctx, dentalHash, effIsLive, expressiveCfg, halfW, hasHeadPose, hbLub, hfCrispness, labiodental, le, lipPress, ll, ml, mouthCenterX, mouthCenterY, mouthWidth, mr, openness, perspCfg, perspEnabled, perspFarDampen, perspPitchDeg, perspYawDeg, re, roundness, widthScale = 1.0, sinT, size, spread, theta, tongueBlade, tongueCurl, tongueLift, tongueProtrusion, jawTeethGap = 0, tongueBack = 0, tongue, ul, edgeOffsets, hasEdgeAnchors = false, activeEdgeVisemes, activeEdgeVisemeCount = 0, hasExtraEdgeAnchors = false } = frame;
   const tunedWidthScale = Math.max(0.5, Math.min(1.65, widthScale));
   const hasEdge = Boolean(hasEdgeAnchors && edgeOffsets);
   const eaMlU = hasEdge ? edgeOffsets![0] * mouthWidth : 0;
@@ -583,6 +584,13 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         const qCavTProt = Math.round(tongueProtrusion * 48);
         const qCavJawGap = Math.round(Math.max(0, Math.min(1, jawTeethGap)) * 48);
         const qCavTBack = Math.round(Math.max(0, Math.min(1, tongueBack)) * 48);
+        const qCavTongueModel = tongue
+          ? (Math.round(tongue.groove * 24) * 73856093) ^
+            (Math.round(tongue.lateral * 24) * 19349663) ^
+            (Math.round(tongue.bodyFront * 24) * 83492791) ^
+            (Math.round(tongue.tipFront * 24) * 297121507) ^
+            (Math.round(tongue.bodyUp * 24) * 433494437)
+          : 0;
         const qCavLabio = Math.round(labioTuck * 48);
         const qCavCorner = Math.round(cornerLift * 4);
         const qCavLum = Math.round(lumScale * 50);
@@ -622,6 +630,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           R.cachedCavTProt === qCavTProt &&
           R.cachedCavJawGap === qCavJawGap &&
           R.cachedCavTBack === qCavTBack &&
+          R.cachedCavTongueModel === qCavTongueModel &&
           R.cachedCavLabio === qCavLabio &&
           R.cachedCavCorner === qCavCorner &&
           R.cachedCavLum === qCavLum &&
@@ -847,7 +856,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             perspTeethPitch,
             dentalConfig,
             spread,
-            tongueBack
+            tongueBack,
+            tongue
           );
           tongueCtx.restore();
 
@@ -955,6 +965,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           R.cachedCavTProt = qCavTProt;
           R.cachedCavJawGap = qCavJawGap;
           R.cachedCavTBack = qCavTBack;
+          R.cachedCavTongueModel = qCavTongueModel;
           R.cachedCavLabio = qCavLabio;
           R.cachedCavCorner = qCavCorner;
           R.cachedCavLum = qCavLum;

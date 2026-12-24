@@ -5,6 +5,9 @@ import { EyeMaskBezier, resolveFullLandmarks } from '../../../core/anchorStorage
 import { BodySegRigCache } from '../bodyRigEngine';
 import { OcularFrameState } from '../ocularExpression';
 import type { FaceRigDeformState, FaceRigMesh } from '../faceRigMesh';
+import type { TongueArticulation } from '../../../core/phoneme/types';
+
+export type { TongueArticulation };
 
 export interface SideArmPart {
   boxX: number;
@@ -54,6 +57,7 @@ export interface RenderFrameParams {
   tongueProtrusion?: number; // 0..1 gentle interdental tip forward (th only; 0 otherwise)
   jawTeethGap?: number;      // 0..1 vertical teeth separation (phoneme teethGap; distinct from spacing teethGap below)
   tongueBack?: number;       // 0..1 tongue-root raise (g/k/h/-ng/u)
+  tongue?: TongueArticulation; // four-point tongue model (groove/lateral/bodyFront/tipFront)
   lipPress?: number;         // 0..1 bilabial lip closure compression (b/p/m)
   labiodental?: number;      // 0..1 lower-lip-to-upper-incisor tuck (f/v)
   speechRate?: number;       // 0.65..1.85 instantaneous syllable tempo (1.0 = normal)

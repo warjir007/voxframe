@@ -45,6 +45,31 @@ const ROLE_LABEL: Record<SentencePhonemeToken['role'], string> = {
   custom: '自定义',
 };
 
+
+/** Side-profile tongue schematic (plan §7): tip/blade/body/root control points. */
+const TongueProfile: React.FC<{ tongue?: import('../../../../core/phoneme/types').TongueArticulation }> = ({ tongue }) => {
+  const t = tongue ?? { tipUp: 0.04, tipFront: 0.45, bladeUp: 0, bodyUp: 0.25, bodyFront: 0.5, curl: 0, groove: 0, lateral: 0 };
+  const tip: [number, number] = [34 + t.tipFront * 62, 54 - t.tipUp * 36];
+  const blade: [number, number] = [58, 54 - t.bladeUp * 32];
+  const body: [number, number] = [26 + t.bodyFront * 34, 56 - t.bodyUp * 32];
+  const root: [number, number] = [16, 52 - t.curl * 12];
+  const pts = [root, body, blade, tip];
+  const path = `M ${pts.map((q) => `${q[0].toFixed(1)} ${q[1].toFixed(1)}`).join(' L ')} L ${tip[0].toFixed(1)} 62 L 14 62 Z`;
+  return (
+    <svg width="120" height="68" viewBox="0 0 120 68" className="shrink-0 rounded bg-white border border-teal-200" aria-label="舌侧面剖视图">
+      <path d="M 14 18 Q 60 4 104 16" fill="none" stroke="#94a3b8" strokeWidth="2" />
+      <rect x="100" y="14" width="6" height="16" fill="#e2e8f0" stroke="#94a3b8" />
+      <rect x="100" y="38" width="6" height="14" fill="#e2e8f0" stroke="#94a3b8" />
+      <path d={path} fill="rgba(244,114,182,0.55)" stroke="#db2777" strokeWidth="1.6" strokeLinejoin="round" />
+      {pts.map((q, i) => (
+        <circle key={i} cx={q[0]} cy={q[1]} r="2.4" fill="#9d174d" />
+      ))}
+      <text x="102" y="10" fontSize="7" fill="#64748b">齿</text>
+      <text x="8" y="66" fontSize="7" fill="#64748b">舌根→舌尖</text>
+    </svg>
+  );
+};
+
 export const SentencePhonemeTester: React.FC<SentencePhonemeTesterProps> = ({
   activeLibrary,
   defaultSampleText,
@@ -439,8 +464,9 @@ export const SentencePhonemeTester: React.FC<SentencePhonemeTesterProps> = ({
                   PB:{activeToken.prestonBlair}
                 </span>
                 <span className="rounded bg-white border border-teal-200 px-1 py-0.5 font-mono text-[9.5px] text-teal-800">
-                  {`开${activeToken.pose.openness.toFixed(2)} 齿${(activeToken.pose.teethGap ?? activeToken.pose.openness * 0.8).toFixed(2)} 展${activeToken.pose.spread.toFixed(2)} 圆${activeToken.pose.roundness.toFixed(2)} 尖${activeToken.pose.tongueLift.toFixed(2)} 面${activeToken.pose.tongueBlade.toFixed(2)} 根${(activeToken.pose.tongueBack ?? 0).toFixed(2)} 闭${activeToken.pose.lipPress.toFixed(2)} 咬${activeToken.pose.labiodental.toFixed(2)}`}
+                  {`开${activeToken.pose.openness.toFixed(2)} 齿${(activeToken.pose.teethGap ?? activeToken.pose.openness * 0.8).toFixed(2)} 展${activeToken.pose.spread.toFixed(2)} 圆${activeToken.pose.roundness.toFixed(2)} 尖${activeToken.pose.tongueLift.toFixed(2)} 面${activeToken.pose.tongueBlade.toFixed(2)} 根${(activeToken.pose.tongueBack ?? 0).toFixed(2)} 闭${activeToken.pose.lipPress.toFixed(2)} 咬${activeToken.pose.labiodental.toFixed(2)}${activeToken.pose.tongue ? ` 尖前${activeToken.pose.tongue.tipFront.toFixed(2)} 体${activeToken.pose.tongue.bodyUp.toFixed(2)}/${activeToken.pose.tongue.bodyFront.toFixed(2)} 槽${activeToken.pose.tongue.groove.toFixed(2)} 侧${activeToken.pose.tongue.lateral.toFixed(2)}` : ''}`}
                 </span>
+                <TongueProfile tongue={activeToken.pose.tongue} />
                 {activeTokenAnchorCount > 0 ? (
                   <span className="rounded bg-teal-200/80 px-1.5 py-0.5 text-[10px] font-semibold text-teal-900">
                     已调 {activeTokenAnchorCount} 锚点

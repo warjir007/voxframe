@@ -2,6 +2,7 @@
 // Split verbatim from mouth.ts (behaviour-preserving modularization).
 import { DentalArchConfig, MouthStyle } from '../../../core/types';
 import { getTongueShapeConfigFast, resolveOralPaletteFast } from '../../../core/dentalConfig';
+import type { TongueArticulation } from '../../../core/phoneme/types';
 
 export function drawTongueLocal(
   ctx: CanvasRenderingContext2D,
@@ -23,7 +24,8 @@ export function drawTongueLocal(
   pitchDeg: number = 0,
   dentalConfig?: DentalArchConfig | null,
   spread: number = 0,
-  tongueBack: number = 0
+  tongueBack: number = 0,
+  tongue?: TongueArticulation
 ) {
   const tc = getTongueShapeConfigFast(dentalConfig);
   if (!tc.visible) return;
@@ -79,6 +81,14 @@ export function drawTongueLocal(
   // Tongue-root raise (g/k/h/-ng/u): third control point beside tip & blade
   const back = Math.max(0, Math.min(1, tongueBack));
   const prot = Math.max(0, Math.min(1, tongueProtrusion));
+  // Four-point model extras (defaults keep legacy rendering unchanged):
+  // groove = S/Z midline channel, lateral = L side lowering,
+  // bodyUp/bodyFront = vowel dorsum position, tipFront = tip advancement.
+  const groove = Math.max(0, Math.min(1, tongue?.groove ?? 0));
+  const lateral = Math.max(0, Math.min(1, tongue?.lateral ?? 0));
+  const bodyUp = Math.max(0, Math.min(1, tongue?.bodyUp ?? Math.max(back, blade * 0.75)));
+  const bodyFront = Math.max(0, Math.min(1, tongue?.bodyFront ?? 0.5 + blade * 0.4 - back * 0.45));
+  const tipFront = Math.max(0, Math.min(1, tongue?.tipFront ?? 0.55 + prot * 0.45));
 
   // Actual vertical clearance between upper and lower incisors:
   // Only retract intra-oral tongue lift/curl when incisors physically overlap/close tight,
@@ -125,13 +135,14 @@ export function drawTongueLocal(
     0,
     Math.min(
       1,
-      Math.max(bladeReach * 0.82, jawAutoArch * (1 - oTongueFlatten * 0.48)) +
+      Math.max(bladeReach * 0.82, bodyUp * bodyFront * 0.55, jawAutoArch * (1 - oTongueFlatten * 0.48)) +
         (1 - oTongueFlatten) * jawAutoArch * 0.20
     )
   );
   const uGroovePinch = Math.min(
-    0.22,
-    (0.13 * finalArch + 0.05 * openness) * (1 - curlDrive * 0.45) * (1 - oTongueFlatten * 0.28)
+    0.30,
+    (0.13 * finalArch + 0.05 * openness) * (1 - curlDrive * 0.45) * (1 - oTongueFlatten * 0.28) +
+      groove * 0.10
   );
   // Muscular hydrostat volume conservation: lateral narrowing (lift/curl/protrusion) subtly swells vertical thickness,
   // while wide relaxed flattening (open "aa") spreads width and eases thickness smoothly.
@@ -161,7 +172,8 @@ export function drawTongueLocal(
   const openSpread =
     1 +
     0.36 * openWide * (1 - Math.min(1, upReach * 0.6 + curlDrive * 0.4 + effProt * 0.5)) +
-    0.10 * cornerSpreadWide * (1 - Math.min(1, upReach * 0.6 + curlDrive * 0.4 + effProt * 0.5)) -
+    0.10 * cornerSpreadWide * (1 - Math.min(1, upReach * 0.6 + curlDrive * 0.4 + effProt * 0.5)) +
+    lateral * 0.07 -
     0.07 * cornerSpreadNarrow * (1 - Math.min(1, effProt * 0.6));
   const baseWidth =
     (mouthStyle === 'beak'
@@ -593,7 +605,9 @@ export function drawTongueLocal(
         upReach * 0.08 -
         curlDrive * 0.08 -
         effProt * 0.06 +
-        (1 - upReach) * 0.05
+        (1 - upReach) * 0.05 -
+        lateral * 0.07 -
+        Math.max(0, 0.45 - tipFront) * 0.10
     );
   const tipDepth = Math.max(2.6, Math.min(cavityH * 0.42, mouthSpan * 0.13 * tc.lengthScale));
   const tipRearY =
@@ -817,9 +831,10 @@ export function drawTongueLocal(
       oTongueFlatten * 0.90,
       finalArch * 0.86,
       smooth01(0.36, 0.86, openness) * 0.76,
-      bladeReach * 0.42
+      bladeReach * 0.42,
+      groove * 0.95
     );
-    if (troughFactor > 0.10 && upReach < 0.42) {
+    if (troughFactor > 0.10 && (upReach < 0.42 || groove > 0.4)) {
       const troughGrad = ctx.createLinearGradient(-bodyW * 0.34 + troughCenterX, 0, bodyW * 0.34 + troughCenterX, 0);
       troughGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
       troughGrad.addColorStop(0.26, `rgba(${tHighRgb[0]}, ${tHighRgb[1]}, ${tHighRgb[2]}, ${0.09 * troughFactor * tc.sheenIntensity * vis})`);
@@ -951,7 +966,8 @@ export function drawTongueLocal(
   // Median Lingual Sulcus (舌中沟) + Curvature-Tracking Dorsolateral Salivary Sheen & Specular Glints
   if (curlDrive < 0.45 && mouthStyle !== 'beak') {
     const sulcusAlpha =
-      (tongueStyle === 'anime-flat' ? 0.20 : 0.32) * tc.sulcusDepth * (1 - curlDrive * 1.6) * vis;
+      (tongueStyle === 'anime-flat' ? 0.20 : 0.32) * tc.sulcusDepth *
+      Math.max(0, 1 - curlDrive * 1.6) * (1 + groove * 1.3) * vis;
     const sulcusStartX = bodyMidX + yawInteriorShift * 0.55;
     if (sulcusAlpha > 0.01) {
       const sTopY = bodyTopY + cavityH * 0.05;

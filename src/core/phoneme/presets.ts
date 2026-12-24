@@ -154,6 +154,8 @@ function entry(
     ...(def.tongueRetract !== undefined ? { tongueRetract: def.tongueRetract } : {}),
     ...(def.teethGap !== undefined ? { teethGap: def.teethGap } : {}),
     ...(def.tongueBack !== undefined ? { tongueBack: def.tongueBack } : {}),
+    ...(def.tongue ? { tongue: { ...def.tongue } } : {}),
+    ...(def.tongueKey ? { tongueKey: true } : {}),
     tongueLift: def.tongueLift,
     tongueCurl: def.tongueCurl ?? 0,
     tongueBlade: def.tongueBlade ?? 0,
@@ -394,6 +396,35 @@ export const PRESET_ARPABET_EN_US: PhonemePresetPack = {
     }),
   ],
 };
+
+
+// Four-point tongue values for ARPAbet entries (plan §3/§4), kept in sync
+// with player/lib/phoneme/english.ts ARPABET_VISEMES.
+// Tuple: [tipUp, tipFront, bladeUp, bodyUp, bodyFront, curl, groove, lateral]
+const ARPABET_TONGUE: Record<string, [number, number, number, number, number, number, number, number]> = {
+  IY: [0.12, 0.62, 0.80, 0.90, 0.90, 0, 0, 0], IH: [0.12, 0.58, 0.58, 0.75, 0.75, 0, 0, 0],
+  EH: [0.08, 0.55, 0.38, 0.50, 0.75, 0, 0, 0], AE: [0.06, 0.55, 0.20, 0.20, 0.80, 0, 0, 0],
+  AA: [0.02, 0.45, 0.04, 0.10, 0.25, 0, 0, 0], AO: [0.02, 0.40, 0.06, 0.30, 0.20, 0.10, 0, 0],
+  UH: [0.04, 0.38, 0.10, 0.70, 0.25, 0.10, 0, 0], UW: [0.04, 0.35, 0.08, 0.90, 0.15, 0.15, 0, 0],
+  AH: [0.06, 0.48, 0.14, 0.45, 0.50, 0, 0, 0], ER: [0.50, 0.42, 0.18, 0.55, 0.45, 0.60, 0, 0],
+  T: [1.0, 0.70, 0.14, 0.35, 0.55, 0, 0, 0], D: [1.0, 0.70, 0.14, 0.35, 0.55, 0, 0, 0],
+  N: [1.0, 0.70, 0.18, 0.35, 0.55, 0, 0, 0], S: [0.70, 0.68, 0.30, 0.45, 0.60, 0, 0.90, 0],
+  Z: [0.70, 0.68, 0.30, 0.45, 0.60, 0, 0.90, 0], SH: [0.55, 0.40, 0.80, 0.60, 0.45, 0.35, 0.30, 0],
+  ZH: [0.55, 0.40, 0.80, 0.60, 0.45, 0.35, 0.30, 0], CH: [0.65, 0.40, 0.80, 0.60, 0.45, 0.35, 0.20, 0],
+  JH: [0.60, 0.40, 0.80, 0.60, 0.45, 0.30, 0.20, 0], TH: [0.55, 1.0, 0.20, 0.35, 0.55, 0, 0, 0],
+  DH: [0.55, 1.0, 0.20, 0.35, 0.55, 0, 0, 0], L: [1.0, 0.70, 0.14, 0.35, 0.55, 0, 0, 0.90],
+  R: [0.45, 0.42, 0.25, 0.55, 0.35, 0.60, 0, 0], K: [0.0, 0.35, 0.25, 1.0, 0.20, 0, 0, 0],
+  G: [0.0, 0.35, 0.25, 1.0, 0.20, 0, 0, 0], NG: [0.0, 0.35, 0.30, 1.0, 0.20, 0, 0, 0],
+  Y: [0.10, 0.60, 0.85, 0.85, 0.85, 0, 0, 0], W: [0.0, 0.35, 0.08, 0.70, 0.15, 0, 0, 0],
+};
+const ARPABET_TONGUE_KEY = new Set(['T', 'D', 'N', 'TH', 'DH', 'L', 'K', 'G', 'NG']);
+for (const ph of PRESET_ARPABET_EN_US.phonemes) {
+  const t = ARPABET_TONGUE[ph.id];
+  if (t) {
+    ph.tongue = { tipUp: t[0], tipFront: t[1], bladeUp: t[2], bodyUp: t[3], bodyFront: t[4], curl: t[5], groove: t[6], lateral: t[7] };
+    if (ARPABET_TONGUE_KEY.has(ph.id)) ph.tongueKey = true;
+  }
+}
 
 // ============================================================================
 // 2. Mandarin Pinyin Initials & Finals (39 phonemes calibrated to mandarin.ts)

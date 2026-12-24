@@ -27,6 +27,8 @@ import {
 import { computeHeartbeatState } from '../api/physiologyMotion';
 import { sampleSubtitleAt, drawCanvasSubtitles } from '../api/subtitleEngine';
 import { useEffect } from 'react';
+import { REST_TONGUE } from '../lib/phoneme/tongueModel';
+import type { TongueArticulation } from '../../core/phoneme/types';
 import type { AfterPortraitBufferAudioLogic } from './usePortraitBufferAudioLogic';
 
 // Module-level zero-allocation helpers for the 60fps render loop
@@ -34,6 +36,7 @@ const _oneEuroOut = { next: 0, vel: 0 };
 // Smoothed jaw teeth separation / tongue-root raise (single stage loop)
 let _smoothJawTeethGap = 0;
 let _smoothTongueBack = 0;
+const _smoothTongue: TongueArticulation = { ...REST_TONGUE };
 
 function smoothstep01(t: number): number {
   if (t <= 0) return 0;
@@ -238,6 +241,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
           let targetTongueProtrusion = 0;
           let targetJawTeethGap = 0;
           let targetTongueBack = 0;
+          let targetTongueModel: TongueArticulation | null = null;
           let targetLipPress = 0;
           let targetLabiodental = 0;
           let targetSpeechRate = 1.0;
@@ -296,6 +300,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               targetTongueProtrusion = viseme.tongueProtrusion;
               targetJawTeethGap = viseme.teethGap ?? viseme.openness * 0.8;
               targetTongueBack = viseme.tongueBack ?? 0;
+              targetTongueModel = viseme.tongue ?? null;
               targetLipPress = viseme.lipPress;
               targetLabiodental = viseme.labiodental;
               targetSpeechRate = viseme.speechRate;
@@ -344,6 +349,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               targetTongueProtrusion = viseme.tongueProtrusion;
               targetJawTeethGap = viseme.teethGap ?? viseme.openness * 0.8;
               targetTongueBack = viseme.tongueBack ?? 0;
+              targetTongueModel = viseme.tongue ?? null;
               targetLipPress = viseme.lipPress;
               targetLabiodental = viseme.labiodental;
               targetSpeechRate = viseme.speechRate;
@@ -378,6 +384,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             targetTongueProtrusion = vis.tongueProtrusion;
             targetJawTeethGap = vis.teethGap ?? vis.openness * 0.8;
             targetTongueBack = vis.tongueBack ?? 0;
+            targetTongueModel = vis.tongue ?? null;
             targetLipPress = vis.lipPress;
             targetLabiodental = vis.labiodental;
             targetSpeechRate = vis.speechRate;
@@ -840,6 +847,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               smoothTongueProtrusionRef.current = targetTongueProtrusion;
               _smoothJawTeethGap = targetJawTeethGap;
               _smoothTongueBack = targetTongueBack;
+              if (targetTongueModel) Object.assign(_smoothTongue, targetTongueModel);
               smoothLipPressRef.current = targetLipPress;
               smoothLabiodentalRef.current = targetLabiodental;
               velState.open = 0;
@@ -948,6 +956,20 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               );
               _smoothJawTeethGap = dampLimited(_smoothJawTeethGap, targetJawTeethGap, tongueBladeAlpha);
               _smoothTongueBack = dampLimited(_smoothTongueBack, targetTongueBack, tongueBladeAlpha);
+              {
+                // Four-point tongue: tip articulator fastest, body slowest.
+                const tm = targetTongueModel;
+                const tipT = tm ? tm.tipUp : targetTongueLift;
+                const tipF = tm ? tm.tipFront : 0.55 + targetTongueProtrusion * 0.45;
+                _smoothTongue.tipUp = dampLimited(_smoothTongue.tipUp, tipT, tongueAlpha);
+                _smoothTongue.tipFront = dampLimited(_smoothTongue.tipFront, tipF, tongueProtAlpha);
+                _smoothTongue.bladeUp = dampLimited(_smoothTongue.bladeUp, tm ? tm.bladeUp : targetTongueBlade, tongueBladeAlpha);
+                _smoothTongue.bodyUp = dampLimited(_smoothTongue.bodyUp, tm ? tm.bodyUp : Math.max(targetTongueBack, targetTongueBlade * 0.75), tongueBladeAlpha);
+                _smoothTongue.bodyFront = dampLimited(_smoothTongue.bodyFront, tm ? tm.bodyFront : 0.5 + targetTongueBlade * 0.4 - targetTongueBack * 0.45, tongueBladeAlpha);
+                _smoothTongue.curl = dampLimited(_smoothTongue.curl, tm ? tm.curl : targetTongueCurl, tongueCurlAlpha);
+                _smoothTongue.groove = dampLimited(_smoothTongue.groove, tm ? tm.groove : 0, tongueAlpha);
+                _smoothTongue.lateral = dampLimited(_smoothTongue.lateral, tm ? tm.lateral : 0, tongueAlpha);
+              }
 
               stepOneEuroInto(
                 smoothLipPressRef.current,
@@ -1013,6 +1035,9 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               smoothTongueProtrusionRef.current = p.tongueProtrusion;
               smoothLipPressRef.current = p.lipPress;
               smoothLabiodentalRef.current = p.labiodental;
+              if (p.tongue) Object.assign(_smoothTongue, p.tongue);
+              _smoothJawTeethGap = p.teethGap ?? p.openness * 0.8;
+              _smoothTongueBack = p.tongueBack ?? 0;
             }
           } else {
             smoothOpenRef.current = 0;
@@ -1027,6 +1052,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             smoothTongueProtrusionRef.current = 0;
             _smoothJawTeethGap = 0;
             _smoothTongueBack = 0;
+            Object.assign(_smoothTongue, REST_TONGUE);
             smoothLipPressRef.current = 0;
             smoothLabiodentalRef.current = 0;
             velState.open = 0;
@@ -1056,6 +1082,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             tongueProtrusion: smoothTongueProtrusionRef.current,
             teethGap: _smoothJawTeethGap,
             tongueBack: _smoothTongueBack,
+            tongue: { ..._smoothTongue },
             lipPress: smoothLipPressRef.current,
             labiodental: smoothLabiodentalRef.current,
           });
@@ -1068,6 +1095,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
           const tongueProtrusion = composedMouth.tongueProtrusion;
           const jawTeethGap = composedMouth.teethGap;
           const tongueBack = composedMouth.tongueBack;
+          const tongueModel = composedMouth.tongue;
           const lipPress = composedMouth.lipPress;
           const labiodental = composedMouth.labiodental;
           const timeSec = nowMs / 1000;
@@ -1640,6 +1668,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             tongueProtrusion,
             jawTeethGap,
             tongueBack,
+            tongue: tongueModel,
             lipPress,
             labiodental,
             speechRate: targetSpeechRate,

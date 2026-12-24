@@ -3,6 +3,7 @@ import { PhonemeViseme } from './types';
 import { NEUTRAL_CJK_PARTICLES, isCjkChar } from './mandarin';
 import { UNSTRESSED_EN_FUNCTION_WORDS } from './english';
 import { createEmptyVisemeState } from '../audioFeatures';
+import { REST_TONGUE, interpTongueInto } from './tongueModel';
 
 /**
  * Computes a dynamic Lip Sensitivity multiplier from a phoneme's articulatory class:
@@ -123,6 +124,7 @@ export const _emptyPhVis: PhonemeViseme = {
   tongueRetract: 0,
   teethGap: 0,
   tongueBack: 0,
+  tongue: { ...REST_TONGUE },
   holdRatio: 0.35,
   transitionRatio: 0.40,
   minDurationMs: 0,
@@ -299,6 +301,23 @@ export function interpArticulationInto(
   out.tongueBlade = (a.tongueBlade ?? 0) + ((b.tongueBlade ?? 0) - (a.tongueBlade ?? 0)) * sBlade;
   out.tongueProtrusion =
     (a.tongueProtrusion ?? 0) + ((b.tongueProtrusion ?? 0) - (a.tongueProtrusion ?? 0)) * sTip;
+  // Dominance-weighted four-point tongue: key-contact targets snap in and
+  // hold on release (contact not smoothed away); the body anticipates the
+  // next vowel while the tip contact is still held. Transition speeds follow
+  // plan ratios tip 30ms / blade 45ms / body 80ms scaled into the blend.
+  const aKey = a.tongueKey === true;
+  const bKey = b.tongueKey === true;
+  const sTongueTip = bKey && !aKey
+    ? fastInEase01(clampedU)
+    : aKey && !bKey
+      ? quintic01(Math.max(0, (clampedU - 0.30) / 0.70))
+      : sTip;
+  const sTongueBody = aKey && !bKey
+    ? quintic01(Math.min(1, clampedU * 1.45))
+    : bKey && !aKey
+      ? softGlideEase01(clampedU)
+      : sBlade;
+  interpTongueInto(a, b, { tip: sTongueTip, blade: sBlade, body: sTongueBody }, out);
   out.lipPress = nextLipPress;
   out.labiodental = (a.labiodental ?? 0) + ((b.labiodental ?? 0) - (a.labiodental ?? 0)) * sLabio;
   const aCornerLift = a.cornerLift ?? 0;

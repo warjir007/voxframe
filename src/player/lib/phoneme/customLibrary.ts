@@ -42,6 +42,11 @@ function isEntryModifiedFromPreset(
     differs(entry.tongueRetract, baseline.tongueRetract) ||
     differs(entry.teethGap ?? entry.openness * 0.8, baseline.teethGap ?? baseline.openness * 0.8) ||
     differs(entry.tongueBack ?? 0, baseline.tongueBack ?? 0) ||
+    differs(entry.tongue?.groove, baseline.tongue?.groove) ||
+    differs(entry.tongue?.lateral, baseline.tongue?.lateral) ||
+    differs(entry.tongue?.bodyUp, baseline.tongue?.bodyUp) ||
+    differs(entry.tongue?.bodyFront, baseline.tongue?.bodyFront) ||
+    differs(entry.tongue?.tipFront, baseline.tongue?.tipFront) ||
     differs(entry.lipPress, baseline.lipPress) ||
     differs(entry.labiodental, baseline.labiodental) ||
     differs(entry.weight, baseline.weight) ||
@@ -88,6 +93,8 @@ export function phonemeEntryToViseme(
     ...(entry.tongueRetract !== undefined ? { tongueRetract: entry.tongueRetract } : {}),
     teethGap: entry.teethGap ?? entry.openness * 0.8,
     tongueBack: entry.tongueBack ?? 0,
+    ...(entry.tongue ? { tongue: { ...entry.tongue } } : {}),
+    ...(entry.tongueKey ? { tongueKey: true } : {}),
     ...(isCustom ? { isCustom: true, customMix: 1 } : {}),
     ...(hasEdge ? { edgeAnchors: entry.edgeAnchors } : {}),
   };

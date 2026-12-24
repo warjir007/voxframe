@@ -85,6 +85,7 @@ export function renderLipSyncFrame({
   tongueProtrusion: rawTongueProtrusion = 0,
   jawTeethGap = 0,
   tongueBack = 0,
+  tongue,
   lipPress: rawLipPress = 0,
   labiodental: rawLabiodental = 0,
   speechRate = 1.0,
@@ -218,7 +219,7 @@ export function renderLipSyncFrame({
   }
 
   // 2. Mouth mesh warp + oral cavity + cheek flush
-  const { eyeSpan } = renderMouthStage({ sourcePixels, width, height, landmarks, mouthStyle, timeSec, isLive, skinLuminance, teethBalance, teethGap, dentalConfig, editingAnchors, showMeshDeformOverlay, activeOcular, cg, chin, chinSpan, cosT, ctx: faceCtx, dentalHash, effIsLive, expressiveCfg, halfW, hasHeadPose: use3DSphere || Boolean(landmarks.headSphere?.enabled), hbLub, hfCrispness, labiodental, le, lipPress, ll, ml, mouthCenterX, mouthCenterY, mouthWidth, mr, openness, perspCfg, perspEnabled, perspFarDampen, perspPitchDeg, perspYawDeg, re, roundness, widthScale, sinT, size, spread, theta, tongueBlade, tongueCurl, tongueLift, tongueProtrusion, jawTeethGap, tongueBack, ul, edgeOffsets, hasEdgeAnchors, activeEdgeVisemes, activeEdgeVisemeCount, hasExtraEdgeAnchors });
+  const { eyeSpan } = renderMouthStage({ sourcePixels, width, height, landmarks, mouthStyle, timeSec, isLive, skinLuminance, teethBalance, teethGap, dentalConfig, editingAnchors, showMeshDeformOverlay, activeOcular, cg, chin, chinSpan, cosT, ctx: faceCtx, dentalHash, effIsLive, expressiveCfg, halfW, hasHeadPose: use3DSphere || Boolean(landmarks.headSphere?.enabled), hbLub, hfCrispness, labiodental, le, lipPress, ll, ml, mouthCenterX, mouthCenterY, mouthWidth, mr, openness, perspCfg, perspEnabled, perspFarDampen, perspPitchDeg, perspYawDeg, re, roundness, widthScale, sinT, size, spread, theta, tongueBlade, tongueCurl, tongueLift, tongueProtrusion, jawTeethGap, tongueBack, tongue, ul, edgeOffsets, hasEdgeAnchors, activeEdgeVisemes, activeEdgeVisemeCount, hasExtraEdgeAnchors });
 
   // 2c. Brow shaping + supraorbital warp
   renderBrowStage({ sourcePixels, width, height, landmarks, mouthStyle, isLive, expression, ocular, eyebrowRaise, browLidCoupling, editingAnchors, previewMaxEyelidClosure, showMeshDeformOverlay, activeOcular, allowEyeOverlay, browCfg, cg, ctx: faceCtx, effIsLive, eyeSpan, hasCustomBrow, le, leTop, re, reTop, size });

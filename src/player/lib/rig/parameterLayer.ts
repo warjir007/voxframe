@@ -42,6 +42,8 @@
 // expiry restores only what that intent owned (expression → neutral),
 // never gaze/head/mouth.
 
+import type { TongueArticulation } from '../../../core/phoneme/types';
+import { REST_TONGUE } from '../phoneme/tongueModel';
 import type { AvatarExpression } from '../../../core/types';
 
 export type ExpressionSource =
@@ -98,6 +100,7 @@ export interface MouthParams {
   tongueProtrusion: number;
   teethGap: number;
   tongueBack: number;
+  tongue: TongueArticulation;
   lipPress: number;
   labiodental: number;
 }
@@ -112,6 +115,7 @@ export const REST_MOUTH: MouthParams = {
   tongueProtrusion: 0,
   teethGap: 0,
   tongueBack: 0,
+  tongue: { ...REST_TONGUE },
   lipPress: 0,
   labiodental: 0,
 };
