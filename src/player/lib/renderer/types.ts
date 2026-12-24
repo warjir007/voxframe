@@ -99,6 +99,8 @@ export interface RenderFrameParams {
   previewEyeCustomization?: boolean;
   previewMaxEyelidClosure?: boolean;
   emotionIntensity?: number;
+  /** Emotion-engine mouth-corner tint -1..1 (additive, closure-safe). */
+  emotionCorner?: number;
   customBgImage?: HTMLImageElement | null;
   isolateSubjectCutout?: boolean;
   headTurnDebug?: { yaw: number; pitch: number; rollRad: number; hairSway?: number } | null;

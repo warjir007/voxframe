@@ -1123,7 +1123,8 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
           rig.adoptExternalExpression(
             avatarExpressionRef.current,
             autoExpressionRef.current,
-            nowMs
+            nowMs,
+            targetEmotionIntensityRef.current
           );
           if (autoExpressionRef.current && rig.expressionState.source === 'manual') {
             // User re-enabled auto-expression: release the manual hold.
@@ -1521,16 +1522,30 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
                   : baseTargetInt
               : baseTargetInt;
 
-          // Asymmetric timing envelope: fast onset (190 ms) and slow decay (760 ms)
+          // Continuous emotion system: prosody tints arousal, the VAD
+          // engine applies attack/hold/decay + mood, planner delays mouth
+          // corners behind brows/eyes. Channels arrive via the registry
+          // evaluation pipeline (rig.updateEmotion), not direct writes.
+          if (isLiveRef.current && openness > 0.045) {
+            rig.submitProsody({
+              energy01: vocalEnergy01,
+              pitchNorm: f0Hz > 80 ? Math.max(-1, Math.min(1, (f0Hz - 165) / 150)) : 0,
+              rateRatio: targetSpeechRate,
+            }, nowMs);
+          }
+          rig.syncManualIntensity(targetEmotionIntensityRef.current, nowMs);
           const currentInt = avatarEmotionIntensityRef.current;
-          const isIntensityRising = voiceModulatedTargetInt > currentInt + 0.02;
-          const envTauMs = isIntensityRising ? 190 : 760;
-          const envAlpha = 1 - Math.exp(-Math.max(1, dtMs) / envTauMs);
-          const smoothedInt = Math.min(
-            1.0,
-            Math.max(0.12, currentInt + (voiceModulatedTargetInt - currentInt) * envAlpha)
+          const { output: emotionOutput, channels: emotionChannels } = rig.updateEmotion(
+            nowMs, dtMs,
+            { speaking: isLiveRef.current && openness > 0.05, press: lipPress },
           );
-          avatarEmotionIntensityRef.current = smoothedInt;
+          // Legacy producers still set a target intensity; blend it as a
+          // gain so existing sliders/tool intensities keep their meaning.
+          const intensityGain = Math.max(0.5, Math.min(1.5, voiceModulatedTargetInt / 0.6));
+          const eyeIntensity = Math.min(1, Math.max(0.12, emotionChannels.eyeIntensity * intensityGain));
+          const mouthIntensity = Math.min(1, Math.max(0.12, emotionChannels.mouthIntensity * intensityGain));
+          const isIntensityRising = eyeIntensity > currentInt + 0.02;
+          avatarEmotionIntensityRef.current = eyeIntensity;
 
           // Auto-return: timed explicit/text intents expire to neutral after
           // their hold window (3s); manual/schedule/acoustic channels and
@@ -1570,7 +1585,8 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
                 emphasis: isVocalEmphasis,
                 isLive: isLiveRef.current,
                 previewEmotionOnly: !isLiveRef.current,
-                eyebrowRaise: eyebrowRaiseRef.current,
+                eyebrowRaise: eyebrowRaiseRef.current + emotionChannels.browRaise * 0.35,
+                emotionArousal: emotionChannels.arousal,
                 browLidCoupling: browLidCouplingRef.current,
                 browSensitivity:
                   landmarksRef.current.eyebrowConfig?.deformationSensitivity ?? 1.0,
@@ -1712,7 +1728,8 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             previewSpeakingDeform: previewSpeakingDeformRef.current,
             previewEyeCustomization:
               previewEyeInEditorRef.current && placingEyeStepRef.current === 'idle',
-            emotionIntensity: avatarEmotionIntensityRef.current,
+            emotionIntensity: mouthIntensity,
+            emotionCorner: emotionChannels.mouthCorner,
             customBgImage: customBgImgRef.current,
             isolateSubjectCutout: isolateSubjectCutoutRef.current,
             showMeshDeformOverlay: isEditingAnchorsNow && showAnchorMeshOverlayRef.current,

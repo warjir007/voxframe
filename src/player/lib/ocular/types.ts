@@ -175,6 +175,8 @@ export interface ComputeOcularInput {
   browSensitivity?: number;
   speechProsodyMotion?: boolean;
   emotionIntensity?: number;
+  /** Emotion-engine arousal -1..1: blink/breath cadence coupling. */
+  emotionArousal?: number;
   scriptedEyeHold?: boolean;
   mouseTargetPx?: { x: number; y: number } | null;
   eyeMotionConfig?: EyeMotionConfig | null;

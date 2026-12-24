@@ -46,7 +46,13 @@ import type { TongueArticulation } from '../../../core/phoneme/types';
 import { REST_TONGUE } from '../phoneme/tongueModel';
 import type { AvatarExpression } from '../../../core/types';
 import { ParamEvaluator, type ParamIntent, type ParamSnapshot } from '../../../core/params/evaluate';
-import { mergedTuningOverrides } from '../../../core/params/tuningStore';
+import { mergedTuningOverrides, getParamValue } from '../../../core/params/tuningStore';
+import { EmotionEngine, type EmotionOutput } from '../emotion/state';
+import { EmotionPlanner, type EmotionChannels } from '../emotion/planner';
+import {
+  appraiseLabel, appraiseMarker, appraiseProsody, appraiseUserState,
+  type EmotionMarker, type EmotionSource,
+} from '../emotion/appraisal';
 
 export type ExpressionSource =
   | 'manual' // user picked a preset in the UI (auto-expression off)
@@ -81,6 +87,10 @@ export interface ExpressionIntent {
   nowMs: number;
   /** Override the source's default hold window. */
   holdMs?: number;
+  /** Emotion intensity 0..1 for the VAD engine (default 0.6). */
+  intensity?: number;
+  confidence?: number;
+  reason?: string;
 }
 
 export interface ExpressionChannelState {
@@ -154,6 +164,28 @@ export class RigParameterStore {
   private readonly mouthEvaluator = new ParamEvaluator();
   private mouthSnapshot: ParamSnapshot | null = null;
   private readonly mouthIntents: ParamIntent[] = [];
+  /** Continuous emotion system (VAD + mood + personality). Discrete
+   *  expression intents above remain the priority gate; accepted intents
+   *  also feed the engine, whose planner channels are submitted as
+   *  registry intents — never direct render writes. */
+  readonly emotion = new EmotionEngine();
+  private readonly emotionPlanner = new EmotionPlanner();
+  private readonly emotionEvaluator = new ParamEvaluator();
+  private emotionSnapshot: ParamSnapshot | null = null;
+  private lastEmotionOutput: EmotionOutput | null = null;
+  private lastEmotionChannels: EmotionChannels | null = null;
+
+  get emotionOutput(): EmotionOutput | null {
+    return this.lastEmotionOutput;
+  }
+
+  get emotionChannels(): EmotionChannels | null {
+    return this.lastEmotionChannels;
+  }
+
+  get lastEmotionSnapshot(): ParamSnapshot | null {
+    return this.emotionSnapshot;
+  }
 
   /** Last evaluated mouth/tongue snapshot (renderer/debug read-only). */
   get lastMouthSnapshot(): ParamSnapshot | null {
@@ -198,7 +230,93 @@ export class RigParameterStore {
       updatedAtMs: intent.nowMs,
       holdUntilMs: holdMs === Number.POSITIVE_INFINITY ? Number.POSITIVE_INFINITY : intent.nowMs + holdMs,
     };
+    // Feed the continuous engine. Manual locks it; schedule re-asserts
+    // every frame (cheap retarget, same target). Acoustic is prosody-like:
+    // weak confidence so it tints rather than stomps.
+    if (intent.source === 'manual') this.manualIntensity = intent.intensity ?? 0.6;
+    const sourceMap: Record<ExpressionSource, EmotionSource> = {
+      manual: 'manual', explicit: 'explicit', schedule: 'schedule',
+      'text-classify': 'text', acoustic: 'text', system: 'context',
+    };
+    this.emotion.submit(appraiseLabel(
+      intent.id,
+      intent.intensity ?? 0.6,
+      sourceMap[intent.source],
+      intent.nowMs,
+      intent.confidence ?? (intent.source === 'acoustic' ? 0.4 : 0.85),
+    ));
     return true;
+  }
+
+  /** Structured LLM emotion marker (tool call / JSON) — plan §2. */
+  submitEmotionMarker(marker: EmotionMarker, nowMs: number): void {
+    if (this.expression.source === 'manual' && nowMs < this.expression.holdUntilMs) return;
+    this.emotion.submit(appraiseMarker(marker, 'llm', nowMs));
+  }
+
+  private manualIntensity = 0.6;
+
+  /** Manual intensity slider moved: re-assert the locked manual emotion. */
+  syncManualIntensity(intensity: number, nowMs: number): void {
+    if (this.expression.source !== 'manual') return;
+    if (Math.abs(intensity - this.manualIntensity) < 0.02) return;
+    this.manualIntensity = intensity;
+    this.emotion.submit(appraiseLabel(this.expression.id, intensity, 'manual', nowMs, 1));
+  }
+
+  /** Voice prosody -> arousal tint. Never overrides label sources. */
+  submitProsody(input: { energy01: number; pitchNorm?: number; rateRatio?: number }, nowMs: number): void {
+    this.emotion.submit(appraiseProsody({ ...input, nowMs }));
+  }
+
+  /** Appraised response to the user's apparent state (not mirroring). */
+  submitUserState(userLabel: AvatarExpression, intensity: number, nowMs: number): void {
+    this.emotion.submit(appraiseUserState(userLabel, intensity, nowMs));
+  }
+
+  /**
+   * Advance the emotion system one frame and evaluate its channels through
+   * the registry pipeline. Personality comes from tuning params (panel).
+   * Returns planner channels for ocular/head/mouth-corner consumers.
+   */
+  updateEmotion(
+    nowMs: number,
+    dtMs: number,
+    opts: { speaking?: boolean; press?: number } = {},
+  ): { output: EmotionOutput; channels: EmotionChannels } {
+    this.emotion.setPersonality({
+      baseline: {
+        v: getParamValue('emotion.personality.baselineV'),
+        a: getParamValue('emotion.personality.baselineA'),
+        d: getParamValue('emotion.personality.baselineD'),
+      },
+      sensitivity: getParamValue('emotion.personality.sensitivity'),
+      expressiveness: getParamValue('emotion.personality.expressiveness'),
+      recovery: getParamValue('emotion.personality.recovery'),
+    });
+    const output = this.emotion.update(nowMs, dtMs);
+    const channels = this.emotionPlanner.plan(
+      output, nowMs, dtMs, Boolean(opts.speaking), opts.press ?? 0,
+    );
+    const intents: ParamIntent[] = [
+      { id: 'emotion.v', value: output.vad.v, priority: 30, source: 'emotion' },
+      { id: 'emotion.a', value: output.vad.a, priority: 30, source: 'emotion' },
+      { id: 'emotion.d', value: output.vad.d, priority: 30, source: 'emotion' },
+      { id: 'emotion.mood.v', value: output.mood.v, priority: 30, source: 'emotion' },
+      { id: 'emotion.mood.a', value: output.mood.a, priority: 30, source: 'emotion' },
+      { id: 'expression.intensity', value: output.intensity, priority: 30, source: 'emotion' },
+      { id: 'mouth.corner', value: channels.mouthCorner, priority: 30, source: 'emotion' },
+      { id: 'brows.raise', value: channels.browRaise, priority: 30, source: 'emotion' },
+      { id: 'breath.rateMul', value: channels.breathRateMul, priority: 30, source: 'emotion' },
+      { id: 'blink.rateMul', value: channels.blinkRateMul, priority: 30, source: 'emotion' },
+      { id: 'head.roll', value: channels.headRollDeg, priority: 20, source: 'emotion' },
+      { id: 'head.pitch', value: channels.headPitchDeg, priority: 20, source: 'emotion' },
+    ];
+    this.emotionEvaluator.setLayers({ character: mergedTuningOverrides() });
+    this.emotionSnapshot = this.emotionEvaluator.evaluate(intents, dtMs);
+    this.lastEmotionOutput = output;
+    this.lastEmotionChannels = channels;
+    return { output, channels };
   }
 
   /**
@@ -218,6 +336,7 @@ export class RigParameterStore {
   /** Release a manual/profile hold (e.g. user re-enables auto-expression). */
   releaseExpression(nowMs: number): void {
     this.expression = { id: 'neutral', source: 'system', updatedAtMs: nowMs, holdUntilMs: 0 };
+    this.emotion.releaseManual(nowMs);
   }
 
   /**
@@ -228,12 +347,15 @@ export class RigParameterStore {
    * auto-expression is off (holds until changed), explicit when on
    * (holds 3s, then auto producers resume).
    */
-  adoptExternalExpression(id: AvatarExpression, autoExpression: boolean, nowMs: number): boolean {
+  adoptExternalExpression(
+    id: AvatarExpression, autoExpression: boolean, nowMs: number, intensity?: number,
+  ): boolean {
     if (id === this.lastMirroredExpression) return false;
     return this.setExpressionIntent({
       id,
       source: autoExpression ? 'explicit' : 'manual',
       nowMs,
+      intensity,
     });
   }
 

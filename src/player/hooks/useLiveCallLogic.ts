@@ -9,6 +9,7 @@ import { synthesizeElevenLabs } from '../../core/elevenlabs';
 import { type SearchSource, type AvatarExpression, type AudioInputMode } from '../../core/types';
 import { buildAudioTimeline } from '../api/audioFeatures';
 import { classifyTextExpression } from '../api/expressionDetector';
+import { parseEmotionMarker } from '../lib/emotion/appraisal';
 import { applyAiPhonemeAnchorsClient, applyPhonemesToAudioTimeline } from '../api/phonemeVisemes';
 import { formatLiveSubtitleWindow } from '../api/subtitleEngine';
 import { useEffect, useCallback } from 'react';
@@ -583,6 +584,7 @@ export function useLiveCallLogic(appCtx: AfterStageRenderLoop & { stopRecording:
             sources?: SearchSource[];
             expression?: AvatarExpression;
             intensity?: number;
+            marker?: unknown;
             phonemeAnchors?: unknown;
             fromTool?: boolean;
             error?: string;
@@ -644,7 +646,12 @@ export function useLiveCallLogic(appCtx: AfterStageRenderLoop & { stopRecording:
                 id: baseExpr,
                 source: 'explicit',
                 nowMs: performance.now(),
+                intensity: rawInt,
               });
+              // Structured VAD marker refines the discrete label in the
+              // continuous emotion engine (confidence-weighted fusion).
+              const marker = parseEmotionMarker(msg.marker);
+              if (marker) rigParamsRef.current.submitEmotionMarker(marker, performance.now());
               avatarExpressionRef.current = baseExpr;
               rigParamsRef.current.lastMirroredExpression = baseExpr;
               setAvatarExpression(baseExpr);

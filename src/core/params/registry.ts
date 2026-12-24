@@ -116,6 +116,23 @@ export const PARAM_DEFS: readonly ParamDef[] = [
   rt('eyes.gaze.y', '视线上下', -1, 1, 0, 'ocular', 'eyes'),
   rt('brows.raise', '抬眉', -1, 1, 0, 'ocular', 'brows', { blend: 'add' }),
   rt('expression.intensity', '表情强度', 0, 1, 1, 'expression', 'expression'),
+  // emotion.* — continuous VAD state owned by the emotion engine
+  // (player/lib/emotion); planner channels are additive over speech/pose.
+  rt('emotion.v', '情绪·愉悦 V', -1, 1, 0, 'emotion', 'emotion'),
+  rt('emotion.a', '情绪·唤醒 A', -1, 1, 0, 'emotion', 'emotion'),
+  rt('emotion.d', '情绪·掌控 D', -1, 1, 0, 'emotion', 'emotion'),
+  rt('emotion.mood.v', '心境·愉悦', -1, 1, 0, 'emotion', 'emotion'),
+  rt('emotion.mood.a', '心境·唤醒', -1, 1, 0, 'emotion', 'emotion'),
+  rt('mouth.corner', '嘴角情绪叠加', -1, 1, 0, 'emotion', 'mouth', { blend: 'add' }),
+  rt('breath.rateMul', '呼吸速率倍率', 0.4, 2, 1, 'emotion', 'emotion'),
+  rt('blink.rateMul', '眨眼频率倍率', 0.4, 2, 1, 'emotion', 'emotion'),
+  // Personality (slowest timescale) — tuning layer, panel is single entry.
+  tuning('emotion.personality.baselineV', '性格·愉悦基线', -1, 1, 0.08, 'ratio', 'tuning', 'emotion'),
+  tuning('emotion.personality.baselineA', '性格·唤醒基线', -1, 1, 0, 'ratio', 'tuning', 'emotion'),
+  tuning('emotion.personality.baselineD', '性格·掌控基线', -1, 1, 0.1, 'ratio', 'tuning', 'emotion'),
+  tuning('emotion.personality.sensitivity', '性格·敏感度', 0, 2, 1, 'ratio', 'tuning', 'emotion'),
+  tuning('emotion.personality.expressiveness', '性格·外显程度', 0, 2, 1, 'ratio', 'tuning', 'emotion'),
+  tuning('emotion.personality.recovery', '性格·恢复速度', 0.25, 3, 1, 'ratio', 'tuning', 'emotion'),
   // render.* — migrated renderer constants.
   tuning('render.lipReliefStrength', '唇部浮雕明暗强度', 0, 3, 1.28, 'ratio', 'tuning', 'render'),
   tuning('render.featherWidth', '边缘羽化宽度（脸高比）', 0, 0.2, 0.02, 'ratio', 'tuning', 'render', 0.001),
@@ -136,7 +153,7 @@ const UNWIRED_IDS = new Set([
   'neck.follow.yaw', 'neck.follow.pitch', 'neck.follow.roll',
   'hair.sway.amplitude', 'hair.sway.damping', 'hair.layerWeight',
   'eyes.open.left', 'eyes.open.right', 'eyes.gaze.x', 'eyes.gaze.y',
-  'brows.raise', 'expression.intensity', 'render.featherWidth',
+  'render.featherWidth',
 ]);
 for (const def of PARAM_DEFS) if (UNWIRED_IDS.has(def.id)) def.wired = false;
 

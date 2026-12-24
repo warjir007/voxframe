@@ -132,6 +132,7 @@ export function computeOcularTargetsInto(
     browSensitivity = 1.0,
     speechProsodyMotion = false,
     emotionIntensity = 0.6,
+    emotionArousal = 0,
     eyeMotionConfig,
   }: ComputeOcularInput,
   out: OcularFrameState
@@ -205,209 +206,11 @@ export function computeOcularTargetsInto(
     saccadeY = micro.y * saccadeWeight;
   }
 
-  // Emotion-driven dynamic eyeball movement choreography (zero-alloc scratch):
-  // Adds realistic side-eye, eye-rolls, shy peek-aways, thinking holds, nervous darting,
-  // curious peeking, downcast sadness, locked glare checks, and joyful buoyant contact.
-  const emoGazeScale = isEyeMotionEnabled ? clamp(emoScale * Math.max(0.45, eyeMotionCfg.gazeWanderRange), 0, 1.8) : 0;
-  let emoChoreoX = 0;
-  let emoChoreoY = 0;
-  let emoLidWave = 0;
-  let emoSquintWave = 0;
-  if (emoGazeScale > 0.01 && !isNeutral) {
-    const tG = timeSec * freqMul;
-    switch (expression) {
-      case 'sarcastic': {
-        // Periodic unimpressed side-eye & subtle upward eye-roll arc with hold
-        const slot = tG % 4.6;
-        if (slot < 1.8) {
-          const u = Math.sin((slot / 1.8) * Math.PI);
-          const env = u * u * (3 - 2 * u);
-          emoChoreoX = 0.28 * env;
-          emoChoreoY = 0.34 * env;
-          emoLidWave = 0.10 * env;
-          emoSquintWave = 0.12 * env;
-        } else {
-          emoChoreoX = Math.sin(tG * 0.9) * 0.06;
-          emoChoreoY = -0.02;
-        }
-        break;
-      }
-      case 'bored': {
-        // Heavy slow wander & occasional weary half eye-roll
-        const rollEp = sampleWanderEpisode(tG, 2.8, 0.36, 7.3, 4.1, 0.32);
-        emoChoreoX = rollEp * 0.26;
-        const wearySlot = tG % 5.4;
-        const wearyArc = wearySlot < 1.9 ? Math.sin((wearySlot / 1.9) * Math.PI) : 0;
-        emoChoreoY = wearyArc * 0.32 - 0.10 * (1 - wearyArc);
-        emoLidWave = 0.08 * Math.max(0, Math.sin(tG * 0.65)) + wearyArc * 0.06;
-        break;
-      }
-      case 'fatigued': {
-        // Slow drooping heavy gaze drifting slightly lower with gentle recovery waves
-        const slowWave = 0.5 + 0.5 * Math.sin(tG * 0.72 + 0.6);
-        emoChoreoX = sampleWanderEpisode(tG, 3.2, 0.45, 13.1, 2.7, 0.40) * 0.16;
-        emoChoreoY = -0.14 * slowWave;
-        emoLidWave = 0.14 * slowWave;
-        break;
-      }
-      case 'shy': {
-        // Timid downcast avert with quick shy peek back toward viewer
-        const shyCycle = tG % 4.0;
-        if (shyCycle < 2.2) {
-          const env = Math.sin((shyCycle / 2.2) * Math.PI);
-          emoChoreoX = -0.26 * env;
-          emoChoreoY = -0.16 * env;
-          emoLidWave = 0.08 * env;
-        } else if (shyCycle < 3.1) {
-          const env = Math.sin(((shyCycle - 2.2) / 0.9) * Math.PI);
-          emoChoreoX = 0.20 * env;
-          emoChoreoY = 0.14 * env;
-          emoSquintWave = 0.10 * env;
-        }
-        break;
-      }
-      case 'ashamed': {
-        // Deep downward-lateral avoidance with rare hesitant glance up
-        const ashCycle = tG % 4.8;
-        const peek = ashCycle > 3.5 && ashCycle < 4.35 ? Math.sin(((ashCycle - 3.5) / 0.85) * Math.PI) : 0;
-        emoChoreoX = -0.18 * (1 - peek) + 0.14 * peek;
-        emoChoreoY = -0.20 * (1 - peek) + 0.16 * peek;
-        emoLidWave = 0.10 * (1 - peek);
-        break;
-      }
-      case 'thoughtful': {
-        // Deliberate upward-right / upward-left cognitive recall hold, then brief viewer check
-        const thX = sampleWanderEpisode(tG, 2.6, 0.28, 17.9, 1.3, 0.22);
-        emoChoreoX = thX * 0.30;
-        emoChoreoY = thX > -0.15 ? 0.20 : 0.06;
-        emoSquintWave = 0.08 * Math.max(0, Math.abs(thX) - 0.15);
-        break;
-      }
-      case 'confused': {
-        // Uncertain alternating lateral checks & slight tilt-coupled up/down scan
-        const cfX = sampleWanderEpisode(tG, 1.35, 0.30, 23.1, 6.2, 0.18);
-        const cfY = sampleWanderEpisode(tG, 1.75, 0.34, 9.7, 3.4, 0.25);
-        emoChoreoX = cfX * 0.28;
-        emoChoreoY = cfY * 0.16;
-        emoSquintWave = 0.10 * (0.5 + 0.5 * Math.sin(tG * 1.4));
-        break;
-      }
-      case 'anxious': {
-        // Restless quick darting saccades left-right with uneasy scanning
-        const d1 = sampleWanderEpisode(tG, 0.68, 0.20, 31.3, 1.7, 0.12);
-        const d2 = sampleWanderEpisode(tG, 0.92, 0.22, 19.7, 8.1, 0.18);
-        emoChoreoX = d1 * 0.36;
-        emoChoreoY = d2 * 0.16;
-        break;
-      }
-      case 'curious': {
-        // Bright inquisitive diagonal peeking glances toward viewer & corners
-        const crX = sampleWanderEpisode(tG, 1.55, 0.32, 15.1, 4.9, 0.24);
-        const crY = sampleWanderEpisode(tG, 1.95, 0.34, 21.3, 2.2, 0.28);
-        emoChoreoX = crX * 0.30;
-        emoChoreoY = 0.08 + crY * 0.14;
-        break;
-      }
-      case 'playful': {
-        // Cheeky side-glances & playful winking-squint warmth
-        const plCycle = tG % 3.4;
-        const plX = Math.sin(tG * 1.85) * 0.22;
-        emoChoreoX = plX + (plCycle > 1.8 && plCycle < 2.6 ? 0.16 : 0);
-        emoChoreoY = 0.08 + Math.cos(tG * 1.3) * 0.10;
-        emoSquintWave = 0.14 * (0.5 + 0.5 * Math.sin(tG * 2.1));
-        emoLidWave = 0.05 * Math.max(0, Math.sin(tG * 1.9));
-        break;
-      }
-      case 'happy':
-      case 'joy':
-      case 'amused': {
-        // Warm buoyant eye contact with subtle joyful crinkle-squint pulses & lively small glances
-        const smilePulse = 0.5 + 0.5 * Math.sin(tG * (expression === 'joy' ? 1.8 : 1.35) + 0.4);
-        emoChoreoX = sampleWanderEpisode(tG, 2.2, 0.36, 11.7, 5.5, 0.45) * 0.14;
-        emoChoreoY = 0.06 * smilePulse;
-        emoSquintWave = (expression === 'joy' ? 0.18 : 0.12) * smilePulse;
-        emoLidWave = (expression === 'joy' ? 0.09 : 0.05) * smilePulse;
-        break;
-      }
-      case 'sad': {
-        // Heavy slow downcast gaze with occasional wistful lift back toward viewer
-        const sadCycle = tG % 5.2;
-        const wistfulLift = sadCycle > 3.2 && sadCycle < 4.4 ? Math.sin(((sadCycle - 3.2) / 1.2) * Math.PI) : 0;
-        emoChoreoX = Math.sin(tG * 0.45) * 0.10;
-        emoChoreoY = -0.18 * (1 - wistfulLift) + 0.16 * wistfulLift;
-        emoLidWave = 0.08 * (1 - wistfulLift);
-        break;
-      }
-      case 'angry': {
-        // Fierce locked stare with occasional sharp intimidating micro-tighten & check
-        const agSlot = tG % 4.2;
-        const sharpCheck = agSlot > 2.9 && agSlot < 3.45 ? Math.sin(((agSlot - 2.9) / 0.55) * Math.PI) : 0;
-        emoChoreoX = sharpCheck * 0.22;
-        emoChoreoY = -0.05;
-        emoSquintWave = 0.12 * (0.5 + 0.5 * Math.sin(tG * 1.1));
-        emoLidWave = 0.06 * (0.5 + 0.5 * Math.sin(tG * 0.9));
-        break;
-      }
-      case 'suspicious':
-      case 'skeptical': {
-        // Narrowed side-eye sweep pausing on suspect then snapping back
-        const spX = sampleWanderEpisode(tG, 2.0, 0.24, 27.3, 3.8, 0.20);
-        emoChoreoX = spX * 0.34;
-        emoChoreoY = Math.abs(spX) * -0.04;
-        emoSquintWave = 0.14 * (0.4 + 0.6 * Math.abs(spX));
-        emoLidWave = 0.07 * Math.abs(spX);
-        break;
-      }
-      case 'surprise':
-      case 'shocked': {
-        // Wide startled fixation with tiny alert recoil saccade
-        const recoil = Math.sin(tG * 5.2) * 0.03;
-        emoChoreoX = recoil * (expression === 'shocked' ? 0.5 : 1.0);
-        emoChoreoY = 0.04;
-        break;
-      }
-      case 'excited':
-      case 'energy': {
-        // Lively bright bouncing glances staying mainly engaged with viewer
-        const exX = sampleWanderEpisode(tG, 1.15, 0.32, 13.7, 9.1, 0.34);
-        emoChoreoX = exX * 0.20;
-        emoChoreoY = 0.05 + Math.sin(tG * 2.4) * 0.06;
-        break;
-      }
-      case 'confident':
-      case 'trust': {
-        // Steady composed viewer gaze with slow subtle reassuring shifts
-        emoChoreoX = Math.sin(tG * 0.62) * 0.08;
-        emoChoreoY = Math.cos(tG * 0.55) * 0.04;
-        emoLidWave = expression === 'confident' ? 0.04 * (0.5 + 0.5 * Math.sin(tG * 0.8)) : 0;
-        break;
-      }
-    }
-    emoChoreoX *= emoGazeScale * (effSpeaking ? 0.72 : 1.0);
-    emoChoreoY *= emoGazeScale * (effSpeaking ? 0.75 : 1.0);
-    emoLidWave *= emoScale;
-    emoSquintWave *= emoScale;
-  }
-
-  // Eye contact lock: pull gaze toward center (0,0) during speech & emphasis if eyeContactLock > 0,
-  // while preserving authentic gaze-aversion emotions (shy, sarcastic, thoughtful, bored, suspicious, etc.).
-  const isGazeAversionMood =
-    expression === 'shy' ||
-    expression === 'ashamed' ||
-    expression === 'sarcastic' ||
-    expression === 'thoughtful' ||
-    expression === 'bored' ||
-    expression === 'suspicious' ||
-    expression === 'skeptical' ||
-    expression === 'sad' ||
-    expression === 'playful' ||
-    expression === 'curious' ||
-    expression === 'anxious';
+  // Eye contact lock: pull gaze toward center (0,0) during speech & emphasis if eyeContactLock > 0
   const contactLockWeight = isEyeMotionEnabled ? clamp(eyeMotionCfg.eyeContactLock, 0, 1.5) : 1.0;
-  const moodLockAtten = isGazeAversionMood ? 0.42 : 1.0;
-  const rawEyeX = emoMap.pupilX * emoScale + emoChoreoX + driftX + speechGazeX + saccadeX;
-  const rawEyeY = emoMap.pupilY * emoScale + emoChoreoY + driftY + speechGazeY + saccadeY;
-  const lockFactor = effSpeaking || emphasis ? 0.32 * contactLockWeight * moodLockAtten : 0.08 * (contactLockWeight - 1);
+  const rawEyeX = emoMap.pupilX * emoScale + driftX + speechGazeX + saccadeX;
+  const rawEyeY = emoMap.pupilY * emoScale + driftY + speechGazeY + saccadeY;
+  const lockFactor = effSpeaking || emphasis ? 0.35 * contactLockWeight : 0.12 * (contactLockWeight - 1);
   const eyeBallX = clamp(rawEyeX * (1 - Math.max(0, lockFactor)), -1, 1);
   const eyeBallY = clamp(rawEyeY * (1 - Math.max(0, lockFactor)), -1, 1);
 
@@ -423,7 +226,8 @@ export function computeOcularTargetsInto(
   computeNaturalBlinkInto(
     timeSec,
     expression,
-    (emoMap.blinkCadence ?? 1.0) * blinkCadenceMul,
+    (emoMap.blinkCadence ?? 1.0) * blinkCadenceMul *
+      (1 + clamp(emotionArousal, -1, 1) * 0.4),
     _blinkScratch,
     pauseMs,
     Boolean(emphasis),
@@ -447,17 +251,18 @@ export function computeOcularTargetsInto(
       : 0;
   const upperLidOpen = profile.upperLidOpen * (isNeutral ? 1.0 : Math.max(0.25, emoScale));
   const lowerLidRaise = clamp(
-    profile.lowerLidRaise * emoScale + smileEyeDrive * (isLive ? 0.22 : 0.16) + emoSquintWave * 0.45,
+    profile.lowerLidRaise * emoScale + smileEyeDrive * (isLive ? 0.20 : 0.14),
     0,
-    0.72
+    0.65
   );
   const outerSquint = profile.outerSquint * emoScale;
-  const baseSquint = clamp((emoMap.squint ?? (outerSquint * 0.6)) * emoScale + emoSquintWave, 0, 1.0);
+  const baseSquint = clamp((emoMap.squint ?? (outerSquint * 0.6)) * emoScale, 0, 1.0);
   const effSensitivity = clamp(browSensitivity ?? 1.0, 0.2, 2.5);
   const emoBrow = (emoMap.browHeight ?? (emoMap.pupilY * 0.3)) * emoScale;
 
   // Continuous speech-prosody frontalis lift + gesture browLift + pitch intonation + emphasis flick
-  // + pre-Bell's-roll gaze elevation & attentive breathing/listening micro-drift when enabled.
+  // Gated by allowSpeechBrow (defaults to false) to eliminate constant eyebrow muscle wiggling during
+  // speech and avoid conflicting with natural eyelid blinking kinematics.
   const allowSpeechBrow = Boolean(speechProsodyMotion);
   const cadBrow = clamp(speechRate, 0.72, 1.45);
   const gestureBrow = isLive && gesture ? clamp(gesture.browLift, -0.75, 0.9) * 0.34 : 0;
@@ -467,25 +272,10 @@ export function computeOcularTargetsInto(
         pitchNorm * 0.12 * vocalDrive)
     : 0;
   const speechBrowAccent = isLive && allowSpeechBrow && emphasis ? 0.17 : 0;
-  // Physiological frontalis-to-gaze linkage (uses pre-blink eyeBallY so blinking never jiggles brows)
-  const gazeBrowLift =
-    isLive && (allowSpeechBrow || !isNeutral)
-      ? eyeBallY > 0.04
-        ? Math.min(0.14, (eyeBallY - 0.04) * 0.14)
-        : eyeBallY < -0.04
-          ? Math.max(-0.05, (eyeBallY + 0.04) * 0.06)
-          : 0
-      : 0;
-  // Organic listening/breathing frontalis micro-drift during conversational pauses
-  const idleMicroBrow =
-    isLive && allowSpeechBrow
-      ? (1 - speechActiveMix * 0.72) *
-        (Math.sin(timeSec * 0.78) * 0.022 + Math.sin(timeSec * 1.37 + 1.1) * 0.011)
-      : 0;
   const speechSquint =
     (isLive && openness > 0.52 ? (openness - 0.52) * 0.10 : 0) + smileEyeDrive * 0.18;
   const rawBrowHeight = clamp(
-    emoBrow + eyebrowRaise + speechBrowAccent + prosodyBrowWave + gestureBrow + gazeBrowLift + idleMicroBrow,
+    emoBrow + eyebrowRaise + speechBrowAccent + prosodyBrowWave + gestureBrow,
     -1,
     1
   );
@@ -501,10 +291,9 @@ export function computeOcularTargetsInto(
 
   const browFlickArch = isLive && allowSpeechBrow && emphasis ? 0.10 * effSensitivity : 0;
   const speechArchLift = isLive ? (prosodyBrowWave * 0.35 + Math.max(0, gestureBrow) * 0.25) * effSensitivity : 0;
-  const smileBrowSoften = -smileEyeDrive * 0.035 * effSensitivity;
   let innerDelta = clamp(browHeight - emoTilt * 0.58 - emoArch * 0.12, -1.5, 1.5);
   let peakDelta = clamp(browHeight + emoArch * 0.54 + browFlickArch + speechArchLift, -1.5, 1.5);
-  let tailDelta = clamp(browHeight * 0.88 + emoTilt * 0.46 - emoArch * 0.14 + smileBrowSoften, -1.5, 1.5);
+  let tailDelta = clamp(browHeight * 0.88 + emoTilt * 0.46 - emoArch * 0.14, -1.5, 1.5);
   let asymLeft = 0;
   let asymRight = 0;
 
@@ -514,10 +303,9 @@ export function computeOcularTargetsInto(
   } else if (expression === 'curious') {
     asymLeft = -0.04 * effSensitivity * emoScale;
     asymRight = 0.16 * effSensitivity * emoScale;
-  } else if (isLive && allowSpeechBrow) {
-    // Ultra-subtle organic left-right brow micro-asymmetry during speech & attentive idle
-    const asymEnv = 0.35 + 0.65 * speechActiveMix;
-    const microAsym = Math.sin(timeSec * 0.92 + 0.4) * 0.032 * asymEnv * effSensitivity;
+  } else if (isLive && speechActiveMix > 0.15 && allowSpeechBrow) {
+    // Ultra-subtle organic left-right brow micro-asymmetry during live phrasing (when enabled)
+    const microAsym = Math.sin(timeSec * 0.92 + 0.4) * 0.032 * speechActiveMix * effSensitivity;
     asymLeft = -microAsym * 0.6;
     asymRight = microAsym;
   }
@@ -583,8 +371,8 @@ export function computeOcularTargetsInto(
   const foreheadCrease = clamp(Math.max(0, effForeheadLift) * 0.92, 0, 1.25);
 
   const glareLowerLidTight = clamp(procerusTension * 0.095, 0, 0.14);
-  const effLowerLidRaise = clamp(lowerLidRaise + glareLowerLidTight, 0, 0.78);
-  const emotionClosure = clamp(baseEmoClosure + emoLidWave + lidDeltaFromBrow - puckerWiden, -0.26, 0.62);
+  const effLowerLidRaise = clamp(lowerLidRaise + glareLowerLidTight, 0, 0.72);
+  const emotionClosure = clamp(baseEmoClosure + lidDeltaFromBrow - puckerWiden, -0.18, 0.28);
   const effSquint = clamp(baseSquint + squintFromBrow + speechSquint, 0, 1.0);
   const upperLidShadow = clamp(
     Math.max(0, emotionClosure) * 0.42 + (browFurrow * 0.32 + procerusTension * 0.12) * Math.min(1.3, effCoupling),
@@ -642,7 +430,8 @@ export function computeOcularTargetsInto(
         microNod = (microHash > 0.74 ? 0.16 : -0.18) * bell * bell;
       }
 
-      const breathNod = Math.sin(timeSec * 1.38 - 0.45) * 0.070;
+      const breathRate = 1.38 * (1 + clamp(emotionArousal, -1, 1) * 0.45);
+      const breathNod = Math.sin(timeSec * breathRate - 0.45) * 0.070;
       idlePitch = clamp(
         headProf.basePitch * 0.42 + randPitch * 0.56 * idleAmp + microNod + breathNod,
         -0.85,

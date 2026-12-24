@@ -79,6 +79,7 @@ export interface MouthStageContext {
   hasEdgeAnchors?: boolean;
   activeEdgeVisemes?: WeightedEdgeViseme[];
   activeEdgeVisemeCount?: number;
+  emotionCorner?: number;
   hasExtraEdgeAnchors?: boolean;
 }
 
@@ -218,7 +219,7 @@ const lip3dStrength = () => getParamValue('render.lipReliefStrength');
 
 /** Deform the mouth/jaw ROI and composite the oral cavity. */
 export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
-  const { sourcePixels, width, height, landmarks, mouthStyle, timeSec, isLive, skinLuminance, teethBalance, teethGap, dentalConfig, editingAnchors, showMeshDeformOverlay, activeOcular, cg, chin, chinSpan, cosT, ctx, dentalHash, effIsLive, expressiveCfg, halfW, hasHeadPose, hbLub, hfCrispness, labiodental, le, lipPress, ll, ml, mouthCenterX, mouthCenterY, mouthWidth, mr, openness, perspCfg, perspEnabled, perspFarDampen, perspPitchDeg, perspYawDeg, re, roundness, widthScale = 1.0, sinT, size, spread, theta, tongueBlade, tongueCurl, tongueLift, tongueProtrusion, jawTeethGap = 0, tongueBack = 0, tongue, ul, edgeOffsets, hasEdgeAnchors = false, activeEdgeVisemes, activeEdgeVisemeCount = 0, hasExtraEdgeAnchors = false } = frame;
+  const { sourcePixels, width, height, landmarks, mouthStyle, timeSec, isLive, skinLuminance, teethBalance, teethGap, dentalConfig, editingAnchors, showMeshDeformOverlay, activeOcular, cg, chin, chinSpan, cosT, ctx, dentalHash, effIsLive, expressiveCfg, halfW, hasHeadPose, hbLub, hfCrispness, labiodental, le, lipPress, ll, ml, mouthCenterX, mouthCenterY, mouthWidth, mr, openness, perspCfg, perspEnabled, perspFarDampen, perspPitchDeg, perspYawDeg, re, roundness, widthScale = 1.0, sinT, size, spread, theta, tongueBlade, tongueCurl, tongueLift, tongueProtrusion, jawTeethGap = 0, tongueBack = 0, tongue, ul, edgeOffsets, hasEdgeAnchors = false, activeEdgeVisemes, activeEdgeVisemeCount = 0, hasExtraEdgeAnchors = false, emotionCorner = 0 } = frame;
   const tunedWidthScale = Math.max(0.5, Math.min(1.65, widthScale));
   const hasEdge = Boolean(hasEdgeAnchors && edgeOffsets);
   const eaMlU = hasEdge ? edgeOffsets![0] * mouthWidth : 0;
@@ -481,7 +482,10 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           (0.014 * Math.min(1, effectiveOpenness) +
             0.026 * posSpreadVal * (0.35 + 0.65 * smileOpenGate))
         : 0;
-      const cornerLift = baseCornerLift + jawCornerDrop + speechCornerLift;
+      // Emotion corner tint: additive only, zeroed by bilabial seal so
+      // closure frames stay pixel-exact (speech lip priority, plan §4).
+      const emotionCornerLift = emotionCorner * mouthWidth * 0.06 * (1 - bilabialSeal);
+      const cornerLift = baseCornerLift + jawCornerDrop + speechCornerLift + emotionCornerLift;
 
       const lumScale = Math.max(0.76, Math.min(1.04, 0.72 + skinLuminance * 0.45));
       const cavityMidV = 0.5 * (ulLocalV + llLocalV);

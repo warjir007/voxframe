@@ -44,7 +44,10 @@ export function attachLiveCallWebSocket(httpServer: http.Server, ctx: ServerCont
       }
     };
 
-    const emitExpression = (expr: LiveExpression, intensity = 0.6, fromTool = false) => {
+    const emitExpression = (
+      expr: LiveExpression, intensity = 0.6, fromTool = false,
+      marker?: Record<string, unknown>,
+    ) => {
       const clampedIntensity = Math.max(0, Math.min(1, Number.isFinite(intensity) ? intensity : 0.6));
       if (
         fromTool ||
@@ -58,6 +61,8 @@ export function attachLiveCallWebSocket(httpServer: http.Server, ctx: ServerCont
           expression: expr,
           intensity: clampedIntensity,
           fromTool,
+          // Structured VAD marker for the continuous emotion engine.
+          ...(marker ? { marker } : {}),
         });
       }
     };
@@ -143,13 +148,18 @@ export function attachLiveCallWebSocket(httpServer: http.Server, ctx: ServerCont
             emotion: {
               type: Type.STRING,
               description:
-                'Emotion name: neutral, happy, joy, excited, playful, amused, confident, surprise, shocked, shy, curious, thoughtful, angry, sad, skeptical.',
+                'Emotion name: neutral, happy, joy, excited, playful, amused, confident, surprise, shocked, shy, curious, thoughtful, angry, sad, skeptical, concern. Respond to the user, do not mirror their emotion (angry user -> concern).',
             },
             intensity: {
               type: Type.NUMBER,
               description:
                 'Intensity float from 0.0 to 1.0 (e.g. 0.25-0.40 for mildly pleased, 0.55-0.75 for cheerful/engaged, 0.85-1.0 for overjoyed/shocked/furious).',
             },
+            v: { type: Type.NUMBER, description: 'Valence -1..1 (unpleasant..pleasant). Optional; refines the label.' },
+            a: { type: Type.NUMBER, description: 'Arousal -1..1 (calm..activated). Optional.' },
+            d: { type: Type.NUMBER, description: 'Dominance/control -1..1. Optional.' },
+            confidence: { type: Type.NUMBER, description: 'Confidence 0..1 in this emotion read. Optional, default 0.8.' },
+            reason: { type: Type.STRING, description: 'Short reason, e.g. user mentioned overtime. Optional.' },
           },
           required: ['emotion', 'intensity'],
         },
@@ -395,7 +405,7 @@ STRICT OUTPUT RULES:
                       }
                     })();
                   } else if (call.name === 'set_emotion') {
-                    const args = call.args as { emotion?: unknown; intensity?: unknown };
+                    const args = call.args as { emotion?: unknown; intensity?: unknown; v?: unknown; a?: unknown; d?: unknown; confidence?: unknown; reason?: unknown };
                     const rawEmotionArg =
                       typeof args?.emotion === 'string'
                         ? args.emotion.toLowerCase().trim()
@@ -438,7 +448,14 @@ STRICT OUTPUT RULES:
                       : 'neutral';
 
                     emotionSetByToolThisTurn = true;
-                    emitExpression(safeExpr, intensityArg, true);
+                    emitExpression(safeExpr, intensityArg, true, {
+                      emotion: safeExpr, intensity: intensityArg,
+                      v: typeof args?.v === 'number' ? args.v : undefined,
+                      a: typeof args?.a === 'number' ? args.a : undefined,
+                      d: typeof args?.d === 'number' ? args.d : undefined,
+                      confidence: typeof args?.confidence === 'number' ? args.confidence : undefined,
+                      reason: typeof args?.reason === 'string' ? args.reason.slice(0, 120) : undefined,
+                    });
                     if (!closed && session) {
                       session.sendToolResponse({
                         functionResponses: [
