@@ -1431,6 +1431,19 @@ export function applyPhonemesToAudioTimeline(
 
   const rawFused: VisemeState[] = new Array(frameCount);
 
+  // Separate "how loud is this syllable" from "where are we inside it". The
+  // phoneme sets the aperture height; audio only shapes rise/fall around it.
+  const peakRadius = Math.max(2, Math.round(timeline.fps * 0.11));
+  const localPeak = new Float32Array(frameCount);
+  for (let i = 0; i < frameCount; i++) {
+    let m = 0;
+    const hi = Math.min(frameCount - 1, i + peakRadius);
+    for (let k = Math.max(0, i - peakRadius); k <= hi; k++) m = Math.max(m, frames[k].openness);
+    localPeak[i] = m;
+  }
+  const voicedPeaks = Array.from(localPeak).filter((v) => v > 0.08).sort((x, y) => x - y);
+  const refPeak = voicedPeaks.length ? voicedPeaks[Math.floor(voicedPeaks.length * 0.75)] : 0.6;
+
   for (let idx = 0; idx < frameCount; idx++) {
     const frame = frames[idx];
     // Allow phoneme alignment both on voiced openings AND stop-closure valleys adjacent to voiced bursts
@@ -1508,17 +1521,15 @@ export function applyPhonemesToAudioTimeline(
       const labioPull = Math.min(0.88, phonLabio * 0.9);
       blendedOpen = blendedOpen * (1 - labioPull) + targetLabioOpen * labioPull;
     } else if (phonLipPress < 0.25 && phonLabio < 0.25) {
-      const loudnessScale = Math.min(1.16, blendedOpen / 0.56);
-      const phonTarget = phonOpenness * loudnessScale;
-      const stressGain = 0.95 + frame.stress * 0.14;
-      const baseAudioOpen = Math.min(1.04, (blendedOpen * 0.68 + phonTarget * 0.32) * stressGain);
-      if (customMix > 0.001) {
-        const customEnv = 0.35 + 0.65 * Math.min(1.15, frame.openness / 0.48);
-        const customOpen = Math.min(1.08, phonOpenness * customEnv * (0.96 + frame.stress * 0.08));
-        blendedOpen = baseAudioOpen + (customOpen - baseAudioOpen) * (customMix * 0.85);
-      } else {
-        blendedOpen = baseAudioOpen;
-      }
+      const peak = Math.max(0.08, localPeak[idx]);
+      // Position inside the syllable (0..1); eased so vowels hold their shape.
+      const contour = Math.pow(Math.min(1, frame.openness / peak), 0.75);
+      // Quiet vs. loud syllables change the height only mildly.
+      const loud = Math.max(0.82, Math.min(1.1, 0.4 + 0.6 * (peak / Math.max(0.08, refPeak))));
+      const stressGain = 0.96 + frame.stress * 0.08;
+      const phonTarget = Math.min(1.05, phonOpenness * contour * loud * stressGain) * bilabialDip;
+      const phonWeight = 0.85 + 0.1 * customMix;
+      blendedOpen = blendedOpen * (1 - phonWeight) + phonTarget * phonWeight;
     } else if (customMix > 0.001) {
       // Allow customized bilabial/labiodental phonemes to reflect user openness edits directly
       const customTarget = phonOpenness * (0.4 + 0.6 * Math.min(1.1, frame.openness / 0.45));
