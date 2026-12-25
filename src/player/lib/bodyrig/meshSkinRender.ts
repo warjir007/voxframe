@@ -3,6 +3,7 @@
 import { SCALE, clamp, getLbsScratchCanvas, lerp } from './core';
 import { matFromPivotRot, matMulRotAround } from './ikMatrix';
 import { ArmLbsSegmentCache, BodySegRigCache, Mat2D, SolvedArmPose } from './types';
+import { deformDualQuaternion, relaxDeformed, clampToLimits } from './rigV2';
 
 export function inpaintArmRestFootprint(
   ctx: CanvasRenderingContext2D,
@@ -59,7 +60,7 @@ export function renderSkinnedArmAndHand(
   if (!sCtx) return;
   sCtx.clearRect(0, 0, size, size);
 
-  if (cache.bindingMode === 'unified-mesh' && sideCache.meshGrid) {
+  if ((cache.bindingMode === 'unified-mesh' || cache.bindingMode === 'rig-v2') && sideCache.meshGrid) {
     const mg = sideCache.meshGrid;
     const vCount = mg.vertexCount;
     const defCoords = mg.deformedCoords;
@@ -99,6 +100,21 @@ export function renderSkinnedArmAndHand(
     const armpitFollowDx = sideCache.outwardDirX * armLiftUp * sideCache.upperArmRadiusPx * 0.14;
     const armpitFollowDy = -armLiftUp * sideCache.upperArmRadiusPx * 0.28;
 
+    if (mg.rigV2) {
+      // Dual-quaternion angle blending (no collapse) + ARAP relax + joint
+      // limits from pre-scan. Triangles are never dropped below.
+      const rel = clampToLimits(
+        { shoulder: upperRot, elbow: foreRot - upperRot, wrist: handRot - foreRot },
+        mg.limits ?? { shoulder: [-2.9, 2.9], elbow: [-2.6, 2.6], wrist: [-1.6, 1.6] });
+      const sA = rel.shoulder, fA = sA + rel.elbow, hA = fA + rel.wrist;
+      deformDualQuaternion(restCoords, wts, vCount, [
+        { angle: 0, oldPivot: sOld, newPivot: sOld },
+        { angle: sA, oldPivot: sOld, newPivot: sNew },
+        { angle: fA, oldPivot: eOld, newPivot: eNew },
+        { angle: hA, oldPivot: wOld, newPivot: wNew },
+      ], defCoords);
+      relaxDeformed(restCoords, defCoords, new Uint32Array(mg.indices), mg.activeTriangles, 3, wts);
+    } else {
     // Exact pivot-preserving 2D skinning for upper arm -> forearm -> rigid palm (T0 = wrist)
     for (let i = 0; i < vCount; i++) {
       const rx = restCoords[i * 2];
@@ -188,6 +204,7 @@ export function renderSkinnedArmAndHand(
       defCoords[i * 2 + 1] = py;
     }
 
+    }
     const armBaseCanvas =
       sideCache.handSubMesh && sideCache.armPalmCutoutCanvas
         ? sideCache.armPalmCutoutCanvas
@@ -210,9 +227,8 @@ export function renderSkinnedArmAndHand(
       const x2 = defCoords[i2 * 2];
       const y2 = defCoords[i2 * 2 + 1];
 
-      // Cull inverted/collapsed triangles under large T-pose/armpit rotations so broken faces never paint
-      const detDef = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
-      if (detDef <= 0.25) continue;
+      // Never drop triangles (that left holes); deformation relax + joint
+      // limits keep flips near zero, and a flipped tri still paints texture.
 
       const u0 = uvs[i0 * 2];
       const v0 = uvs[i0 * 2 + 1];
@@ -410,7 +426,7 @@ export function renderSkinnedArmAndHand(
 
         const detRest = (rx1 - rx0) * (ry2 - ry0) - (rx2 - rx0) * (ry1 - ry0);
         const detDef = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
-        if (Math.abs(detDef) <= 0.12 || detDef * detRest <= 0) continue;
+        void detDef; void detRest; // never drop finger triangles either
 
         const u0 = fUvs[i0 * 2];
         const v0 = fUvs[i0 * 2 + 1];

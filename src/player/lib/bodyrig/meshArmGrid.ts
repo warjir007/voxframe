@@ -3,6 +3,7 @@
 import { BodyRigState } from '../../../core/types';
 import { clamp, pointToPolySignedDist, smoothstep } from './core';
 import { ArmMeshGrid } from './types';
+import { buildContourArmMesh, type WeightOverride } from './rigV2';
 
 export function pointToSegDist(
   px: number,
@@ -52,8 +53,34 @@ export function buildArmMeshGrid(
   topGuardNx = 0,
   topGuardNy = -1,
   topGuardReachPx = 42,
-  topGuardFeatherPx = 8
+  topGuardFeatherPx = 8,
+  rigV2?: { enabled: boolean; overrides?: WeightOverride[] }
 ): ArmMeshGrid {
+  if (rigV2?.enabled) {
+    const contour = buildContourArmMesh(alphaMask, roiW, roiH, minX, minY, {
+      shoulder: sPx, elbow: ePx, wrist: wPx, tip: tipPx,
+      rUpper, rFore, rHand, torsoPoly: torsoPolyPx, chestX,
+      overrides: rigV2.overrides,
+    });
+    if (contour) {
+      const uvs = new Float32Array(contour.vertexCount * 2);
+      for (let i = 0; i < contour.vertexCount; i++) {
+        uvs[i * 2] = contour.restCoords[i * 2] - minX;
+        uvs[i * 2 + 1] = contour.restCoords[i * 2 + 1] - minY;
+      }
+      return {
+        cols: 0, rows: 0, roiX: minX, roiY: minY, roiW, roiH,
+        vertexCount: contour.vertexCount, uvs,
+        restCoords: contour.restCoords, weights: contour.weights,
+        armpitFollowWeights: new Float32Array(contour.vertexCount),
+        indices: new Uint16Array(contour.indices),
+        activeTriangles: contour.triangles,
+        deformedCoords: new Float32Array(contour.vertexCount * 2),
+        rigV2: true, limits: contour.limits,
+      };
+    }
+    // fall through to legacy grid if mask too small
+  }
   const cols = 30;
   const rows = 40;
   const vertexCount = cols * rows;

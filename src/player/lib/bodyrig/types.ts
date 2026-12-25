@@ -35,6 +35,8 @@ export interface ArmMeshGrid {
   indices: Uint16Array;              // [i0, i1, i2, ...]
   activeTriangles: number[];         // Triangle indices to render (alpha > 5)
   deformedCoords: Float32Array;      // Reusable deformed coordinates buffer [x0', y0', ...]
+  rigV2?: boolean;
+  limits?: { shoulder: [number, number]; elbow: [number, number]; wrist: [number, number] };
 }
 
 export interface FingerStripMesh {

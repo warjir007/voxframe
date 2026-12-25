@@ -14,6 +14,7 @@ import { ParamRegistryPanel } from './ParamRegistryPanel';
 import { EmotionDebugPanel } from './EmotionDebugPanel';
 import { MicroExpressionPanel } from './MicroExpressionPanel';
 import { BehaviorDebugPanel } from './BehaviorDebugPanel';
+import { RigWizardPanel } from './RigWizardPanel';
 import type { PerformanceTabProps } from './types';
 
 type Props = Pick<PerformanceTabProps,
@@ -266,6 +267,7 @@ export function AdvancedSection(props: Props) {
               External Motion JSON
             </button>
           </div>
+          <RigWizardPanel bodyRig={bodyRig} setBodyRig={setBodyRig} />
           {/* Bone Binding Mode & Custom Skinning Weights */}
           <div className="rounded-lg border border-slate-200/80 bg-slate-50/80 p-2.5 space-y-2 text-[11px]">
             <div className="flex flex-wrap items-center justify-between gap-2">

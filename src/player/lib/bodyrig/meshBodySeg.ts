@@ -9,7 +9,6 @@ import { derivePoseHandKeypoints21 } from './ikHandKeypoints';
 import { buildArmMeshGrid, pointToSegDist } from './meshArmGrid';
 import { buildHandSubMeshAndPalmCutout } from './meshHand';
 import { ArmLbsSegmentCache, BodySegRigCache } from './types';
-import { getArmRegionMaskRaster, sampleArmRegionMask01 } from '../renderer/armRegionMask';
 
 export function buildBodySegRigCache(
   pixels: Uint8ClampedArray,
@@ -20,9 +19,6 @@ export function buildBodySegRigCache(
   if (!rig.hasVisibleArms) return undefined;
 
   const fullLm = resolveFullLandmarks(landmarks);
-  const armMaskRaster = getArmRegionMaskRaster(landmarks);
-  const armMaskScaleX = armMaskRaster ? armMaskRaster.width / size : 0;
-  const armMaskScaleY = armMaskRaster ? armMaskRaster.height / size : 0;
   const toPx = (pt: Point2D) => ({
     x: (pt.x / SCALE) * size,
     y: (pt.y / SCALE) * size,
@@ -642,41 +638,6 @@ export function buildBodySegRigCache(
     const hndUx = hndAxisDx / hndAxisLen;
     const hndUy = hndAxisDy / hndAxisLen;
 
-    // Detect whether the arm-region boundary mask actually covers THIS arm's ROI
-    // so masking only one arm never accidentally zeroes out the opposite arm.
-    let armHasRegionMask = false;
-    if (armMaskRaster) {
-      let hitCount = 0;
-      const step = Math.max(2, Math.floor(Math.min(roiW, roiH) / 48));
-      for (let ly = 0; ly < roiH && hitCount < 16; ly += step) {
-        const gy = minY + ly;
-        for (let lx = 0; lx < roiW; lx += step) {
-          const gx = minX + lx;
-          const m = sampleArmRegionMask01(
-            armMaskRaster.alpha,
-            armMaskRaster.width,
-            armMaskRaster.height,
-            gx,
-            gy,
-            armMaskScaleX,
-            armMaskScaleY
-          );
-          if (m > 0.25) {
-            const dNear = Math.min(
-              pointToSegDist(gx, gy, sPx.x, sPx.y, ePx.x, ePx.y).d / Math.max(18, rUpper),
-              pointToSegDist(gx, gy, ePx.x, ePx.y, wPx.x, wPx.y).d / Math.max(16, rFore),
-              pointToSegDist(gx, gy, wPx.x, wPx.y, tipPx.x, tipPx.y).d / Math.max(16, rHand)
-            );
-            if (dNear <= 1.85) {
-              hitCount++;
-              if (hitCount >= 16) break;
-            }
-          }
-        }
-      }
-      armHasRegionMask = hitCount >= 16;
-    }
-
     // Pass 1: Unified Shoulder-Armpit Blend Zone + Clean Arm Matte + Edge Color Decontamination
     for (let ly = 0; ly < roiH; ly++) {
       const gy = minY + ly;
@@ -816,7 +777,7 @@ export function buildBodySegRigCache(
         const capFore = (1 - smoothstep(rFore * 0.88, rFore * 1.42, dFore.d)) * foreTorsoCut;
         const capHnd = Math.max(1 - smoothstep(rHand * 0.82, rHand * 1.22, effHandDist), fingerCov) * handTorsoCut;
         const isUpperSoft = 1 - smoothstep(0.0, rUpper * 0.85, Math.max(0, dUp.d - dFore.d));
-        const capsuleEnvRaw = Math.max(capUp, capFore, capHnd) * airGapTorsoGuard;
+        const capsuleEnv = Math.max(capUp, capFore, capHnd) * airGapTorsoGuard;
 
         // Background erase footprint stays strictly outside protected torso/chest and preserves shoulder socket root
         const socketInnerWeight = smoothstep(-rUpper * 0.55, -rUpper * 0.05, inwardFromShoulder);
@@ -830,43 +791,7 @@ export function buildBodySegRigCache(
         const eCapFore = 1 - smoothstep(rFore * 0.92, rFore * 1.48, dFore.d);
         const eCapHnd = Math.max(1 - smoothstep(rHand * 0.72, rHand * 1.08, effHandDist), fingerEraseCov);
         const eraseTorsoGuard = 1 - smoothstep(0.12, 0.88, torsoProtect);
-        const eraseCapsuleEnvRaw = Math.max(eCapUp, eCapFore, eCapHnd) * airGapTorsoGuard * eraseTorsoGuard;
-
-        let capsuleEnv = capsuleEnvRaw;
-        let eraseCapsuleEnv = eraseCapsuleEnvRaw;
-        if (armHasRegionMask && armMaskRaster) {
-          const armMaskW = sampleArmRegionMask01(
-            armMaskRaster.alpha,
-            armMaskRaster.width,
-            armMaskRaster.height,
-            gx,
-            gy,
-            armMaskScaleX,
-            armMaskScaleY
-          );
-          const armNormDist = Math.min(
-            dUp.d / Math.max(18, rUpper),
-            dFore.d / Math.max(16, rFore),
-            effHandDist / Math.max(16, rHand),
-            fingerCov > 0.05 ? 0 : 99
-          );
-          const ownedByThisArm = 1 - smoothstep(1.65, 2.35, armNormDist);
-          const maskAllow = armMaskW * ownedByThisArm;
-          const paintedTorsoGuard =
-            1 -
-            smoothstep(0.88, 1.0, torsoProtect) *
-              smoothstep(0.25, 0.75, inwardFromShoulder / Math.max(12, rUpper));
-          capsuleEnv = Math.max(capsuleEnvRaw * maskAllow, maskAllow * paintedTorsoGuard);
-          eraseCapsuleEnv = Math.max(
-            eraseCapsuleEnvRaw * maskAllow,
-            maskAllow * socketEraseFade * eraseTorsoGuard
-          );
-          armLimbMask[pIdx] = clamp(
-            Math.max(armMaskVal * smoothstep(0.05, 0.85, armMaskW), maskAllow * paintedTorsoGuard),
-            0,
-            1
-          );
-        }
+        const eraseCapsuleEnv = Math.max(eCapUp, eCapFore, eCapHnd) * airGapTorsoGuard * eraseTorsoGuard;
 
         const isDarkBg = er + eg + eb < 48;
         let fgConfidence: number;
@@ -1345,7 +1270,8 @@ export function buildBodySegRigCache(
       topGuardNx,
       topGuardNy,
       topGuardReachPx,
-      shoulderFeatherW
+      shoulderFeatherW,
+      { enabled: rig.bindingMode === 'rig-v2', overrides: rig.rigV2?.weightOverrides }
     );
 
     const effectiveRestHk =
@@ -1442,7 +1368,7 @@ export function buildBodySegRigCache(
 
   return {
     size,
-    bindingMode: rig.bindingMode === 'hierarchical-child-of' ? 'hierarchical-child-of' : 'unified-mesh',
+    bindingMode: rig.bindingMode === 'hierarchical-child-of' ? 'hierarchical-child-of' : rig.bindingMode === 'rig-v2' ? 'rig-v2' : 'unified-mesh',
     torsoHeadMaskCanvas,
     leftArm,
     rightArm,

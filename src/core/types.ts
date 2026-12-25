@@ -293,10 +293,10 @@ export interface FaceLandmarks {
   hairRegionMaskDataUrl?: string; // Hand-painted PNG alpha mask (0..1000 space) defining hair strands for wind flutter & hair-specific 3D processing
   hairRegionMaskEnabled?: boolean; // Toggle hand-painted hair region mask (default true when mask exists)
   hairWindConfig?: HairWindConfig; // Optional breeze/wind flutter simulation parameters
-  neckRegionMaskDataUrl?: string; // MediaPipe-detected PNG alpha mask (0..1000 space) defining anatomical neck silhouette for split-free 3D head turns
-  neckRegionMaskEnabled?: boolean; // Toggle MediaPipe neck region mask (default true when mask exists)
   armRegionMaskDataUrl?: string; // Hand-painted PNG alpha mask (0..1000 space) defining arm boundaries and bone rigging/silhouette
   armRegionMaskEnabled?: boolean; // Toggle hand-painted arm region mask (default true when mask exists)
+  neckRegionMaskDataUrl?: string; // MediaPipe-detected PNG alpha mask (0..1000 space) defining anatomical neck silhouette for split-free 3D head turns
+  neckRegionMaskEnabled?: boolean; // Toggle MediaPipe neck region mask (default true when mask exists)
   depthMapDataUrl?: string; // Cached 256x256 grayscale relative depth map from browser-side Depth Anything V2 (255=near, 0=far)
   depthMapEnabled?: boolean; // Toggle Depth Anything V2 3D parallax & neck depth guidance (default true when map exists)
   depthMapStrength?: number; // Multiplier for Depth Anything V2 volumetric relief (0..1.8, default 1.0)
@@ -971,7 +971,7 @@ export interface BodyRigAnchors {
   rightLeg?: LegSkeletonState;
 }
 
-export type BodyRigBindingMode = 'unified-mesh' | 'hierarchical-child-of';
+export type BodyRigBindingMode = 'unified-mesh' | 'hierarchical-child-of' | 'rig-v2';
 
 export interface BodyRigState {
   detected: boolean;
@@ -994,6 +994,15 @@ export interface BodyRigState {
     rightArm: boolean;
     leftHand: boolean;
     rightHand: boolean;
+  };
+  /** RigV2 upgrade data; absent = legacy path. Rollback = bindingMode back to unified-mesh. */
+  rigV2?: {
+    version: 2;
+    joints: Record<string, { x: number; y: number }>;
+    partMaskDataUrl: string;
+    weightOverrideDataUrl?: string;
+    weightOverrides?: Array<{ x: number; y: number; radius: number; mode: 'arm' | 'torso' | 'softer' | 'stiffer'; strength: number }>;
+    limits: Record<string, [number, number]>;
   };
   ikTargets?: {
     leftWrist?: Point2D;
