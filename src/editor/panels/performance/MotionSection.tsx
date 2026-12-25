@@ -268,7 +268,7 @@ export function MotionSection(props: Props) {
           <button type="button" onClick={handleDetectBodyRig} disabled={isDetectingBodyRig}
             className="inline-flex items-center justify-center gap-1.5 rounded-md bg-blue-600 px-2 py-1.5 text-[12px] font-medium text-white hover:bg-blue-700 disabled:opacity-50 min-h-[36px] cursor-pointer">
             <RefreshCw className={`h-3 w-3 ${isDetectingBodyRig ? 'animate-spin' : ''}`} />
-            {isDetectingBodyRig ? '检测中…' : '检测身体与手部'}
+            {isDetectingBodyRig ? '识别绑定中…' : '一键识别并绑定骨骼'}
           </button>
           <button type="button"
             onClick={() => { setAnchorOrganTab('body'); setAnchorEditTarget('body'); setSelectedAnchorKey(null); if (!editingAnchors) setEditingAnchors(true); }}

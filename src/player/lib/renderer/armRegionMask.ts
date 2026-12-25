@@ -173,6 +173,41 @@ export function getArmRegionMaskRaster(
   return url === _cachedUrl && _cachedRaster?.hasArm ? _cachedRaster : null;
 }
 
+export function decodeArmRegionMaskAsync(
+  landmarks: Pick<FaceLandmarks, 'armRegionMaskDataUrl' | 'armRegionMaskEnabled'> | null | undefined,
+  onReady: () => void
+): void {
+  const url =
+    typeof landmarks?.armRegionMaskDataUrl === 'string' &&
+    landmarks.armRegionMaskDataUrl.startsWith('data:image/')
+      ? landmarks.armRegionMaskDataUrl
+      : '';
+  if (!url || landmarks?.armRegionMaskEnabled === false) return;
+  if (url === _cachedUrl && _cachedRaster) return;
+  if (typeof document === 'undefined' || typeof Image === 'undefined') return;
+  const img = new Image();
+  img.onload = () => {
+    if (img.naturalWidth <= 0) return;
+    if (!_offscreenCanvas) {
+      _offscreenCanvas = document.createElement('canvas');
+      _offscreenCanvas.width = ARM_REGION_MASK_RES;
+      _offscreenCanvas.height = ARM_REGION_MASK_RES;
+    }
+    const ctx = _offscreenCanvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return;
+    ctx.clearRect(0, 0, _offscreenCanvas.width, _offscreenCanvas.height);
+    ctx.drawImage(img, 0, 0, _offscreenCanvas.width, _offscreenCanvas.height);
+    const raster = buildArmRaster(_offscreenCanvas);
+    if (raster) {
+      _cachedUrl = url;
+      _cachedRaster = raster;
+      _decodingUrl = '';
+      onReady();
+    }
+  };
+  img.src = url;
+}
+
 export function sampleArmRegionMask01(
   alpha: Uint8Array,
   maskW: number,

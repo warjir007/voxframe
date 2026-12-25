@@ -16,7 +16,7 @@ import { normalizeDetectedBodyRig, buildDefaultBodyRigFromFace, getFingerCurlsFo
 import { preparePortraitBuffer, computeSquareCoverCrop } from '../../player/api/lipSyncRenderer';
 import { type SubtitleStyle } from '../../player/api/subtitleEngine';
 import { fitClosedEyeAlignment, warpClosedEyeCanvas } from '../closedEyeAlign';
-import { refineVisibleHandsOnSquareCanvas } from '../helpers/handRefinement';
+import { detectAndBindSkeletonAuto } from '../lib/autoSkeletonRig';
 import { DEFAULT_MANUAL_LANDMARKS } from '../lib/defaults';
 import { renderFittedCompletePortrait, type FitPortraitOptions } from '../../core/helpers/fullPortraitFitter';
 import { flushSharedPhonemeStore } from './useSharedPhonemeLibrary';
@@ -244,30 +244,25 @@ export function usePortraitAnchorHandlers(appCtx: AfterLiveCallLogic) {
         setTtsVoice(finalResult.suggestedVoice);
       }
 
-      // Stage 3: Detect 2D Body Hierarchy & 21-Keypoint Hand Rig automatically (with Stage-2 zoomed hand refinement)
+      // Stage 3: Hybrid one-click skeleton detection, 21-keypoint hand refinement, and arm boundary mask binding
       try {
-        const handsRes = await fetch('/api/refine-hands', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            imageBase64: dataUrl,
-            mimeType: 'image/jpeg',
-            speciesOrLabel: stage1.speciesOrLabel,
-          }),
+        const autoRig = await detectAndBindSkeletonAuto({
+          squareCanvas,
+          landmarks: finalLandmarks,
+          speciesOrLabel: stage1.speciesOrLabel,
+          highResImg,
         });
-        if (handsRes.ok) {
-          const rawBody = await handsRes.json();
-          const baseRig = normalizeDetectedBodyRig(rawBody, finalLandmarks);
-          const refinedRig = await refineVisibleHandsOnSquareCanvas(
-            squareCanvas,
-            baseRig,
-            stage1.speciesOrLabel,
-            highResImg
-          );
-          setBodyRig(refinedRig);
-        } else {
-          setBodyRig(buildDefaultBodyRigFromFace(finalLandmarks));
+        setBodyRig(autoRig.rig);
+        if (autoRig.armRegionMaskDataUrl) {
+          const withMask: FaceLandmarks = {
+            ...finalLandmarks,
+            armRegionMaskDataUrl: autoRig.armRegionMaskDataUrl,
+            armRegionMaskEnabled: true,
+          };
+          landmarksRef.current = withMask;
+          setLandmarks(withMask);
         }
+        setBodyRigNotice(autoRig.summaryText);
       } catch {
         setBodyRig(buildDefaultBodyRigFromFace(finalLandmarks));
       }
@@ -286,41 +281,31 @@ export function usePortraitAnchorHandlers(appCtx: AfterLiveCallLogic) {
     const prepared = bufferRef.current;
     if (!prepared) return;
     setIsDetectingBodyRig(true);
-    setBodyRigNotice(null);
+    setBodyRigNotice('正在准备一键自动骨骼识别与绑定…');
     try {
-      const dataUrl = prepared.buffer.toDataURL('image/jpeg', 0.92);
-      const [res, highResImg] = await Promise.all([
-        fetch('/api/refine-hands', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            imageBase64: dataUrl,
-            mimeType: 'image/jpeg',
-            speciesOrLabel: analysis.speciesOrLabel,
-          }),
-        }),
-        loadHighResPortraitImage(portraitSrc),
-      ]);
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Body & 21-keypoint hand detection failed.');
+      const highResImg = await loadHighResPortraitImage(portraitSrc);
+      const currentLm = landmarksRef.current;
+      const result = await detectAndBindSkeletonAuto({
+        squareCanvas: prepared.buffer,
+        landmarks: currentLm,
+        speciesOrLabel: analysis.speciesOrLabel,
+        highResImg,
+        onProgress: (msg) => setBodyRigNotice(msg),
+      });
+      setBodyRig(result.rig);
+      if (result.armRegionMaskDataUrl) {
+        const nextLm: FaceLandmarks = {
+          ...landmarksRef.current,
+          armRegionMaskDataUrl: result.armRegionMaskDataUrl,
+          armRegionMaskEnabled: true,
+        };
+        landmarksRef.current = nextLm;
+        setLandmarks(nextLm);
       }
-      const baseRig = normalizeDetectedBodyRig(data, landmarksRef.current);
-      const nextRig = await refineVisibleHandsOnSquareCanvas(
-        prepared.buffer,
-        baseRig,
-        analysis.speciesOrLabel,
-        highResImg
-      );
-      setBodyRig(nextRig);
-      setBodyRigNotice(
-        nextRig.hasVisibleArms
-          ? `Detected 2D Rig (${Math.round(nextRig.overallConfidence * 100)}% conf)`
-          : 'Headshot fallback rig active (drag anchors in Body Rig mode to customize)'
-      );
+      setBodyRigNotice(result.summaryText);
     } catch (err: unknown) {
       setBodyRigNotice(
-        err instanceof Error ? err.message : 'Body rig detection error.'
+        err instanceof Error ? err.message : '自动骨骼识别与绑定失败，请重试。'
       );
     } finally {
       setIsDetectingBodyRig(false);

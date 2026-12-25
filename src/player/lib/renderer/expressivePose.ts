@@ -236,20 +236,44 @@ export function resolveExpressiveOralPose(frame: ExpressiveOralPoseContext): Exp
     const laughBias = Math.min(1.05, Math.max(idleLaugh, emoLaugh)) * speechBiasDamp;
     const puckerBias = Math.min(1.05, Math.max(idlePucker, emoPucker)) * speechBiasDamp;
 
-    if (puckerBias > 0.02 && puckerBias >= laughBias * 0.9) {
+    const puckerBlend =
+      puckerBias > 0.02
+        ? smoothstep(-0.14, 0.14, puckerBias - laughBias * 0.9)
+        : 0;
+    const laughBlend = laughBias > 0.02 ? 1 - puckerBlend : 0;
+
+    if (puckerBlend > 0.001) {
       const puckerOpenAdd = rawLipPress > 0.45 ? 0 : Math.max(idlePucker * 0.34, emoPuckerOpen);
-      if (adjRawOpen < 0.08) {
-        const silentMix = 1 - adjRawOpen / 0.08;
-        adjRawOpen = Math.max(adjRawOpen, puckerOpenAdd * silentMix);
-        adjRawSpread = Math.min(adjRawSpread, -0.42 * Math.min(1, puckerBias) * bilabialFloorGuard);
-      } else {
-        adjRawSpread = Math.max(-0.55, adjRawSpread - 0.18 * Math.min(1, puckerBias) * bilabialFloorGuard);
-      }
-      adjRawRound = Math.max(
+      const pOpen = adjRawOpen < 0.08
+        ? Math.max(adjRawOpen, puckerOpenAdd * (1 - adjRawOpen / 0.08))
+        : adjRawOpen;
+      const pSpread = adjRawOpen < 0.08
+        ? Math.min(adjRawSpread, -0.42 * Math.min(1, puckerBias) * bilabialFloorGuard)
+        : Math.max(-0.55, adjRawSpread - 0.18 * Math.min(1, puckerBias) * bilabialFloorGuard);
+      const pRound = Math.max(
         adjRawRound,
         Math.min(1, puckerBias * (1 - Math.max(0, rawSpread) * 0.65)) * bilabialFloorGuard
       );
-    } else if (laughBias > 0.02) {
+
+      if (laughBlend > 0.001) {
+        const targetLaughOpen = idleLaugh > emoLaugh ? idleLaugh * 0.48 : Math.max(0, emoLaugh - 0.25) * 0.58;
+        const laughOpenAdd = rawLipPress > 0.45 ? 0 : targetLaughOpen;
+        const lOpen = adjRawOpen < 0.08
+          ? Math.max(adjRawOpen, laughOpenAdd * (1 - adjRawOpen / 0.08))
+          : adjRawOpen;
+        const speechFade = 1 - Math.min(0.85, adjRawRound * 0.85);
+        const smileSpreadAdd =
+          laughBias * (adjRawOpen < 0.08 ? 0.74 : 0.44) * speechFade * bilabialFloorGuard;
+        const lSpread = Math.min(0.85, Math.max(adjRawSpread, smileSpreadAdd * 0.85) + (adjRawOpen >= 0.08 ? smileSpreadAdd * 0.35 : 0));
+        adjRawOpen = lOpen + (pOpen - lOpen) * puckerBlend;
+        adjRawSpread = lSpread + (pSpread - lSpread) * puckerBlend;
+        adjRawRound = adjRawRound + (pRound - adjRawRound) * puckerBlend;
+      } else {
+        adjRawOpen = pOpen;
+        adjRawSpread = pSpread;
+        adjRawRound = pRound;
+      }
+    } else if (laughBlend > 0.001) {
       const targetLaughOpen = idleLaugh > emoLaugh ? idleLaugh * 0.48 : Math.max(0, emoLaugh - 0.25) * 0.58;
       const laughOpenAdd = rawLipPress > 0.45 ? 0 : targetLaughOpen;
       if (adjRawOpen < 0.08) {
@@ -578,6 +602,16 @@ export function resolveExpressiveOralPose(frame: ExpressiveOralPoseContext): Exp
           accumulateRawEdgeOffsets(wEmo, activeEmoShape.edgeAnchors);
         }
       }
+    } else {
+      const wEmoDt = timeSec - _wEmoSmoothTimeSec;
+      if (_wEmoSmoothTimeSec < 0 || wEmoDt <= 0 || wEmoDt > 0.5) {
+        _wEmoSmooth = 0;
+      } else if (_wEmoSmooth > 0.0005) {
+        _wEmoSmooth *= Math.exp(-wEmoDt / 0.09);
+      } else {
+        _wEmoSmooth = 0;
+      }
+      _wEmoSmoothTimeSec = timeSec;
     }
 
     // Cap the summed live edge offsets (viseme tuning + phoneme + emotion can

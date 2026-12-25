@@ -155,15 +155,20 @@ export const refineVisibleHandsOnSquareCanvas = async (
               : 'viewer RIGHT side of the image',
             speciesOrLabel: speciesLabel,
             elbowHint,
+            fingerCountHint: arm.fingerCount,
+            enabledFingersHint: arm.enabledFingers,
             edgeTruncatedHint: truncHints.length > 0 ? truncHints.join(', ') : undefined,
           }),
         });
         if (!res.ok) return arm;
         const data = (await res.json()) as {
           wrist?: { x: number; y: number };
+          sleeveCuffCenter?: { x: number; y: number };
           palmCenter?: { x: number; y: number };
           handRadius?: number;
           poseClass?: HandPoseClass;
+          fingerCount?: number;
+          enabledFingers?: Partial<Record<'thumb' | 'index' | 'middle' | 'ring' | 'pinky', boolean>>;
           confidence?: number;
           handKeypoints?: BodyRigState['anchors']['leftArm']['handKeypoints'];
         };
@@ -180,7 +185,10 @@ export const refineVisibleHandsOnSquareCanvas = async (
 
         const hkWrist = data.handKeypoints?.wrist ? mapBack(data.handKeypoints.wrist, arm.wrist) : null;
         const mainWrist = mapBack(data.wrist, hkWrist ?? arm.wrist);
-        const nextWrist =
+        const mappedCuff = data.sleeveCuffCenter
+          ? mapBack(data.sleeveCuffCenter, mainWrist)
+          : null;
+        let nextWrist =
           hkWrist && Math.hypot(mainWrist.x - hkWrist.x, mainWrist.y - hkWrist.y) <= 18
             ? {
                 x: Math.round((mainWrist.x + hkWrist.x) * 0.5),
@@ -188,10 +196,33 @@ export const refineVisibleHandsOnSquareCanvas = async (
               }
             : mainWrist;
         const nextPalm = mapBack(data.palmCenter, palm);
+        // Prevent wrist from snapping back onto a wide sleeve cuff when the hand center is clearly separated
+        if (mappedCuff) {
+          const cuffToWrist = Math.hypot(nextWrist.x - mappedCuff.x, nextWrist.y - mappedCuff.y);
+          const cuffToPalm = Math.hypot(nextPalm.x - mappedCuff.x, nextPalm.y - mappedCuff.y);
+          if (cuffToWrist < 6 && cuffToPalm >= 18) {
+            const dx = nextPalm.x - mappedCuff.x;
+            const dy = nextPalm.y - mappedCuff.y;
+            const distCP = Math.max(1, cuffToPalm);
+            const push = Math.min(cuffToPalm * 0.28, 12);
+            nextWrist = {
+              x: Math.max(0, Math.min(1000, Math.round(mappedCuff.x + (dx / distCP) * push))),
+              y: Math.max(0, Math.min(1000, Math.round(mappedCuff.y + (dy / distCP) * push))),
+            };
+          }
+        }
         const nextRadius =
           typeof data.handRadius === 'number' && Number.isFinite(data.handRadius)
             ? Math.max(14, Math.min(135, Math.round((data.handRadius / 1000) * cropSpan)))
             : Math.max(14, Math.min(135, arm.handRadius ?? 30));
+        const nextFingerCount =
+          typeof data.fingerCount === 'number' && Number.isFinite(data.fingerCount)
+            ? Math.max(0, Math.min(5, Math.round(data.fingerCount)))
+            : arm.fingerCount;
+        const nextEnabledFingers =
+          data.enabledFingers && typeof data.enabledFingers === 'object'
+            ? { ...(arm.enabledFingers ?? {}), ...data.enabledFingers }
+            : arm.enabledFingers;
         const nextPose: HandPoseClass =
           data.poseClass && validPoseSet.has(data.poseClass) ? data.poseClass : arm.poseClass;
         const nextCurls = getFingerCurlsForPose(nextPose);
@@ -279,6 +310,8 @@ export const refineVisibleHandsOnSquareCanvas = async (
           palmCenter: nextPalm,
           handRadius: nextRadius,
           poseClass: nextPose,
+          fingerCount: nextFingerCount,
+          enabledFingers: nextEnabledFingers,
           fingerCurls: nextCurls,
           handKeypoints: nextHk,
         };

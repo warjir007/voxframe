@@ -24,6 +24,11 @@ import {
   enhancePixelsAdaptiveWithWasm,
   estimateImageEdgeCrispness,
 } from './wasmImageEnhance';
+import {
+  enterBenignTfliteLogFilter,
+  exitBenignTfliteLogFilter,
+  withFilteredTfliteInfoSync,
+} from './tfliteLogFilter';
 
 export interface MediaPipeHighResSource {
   canvas: HTMLCanvasElement;
@@ -74,48 +79,6 @@ let _runtimePromise: Promise<CachedRuntime> | null = null;
 let _faceLandmarkerPromise: Promise<FaceLandmarker> | null = null;
 let _visionPromise: Promise<typeof import('@mediapipe/tasks-vision')> | null = null;
 let _filesetPromise: Promise<Awaited<ReturnType<typeof import('@mediapipe/tasks-vision').FilesetResolver.forVisionTasks>>> | null = null;
-let _tfliteFilterDepth = 0;
-let _origConsoleError: typeof console.error | null = null;
-
-function isBenignTfliteInfoLog(args: unknown[]): boolean {
-  if (args.length === 0 || args.length > 2) return false;
-  return args.some(
-    (arg) =>
-      typeof arg === 'string' &&
-      /^INFO:\s+Created TensorFlow Lite XNNPACK delegate\b/i.test(arg.trim())
-  );
-}
-
-function enterBenignTfliteLogFilter(): void {
-  if (_tfliteFilterDepth === 0) {
-    const prevError = console.error;
-    _origConsoleError = prevError;
-    console.error = (...args: unknown[]) => {
-      if (isBenignTfliteInfoLog(args)) {
-        return;
-      }
-      prevError.apply(console, args);
-    };
-  }
-  _tfliteFilterDepth += 1;
-}
-
-function exitBenignTfliteLogFilter(): void {
-  _tfliteFilterDepth = Math.max(0, _tfliteFilterDepth - 1);
-  if (_tfliteFilterDepth === 0 && _origConsoleError) {
-    console.error = _origConsoleError;
-    _origConsoleError = null;
-  }
-}
-
-function withFilteredTfliteInfoSync<T>(fn: () => T): T {
-  enterBenignTfliteLogFilter();
-  try {
-    return fn();
-  } finally {
-    exitBenignTfliteLogFilter();
-  }
-}
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));

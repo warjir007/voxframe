@@ -355,8 +355,14 @@ export function interpArticulationInto(
   const ea = a.edgeAnchors ?? (a.edgeA && (a.edgeWA ?? 0) >= (a.edgeWB ?? 0) ? a.edgeA : a.edgeB);
   const eb = b.edgeAnchors ?? (b.edgeA && (b.edgeWA ?? 0) >= (b.edgeWB ?? 0) ? b.edgeA : b.edgeB);
   if (ea || eb) {
-    const wa = ea ? (a.edgeAnchors ? 1 - s : Math.max(a.edgeWA ?? 0, a.edgeWB ?? 0) * (1 - s)) : 0;
-    const wb = eb ? (b.edgeAnchors ? s : Math.max(b.edgeWA ?? 0, b.edgeWB ?? 0) * s) : 0;
+    const sEdge =
+      aIsBilabial || bIsBilabial
+        ? sLipPress
+        : aIsLabio || bIsLabio
+          ? sLabio
+          : s;
+    const wa = ea ? (a.edgeAnchors ? 1 - sEdge : Math.max(a.edgeWA ?? 0, a.edgeWB ?? 0) * (1 - sEdge)) : 0;
+    const wb = eb ? (b.edgeAnchors ? sEdge : Math.max(b.edgeWA ?? 0, b.edgeWB ?? 0) * sEdge) : 0;
     if (ea && eb && ea === eb) {
       out.edgeA = ea;
       out.edgeWA = Math.min(1, wa + wb);

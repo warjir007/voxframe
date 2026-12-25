@@ -59,14 +59,23 @@ export function stepCheekSoftTissueInto(
 ): typeof _cheekSoftOut {
   const buf = getOrCreateTemporalBuffer(ctx);
   const dt = timeSec - buf.lastCheekTimeSec;
-  if (!isLive || editingAnchors || buf.lastCheekTimeSec < 0 || dt < 0 || dt > 0.18) {
+  if (!isLive || editingAnchors || buf.lastCheekTimeSec < 0 || dt < 0 || dt > 0.8) {
+    const prevOpen = buf.cheekOpen;
+    const prevSpread = buf.cheekSpread;
+    const prevRound = buf.cheekRound;
+    const prevLift = buf.cheekCornerLift;
+    const prevPress = buf.cheekLabioPress;
+    const prevSmile = buf.cheekSmileGate;
+    const hadPrevTime = buf.lastCheekTimeSec >= 0;
     buf.lastCheekTimeSec = timeSec;
-    buf.cheekOpen = rawOpenness;
-    buf.cheekSpread = rawSpread;
-    buf.cheekRound = rawRoundness;
-    buf.cheekCornerLift = rawCornerLift;
-    buf.cheekLabioPress = rawLabioPress;
-    buf.cheekSmileGate = rawSmileGate;
+    const hasPrev = hadPrevTime && dt >= 0 && dt <= 1.5;
+    const a = hasPrev ? 1 - Math.exp(-dt * 22.0) : 1;
+    buf.cheekOpen = prevOpen + (rawOpenness - prevOpen) * a;
+    buf.cheekSpread = prevSpread + (rawSpread - prevSpread) * a;
+    buf.cheekRound = prevRound + (rawRoundness - prevRound) * a;
+    buf.cheekCornerLift = prevLift + (rawCornerLift - prevLift) * a;
+    buf.cheekLabioPress = prevPress + (rawLabioPress - prevPress) * a;
+    buf.cheekSmileGate = prevSmile + (rawSmileGate - prevSmile) * a;
   } else if (dt >= 0.0005) {
     buf.lastCheekTimeSec = timeSec;
     const dampAsym = (cur: number, tgt: number, kAttack: number, kRelease: number): number => {
@@ -132,15 +141,21 @@ export function stepMouthTemporalPredictor(
     !isLive ||
     buf.count === 0 ||
     dt < 0 ||
-    dt > 0.25 ||
+    dt > 0.8 ||
     (safeDamp <= 0.02 && safeResp >= 2.3)
   ) {
     const canSmoothTongue =
-      isLive && buf.count > 0 && dt > 0.0005 && dt <= 0.25 && safeTongueSmooth > 0.03;
-    const prevT5 = buf.filtered[5];
-    const prevT6 = buf.filtered[6];
-    const prevT7 = buf.filtered[7];
-    const prevT8 = buf.filtered[8];
+      isLive && buf.count > 0 && dt > 0.0005 && dt <= 0.8 && safeTongueSmooth > 0.03;
+    const p0 = buf.filtered[0];
+    const p1 = buf.filtered[1];
+    const p2 = buf.filtered[2];
+    const p3 = buf.filtered[3];
+    const p4 = buf.filtered[4];
+    const p5 = buf.filtered[5];
+    const p6 = buf.filtered[6];
+    const p7 = buf.filtered[7];
+    const p8 = buf.filtered[8];
+    const hasPrev = buf.count > 0 && dt >= 0 && dt <= 1.5;
     buf.head = 1;
     buf.count = 1;
     buf.lastTimeSec = timeSec;
@@ -158,8 +173,29 @@ export function stepMouthTemporalPredictor(
     buf.samples[6] = rawTongueCurl;
     buf.samples[7] = rawTongueBlade;
     buf.samples[8] = rawTongueProtrusion;
+    if (hasPrev && dt <= 1.0) {
+      const alpha = 1 - Math.exp(-dt * 26.0);
+      buf.filtered[0] = p0 + (rawOpenness - p0) * alpha;
+      buf.filtered[1] = p1 + (rawSpread - p1) * alpha;
+      buf.filtered[2] = p2 + (rawRoundness - p2) * alpha;
+      buf.filtered[3] = p3 + (rawLipPress - p3) * alpha;
+      buf.filtered[4] = p4 + (rawLabiodental - p4) * alpha;
+      buf.filtered[5] = p5 + (rawTongueLift - p5) * alpha;
+      buf.filtered[6] = p6 + (rawTongueCurl - p6) * alpha;
+      buf.filtered[7] = p7 + (rawTongueBlade - p7) * alpha;
+      buf.filtered[8] = p8 + (rawTongueProtrusion - p8) * alpha;
+    } else {
+      buf.filtered[0] = rawOpenness;
+      buf.filtered[1] = rawSpread;
+      buf.filtered[2] = rawRoundness;
+      buf.filtered[3] = rawLipPress;
+      buf.filtered[4] = rawLabiodental;
+      buf.filtered[5] = rawTongueLift;
+      buf.filtered[6] = rawTongueCurl;
+      buf.filtered[7] = rawTongueBlade;
+      buf.filtered[8] = rawTongueProtrusion;
+    }
     for (let c = 0; c < TEMPORAL_CHANNELS; c++) {
-      buf.filtered[c] = buf.samples[c];
       buf.velocities[c] = 0;
     }
     if (canSmoothTongue) {
@@ -169,10 +205,10 @@ export function stepMouthTemporalPredictor(
       const aCurl = 1 - Math.exp(-dt * baseRate * 0.92);
       const aBlade = 1 - Math.exp(-dt * baseRate * 0.78);
       const aProt = 1 - Math.exp(-dt * baseRate * 1.04);
-      buf.filtered[5] = prevT5 + (rawTongueLift - prevT5) * aLift;
-      buf.filtered[6] = prevT6 + (rawTongueCurl - prevT6) * aCurl;
-      buf.filtered[7] = prevT7 + (rawTongueBlade - prevT7) * aBlade;
-      buf.filtered[8] = prevT8 + (rawTongueProtrusion - prevT8) * aProt;
+      buf.filtered[5] = p5 + (rawTongueLift - p5) * aLift;
+      buf.filtered[6] = p6 + (rawTongueCurl - p6) * aCurl;
+      buf.filtered[7] = p7 + (rawTongueBlade - p7) * aBlade;
+      buf.filtered[8] = p8 + (rawTongueProtrusion - p8) * aProt;
     }
     _temporalOut.openness = buf.filtered[0];
     _temporalOut.spread = buf.filtered[1];

@@ -18,6 +18,7 @@ import {
   PersonStanding,
   Play,
   Redo2,
+  RefreshCw,
   Repeat,
   RotateCcw,
   RotateCw,
@@ -265,9 +266,36 @@ export const BodyRegion: React.FC<AnchorEditorRegionProps> = (props) => {
           <div className="rounded-xl border border-rose-500/25 bg-slate-950/55 p-2.5 space-y-2">
             <SectionHeader
               title="身体骨骼与 IK"
-              hint="IK 模式拖腕部目标自动求解手臂；骨骼安装模式逐个摆放关节点"
+              hint="一键自动融合识别全身骨骼、21 关节手部与手臂边界遮罩；也可手动微调"
               titleCls="text-rose-300"
             />
+            {props.onAutoDetectBodyRig && (
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  onClick={props.onAutoDetectBodyRig}
+                  disabled={Boolean(props.isDetectingBodyRig)}
+                  title="自动融合 Gemini 视觉与本地 MediaPipe 骨骼、手部 21 关节及分割遮罩，并一键绑定"
+                  className="w-full min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-rose-500 to-amber-500 px-3 py-1.5 text-[12px] font-bold text-white shadow-sm shadow-rose-500/25 hover:from-rose-400 hover:to-amber-400 disabled:opacity-60 disabled:cursor-wait cursor-pointer transition-all"
+                >
+                  {props.isDetectingBodyRig ? (
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                  <span>
+                    {props.isDetectingBodyRig
+                      ? '正在高精度识别并绑定骨骼…'
+                      : '一键自动识别并绑定骨骼'}
+                  </span>
+                </button>
+                {props.bodyRigNotice && (
+                  <p className="rounded-md bg-white/5 border border-white/10 px-2.5 py-1.5 text-[11px] leading-snug text-sky-200">
+                    {props.bodyRigNotice}
+                  </p>
+                )}
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"

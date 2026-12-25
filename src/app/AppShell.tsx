@@ -1276,6 +1276,9 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
                       onResetBodyIk={handleResetBodyIk}
                       onResetBodyRigToFace={handleResetBodyRigToFace}
                       onOpenHandStudio={handleOpenHandStudioFromPanel}
+                      onAutoDetectBodyRig={handleDetectBodyRig}
+                      isDetectingBodyRig={isDetectingBodyRig}
+                      bodyRigNotice={bodyRigNotice}
                       selectedBodyAnchorId={selectedBodyAnchorId}
                       onSelectBodyAnchorId={handlePanelSelectBodyAnchorId}
                       selectionLocked={anchorSelectionLocked}

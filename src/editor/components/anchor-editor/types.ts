@@ -217,6 +217,9 @@ export interface AnchorEditorPanelProps {
   onResetBodyIk: () => void;
   onResetBodyRigToFace: () => void;
   onOpenHandStudio: () => void;
+  onAutoDetectBodyRig?: () => void;
+  isDetectingBodyRig?: boolean;
+  bodyRigNotice?: string | null;
   selectedBodyAnchorId?: string | null;
   onSelectBodyAnchorId?: (id: string | null) => void;
   selectionLocked?: boolean;

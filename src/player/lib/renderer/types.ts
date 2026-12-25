@@ -474,6 +474,9 @@ export interface CachedMouthGeometry {
   lastArchLaughWeight: number;
   lastArchSideMix: number;
   lastArchOpenness: number;
+  lastArchSpread: number;
+  lastArchLabio: number;
+  lastArchPress: number;
   perspEnabled: boolean;
   perspYawDeg: number;
   perspPitchDeg: number;

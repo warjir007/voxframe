@@ -11,6 +11,7 @@ import { loadSavedPortraits } from '../../core/portraitStorage';
 import { type FaceLandmarks } from '../../core/types';
 import { sanitizeEmotionOcularMap } from '../../editor/lib/defaults';
 import { buildBodySegRigCache } from '../../player/api/bodyRigEngine';
+import { decodeArmRegionMaskAsync } from '../../player/lib/renderer/armRegionMask';
 import { buildFaceRigMesh, createFaceRigDeformState, deformFaceRigMesh } from '../../player/api/faceRigMesh';
 import { setCustomEmotionOcularMap } from '../../player/api/ocularExpression';
 import { formatLiveSubtitleWindow } from '../../player/api/subtitleEngine';
@@ -172,12 +173,16 @@ export function useRefSyncLogic(appCtx: AfterUndoPlaybackLogic) {
     anchorPanRef.current = anchorPan;
   }, [anchorPan]);
 
+  const armMaskUrl = landmarks.armRegionMaskDataUrl ?? '';
+  const armMaskEnabled = landmarks.armRegionMaskEnabled !== false;
+
   useEffect(() => {
     bodyRigRef.current = bodyRig;
     if (!bufferRef.current) return;
     if (editingAnchors && isDraggingAnchorOverlay) return;
+    let cancelled = false;
     const rebuildCache = () => {
-      if (!bufferRef.current) return;
+      if (cancelled || !bufferRef.current) return;
       bodySegCacheRef.current =
         buildBodySegRigCache(
           bufferRef.current.pixels,
@@ -186,13 +191,24 @@ export function useRefSyncLogic(appCtx: AfterUndoPlaybackLogic) {
           landmarksRef.current
         ) ?? null;
     };
-    if (!editingAnchors) {
+    const triggerBuild = () => {
       rebuildCache();
-      return;
+      if (armMaskUrl && armMaskEnabled) {
+        decodeArmRegionMaskAsync(landmarksRef.current, rebuildCache);
+      }
+    };
+    if (!editingAnchors) {
+      triggerBuild();
+      return () => {
+        cancelled = true;
+      };
     }
-    const timer = window.setTimeout(rebuildCache, 180);
-    return () => window.clearTimeout(timer);
-  }, [bodyRig, editingAnchors, isDraggingAnchorOverlay]);
+    const timer = window.setTimeout(triggerBuild, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [bodyRig, editingAnchors, isDraggingAnchorOverlay, armMaskUrl, armMaskEnabled]);
 
   useEffect(() => {
     showBodySkeletonRef.current = showBodySkeleton;

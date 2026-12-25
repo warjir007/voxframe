@@ -40,59 +40,89 @@ function cloneEdgeAnchors(ea: VisemeEdgeAnchors | undefined): VisemeEdgeAnchors 
  * an explicitly authored edgeAnchors always wins.
  */
 const DEFAULT_EDGE_ANCHORS: Record<string, VisemeEdgeAnchors> = (() => {
-  // Bilabial seal m/b/p: lips meet, corners drawn slightly in and down.
+  // Bilabial seal m/b/p: firm horizontal parting seam, corners gently gathered.
   const bilabial: VisemeEdgeAnchors = {
-    ml: { du: 0.012, dv: 0.004 }, mr: { du: -0.012, dv: 0.004 },
-    ulL: { du: 0.004, dv: 0.006 }, ul: { du: 0, dv: 0.01 }, ulR: { du: -0.004, dv: 0.006 },
-    llL: { du: 0.004, dv: -0.006 }, ll: { du: 0, dv: -0.01 }, llR: { du: -0.004, dv: -0.006 },
+    ml: { du: 0.014, dv: 0.003 }, mr: { du: -0.014, dv: 0.003 },
+    ulL: { du: 0.004, dv: 0.007 }, ul: { du: 0, dv: 0.011 }, ulR: { du: -0.004, dv: 0.007 },
+    llL: { du: 0.004, dv: -0.007 }, ll: { du: 0, dv: -0.011 }, llR: { du: -0.004, dv: -0.007 },
   };
-  // Labiodental f/v: lower lip tucked up under the upper teeth.
+  // Labiodental f/v: upper lip gently lifts to show upper incisors; lower lip tucks cleanly under center.
   const labiodental: VisemeEdgeAnchors = {
-    ml: { du: -0.006, dv: 0.002 }, mr: { du: 0.006, dv: 0.002 },
-    ul: { du: 0, dv: -0.004 },
+    ml: { du: -0.008, dv: 0.001 }, mr: { du: 0.008, dv: 0.001 },
+    ulL: { du: -0.002, dv: -0.003 }, ul: { du: 0, dv: -0.005 }, ulR: { du: 0.002, dv: -0.003 },
     llL: { du: 0.008, dv: -0.012 }, ll: { du: 0, dv: -0.018 }, llR: { du: -0.008, dv: -0.012 },
   };
-  // Open a/AA: jaw dropped, lower rim down, corners slightly in.
+  // Open a/AA: broad upper incisor framing + smooth rounded U lower jaw drop (avoids triangular peaks).
   const openA: VisemeEdgeAnchors = {
-    ml: { du: 0.006, dv: 0.008 }, mr: { du: -0.006, dv: 0.008 },
-    ul: { du: 0, dv: -0.01 },
-    llL: { du: 0.006, dv: 0.018 }, ll: { du: 0, dv: 0.028 }, llR: { du: -0.006, dv: 0.018 },
+    ml: { du: 0.007, dv: 0.007 }, mr: { du: -0.007, dv: 0.007 },
+    ulL: { du: 0.002, dv: -0.007 }, ul: { du: 0, dv: -0.01 }, ulR: { du: -0.002, dv: -0.007 },
+    llL: { du: 0.005, dv: 0.02 }, ll: { du: 0, dv: 0.028 }, llR: { du: -0.005, dv: 0.02 },
   };
-  // Rounded o/OW/AO: corners gathered, vertical oval.
+  // Wide front-open AE/ai/AY: slightly brighter corners, broad upper rim, smooth open hammock below.
+  const openFront: VisemeEdgeAnchors = {
+    ml: { du: -0.014, dv: -0.003 }, mr: { du: 0.014, dv: -0.003 },
+    ulL: { du: -0.004, dv: -0.006 }, ul: { du: 0, dv: -0.009 }, ulR: { du: 0.004, dv: -0.006 },
+    llL: { du: -0.002, dv: 0.014 }, ll: { du: 0, dv: 0.02 }, llR: { du: 0.002, dv: 0.014 },
+  };
+  // Rounded o/OW/AO: gathered corners, smooth vertical oval.
   const roundO: VisemeEdgeAnchors = {
-    ml: { du: 0.03, dv: 0.004 }, mr: { du: -0.03, dv: 0.004 },
-    ulL: { du: 0.01, dv: -0.008 }, ul: { du: 0, dv: -0.014 }, ulR: { du: -0.01, dv: -0.008 },
-    llL: { du: 0.01, dv: 0.01 }, ll: { du: 0, dv: 0.016 }, llR: { du: -0.01, dv: 0.01 },
+    ml: { du: 0.032, dv: 0.003 }, mr: { du: -0.032, dv: 0.003 },
+    ulL: { du: 0.011, dv: -0.008 }, ul: { du: 0, dv: -0.014 }, ulR: { du: -0.011, dv: -0.008 },
+    llL: { du: 0.011, dv: 0.011 }, ll: { du: 0, dv: 0.017 }, llR: { du: -0.011, dv: 0.011 },
   };
-  // Tight pucker u/ü/UW: stronger corner gather, small round aperture.
+  // Tight pucker u/ü/UW/w/W: strong corner gather, compact rounded aperture.
   const puckerU: VisemeEdgeAnchors = {
-    ml: { du: 0.042, dv: 0.002 }, mr: { du: -0.042, dv: 0.002 },
-    ulL: { du: 0.014, dv: -0.006 }, ul: { du: 0, dv: -0.01 }, ulR: { du: -0.014, dv: -0.006 },
-    llL: { du: 0.014, dv: 0.008 }, ll: { du: 0, dv: 0.012 }, llR: { du: -0.014, dv: 0.008 },
+    ml: { du: 0.044, dv: 0.002 }, mr: { du: -0.044, dv: 0.002 },
+    ulL: { du: 0.015, dv: -0.006 }, ul: { du: 0, dv: -0.01 }, ulR: { du: -0.015, dv: -0.006 },
+    llL: { du: 0.015, dv: 0.008 }, ll: { du: 0, dv: 0.012 }, llR: { du: -0.015, dv: 0.008 },
   };
-  // Spread i/IY: corners out and lifted.
+  // Spread i/IY/IH: taut lateral corners, gentle cupid upper bow, flatter horizontal lower hammock.
   const spreadI: VisemeEdgeAnchors = {
-    ml: { du: -0.028, dv: -0.012 }, mr: { du: 0.028, dv: -0.012 },
-    ulL: { du: -0.008, dv: -0.006 }, ul: { du: 0, dv: -0.006 }, ulR: { du: 0.008, dv: -0.006 },
-    ll: { du: 0, dv: 0.004 },
+    ml: { du: -0.03, dv: -0.011 }, mr: { du: 0.03, dv: -0.011 },
+    ulL: { du: -0.009, dv: -0.006 }, ul: { du: 0, dv: -0.005 }, ulR: { du: 0.009, dv: -0.006 },
+    llL: { du: -0.005, dv: 0.003 }, ll: { du: 0, dv: 0.004 }, llR: { du: 0.005, dv: 0.003 },
   };
-  // Mid e/EH: moderate spread with a small opening.
+  // Mid e/EH/ei/EY: moderate spread with crisp horizontal lower shoulder.
   const midE: VisemeEdgeAnchors = {
-    ml: { du: -0.018, dv: -0.006 }, mr: { du: 0.018, dv: -0.006 },
-    ul: { du: 0, dv: -0.008 },
-    llL: { du: -0.004, dv: 0.006 }, ll: { du: 0, dv: 0.01 }, llR: { du: 0.004, dv: 0.006 },
+    ml: { du: -0.02, dv: -0.006 }, mr: { du: 0.02, dv: -0.006 },
+    ulL: { du: -0.005, dv: -0.006 }, ul: { du: 0, dv: -0.008 }, ulR: { du: 0.005, dv: -0.006 },
+    llL: { du: -0.005, dv: 0.007 }, ll: { du: 0, dv: 0.01 }, llR: { du: 0.005, dv: 0.007 },
   };
-  // Retroflex/postalveolar zh/ch/sh/r: slight protrusion, corners in.
+  // Retroflex/postalveolar zh/ch/sh/r/SH/CH/JH/R: flared square-oval trumpet lip rim.
   const retroflex: VisemeEdgeAnchors = {
-    ml: { du: 0.014, dv: 0.002 }, mr: { du: -0.014, dv: 0.002 },
-    ulL: { du: 0.005, dv: -0.004 }, ul: { du: 0, dv: -0.006 }, ulR: { du: -0.005, dv: -0.004 },
-    ll: { du: 0, dv: 0.008 },
+    ml: { du: 0.016, dv: 0.002 }, mr: { du: -0.016, dv: 0.002 },
+    ulL: { du: 0.006, dv: -0.006 }, ul: { du: 0, dv: -0.007 }, ulR: { du: -0.006, dv: -0.006 },
+    llL: { du: 0.005, dv: 0.007 }, ll: { du: 0, dv: 0.009 }, llR: { du: -0.005, dv: 0.007 },
   };
-  // Sibilant s/z/c: teeth near, corners slightly out and lifted.
+  // Palatal j/q/x/y/Y: wide flat smile-slit framing the raised blade.
+  const palatal: VisemeEdgeAnchors = {
+    ml: { du: -0.022, dv: -0.008 }, mr: { du: 0.022, dv: -0.008 },
+    ulL: { du: -0.006, dv: -0.003 }, ul: { du: 0, dv: -0.003 }, ulR: { du: 0.006, dv: -0.003 },
+    llL: { du: -0.004, dv: 0.002 }, ll: { du: 0, dv: 0.003 }, llR: { du: 0.004, dv: 0.002 },
+  };
+  // Sibilant s/z/c/S/Z: compact tight horizontal slit near teeth.
   const sibilant: VisemeEdgeAnchors = {
-    ml: { du: -0.014, dv: -0.004 }, mr: { du: 0.014, dv: -0.004 },
-    ul: { du: 0, dv: 0.002 },
-    ll: { du: 0, dv: -0.002 },
+    ml: { du: -0.016, dv: -0.004 }, mr: { du: 0.016, dv: -0.004 },
+    ulL: { du: -0.004, dv: 0.001 }, ul: { du: 0, dv: 0.002 }, ulR: { du: 0.004, dv: 0.001 },
+    llL: { du: -0.003, dv: -0.001 }, ll: { du: 0, dv: -0.002 }, llR: { du: 0.003, dv: -0.001 },
+  };
+  // Alveolar stops/nasals/laterals d/t/n/l: clean relaxed rim showing tongue tip clearance.
+  const alveolar: VisemeEdgeAnchors = {
+    ml: { du: -0.008, dv: -0.002 }, mr: { du: 0.008, dv: -0.002 },
+    ulL: { du: -0.002, dv: -0.002 }, ul: { du: 0, dv: -0.003 }, ulR: { du: 0.002, dv: -0.002 },
+    llL: { du: -0.001, dv: 0.003 }, ll: { du: 0, dv: 0.005 }, llR: { du: 0.001, dv: 0.003 },
+  };
+  // Interdental TH/DH: gentle parted rim giving clear space for the tongue tip between incisors.
+  const interdental: VisemeEdgeAnchors = {
+    ml: { du: -0.008, dv: 0 }, mr: { du: 0.008, dv: 0 },
+    ulL: { du: 0, dv: -0.004 }, ul: { du: 0, dv: -0.006 }, ulR: { du: 0, dv: -0.004 },
+    llL: { du: 0, dv: 0.005 }, ll: { du: 0, dv: 0.007 }, llR: { du: 0, dv: 0.005 },
+  };
+  // Velar g/k/h/NG: relaxed neutral small oval without forced smile.
+  const velar: VisemeEdgeAnchors = {
+    ml: { du: 0.004, dv: 0.001 }, mr: { du: -0.004, dv: 0.001 },
+    ul: { du: 0, dv: -0.002 },
+    llL: { du: 0.002, dv: 0.003 }, ll: { du: 0, dv: 0.005 }, llR: { du: -0.002, dv: 0.003 },
   };
   const map: Record<string, VisemeEdgeAnchors> = {};
   const assign = (ids: string[], ea: VisemeEdgeAnchors) => {
@@ -101,12 +131,17 @@ const DEFAULT_EDGE_ANCHORS: Record<string, VisemeEdgeAnchors> = (() => {
   assign(['m', 'b', 'p', 'M', 'B', 'P', 'PB_A'], bilabial);
   assign(['f', 'v', 'F', 'V', 'PB_G'], labiodental);
   assign(['a', 'AA', 'PB_D'], openA);
-  assign(['o', 'OW', 'AO', 'PB_E'], roundO);
-  assign(['u', 'ü', 'UW', 'PB_F'], puckerU);
-  assign(['i', 'IY'], spreadI);
-  assign(['e', 'EH', 'PB_C'], midE);
-  assign(['zh', 'ch', 'sh', 'r', 'ZH', 'CH', 'SH', 'R'], retroflex);
-  assign(['s', 'z', 'c', 'S', 'Z'], sibilant);
+  assign(['AE', 'ai', 'AY'], openFront);
+  assign(['o', 'OW', 'AO', 'ou', 'ao', 'PB_E'], roundO);
+  assign(['u', 'ü', 'UW', 'UH', 'w', 'W', 'PB_F'], puckerU);
+  assign(['i', 'IY', 'IH'], spreadI);
+  assign(['e', 'EH', 'ei', 'EY', 'PB_C'], midE);
+  assign(['zh', 'ch', 'sh', 'r', 'ZH', 'CH', 'SH', 'R', 'JH', 'zhi_i'], retroflex);
+  assign(['j', 'q', 'x', 'y', 'Y'], palatal);
+  assign(['s', 'z', 'c', 'S', 'Z', 'zi_i'], sibilant);
+  assign(['d', 't', 'n', 'l', 'D', 'T', 'N', 'L', 'coda_n'], alveolar);
+  assign(['TH', 'DH'], interdental);
+  assign(['g', 'k', 'h', 'G', 'K', 'HH', 'NG', 'coda_ng'], velar);
   return map;
 })();
 
