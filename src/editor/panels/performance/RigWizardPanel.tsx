@@ -1,6 +1,8 @@
 // 傻瓜式骨骼微调向导 (RigV2): 5 steps, color parts, no weight numbers.
 // Mobile: pinch zoom on the pad, offset cursor so fingers don't cover targets.
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { ArmRegionMaskPainter } from './ArmRegionMaskPainter';
+import { checkForearmEligibility, forearmSweepDeg, forearmSweepDurationMs, wristAfterForearm } from '../../../player/lib/bodyrig/forearmRig';
 import type { BodyRigState } from '../../../core/types';
 
 type Override = NonNullable<NonNullable<BodyRigState['rigV2']>['weightOverrides']>[number];
@@ -35,16 +37,45 @@ export function RigWizardPanel({ bodyRig, setBodyRig }: {
   const isV2 = bodyRig.bindingMode === 'rig-v2';
   const isLayered = bodyRig.bindingMode === 'layered-rigid';
   const layeredLimits = bodyRig.armLayers?.limits ?? { shoulder: [0, 45] as [number, number], elbow: [0, 60] as [number, number], wrist: [-25, 25] as [number, number] };
+  const armR = bodyRig.anchors.rightArm;
+  const eligibility = checkForearmEligibility({
+    side: 'right', elbow: armR.elbow, wrist: armR.wrist, handTip: armR.palmCenter,
+    visible: bodyRig.partVisibility.rightArm && armR.visible, confidence: armR.confidence,
+    faceBox: { x: bodyRig.anchors.neck.x - 130, y: bodyRig.anchors.neck.y - 300, w: 260, h: 290 },
+    torsoSeg: { a: bodyRig.anchors.chestCenter, b: bodyRig.anchors.pelvis },
+  });
+  const [previewing, setPreviewing] = useState(false);
+  const previewRaf = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(previewRaf.current), []);
+  const runSwingPreview = () => {
+    cancelAnimationFrame(previewRaf.current);
+    setPreviewing(true);
+    const range = bodyRig.armLayers?.safeRange ?? [-15, 30] as [number, number];
+    const start = performance.now();
+    const tick = (now: number) => {
+      const t = now - start;
+      const deg = forearmSweepDeg(t, range, 550);
+      const wrist = wristAfterForearm('right', armR.elbow, armR.wrist, deg);
+      setBodyRig((prev) => ({ ...prev, ikTargets: { ...prev.ikTargets, rightWrist: wrist } }));
+      if (t < forearmSweepDurationMs(550)) previewRaf.current = requestAnimationFrame(tick);
+      else {
+        setPreviewing(false);
+        setBodyRig((prev) => ({ ...prev, ikTargets: { ...prev.ikTargets, rightWrist: undefined } }));
+      }
+    };
+    previewRaf.current = requestAnimationFrame(tick);
+  };
   const enableLayered = () => setBodyRig((prev) => ({
     ...prev,
     bindingMode: 'layered-rigid',
-    armLayers: prev.armLayers ?? {
+    armLayers: { ...(prev.armLayers ?? {
       side: 'right' as const,
       joints: { s: prev.anchors.rightArm.shoulder, e: prev.anchors.rightArm.elbow, w: prev.anchors.rightArm.wrist },
       parts: [],
       bodyPatch: '',
       limits: { shoulder: [0, 45] as [number, number], elbow: [0, 60] as [number, number], wrist: [-25, 25] as [number, number] },
-    },
+    }), version: 2 as const, safeRange: prev.armLayers?.safeRange ?? [-15, 30] as [number, number],
+      paintStrokes: prev.armLayers?.paintStrokes ?? [], accepted: false },
   }));
   const setLayeredLimit = (key: 'shoulder' | 'elbow', max: number) => setBodyRig((prev) => prev.armLayers
     ? { ...prev, armLayers: { ...prev.armLayers, limits: { ...prev.armLayers.limits, [key]: [0, max] as [number, number] } } }
@@ -119,7 +150,7 @@ export function RigWizardPanel({ bodyRig, setBodyRig }: {
         <span className="font-medium text-slate-600">骨骼绑定向导</span>
         {!isV2 && !isLayered && <button type="button" className={btnOn} onClick={upgrade}>升级绑定（RigV2）</button>}
         {!isLayered
-          ? <button type="button" className={btn} onClick={enableLayered}>分层刚性原型（右臂）</button>
+          ? <button type="button" className={btn} onClick={enableLayered}>前臂刚性 v2（右臂·肘下）</button>
           : <button type="button" className={btn} onClick={rollback}>回退旧绑定</button>}
         {isV2 && <button type="button" className={btn} onClick={rollback}>回退旧绑定</button>}
         <span className="text-slate-400">{isLayered ? '刚性图层 · 只旋转平移 · 身体不动' : isV2 ? '轮廓网格 · 测地权重 · 不丢三角形' : '旧角色保留旧路径'}</span>
@@ -133,25 +164,55 @@ export function RigWizardPanel({ bodyRig, setBodyRig }: {
 
       {isLayered && (
         <div className="space-y-1.5">
-          <p className="text-slate-500">右臂切上臂/前臂/手三层，关节圆帽双段保留；静止用原图，动起来切分层。另一侧保持静止。手指不单独动。</p>
-          <label className="flex items-center gap-2">肩外展上限 {layeredLimits.shoulder[1]}°
-            <input type="range" min={10} max={45} value={layeredLimits.shoulder[1]}
-              onChange={(e) => setLayeredLimit('shoulder', +e.target.value)} className="flex-1" />
-          </label>
-          <label className="flex items-center gap-2">肘弯曲上限 {layeredLimits.elbow[1]}°
-            <input type="range" min={10} max={60} value={layeredLimits.elbow[1]}
-              onChange={(e) => setLayeredLimit('elbow', +e.target.value)} className="flex-1" />
+          <p className="text-slate-500">只动肘以下：上臂/肩保持原照片，前臂+手刚性旋转（腕不动）。静止也走图层，与原图一致。</p>
+          {!eligibility.ok && (
+            <div className="rounded-md bg-amber-50 border border-amber-200 p-2 text-amber-800">
+              <p className="font-medium">暂不适合启用前臂运动（保持静止）：</p>
+              {eligibility.reasons.map((r) => <p key={r}>· {r}</p>)}
+            </div>
+          )}
+          <ArmRegionMaskPainter
+            elbow={armR.elbow} wrist={armR.wrist}
+            strokes={bodyRig.armLayers?.paintStrokes ?? []}
+            onDots={(e, w) => setBodyRig((prev) => ({
+              ...prev,
+              anchors: { ...prev.anchors, rightArm: { ...prev.anchors.rightArm, elbow: e, wrist: w } },
+              armLayers: prev.armLayers ? { ...prev.armLayers, joints: { ...prev.armLayers.joints, e, w }, accepted: false } : prev.armLayers,
+            }))}
+            onStrokes={(strokes) => setBodyRig((prev) => prev.armLayers
+              ? { ...prev, armLayers: { ...prev.armLayers, paintStrokes: strokes, accepted: false } } : prev)}
+          />
+          <label className="flex items-center gap-2">安全摆幅上限 {(bodyRig.armLayers?.safeRange ?? [-15, 30])[1]}°（下限 -15°）
+            <input type="range" min={5} max={30} value={(bodyRig.armLayers?.safeRange ?? [-15, 30])[1]}
+              onChange={(e) => setBodyRig((prev) => prev.armLayers
+                ? { ...prev, armLayers: { ...prev.armLayers, safeRange: [-15, +e.target.value] as [number, number] } } : prev)}
+              className="flex-1" />
           </label>
           <div className="flex flex-wrap items-center gap-1.5">
-            <button type="button" className={btn} onClick={() => setBodyRig((prev) => ({
-              ...prev,
-              ikTargets: { ...prev.ikTargets, rightWrist: { x: prev.anchors.rightArm.wrist.x + 150, y: prev.anchors.rightArm.wrist.y - 120 } },
-            }))}>试抬右臂</button>
-            <label className={btn}>上传身体补图
+            <button type="button" className={btn} disabled={!eligibility.ok || previewing} onClick={runSwingPreview}>
+              {previewing ? '摆动预览中…' : '自动摆动预览'}
+            </button>
+            <button type="button" className={btnOn} disabled={!eligibility.ok}
+              onClick={() => setBodyRig((prev) => prev.armLayers
+                ? { ...prev, armLayers: { ...prev.armLayers, accepted: true } } : prev)}>
+              {bodyRig.armLayers?.accepted ? '已接受 ✓' : '接受'}
+            </button>
+            <button type="button" className={btn}
+              onClick={() => setBodyRig((prev) => prev.armLayers
+                ? { ...prev, armLayers: { ...prev.armLayers, accepted: false } } : prev)}>
+              返回涂抹
+            </button>
+            <label className="flex items-center gap-1">
+              <input type="checkbox" checked={!!bodyRig.armLayers?.softStrip}
+                onChange={(e) => setBodyRig((prev) => prev.armLayers
+                  ? { ...prev, armLayers: { ...prev.armLayers, softStrip: e.target.checked } } : prev)} />
+              肘部软带（圆帽有凸起时开）
+            </label>
+            <label className={btn}>替换背景补图
               <input type="file" accept="image/*" className="hidden"
                 onChange={(e) => onPatchUpload(e.target.files?.[0])} />
             </label>
-            <span className="text-slate-400">{bodyRig.armLayers?.bodyPatch ? '已用上传补图' : '补图：本地简单修复'}</span>
+            <span className="text-slate-400">{bodyRig.armLayers?.bodyPatch ? '已用上传补图' : '背景：导入时本地填充'}</span>
           </div>
         </div>
       )}

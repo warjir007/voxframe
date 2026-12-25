@@ -78,7 +78,7 @@ export function BodyOverlay({ ctx }: BodyOverlayProps) {
   } = ctx;
   if (!bodyRig) return null;
   const { neck, chestCenter, pelvis, leftArm, rightArm, leftLeg, rightLeg } = bodyRig.anchors;
-  const isIkMode = bodyDragMode === 'ik';
+  const isIkMode = bodyDragMode === 'ik' || bodyDragMode === 'preview'; // preview: drag nodes, live pose
   const leftSolved =
     isIkMode && bodyRig.ikTargets?.leftWrist
       ? solveTwoBoneArmIK(
@@ -634,8 +634,11 @@ export function BodyOverlay({ ctx }: BodyOverlayProps) {
             { id: 'l-shoulder-top', region: 'leftArm', pt: lUpperEdge, label: 'L Top Edge', color: '#fde047', radius: isIkMode ? 9.5 : 10, handle: { kind: 'arm', side: 'leftArm', joint: 'upperArmEdge' } },
             { id: 'l-shoulder', region: 'leftArm', pt: isIkMode ? lDisplay.shoulder : leftArm.shoulder, label: isIkMode ? 'L Shld' : 'L Shoulder', color: '#22d3ee', radius: isIkMode ? 10.5 : 12, handle: { kind: 'arm', side: 'leftArm', joint: 'shoulder' } },
             { id: 'l-armpit', region: 'leftArm', pt: lArmpit, label: 'L Armpit', color: '#facc15', radius: isIkMode ? 9.5 : 10, handle: { kind: 'arm', side: 'leftArm', joint: 'armpit' } },
-            { id: 'l-elbow', region: 'leftArm', pt: isIkMode ? lDisplay.elbow : leftArm.elbow, label: 'L Elbow', color: '#22d3ee', radius: isIkMode ? 9.5 : 11, handle: { kind: 'arm', side: 'leftArm', joint: 'elbow' } },
+            { id: 'l-elbow', region: 'leftArm', pt: isIkMode ? lDisplay.elbow : leftArm.elbow, label: 'L Elbow', color: '#22d3ee', radius: bodyDragMode === 'preview' ? 14 : isIkMode ? 9.5 : 11, handle: { kind: 'arm', side: 'leftArm', joint: 'elbow' } },
           );
+          if (bodyDragMode === 'preview' && leftArm.palmCenter) {
+            allJointEntries.push({ id: 'l-palm', region: 'leftArm', pt: lDisplay.palmCenter, label: 'L Hand', color: '#67e8f9', radius: 13, handle: { kind: 'arm', side: 'leftArm', joint: 'palmCenter' } });
+          }
           if (isIkMode) {
             allJointEntries.push({
               id: 'ik-left',
@@ -676,8 +679,11 @@ export function BodyOverlay({ ctx }: BodyOverlayProps) {
             { id: 'r-shoulder-top', region: 'rightArm', pt: rUpperEdge, label: 'R Top Edge', color: '#fde047', radius: isIkMode ? 9.5 : 10, handle: { kind: 'arm', side: 'rightArm', joint: 'upperArmEdge' } },
             { id: 'r-shoulder', region: 'rightArm', pt: isIkMode ? rDisplay.shoulder : rightArm.shoulder, label: isIkMode ? 'R Shld' : 'R Shoulder', color: '#fb923c', radius: isIkMode ? 10.5 : 12, handle: { kind: 'arm', side: 'rightArm', joint: 'shoulder' } },
             { id: 'r-armpit', region: 'rightArm', pt: rArmpit, label: 'R Armpit', color: '#facc15', radius: isIkMode ? 9.5 : 10, handle: { kind: 'arm', side: 'rightArm', joint: 'armpit' } },
-            { id: 'r-elbow', region: 'rightArm', pt: isIkMode ? rDisplay.elbow : rightArm.elbow, label: 'R Elbow', color: '#fb923c', radius: isIkMode ? 9.5 : 11, handle: { kind: 'arm', side: 'rightArm', joint: 'elbow' } },
+            { id: 'r-elbow', region: 'rightArm', pt: isIkMode ? rDisplay.elbow : rightArm.elbow, label: 'R Elbow', color: '#fb923c', radius: bodyDragMode === 'preview' ? 14 : isIkMode ? 9.5 : 11, handle: { kind: 'arm', side: 'rightArm', joint: 'elbow' } },
           );
+          if (bodyDragMode === 'preview' && rightArm.palmCenter) {
+            allJointEntries.push({ id: 'r-palm', region: 'rightArm', pt: rDisplay.palmCenter, label: 'R Hand', color: '#fdba74', radius: 13, handle: { kind: 'arm', side: 'rightArm', joint: 'palmCenter' } });
+          }
           if (isIkMode) {
             allJointEntries.push({
               id: 'ik-right',

@@ -33,6 +33,7 @@ export type UseOverlayDragArgs = Pick<
   | 'syncBrowWithEyes'
   | 'onChange'
   | 'bodyRig'
+  | 'bodyDragMode'
   | 'onBodyRigChange'
   | 'pupilSymmetry'
   | 'glassesSymmetric'
@@ -62,6 +63,7 @@ export function useOverlayDrag(args: UseOverlayDragArgs) {
     syncBrowWithEyes,
     onChange,
     bodyRig,
+    bodyDragMode,
     onBodyRigChange,
     pupilSymmetry,
     glassesSymmetric,
@@ -168,6 +170,7 @@ export function useOverlayDrag(args: UseOverlayDragArgs) {
     syncBrowWithEyes,
     onChange,
     bodyRig,
+    bodyDragMode,
     onBodyRigChange,
     pupilSymmetry,
     glassesSymmetric,
@@ -187,6 +190,7 @@ export function useOverlayDrag(args: UseOverlayDragArgs) {
     syncBrowWithEyes,
     onChange,
     bodyRig,
+    bodyDragMode,
     onBodyRigChange,
     pupilSymmetry,
     glassesSymmetric,
@@ -245,6 +249,7 @@ export function useOverlayDrag(args: UseOverlayDragArgs) {
     syncBrowWithEyes,
     onChange,
     bodyRig,
+    bodyDragMode,
     onBodyRigChange,
     pupilSymmetry,
     glassesSymmetric,

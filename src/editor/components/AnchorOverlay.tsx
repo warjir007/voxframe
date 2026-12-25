@@ -67,7 +67,7 @@ export interface AnchorOverlayProps {
   onChange: (updated: FaceLandmarks) => void;
   editTarget?: 'face' | 'body';
   bodyRig?: BodyRigState | null;
-  bodyDragMode?: 'setup' | 'ik';
+  bodyDragMode?: 'setup' | 'ik' | 'preview';
   show21HandKeypoints?: boolean;
   onBodyRigChange?: (next: BodyRigState) => void;
   placingEyeStep?: 'idle' | 'left' | 'right';
@@ -196,7 +196,7 @@ export const AnchorOverlay = memo(function AnchorOverlay({
 
   const drag = useOverlayDrag({
     landmarks, detailedLipAnchors, fineEyeContour, fineBrowContour,
-    syncJawWithMouth, syncBrowWithEyes, onChange, bodyRig,
+    syncJawWithMouth, syncBrowWithEyes, onChange, bodyRig, bodyDragMode,
     onBodyRigChange, pupilSymmetry, glassesSymmetric, onDragStateChange,
     selectionLocked, selectedAnchorKey, selectedBodyAnchorId, pickingSecondaryMode,
     onPickSecondaryAnchorKey, editTarget, zoom, suppressDrag,

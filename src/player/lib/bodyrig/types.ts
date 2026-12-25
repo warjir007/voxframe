@@ -103,6 +103,11 @@ export interface ArmLbsSegmentCache {
     joints: { s: { x: number; y: number }; e: { x: number; y: number }; w: { x: number; y: number } };
     limits: { shoulder: [number, number]; elbow: [number, number]; wrist: [number, number] };
     capRadii: { s: number; e: number; w: number };
+    /** v2 forearm-only: fore/hand/strip rotate about elbow, upper static. */
+    v2?: {
+      fore: HTMLCanvasElement; hand: HTMLCanvasElement; strip: HTMLCanvasElement;
+      elbow: { x: number; y: number }; safeRange: [number, number]; softStrip: boolean;
+    };
   };
 }
 

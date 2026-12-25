@@ -20,6 +20,7 @@ import {
   translateMouthAnchors,
 } from '../../../lib/anchorTransforms';
 import { derivePoseHandKeypoints21 } from '../../../../player/api/bodyRigEngine';
+import { previewTargetFromNodeDrag } from '../../../../player/lib/bodyrig/forearmRig';
 import { EYE_GEOMETRY_RATIOS } from '../../../../player/api/ocularExpression';
 import {
   type ArmSkeletonState,
@@ -40,6 +41,7 @@ export type DragPointerMoveDeps = Pick<
   | 'syncBrowWithEyes'
   | 'onChange'
   | 'bodyRig'
+  | 'bodyDragMode'
   | 'onBodyRigChange'
   | 'pupilSymmetry'
   | 'glassesSymmetric'
@@ -128,6 +130,7 @@ export function useDragPointerMove(deps: DragPointerMoveDeps) {
         syncBrowWithEyes: includeBrows,
         onChange: emitLandmarks,
         bodyRig: curBodyRig,
+        bodyDragMode: curBodyDragMode,
         onBodyRigChange: emitBodyRig,
         pupilSymmetry: curPupilSymmetry,
       } = latestPropsRef.current;
@@ -142,6 +145,30 @@ export function useDragPointerMove(deps: DragPointerMoveDeps) {
         const sig = `body:${movedPt.x},${movedPt.y}`;
         if (sig === lastEmitSignature) return;
         lastEmitSignature = sig;
+
+        // Preview mode: dragging elbow/wrist/hand nodes poses the arm live
+        // (anchors unchanged), constrained to forearm safe range for v2 /
+        // IK target otherwise. Reset via 重置预览 button.
+        if (curBodyDragMode === 'preview' && (handle.kind === 'ik' || handle.kind === 'arm')) {
+          const sideKey = handle.kind === 'ik'
+            ? (handle.side === 'left' ? 'leftArm' : 'rightArm') : handle.side;
+          const side = sideKey === 'leftArm' ? 'left' : 'right';
+          const curArm = curBodyRig.anchors[sideKey];
+          const node = handle.kind === 'ik' ? 'wrist'
+            : handle.joint === 'elbow' ? 'elbow' : handle.joint === 'palmCenter' ? 'hand' : 'wrist';
+          const isV2 = curBodyRig.bindingMode === 'layered-rigid'
+            && curBodyRig.armLayers?.version === 2 && (curBodyRig.armLayers?.side ?? 'right') === side;
+          const target = isV2
+            ? previewTargetFromNodeDrag(side, curArm.elbow, curArm.wrist, node, movedPt,
+                curBodyRig.armLayers?.safeRange).wrist
+            : movedPt;
+          emitBodyRig({
+            ...curBodyRig, detected: true, hasVisibleArms: true,
+            ikTargets: { ...(curBodyRig.ikTargets ?? {}),
+              ...(side === 'left' ? { leftWrist: target } : { rightWrist: target }) },
+          });
+          return;
+        }
 
         if (handle.kind === 'ik') {
           const sideKey = handle.side === 'left' ? 'leftArm' : 'rightArm';

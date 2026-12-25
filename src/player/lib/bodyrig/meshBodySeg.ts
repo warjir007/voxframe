@@ -9,7 +9,8 @@ import { derivePoseHandKeypoints21 } from './ikHandKeypoints';
 import { buildArmMeshGrid, pointToSegDist } from './meshArmGrid';
 import { buildHandSubMeshAndPalmCutout } from './meshHand';
 import { ArmLbsSegmentCache, BodySegRigCache } from './types';
-import { cutArmLayers, LAYERED_ARM_LIMITS } from './layeredArm';
+import { cutArmLayers, inpaintBodyPatch, LAYERED_ARM_LIMITS } from './layeredArm';
+import { applyPaintStrokes, cutForearmLayers, FOREARM_SAFE_RANGE } from './forearmRig';
 
 // Uploaded body-patch fallback images, keyed by data URL (loaded async;
 // until ready the local inpaint patch is used).
@@ -1369,6 +1370,33 @@ export function buildBodySegRigCache(
         limits: rig.armLayers?.limits ?? LAYERED_ARM_LIMITS,
         capRadii: cut.capRadii,
       };
+      if (rig.armLayers?.version === 2) {
+        // Forearm-only v2: paint strokes refine mask, cut fore/hand/strip.
+        const mask2 = new Uint8ClampedArray(alphaMask);
+        applyPaintStrokes(mask2, roiW, roiH, rig.armLayers.paintStrokes ?? [],
+          { x: minX, y: minY, scale: size / SCALE });
+        const fc = cutForearmLayers(
+          { data: armImg.data, width: roiW, height: roiH }, mask2,
+          { e: off(ePx), w: off(wPx) }, { fore: rFore, hand: rHand });
+        // Background behind forearm only: upper arm stays static photo, so
+        // the patch must not erase it. Uploaded patch still overrides below.
+        const foreMask = new Uint8ClampedArray(roiW * roiH);
+        const ee = off(ePx), ww = off(wPx);
+        const fdx = ww.x - ee.x, fdy = ww.y - ee.y, fl2 = fdx * fdx + fdy * fdy || 1;
+        for (let y = 0; y < roiH; y++) for (let x = 0; x < roiW; x++) {
+          const i = y * roiW + x;
+          const t = ((x - ee.x) * fdx + (y - ee.y) * fdy) / fl2;
+          if (mask2[i] >= 8 && (t >= -0.05 || Math.hypot(x - ee.x, y - ee.y) < rFore * 1.05)) foreMask[i] = 255;
+        }
+        effectiveBgPatch = toCanvas(inpaintBodyPatch(
+          { data: armImg.data, width: roiW, height: roiH }, foreMask));
+        layered.v2 = {
+          fore: toCanvas(fc.fore), hand: toCanvas(fc.hand), strip: toCanvas(fc.strip),
+          elbow: ePx,
+          safeRange: rig.armLayers.safeRange ?? FOREARM_SAFE_RANGE,
+          softStrip: !!rig.armLayers.softStrip,
+        };
+      }
       const uploaded = uploadedPatchImage(rig.armLayers?.bodyPatch ?? '');
       if (uploaded) {
         const c = document.createElement('canvas');
@@ -1393,7 +1421,7 @@ export function buildBodySegRigCache(
       handClipRadiusPx: Math.max(handMaxExtentPx * 1.28, rHand * 1.5, 72),
       outwardDirX: polyOutwardDir,
       bgPatchCanvas: effectiveBgPatch,
-      bgEraseCanvas: hasTransparentBg && bgEraseCtx ? bgEraseCanvas : undefined,
+      bgEraseCanvas: layered?.v2 ? undefined : hasTransparentBg && bgEraseCtx ? bgEraseCanvas : undefined,
       armCutoutCanvas,
       armPalmCutoutCanvas,
       handSubMesh,

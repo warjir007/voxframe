@@ -5,6 +5,7 @@ import { matFromPivotRot, matMulRotAround } from './ikMatrix';
 import { ArmLbsSegmentCache, BodySegRigCache, Mat2D, SolvedArmPose } from './types';
 import { deformDualQuaternion, relaxDeformed, clampToLimits } from './rigV2';
 import { clampLayeredAngles, drawLayeredArm } from './layeredArm';
+import { drawForearm, forearmDegFromTarget } from './forearmRig';
 
 export function inpaintArmRestFootprint(
   ctx: CanvasRenderingContext2D,
@@ -64,7 +65,15 @@ export function renderSkinnedArmAndHand(
   if (cache.bindingMode === 'layered-rigid') {
     // Rigid transparent layers, FK only. Non-prototype side stays at rest
     // (original cutout) so the body never moves and nothing tears.
-    if (sideCache.layered) {
+    if (sideCache.layered?.v2) {
+      // v2: upper arm/shoulder static in base photo; fore+hand rigid about
+      // elbow within safe range, wrist still. Angle from solved wrist arc.
+      const v2 = sideCache.layered.v2;
+      const deg = forearmDegFromTarget(sideCache.handedness, v2.elbow, sideCache.wristPx, wNew, v2.safeRange);
+      drawForearm(sCtx, { fore: v2.fore, hand: v2.hand, strip: v2.strip, elbow: v2.elbow,
+        origin: { x: sideCache.roiX, y: sideCache.roiY } },
+        sideCache.handedness, deg, { showHand, softStrip: v2.softStrip, range: v2.safeRange });
+    } else if (sideCache.layered) {
       const angles = clampLayeredAngles(sideCache.handedness, {
         shoulder: solved.upperRotRad,
         elbow: solved.forearmRotRad - solved.upperRotRad,

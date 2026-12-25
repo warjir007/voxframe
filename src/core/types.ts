@@ -975,7 +975,17 @@ export type BodyRigBindingMode = 'unified-mesh' | 'hierarchical-child-of' | 'rig
 
 /** Layered rigid arm prototype data (single arm; plan section 4). */
 export interface ArmLayersData {
+  /** 2 = forearm-only rigid (below elbow); absent/1 = legacy layered prototype. */
+  version?: 1 | 2;
   side: 'left' | 'right';
+  /** v2: user-set safe elbow range, flexion degrees (initial -15..+30). */
+  safeRange?: [number, number];
+  /** v2: soft elbow strip instead of plain cap (only if cap bumps). */
+  softStrip?: boolean;
+  /** v2: one-colour paint strokes (0..1000 space) refining forearm mask. */
+  paintStrokes?: Array<{ x: number; y: number; r: number; mode: 'add' | 'erase' }>;
+  /** v2: user accepted the auto swing preview. */
+  accepted?: boolean;
   joints: { s: Point2D; e: Point2D; w: Point2D };
   parts: Array<{ id: 'upper' | 'fore' | 'hand'; png: string; x: number; y: number }>;
   /** Uploaded body patch data URL; empty = local simple inpaint patch. */

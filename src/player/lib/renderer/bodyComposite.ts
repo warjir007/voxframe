@@ -149,7 +149,7 @@ export function renderBodyComposite(frame: BodyCompositeContext): BodyCompositeR
   // translucent scaled overlay (0.72 alpha ellipse) ghosted and showed
   // its boundary; the warp resamples source pixels with a smooth weight
   // field instead (breath-heartbeat plan §二).
-  if (!editingAnchors && hbActive > 0.02 && heartbeat && sourcePixels) {
+  if (isLive && hbActive > 0.02 && heartbeat && sourcePixels) {
     applyChestBreathWarp(ctx, sourcePixels, width, height, chin, chinSpan, mouthCenterX, {
       breathLevel: (heartbeat.breathLevel ?? 0) * hbActive,
       shoulderLevel: (heartbeat.shoulderLevel ?? heartbeat.breathLevel ?? 0) * hbActive,
@@ -208,7 +208,9 @@ export function renderBodyComposite(frame: BodyCompositeContext): BodyCompositeR
         side === 'left' ? bodyRig.partVisibility.leftArm : bodyRig.partVisibility.rightArm;
       if (!armVis) return true;
       const solved = side === 'left' ? solvedBody.left : solvedBody.right;
-      return canAnimateBody && solved.displacementMag > 0.2;
+      const isForearmV2 = bodyRig.bindingMode === 'layered-rigid' && bodyRig.armLayers?.version === 2
+        && (bodyRig.armLayers?.side ?? 'right') === side;
+      return isForearmV2 || (canAnimateBody && solved.displacementMag > 0.2);
     };
     lbsRenderedLeft = hasLbsCover('left');
     lbsRenderedRight = hasLbsCover('right');
@@ -231,7 +233,9 @@ export function renderBodyComposite(frame: BodyCompositeContext): BodyCompositeR
 
       if (!sideCache || !armVis) return;
 
-      if (!canAnimateBody || solved.displacementMag <= 0.2) {
+      const isForearmV2 = bodyRig.bindingMode === 'layered-rigid' && bodyRig.armLayers?.version === 2
+        && (bodyRig.armLayers?.side ?? 'right') === side;
+      if (!isForearmV2 && (!canAnimateBody || solved.displacementMag <= 0.2)) {
         return;
       }
 
@@ -247,7 +251,9 @@ export function renderBodyComposite(frame: BodyCompositeContext): BodyCompositeR
       const armVis =
         side === 'left' ? bodyRig.partVisibility.leftArm : bodyRig.partVisibility.rightArm;
       const solved = side === 'left' ? solvedBody.left : solvedBody.right;
-      if (!armVis || (canAnimateBody && solved.displacementMag > 0.2)) {
+      const isForearmV2 = bodyRig.bindingMode === 'layered-rigid' && bodyRig.armLayers?.version === 2
+        && (bodyRig.armLayers?.side ?? 'right') === side;
+      if (!armVis || isForearmV2 || (canAnimateBody && solved.displacementMag > 0.2)) {
         inpaintArmRestFootprint(ctx, sideCache);
       }
     }

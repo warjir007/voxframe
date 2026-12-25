@@ -219,6 +219,7 @@ export interface LatestOverlayProps {
   syncBrowWithEyes: boolean;
   onChange: (updated: FaceLandmarks) => void;
   bodyRig: BodyRigState | null;
+  bodyDragMode: 'setup' | 'ik' | 'preview';
   onBodyRigChange: ((next: BodyRigState) => void) | undefined;
   pupilSymmetry: PupilSymmetryMode;
   glassesSymmetric: boolean;
@@ -243,7 +244,7 @@ export interface OverlayContext {
   onChange: (updated: FaceLandmarks) => void;
   editTarget: 'face' | 'body';
   bodyRig: BodyRigState | null;
-  bodyDragMode: 'setup' | 'ik';
+  bodyDragMode: 'setup' | 'ik' | 'preview';
   show21HandKeypoints: boolean;
   onBodyRigChange: ((next: BodyRigState) => void) | undefined;
   placingEyeStep: 'idle' | 'left' | 'right';

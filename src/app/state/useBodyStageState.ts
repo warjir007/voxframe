@@ -55,7 +55,7 @@ export function useBodyStageState(appCtx: AfterPerformanceLiveState) {
 
   const [anchorEditTarget, setAnchorEditTarget] = useState<'face' | 'body'>('face');
 
-  const [bodyDragMode, setBodyDragMode] = useState<'setup' | 'ik'>('setup');
+  const [bodyDragMode, setBodyDragMode] = useState<'setup' | 'ik' | 'preview'>('setup');
 
   const [headTurnDebug, setHeadTurnDebug] = useState({
     enabled: false,
