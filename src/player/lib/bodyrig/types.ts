@@ -95,6 +95,15 @@ export interface ArmLbsSegmentCache {
   alphaMask: Uint8ClampedArray;
   meshGrid?: ArmMeshGrid;
   restHandKeypointsPx?: Array<{ x: number; y: number }>;
+  /** Layered rigid prototype layers (bindingMode='layered-rigid'). */
+  layered?: {
+    upper: HTMLCanvasElement;
+    fore: HTMLCanvasElement;
+    hand: HTMLCanvasElement;
+    joints: { s: { x: number; y: number }; e: { x: number; y: number }; w: { x: number; y: number } };
+    limits: { shoulder: [number, number]; elbow: [number, number]; wrist: [number, number] };
+    capRadii: { s: number; e: number; w: number };
+  };
 }
 
 export interface BodySegRigCache {

@@ -971,7 +971,17 @@ export interface BodyRigAnchors {
   rightLeg?: LegSkeletonState;
 }
 
-export type BodyRigBindingMode = 'unified-mesh' | 'hierarchical-child-of' | 'rig-v2';
+export type BodyRigBindingMode = 'unified-mesh' | 'hierarchical-child-of' | 'rig-v2' | 'layered-rigid';
+
+/** Layered rigid arm prototype data (single arm; plan section 4). */
+export interface ArmLayersData {
+  side: 'left' | 'right';
+  joints: { s: Point2D; e: Point2D; w: Point2D };
+  parts: Array<{ id: 'upper' | 'fore' | 'hand'; png: string; x: number; y: number }>;
+  /** Uploaded body patch data URL; empty = local simple inpaint patch. */
+  bodyPatch: string;
+  limits: { shoulder: [number, number]; elbow: [number, number]; wrist: [number, number] };
+}
 
 export interface BodyRigState {
   detected: boolean;
@@ -1008,6 +1018,8 @@ export interface BodyRigState {
     leftWrist?: Point2D;
     rightWrist?: Point2D;
   };
+  /** Layered rigid prototype config; active when bindingMode='layered-rigid'. */
+  armLayers?: ArmLayersData;
 }
 
 export interface RigAnimationArmKeyframe {

@@ -4,6 +4,7 @@ import { SCALE, clamp, getLbsScratchCanvas, lerp } from './core';
 import { matFromPivotRot, matMulRotAround } from './ikMatrix';
 import { ArmLbsSegmentCache, BodySegRigCache, Mat2D, SolvedArmPose } from './types';
 import { deformDualQuaternion, relaxDeformed, clampToLimits } from './rigV2';
+import { clampLayeredAngles, drawLayeredArm } from './layeredArm';
 
 export function inpaintArmRestFootprint(
   ctx: CanvasRenderingContext2D,
@@ -60,7 +61,27 @@ export function renderSkinnedArmAndHand(
   if (!sCtx) return;
   sCtx.clearRect(0, 0, size, size);
 
-  if ((cache.bindingMode === 'unified-mesh' || cache.bindingMode === 'rig-v2') && sideCache.meshGrid) {
+  if (cache.bindingMode === 'layered-rigid') {
+    // Rigid transparent layers, FK only. Non-prototype side stays at rest
+    // (original cutout) so the body never moves and nothing tears.
+    if (sideCache.layered) {
+      const angles = clampLayeredAngles(sideCache.handedness, {
+        shoulder: solved.upperRotRad,
+        elbow: solved.forearmRotRad - solved.upperRotRad,
+        wrist: solved.wristRotRad - solved.forearmRotRad,
+      }, sideCache.layered.limits);
+      drawLayeredArm(sCtx, {
+        upper: sideCache.layered.upper, fore: sideCache.layered.fore, hand: sideCache.layered.hand,
+        joints: sideCache.layered.joints,
+        origin: { x: sideCache.roiX, y: sideCache.roiY },
+      }, angles, {
+        showHand,
+        shoulderTranslate: { x: sNew.x - sOld.x, y: sNew.y - sOld.y },
+      });
+    } else {
+      sCtx.drawImage(sideCache.armCutoutCanvas, sideCache.roiX, sideCache.roiY);
+    }
+  } else if ((cache.bindingMode === 'unified-mesh' || cache.bindingMode === 'rig-v2') && sideCache.meshGrid) {
     const mg = sideCache.meshGrid;
     const vCount = mg.vertexCount;
     const defCoords = mg.deformedCoords;
@@ -347,7 +368,7 @@ export function renderSkinnedArmAndHand(
 
   // Independent high-density 5-finger sub-meshes driven by hierarchical parent-child transforms
   // T0 (Wrist) -> T1 = T0*R(MCP, θ1) -> T2 = T1*R(PIP, θ2) -> T3 = T2*R(DIP, θ3), v' = Σ w_k * T_k * v
-  if (showHand && sideCache.handSubMesh) {
+  if (showHand && sideCache.handSubMesh && cache.bindingMode !== 'layered-rigid') {
     const hsm = sideCache.handSubMesh;
     const t0 = matFromPivotRot(wOld.x, wOld.y, wNew.x, wNew.y, solved.wristRotRad);
     const anglesMap = solved.fingerJointAngles;

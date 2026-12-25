@@ -816,9 +816,11 @@ export function parseAvatarProfileJson(
       ...(typeof rigObj.skinningBlendWidth === 'number' && Number.isFinite(rigObj.skinningBlendWidth)
         ? { skinningBlendWidth: Math.max(0.1, Math.min(0.5, rigObj.skinningBlendWidth)) }
         : {}),
-      ...(rigObj.bindingMode === 'unified-mesh' || rigObj.bindingMode === 'hierarchical-child-of'
+      ...(['unified-mesh', 'hierarchical-child-of', 'rig-v2', 'layered-rigid'].includes(rigObj.bindingMode ?? '')
         ? { bindingMode: rigObj.bindingMode }
         : {}),
+      ...(rigObj.armLayers ? { armLayers: rigObj.armLayers } : {}),
+      ...(rigObj.rigV2 ? { rigV2: rigObj.rigV2 } : {}),
       ...(typeof rigObj.childOfSpineWeight === 'number' && Number.isFinite(rigObj.childOfSpineWeight)
         ? { childOfSpineWeight: Math.max(0, Math.min(1, rigObj.childOfSpineWeight)) }
         : {}),

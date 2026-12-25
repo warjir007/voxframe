@@ -9,6 +9,21 @@ import { derivePoseHandKeypoints21 } from './ikHandKeypoints';
 import { buildArmMeshGrid, pointToSegDist } from './meshArmGrid';
 import { buildHandSubMeshAndPalmCutout } from './meshHand';
 import { ArmLbsSegmentCache, BodySegRigCache } from './types';
+import { cutArmLayers, LAYERED_ARM_LIMITS } from './layeredArm';
+
+// Uploaded body-patch fallback images, keyed by data URL (loaded async;
+// until ready the local inpaint patch is used).
+const uploadedPatchCache = new Map<string, HTMLImageElement>();
+function uploadedPatchImage(dataUrl: string): HTMLImageElement | undefined {
+  if (!dataUrl) return undefined;
+  let img = uploadedPatchCache.get(dataUrl);
+  if (!img) {
+    img = new Image();
+    img.src = dataUrl;
+    uploadedPatchCache.set(dataUrl, img);
+  }
+  return img.complete && img.naturalWidth > 0 ? img : undefined;
+}
 
 export function buildBodySegRigCache(
   pixels: Uint8ClampedArray,
@@ -1330,6 +1345,40 @@ export function buildBodySegRigCache(
       enabledFingerIndices
     );
 
+    // Layered rigid prototype: cut upper/fore/hand layers with joint caps
+    // for the configured single arm; other side stays static in this mode.
+    let layered: ArmLbsSegmentCache['layered'];
+    let effectiveBgPatch = bgPatchCanvas;
+    if (rig.bindingMode === 'layered-rigid' && (rig.armLayers?.side ?? 'right') === arm.handedness) {
+      const off = (p: { x: number; y: number }) => ({ x: p.x - minX, y: p.y - minY });
+      const cut = cutArmLayers(
+        { data: armImg.data, width: roiW, height: roiH },
+        alphaMask,
+        { s: off(sPx), e: off(ePx), w: off(wPx), tip: off(tipPx) },
+        { upper: rUpper, fore: rFore, hand: rHand },
+      );
+      const toCanvas = (img: { data: Uint8ClampedArray; width: number; height: number }) => {
+        const c = document.createElement('canvas');
+        c.width = roiW; c.height = roiH;
+        c.getContext('2d')?.putImageData(new ImageData(img.data as Uint8ClampedArray<ArrayBuffer>, roiW, roiH), 0, 0);
+        return c;
+      };
+      layered = {
+        upper: toCanvas(cut.upper), fore: toCanvas(cut.fore), hand: toCanvas(cut.hand),
+        joints: { s: sPx, e: ePx, w: wPx },
+        limits: rig.armLayers?.limits ?? LAYERED_ARM_LIMITS,
+        capRadii: cut.capRadii,
+      };
+      const uploaded = uploadedPatchImage(rig.armLayers?.bodyPatch ?? '');
+      if (uploaded) {
+        const c = document.createElement('canvas');
+        c.width = roiW; c.height = roiH;
+        // Uploaded patch is a full-frame image; crop the arm ROI from it.
+        c.getContext('2d')?.drawImage(uploaded, minX, minY, roiW, roiH, 0, 0, roiW, roiH);
+        effectiveBgPatch = c;
+      }
+    }
+
     return {
       handedness: arm.handedness,
       roiX: minX,
@@ -1343,7 +1392,7 @@ export function buildBodySegRigCache(
       upperArmRadiusPx: rUpper,
       handClipRadiusPx: Math.max(handMaxExtentPx * 1.28, rHand * 1.5, 72),
       outwardDirX: polyOutwardDir,
-      bgPatchCanvas,
+      bgPatchCanvas: effectiveBgPatch,
       bgEraseCanvas: hasTransparentBg && bgEraseCtx ? bgEraseCanvas : undefined,
       armCutoutCanvas,
       armPalmCutoutCanvas,
@@ -1358,6 +1407,7 @@ export function buildBodySegRigCache(
       alphaMask,
       meshGrid,
       restHandKeypointsPx,
+      layered,
     };
   };
 
@@ -1368,7 +1418,7 @@ export function buildBodySegRigCache(
 
   return {
     size,
-    bindingMode: rig.bindingMode === 'hierarchical-child-of' ? 'hierarchical-child-of' : rig.bindingMode === 'rig-v2' ? 'rig-v2' : 'unified-mesh',
+    bindingMode: rig.bindingMode === 'hierarchical-child-of' ? 'hierarchical-child-of' : rig.bindingMode === 'rig-v2' ? 'rig-v2' : rig.bindingMode === 'layered-rigid' ? 'layered-rigid' : 'unified-mesh',
     torsoHeadMaskCanvas,
     leftArm,
     rightArm,

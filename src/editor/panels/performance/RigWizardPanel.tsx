@@ -33,6 +33,29 @@ export function RigWizardPanel({ bodyRig, setBodyRig }: {
   const redoStack = useRef<Array<Override[]>>([]);
   const pinchRef = useRef<number | null>(null);
   const isV2 = bodyRig.bindingMode === 'rig-v2';
+  const isLayered = bodyRig.bindingMode === 'layered-rigid';
+  const layeredLimits = bodyRig.armLayers?.limits ?? { shoulder: [0, 45] as [number, number], elbow: [0, 60] as [number, number], wrist: [-25, 25] as [number, number] };
+  const enableLayered = () => setBodyRig((prev) => ({
+    ...prev,
+    bindingMode: 'layered-rigid',
+    armLayers: prev.armLayers ?? {
+      side: 'right' as const,
+      joints: { s: prev.anchors.rightArm.shoulder, e: prev.anchors.rightArm.elbow, w: prev.anchors.rightArm.wrist },
+      parts: [],
+      bodyPatch: '',
+      limits: { shoulder: [0, 45] as [number, number], elbow: [0, 60] as [number, number], wrist: [-25, 25] as [number, number] },
+    },
+  }));
+  const setLayeredLimit = (key: 'shoulder' | 'elbow', max: number) => setBodyRig((prev) => prev.armLayers
+    ? { ...prev, armLayers: { ...prev.armLayers, limits: { ...prev.armLayers.limits, [key]: [0, max] as [number, number] } } }
+    : prev);
+  const onPatchUpload = (f: File | undefined) => {
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = () => setBodyRig((prev) => prev.armLayers
+      ? { ...prev, armLayers: { ...prev.armLayers, bodyPatch: String(reader.result ?? '') } } : prev);
+    reader.readAsDataURL(f);
+  };
   const overrides = bodyRig.rigV2?.weightOverrides ?? [];
 
   const setOverrides = (next: Override[], record = true) => {
@@ -94,10 +117,12 @@ export function RigWizardPanel({ bodyRig, setBodyRig }: {
     <div className="rounded-lg border border-slate-200/80 bg-slate-50/80 p-2.5 space-y-2 text-[11px]">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="font-medium text-slate-600">骨骼绑定向导</span>
-        {!isV2
-          ? <button type="button" className={btnOn} onClick={upgrade}>升级绑定（RigV2）</button>
+        {!isV2 && !isLayered && <button type="button" className={btnOn} onClick={upgrade}>升级绑定（RigV2）</button>}
+        {!isLayered
+          ? <button type="button" className={btn} onClick={enableLayered}>分层刚性原型（右臂）</button>
           : <button type="button" className={btn} onClick={rollback}>回退旧绑定</button>}
-        <span className="text-slate-400">{isV2 ? '轮廓网格 · 测地权重 · 不丢三角形' : '旧角色保留旧路径'}</span>
+        {isV2 && <button type="button" className={btn} onClick={rollback}>回退旧绑定</button>}
+        <span className="text-slate-400">{isLayered ? '刚性图层 · 只旋转平移 · 身体不动' : isV2 ? '轮廓网格 · 测地权重 · 不丢三角形' : '旧角色保留旧路径'}</span>
       </div>
       <div className="flex gap-1 overflow-x-auto">
         {STEPS.map((label, i) => (
@@ -106,6 +131,30 @@ export function RigWizardPanel({ bodyRig, setBodyRig }: {
         ))}
       </div>
 
+      {isLayered && (
+        <div className="space-y-1.5">
+          <p className="text-slate-500">右臂切上臂/前臂/手三层，关节圆帽双段保留；静止用原图，动起来切分层。另一侧保持静止。手指不单独动。</p>
+          <label className="flex items-center gap-2">肩外展上限 {layeredLimits.shoulder[1]}°
+            <input type="range" min={10} max={45} value={layeredLimits.shoulder[1]}
+              onChange={(e) => setLayeredLimit('shoulder', +e.target.value)} className="flex-1" />
+          </label>
+          <label className="flex items-center gap-2">肘弯曲上限 {layeredLimits.elbow[1]}°
+            <input type="range" min={10} max={60} value={layeredLimits.elbow[1]}
+              onChange={(e) => setLayeredLimit('elbow', +e.target.value)} className="flex-1" />
+          </label>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button type="button" className={btn} onClick={() => setBodyRig((prev) => ({
+              ...prev,
+              ikTargets: { ...prev.ikTargets, rightWrist: { x: prev.anchors.rightArm.wrist.x + 150, y: prev.anchors.rightArm.wrist.y - 120 } },
+            }))}>试抬右臂</button>
+            <label className={btn}>上传身体补图
+              <input type="file" accept="image/*" className="hidden"
+                onChange={(e) => onPatchUpload(e.target.files?.[0])} />
+            </label>
+            <span className="text-slate-400">{bodyRig.armLayers?.bodyPatch ? '已用上传补图' : '补图：本地简单修复'}</span>
+          </div>
+        </div>
+      )}
       {step === 0 && <p className="text-slate-500">关节已自动预填（肩/肘/腕）。在舞台上拖动圆点对齐，左右可镜像；双指缩放看细节。</p>}
       {step === 1 && (
         <div className="flex flex-wrap gap-1.5">

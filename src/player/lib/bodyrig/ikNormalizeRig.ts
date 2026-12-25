@@ -21,6 +21,8 @@ export function normalizeDetectedBodyRig(
     childOfSpineWeight: number;
     skinningBlendWidth: number;
     customSkinningWeights: BodyRigState['customSkinningWeights'];
+    armLayers: BodyRigState['armLayers'];
+    rigV2: BodyRigState['rigV2'];
   }>,
   landmarks: FaceLandmarks
 ): BodyRigState {
@@ -304,7 +306,8 @@ export function normalizeDetectedBodyRig(
         ? clamp(raw.skinningBlendWidth, 0.1, 0.5)
         : 0.28,
     ikEnabled: true,
-    bindingMode: raw.bindingMode === 'hierarchical-child-of' ? 'hierarchical-child-of' : 'unified-mesh',
+    bindingMode: raw.bindingMode === 'hierarchical-child-of' || raw.bindingMode === 'rig-v2' || raw.bindingMode === 'layered-rigid' ? raw.bindingMode : 'unified-mesh',
+    ...(raw.armLayers ? { armLayers: raw.armLayers } : {}),
     childOfSpineWeight:
       typeof raw.childOfSpineWeight === 'number' && Number.isFinite(raw.childOfSpineWeight)
         ? clamp(raw.childOfSpineWeight, 0, 1)
