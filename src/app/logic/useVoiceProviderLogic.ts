@@ -10,7 +10,7 @@ import { DEFAULT_SAMPLE_SCRIPTS } from '../../core/options';
 import { loadPhonemeLibraryStore } from '../../core/phoneme';
 import { type DefaultLanguage } from '../../core/types';
 import { VOICE_TIMBRE_PRESETS } from '../../core/voiceTimbre';
-import { setRuntimePhonemeLibraryStore } from '../../player/api/phonemeVisemes';
+import { ensureCmudictLoaded, setRuntimePhonemeLibraryStore } from '../../player/api/phonemeVisemes';
 import { useEffect, useCallback } from 'react';
 import type { AfterEditorPreviewLogic } from './useEditorPreviewLogic';
 
@@ -19,6 +19,7 @@ export function useVoiceProviderLogic(appCtx: AfterEditorPreviewLogic) {
 
   useEffect(() => {
     setRuntimePhonemeLibraryStore(loadPhonemeLibraryStore());
+    void ensureCmudictLoaded();
     void fetchElevenLabsStatus().then((status) => {
       if (status.hasServerKey) {
         elevenHasServerKeyRef.current = true;

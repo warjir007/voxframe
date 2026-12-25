@@ -326,6 +326,11 @@ export function resolveFullLandmarks(
         ? lm.neckRegionMaskDataUrl
         : '',
     neckRegionMaskEnabled: lm.neckRegionMaskEnabled !== false,
+    armRegionMaskDataUrl:
+      typeof lm.armRegionMaskDataUrl === 'string' && lm.armRegionMaskDataUrl.startsWith('data:image/')
+        ? lm.armRegionMaskDataUrl
+        : '',
+    armRegionMaskEnabled: lm.armRegionMaskEnabled !== false,
     depthMapDataUrl:
       typeof lm.depthMapDataUrl === 'string' && lm.depthMapDataUrl.startsWith('data:image/')
         ? lm.depthMapDataUrl
@@ -539,6 +544,15 @@ export function cloneLandmarks(lm: FaceLandmarks): FaceLandmarks {
   }
   if (typeof lm.neckRegionMaskEnabled === 'boolean') {
     out.neckRegionMaskEnabled = lm.neckRegionMaskEnabled;
+  }
+  if (
+    typeof lm.armRegionMaskDataUrl === 'string' &&
+    lm.armRegionMaskDataUrl.startsWith('data:image/')
+  ) {
+    out.armRegionMaskDataUrl = lm.armRegionMaskDataUrl;
+  }
+  if (typeof lm.armRegionMaskEnabled === 'boolean') {
+    out.armRegionMaskEnabled = lm.armRegionMaskEnabled;
   }
   if (
     typeof lm.depthMapDataUrl === 'string' &&

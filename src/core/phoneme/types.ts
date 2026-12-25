@@ -127,6 +127,8 @@ export interface LanguagePhonemeLibrary {
   language: PhonemeLanguageCode;
   updatedAt: string;
   activePresetId?: string;
+  /** Tracks built-in preset baseline revision so updated defaults migrate stale localStorage caches once. */
+  presetRevision?: number;
   phonemes: PhonemeEntry[];
 }
 

@@ -261,6 +261,8 @@ export interface AnchorEditorPanelProps {
   mediaPipeNeckStatus?: string | null;
   editingNeckRegionMask?: boolean;
   onToggleEditingNeckRegionMask?: (force?: boolean, initialTool?: 'brush' | 'eraser') => void;
+  editingArmRegionMask?: boolean;
+  onToggleEditingArmRegionMask?: (force?: boolean, initialTool?: 'brush' | 'eraser') => void;
   onEstimateDepthAnything?: () => Promise<string | null> | void;
   depthAnythingRunning?: boolean;
   depthAnythingStatus?: string | null;

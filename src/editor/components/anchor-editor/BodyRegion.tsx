@@ -13,6 +13,7 @@ import {
   Hand,
   Lock,
   Mic,
+  Paintbrush,
   Pause,
   PersonStanding,
   Play,
@@ -313,6 +314,16 @@ export const BodyRegion: React.FC<AnchorEditorRegionProps> = (props) => {
             >
               <Hand className="h-3.5 w-3.5" />
               Hand Studio 手部精调
+            </button>
+            <button
+              type="button"
+              onClick={() => props.onToggleEditingArmRegionMask?.(true, 'brush')}
+              className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1 rounded-lg bg-blue-500/35 px-3 py-1 text-[11px] font-semibold text-blue-100 cursor-pointer"
+              title="通过涂抹的方式来实现手臂的骨骼绑定，让系统知道手臂的边界在哪里"
+            >
+              <Paintbrush className="h-3.5 w-3.5" />
+              <span>{props.landmarks.armRegionMaskDataUrl ? '精修手臂边界' : '涂抹手臂边界'}</span>
+              {props.landmarks.armRegionMaskDataUrl ? ' · 已设' : ''}
             </button>
             </div>
           </div>

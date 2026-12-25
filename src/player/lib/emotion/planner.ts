@@ -57,11 +57,11 @@ export class EmotionPlanner {
     prune(this.headHistory, nowMs - 800);
 
     const closureGuard = press >= 0.6 ? 0 : 1 - press / 0.6;
-    const speechDamp = speaking ? 0.45 : 1;
+    const speechDamp = speaking ? 0.65 : 1;
     const cornerTarget = clamp(
-      delayedValence * 0.55 * mouthIntensity, -1, 1,
+      delayedValence * 0.78 * mouthIntensity, -1, 1,
     ) * closureGuard * speechDamp;
-    const ck = dt > 0 ? 1 - Math.exp(-dt / 140) : 0;
+    const ck = dt > 0 ? 1 - Math.exp(-dt / 120) : 0;
     this.mouthCornerSmooth += (cornerTarget - this.mouthCornerSmooth) * ck;
 
     const arousal = clamp(output.vad.a, -1, 1);
@@ -69,10 +69,10 @@ export class EmotionPlanner {
       eyeIntensity: clamp(this.eyeIntensity, 0, 1),
       mouthIntensity: clamp(mouthIntensity, 0, 1),
       mouthCorner: this.mouthCornerSmooth,
-      browRaise: clamp(arousal * 0.35 + Math.max(0, output.vad.v) * 0.12, -1, 1) * this.eyeIntensity,
+      browRaise: clamp(arousal * 0.48 + Math.max(0, output.vad.v) * 0.22, -1, 1) * this.eyeIntensity,
       // Gentle tilt toward positive valence, slight bow when dominance drops.
-      headRollDeg: clamp(delayedValence * 2.2, -3, 3) * mouthIntensity,
-      headPitchDeg: clamp(output.vad.d * 1.6, -2.5, 2.5) * mouthIntensity,
+      headRollDeg: clamp(delayedValence * 4.2, -5.5, 5.5) * mouthIntensity,
+      headPitchDeg: clamp(output.vad.d * 3.0, -4.0, 4.0) * mouthIntensity,
       breathRateMul: clamp(1 + arousal * 0.45, 0.55, 1.6),
       blinkRateMul: clamp(1 + arousal * 0.4, 0.6, 1.55),
       arousal,

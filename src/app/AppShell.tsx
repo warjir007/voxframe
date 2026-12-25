@@ -38,6 +38,7 @@ import {
   HairRegionMaskPainter,
   NeckRegionMaskPainter,
   EyeIrisMaskPainter,
+  ArmRegionMaskPainter,
 } from '../editor/lazyPanels';
 import { formatDuration } from '../editor/lib/defaults';
 import { cloneLandmarks, DEFAULT_EYE_CUSTOM_CONFIG } from '../core/anchorStorage';
@@ -74,6 +75,9 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
   const [editingEyeIrisMask, setEditingEyeIrisMask] = useState(false);
   const [eyeIrisTool, setEyeIrisTool] = useState<'brush' | 'eraser'>('brush');
   const [eyeIrisDockEl, setEyeIrisDockEl] = useState<HTMLDivElement | null>(null);
+  const [editingArmRegionMask, setEditingArmRegionMask] = useState(false);
+  const [armRegionTool, setArmRegionTool] = useState<'brush' | 'eraser'>('brush');
+  const [armRegionDockEl, setArmRegionDockEl] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!editingAnchors || !landmarks.headSphere?.enabled || !landmarks.headSphere?.meshData) {
@@ -87,6 +91,7 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
       setEditingHairRegionMask(false);
       setEditingNeckRegionMask(false);
       setEditingEyeIrisMask(false);
+      setEditingArmRegionMask(false);
     }
   }, [editingAnchors]);
 
@@ -281,6 +286,22 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
       handleUpdateHeadTurnDebug?.({ yaw: 0, pitch: 0, rollDeg: 0, autoSweep: false });
     }
   }, [editingNeckRegionMask, handleUpdateHeadTurnDebug]);
+
+  const handleToggleEditingArmRegionMask = useCallback((force?: boolean, initialTool?: 'brush' | 'eraser') => {
+    const next = typeof force === 'boolean' ? force : !editingArmRegionMask;
+    if (initialTool) {
+      setArmRegionTool(initialTool);
+    }
+    setEditingArmRegionMask(next);
+    if (next) {
+      setEditingHeadMask(false);
+      setEditingChinProtectMask(false);
+      setEditingHairRegionMask(false);
+      setEditingNeckRegionMask(false);
+      setEditingEyeIrisMask(false);
+      handleUpdateHeadTurnDebug?.({ yaw: 0, pitch: 0, rollDeg: 0, autoSweep: false });
+    }
+  }, [editingArmRegionMask, handleUpdateHeadTurnDebug]);
 
   const handleToggleEditingEyeIrisMask = useCallback((force?: boolean, initialTool?: 'brush' | 'eraser') => {
     const next = typeof force === 'boolean' ? force : !editingEyeIrisMask;
@@ -858,6 +879,37 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
                     </Suspense>
                   )}
 
+                  {editingAnchors && editingArmRegionMask && (
+                    <Suspense fallback={null}>
+                      <ArmRegionMaskPainter
+                        landmarks={landmarks}
+                        zoom={anchorZoom}
+                        dockContainer={armRegionDockEl}
+                        suppressPaint={isPinchingStage || spacePanHeld || anchorCanvasTool !== 'edit'}
+                        initialTool={armRegionTool}
+                        onUpdateArmRegion={(patch) => {
+                          const nextLm = cloneLandmarks(landmarksRef.current);
+                          if ('armRegionMaskDataUrl' in patch) {
+                            if (patch.armRegionMaskDataUrl) {
+                              nextLm.armRegionMaskDataUrl = patch.armRegionMaskDataUrl;
+                            } else {
+                              delete nextLm.armRegionMaskDataUrl;
+                            }
+                          }
+                          if ('armRegionMaskEnabled' in patch) {
+                            if (typeof patch.armRegionMaskEnabled === 'boolean') {
+                              nextLm.armRegionMaskEnabled = patch.armRegionMaskEnabled;
+                            } else {
+                              delete nextLm.armRegionMaskEnabled;
+                            }
+                          }
+                          handleLandmarksChange(nextLm);
+                        }}
+                        onClose={() => setEditingArmRegionMask(false)}
+                      />
+                    </Suspense>
+                  )}
+
                   {editingAnchors && editingEyeIrisMask && (
                     <Suspense fallback={null}>
                       <EyeIrisMaskPainter
@@ -924,6 +976,13 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
                 {editingAnchors && editingEyeIrisMask && (
                   <div
                     ref={setEyeIrisDockEl}
+                    className="pointer-events-none absolute inset-0 z-40"
+                  />
+                )}
+
+                {editingAnchors && editingArmRegionMask && (
+                  <div
+                    ref={setArmRegionDockEl}
                     className="pointer-events-none absolute inset-0 z-40"
                   />
                 )}
@@ -1259,6 +1318,8 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
                       mediaPipeNeckStatus={mediaPipeNeckStatus}
                       editingNeckRegionMask={editingNeckRegionMask}
                       onToggleEditingNeckRegionMask={handleToggleEditingNeckRegionMask}
+                      editingArmRegionMask={editingArmRegionMask}
+                      onToggleEditingArmRegionMask={handleToggleEditingArmRegionMask}
                       onEstimateDepthAnything={handleEstimateDepthAnything}
                       depthAnythingRunning={depthAnythingRunning}
                       depthAnythingStatus={depthAnythingStatus}

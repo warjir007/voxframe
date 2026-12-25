@@ -16,7 +16,7 @@ import { useEffect, useCallback } from 'react';
 import type { AfterStageRenderLoop } from './useStageRenderLoop';
 
 export function useLiveCallLogic(appCtx: AfterStageRenderLoop & { stopRecording: () => void }) {
-  const { analysis, isLive, setIsLive, audioMode, setAudioMode, setMicError, defaultLanguage, ttsVoice, ttsStyle, elevenLabsSettingsRef, useElevenLabsVoice, setIsPlayingGeneratedAudio, isRecording, setRecordingSec, setAvatarExpression, setAvatarEmotionIntensity, setActiveSubtitle, liveCallStatus, setLiveCallStatus, setLiveCallMuted, setLiveCallError, setNetworkPingMs, setIsNetworkDegraded, networkPingMsRef, isNetworkDegradedRef, setLiveCallSearchingQuery, setLiveCallSources, setAvatarSentences, liveCallTextInput, setLiveCallTextInput, cameraActive, setCameraActive, cameraFacing, setCameraFacing, setCameraError, webSearchEnabled, subtitleClearTimerRef, stageMicMeterBarRef, stageMicDbRef, pipStreamRef, pipVideoTrackRef, audioCtxRef, activeBufferSourceRef, playbackTimelineRef, browserLoopTimerRef, speechLoopAllowedRef, speechSynthRef, activeSubtitleRef, audioModeRef, liveCallMutedRef, liveCallWsRef, liveCallInputCtxRef, liveCallMicStreamRef, liveCallRecordSourceRef, liveCallRecordGainRef, liveCallSilentSinkRef, liveCallMicSourceRef, liveCallMicSilentGainRef, liveCallProcessorRef, liveCallWorkletNodeRef, liveCallWorkletUrlRef, liveCallWorkletLoadedCtxRef, liveCallMicMeterBarRef, liveCallMicRmsLastUpdateRef, liveCallNextStartTimeRef, liveCallLastAudioEndTimeRef, liveCallActiveSourcesRef, liveCallChunksRef, liveCallPeakRmsRef, liveCallSentenceAccumRef, liveCallTurnJustEndedRef, elevenLiveBufferRef, elevenLiveQueueRef, elevenLiveBusyRef, elevenLiveAbortRef, elevenLiveFailedRef, elevenLiveGenRef, cameraActiveRef, cameraStreamRef, cameraVideoRef, cameraCaptureCanvasRef, isLiveRef, avatarExpressionRef, targetEmotionIntensityRef, lastEmotionUpdateTimeRef, liveCallToolEmotionTurnRef, autoExpressionRef, rigParamsRef, ensureAudioGraph, stopMicrophone, requestMicrophoneStream, startMicrophone } = appCtx;
+  const { analysis, isLive, setIsLive, audioMode, setAudioMode, setMicError, defaultLanguage, ttsVoice, ttsStyle, elevenLabsSettingsRef, useElevenLabsVoice, setIsPlayingGeneratedAudio, isRecording, setRecordingSec, setAvatarExpression, setAvatarEmotionIntensity, setActiveSubtitle, liveCallStatus, setLiveCallStatus, setLiveCallMuted, setLiveCallError, setNetworkPingMs, setIsNetworkDegraded, networkPingMsRef, isNetworkDegradedRef, setLiveCallSearchingQuery, setLiveCallSources, setAvatarSentences, liveCallTextInput, setLiveCallTextInput, cameraActive, setCameraActive, cameraFacing, setCameraFacing, setCameraError, webSearchEnabled, subtitleClearTimerRef, stageMicMeterBarRef, stageMicDbRef, pipStreamRef, pipVideoTrackRef, audioCtxRef, activeBufferSourceRef, playbackTimelineRef, browserLoopTimerRef, speechLoopAllowedRef, speechSynthRef, activeSubtitleRef, audioModeRef, liveCallMutedRef, liveCallWsRef, liveCallInputCtxRef, liveCallMicStreamRef, liveCallRecordSourceRef, liveCallRecordGainRef, liveCallSilentSinkRef, liveCallMicSourceRef, liveCallMicSilentGainRef, liveCallProcessorRef, liveCallWorkletNodeRef, liveCallWorkletUrlRef, liveCallWorkletLoadedCtxRef, liveCallMicMeterBarRef, liveCallMicRmsLastUpdateRef, liveCallUserMicRmsRef, liveCallNextStartTimeRef, liveCallLastAudioEndTimeRef, liveCallActiveSourcesRef, liveCallChunksRef, liveCallPeakRmsRef, liveCallSentenceAccumRef, liveCallTurnJustEndedRef, elevenLiveBufferRef, elevenLiveQueueRef, elevenLiveBusyRef, elevenLiveAbortRef, elevenLiveFailedRef, elevenLiveGenRef, cameraActiveRef, cameraStreamRef, cameraVideoRef, cameraCaptureCanvasRef, isLiveRef, avatarExpressionRef, targetEmotionIntensityRef, lastEmotionUpdateTimeRef, liveCallToolEmotionTurnRef, autoExpressionRef, rigParamsRef, ensureAudioGraph, stopMicrophone, requestMicrophoneStream, startMicrophone } = appCtx;
 
   // Recording timer
   useEffect(() => {
@@ -188,6 +188,7 @@ export function useLiveCallLogic(appCtx: AfterStageRenderLoop & { stopRecording:
     liveCallChunksRef.current = [];
     liveCallNextStartTimeRef.current = 0;
     liveCallPeakRmsRef.current = 0.06;
+    liveCallUserMicRmsRef.current = -1;
     elevenLiveBufferRef.current = '';
     elevenLiveQueueRef.current = [];
     elevenLiveGenRef.current++;
@@ -444,6 +445,18 @@ export function useLiveCallLogic(appCtx: AfterStageRenderLoop & { stopRecording:
           void ctx.resume().catch(() => {});
         }
         const nowMs = performance.now();
+        let capturedRms = 0;
+        if (!liveCallMutedRef.current) {
+          let sumSq = 0;
+          for (let i = 0; i < channelData.length; i += 4) {
+            const s = channelData[i];
+            sumSq += s * s;
+          }
+          capturedRms = Math.sqrt(sumSq / Math.max(1, Math.ceil(channelData.length / 4)));
+          liveCallUserMicRmsRef.current = capturedRms;
+        } else {
+          liveCallUserMicRmsRef.current = 0;
+        }
         if (nowMs - liveCallMicRmsLastUpdateRef.current >= 45) {
           liveCallMicRmsLastUpdateRef.current = nowMs;
           if (liveCallMutedRef.current) {
@@ -451,12 +464,7 @@ export function useLiveCallLogic(appCtx: AfterStageRenderLoop & { stopRecording:
             if (stageMicMeterBarRef.current) stageMicMeterBarRef.current.style.width = '0%';
             if (stageMicDbRef.current) stageMicDbRef.current.textContent = 'Muted';
           } else {
-            let sumSq = 0;
-            for (let i = 0; i < channelData.length; i += 4) {
-              const s = channelData[i];
-              sumSq += s * s;
-            }
-            const rms = Math.sqrt(sumSq / Math.max(1, Math.ceil(channelData.length / 4)));
+            const rms = capturedRms;
             const pct = rms > 0.001 ? Math.min(100, Math.round(Math.pow(rms * 14, 0.7) * 100)) : 0;
             const rDb = rms > 0.0008 ? Math.max(-60, Math.round(20 * Math.log10(rms))) : -60;
             if (liveCallMicMeterBarRef.current) liveCallMicMeterBarRef.current.style.width = `${pct}%`;

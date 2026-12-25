@@ -2,7 +2,7 @@
  * Validation, localStorage persistence, CRUD, preset import (merge/replace),
  * and JSON import/export helpers for per-language phoneme libraries.
  */
-import { clampVisemeEdgeAnchors } from '../anchors/mouthConfig';
+import { clampVisemeEdgeAnchors, hasDirtyVisemeEdgeAnchors } from '../anchors/mouthConfig';
 import { clonePhonemes, getDefaultPresetForLanguage } from './presets';
 import {
   PRESTON_BLAIR_ORDER,
@@ -16,6 +16,16 @@ import {
 } from './types';
 
 export const PHONEME_LIBRARY_STORAGE_KEY = 'voxframe-phoneme-profiles-v1';
+
+/**
+ * Increment a language's revision when its built-in default preset table changes.
+ * Stale localStorage entries from older revisions migrate once to the new baseline
+ * (keeping user custom entries and sculpted edgeAnchors intact), preventing
+ * customLibrary.ts from misclassifying outdated defaults as user overrides.
+ */
+const BUILTIN_PRESET_REVISION: Partial<Record<PhonemeLanguageCode, number>> = {
+  'zh-CN': 2,
+};
 
 const VALID_CATEGORIES = new Set<PhonemeCategory>([
   'vowel',
@@ -164,10 +174,12 @@ export function createDefaultLanguageLibrary(
   language: PhonemeLanguageCode
 ): LanguagePhonemeLibrary {
   const preset = getDefaultPresetForLanguage(language);
+  const rev = BUILTIN_PRESET_REVISION[language];
   return {
     language,
     updatedAt: new Date().toISOString(),
     activePresetId: preset.id,
+    ...(rev !== undefined ? { presetRevision: rev } : {}),
     phonemes: clonePhonemes(preset.phonemes),
   };
 }
@@ -190,6 +202,7 @@ export function loadPhonemeLibraryStore(): PhonemeLibraryStore {
     const parsed = JSON.parse(raw) as Partial<PhonemeLibraryStore>;
     if (!parsed || typeof parsed !== 'object') return createDefaultPhonemeStore();
     const languages: Partial<Record<PhonemeLanguageCode, LanguagePhonemeLibrary>> = {};
+    let didMigrate = false;
     if (parsed.languages && typeof parsed.languages === 'object') {
       for (const [k, v] of Object.entries(parsed.languages)) {
         if (!v || typeof v !== 'object') continue;
@@ -205,6 +218,41 @@ export function loadPhonemeLibraryStore(): PhonemeLibraryStore {
           seen.add(item.id);
           cleanList.push(item);
         }
+        const rawPresetRev = (v as LanguagePhonemeLibrary).presetRevision;
+        let presetRevision =
+          typeof rawPresetRev === 'number' && Number.isFinite(rawPresetRev)
+            ? rawPresetRev
+            : undefined;
+        let migratedPhonemes = cleanList;
+        const targetRev = BUILTIN_PRESET_REVISION[lang];
+        if (targetRev !== undefined && (presetRevision ?? 1) < targetRev) {
+          const preset = getDefaultPresetForLanguage(lang);
+          const presetById = new Map<string, PhonemeEntry>();
+          for (const item of clonePhonemes(preset.phonemes)) {
+            presetById.set(item.id.toLowerCase(), item);
+          }
+          const seenMigrated = new Set<string>();
+          migratedPhonemes = cleanList.map((entry) => {
+            const key = entry.id.toLowerCase();
+            seenMigrated.add(key);
+            const updatedPreset = presetById.get(key);
+            if (!updatedPreset) return entry;
+            if (entry.sourcePreset === 'custom') return entry;
+            // Only migrate entries originating from the built-in preset (or legacy untagged preset IDs).
+            if (entry.sourcePreset && entry.sourcePreset !== preset.id) return entry;
+            return hasDirtyVisemeEdgeAnchors(entry.edgeAnchors)
+              ? { ...updatedPreset, edgeAnchors: entry.edgeAnchors }
+              : updatedPreset;
+          });
+          // Append any newly added built-in preset entries absent from older caches.
+          for (const item of presetById.values()) {
+            if (!seenMigrated.has(item.id.toLowerCase())) {
+              migratedPhonemes.push(item);
+            }
+          }
+          presetRevision = targetRev;
+          didMigrate = true;
+        }
         languages[lang] = {
           language: lang,
           updatedAt:
@@ -215,7 +263,8 @@ export function loadPhonemeLibraryStore(): PhonemeLibraryStore {
             typeof (v as LanguagePhonemeLibrary).activePresetId === 'string'
               ? (v as LanguagePhonemeLibrary).activePresetId
               : undefined,
-          phonemes: cleanList,
+          ...(presetRevision !== undefined ? { presetRevision } : {}),
+          phonemes: migratedPhonemes,
         };
       }
     }
@@ -223,11 +272,15 @@ export function loadPhonemeLibraryStore(): PhonemeLibraryStore {
     if (!languages[activeLanguage]) {
       languages[activeLanguage] = createDefaultLanguageLibrary(activeLanguage);
     }
-    return {
+    const store: PhonemeLibraryStore = {
       version: 1,
       activeLanguage,
       languages,
     };
+    if (didMigrate) {
+      savePhonemeLibraryStore(store);
+    }
+    return store;
   } catch {
     return createDefaultPhonemeStore();
   }
@@ -254,10 +307,12 @@ export function importPresetIntoLibrary(
   mode: 'merge' | 'replace'
 ): LanguagePhonemeLibrary {
   const incoming = clonePhonemes(preset.phonemes);
+  const rev = BUILTIN_PRESET_REVISION[library.language];
   if (mode === 'replace') {
     return {
       ...library,
       activePresetId: preset.id,
+      ...(rev !== undefined ? { presetRevision: rev } : {}),
       updatedAt: new Date().toISOString(),
       phonemes: incoming,
     };
@@ -273,6 +328,7 @@ export function importPresetIntoLibrary(
   return {
     ...library,
     activePresetId: preset.id,
+    ...(rev !== undefined ? { presetRevision: rev } : {}),
     updatedAt: new Date().toISOString(),
     phonemes: Array.from(nextMap.values()),
   };

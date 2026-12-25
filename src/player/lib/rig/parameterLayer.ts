@@ -233,6 +233,9 @@ export class RigParameterStore {
     return out;
   }
   private behaviorSnapshot: ParamSnapshot | null = null;
+  private readonly ocularHeadEvaluator = new ParamEvaluator();
+  private ocularHeadSnapshot: ParamSnapshot | null = null;
+  private readonly ocularIntents: ParamIntent[] = [];
 
   setBehaviorOffsets(offsets: BehaviorOffsets): void {
     this.behaviorOffsetsState = offsets;
@@ -320,9 +323,64 @@ export class RigParameterStore {
     return this.emotionSnapshot;
   }
 
+  /** Last evaluated ocular/head snapshot (renderer/debug read-only). */
+  get lastOcularSnapshot(): ParamSnapshot | null {
+    return this.ocularHeadSnapshot;
+  }
+
   /** Last evaluated mouth/tongue snapshot (renderer/debug read-only). */
   get lastMouthSnapshot(): ParamSnapshot | null {
     return this.mouthSnapshot;
+  }
+
+  /**
+   * Synchronize ocular openness, gaze, and head pose (deg) through the
+   * parameter registry evaluator so pose-budget constraints and limits apply
+   * uniformly across callers without mutating snapshots.
+   */
+  syncOcularAndHeadParams(
+    input: {
+      eyeLOpen: number;
+      eyeROpen: number;
+      gazeX: number;
+      gazeY: number;
+      headYawDeg: number;
+      headPitchDeg: number;
+      headRollDeg: number;
+    },
+    dtMs = 16.667,
+  ): {
+    eyeLOpen: number;
+    eyeROpen: number;
+    gazeX: number;
+    gazeY: number;
+    headYawDeg: number;
+    headPitchDeg: number;
+    headRollDeg: number;
+  } {
+    this.ocularIntents.length = 0;
+    this.ocularIntents.push(
+      { id: 'eyes.open.left', value: input.eyeLOpen, priority: 25, source: 'ocular' },
+      { id: 'eyes.open.right', value: input.eyeROpen, priority: 25, source: 'ocular' },
+      { id: 'eyes.gaze.x', value: input.gazeX, priority: 25, source: 'ocular' },
+      { id: 'eyes.gaze.y', value: input.gazeY, priority: 25, source: 'ocular' },
+      { id: 'head.yaw', value: input.headYawDeg, priority: 25, source: 'pose' },
+      { id: 'head.pitch', value: input.headPitchDeg, priority: 25, source: 'pose' },
+      { id: 'head.roll', value: input.headRollDeg, priority: 25, source: 'pose' },
+    );
+    this.ocularHeadEvaluator.setLayers({ character: mergedTuningOverrides() });
+    const snap = this.ocularHeadEvaluator.evaluate(this.ocularIntents, dtMs);
+    this.ocularHeadSnapshot = snap;
+    const v = snap.values;
+    return {
+      eyeLOpen: v['eyes.open.left'],
+      eyeROpen: v['eyes.open.right'],
+      gazeX: v['eyes.gaze.x'],
+      gazeY: v['eyes.gaze.y'],
+      headYawDeg: v['head.yaw'],
+      headPitchDeg: v['head.pitch'],
+      headRollDeg: v['head.roll'],
+    };
   }
 
   get expressionState(): Readonly<ExpressionChannelState> {

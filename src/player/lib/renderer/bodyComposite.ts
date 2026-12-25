@@ -149,7 +149,7 @@ export function renderBodyComposite(frame: BodyCompositeContext): BodyCompositeR
   // translucent scaled overlay (0.72 alpha ellipse) ghosted and showed
   // its boundary; the warp resamples source pixels with a smooth weight
   // field instead (breath-heartbeat plan §二).
-  if (isLive && hbActive > 0.02 && heartbeat && sourcePixels) {
+  if (!editingAnchors && hbActive > 0.02 && heartbeat && sourcePixels) {
     applyChestBreathWarp(ctx, sourcePixels, width, height, chin, chinSpan, mouthCenterX, {
       breathLevel: (heartbeat.breathLevel ?? 0) * hbActive,
       shoulderLevel: (heartbeat.shoulderLevel ?? heartbeat.breathLevel ?? 0) * hbActive,

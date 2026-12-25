@@ -378,7 +378,8 @@ function buildNeckMaskAndTexture(
   const mImg = mctx.createImageData(w, h);
   const md = mImg.data;
   for (let i = 3; i < md.length; i += 4) md[i] = 255; // alpha 1 outside band
-  const SHRINK = 2, FEATHER = 4;
+  const SHRINK = 2;
+  const FEATHER = Math.max(1, Math.min(24, neck.faceH * getParamValue('render.featherWidth')));
   for (let ry = 0; ry < rows; ry++) {
     const y = yTop + ry;
     for (let x = scanL; x <= scanR; x++) {
@@ -420,7 +421,10 @@ function drawWeldedNeck(
   state: FaceMeshGlState,
   neck: NonNullable<HeadFaceMeshRenderParams['neck']>,
   sphere: HeadSphereGeometry,
-  wireframe: boolean
+  wireframe: boolean,
+  yaw: number,
+  pitch: number,
+  roll: number
 ): void {
   const { gl } = state;
   const cols = _jawVerts.length;
@@ -450,6 +454,14 @@ function drawWeldedNeck(
   const span = Math.max(1, _jawVerts[cols - 1][0] - x0);
   const verts = new Float32Array((NECK_ROWS + 1) * cols * NECK_FLOATS);
   let vp = 0;
+  const ay = Math.abs(yaw), ap = Math.abs(pitch), ar = Math.abs(roll);
+  const aSum = ay + ap + ar;
+  const fYaw = getParamValue('neck.follow.yaw');
+  const fPitch = getParamValue('neck.follow.pitch');
+  const fRoll = getParamValue('neck.follow.roll');
+  const baseAxisW = aSum > 1e-4 ? (ay * 0.25 + ap * 0.4 + ar * 0.7) / aSum : 0.435;
+  const targetAxisW = aSum > 1e-4 ? (ay * fYaw + ap * fPitch + ar * fRoll) / aSum : (fYaw * 0.35 + fPitch * 0.35 + fRoll * 0.3);
+  const neckFollowScale = Math.max(0, Math.min(1.6, baseAxisW > 1e-4 ? targetAxisW / baseAxisW : 1));
   for (let r = 0; r <= NECK_ROWS; r++) {
     const t = r / NECK_ROWS;
     for (let c = 0; c < cols; c++) {
@@ -467,7 +479,8 @@ function drawWeldedNeck(
       const restX = jx + (targetX - jx) * smooth(t * 2.5);
       const nx = Math.abs(restX - neckCx) / neckHalf;
       const sideLock = 1 - smooth((nx - 0.6) / 0.35);
-      verts[vp++] = (1 - smooth(t)) * (r === 0 ? 1 : 1 - smooth(t * 3) * (1 - sideLock));
+      const baseFollow = (1 - smooth(t)) * (r === 0 ? 1 : 1 - smooth(t * 3) * (1 - sideLock));
+      verts[vp++] = r === 0 ? 1 : Math.max(0, Math.min(1, baseFollow * neckFollowScale));
     }
   }
   const tris: number[] = [];
@@ -493,7 +506,8 @@ function drawWeldedNeck(
   }
 
   // Mask + dilated texture generated once per character/size, not per frame.
-  const cacheKey = `${neck.source.width}x${neck.source.height}:${neck.edgeL.toFixed(1)}:${neck.edgeR.toFixed(1)}:${neck.collarY.toFixed(1)}:${neck.faceH.toFixed(1)}`;
+  const featherKey = getParamValue('render.featherWidth').toFixed(3);
+  const cacheKey = `${neck.source.width}x${neck.source.height}:${neck.edgeL.toFixed(1)}:${neck.edgeR.toFixed(1)}:${neck.collarY.toFixed(1)}:${neck.faceH.toFixed(1)}:${featherKey}`;
   if (buf.cacheKey !== cacheKey || buf.cacheSource !== neck.source) {
     const built = buildNeckMaskAndTexture(neck);
     gl.activeTexture(gl.TEXTURE4);
@@ -880,14 +894,16 @@ function updateHairSprings(
   hairSway: number
 ) {
   const active = hairSway > 0.01;
+  const damping = getParamValue('hair.sway.damping');
+  const zetaScale = Math.max(0.25, Math.min(2.0, 0.5 + damping));
   // Mid-length hair: responsive damped spring (crisp inertia + gentle follow-through).
   const omegaMid = 15.5 - Math.min(4.5, hairSway * 3.0);
-  const zetaMid = 0.68 - Math.min(0.14, hairSway * 0.08);
+  const zetaMid = Math.max(0.18, Math.min(1.2, (0.68 - Math.min(0.14, hairSway * 0.08)) * zetaScale));
   stepHairSpring(_hairMidSpring, yaw, pitch, roll, timeSec, omegaMid, zetaMid, active);
 
   // Lower shoulder-drape tips: softer spring, lags slightly behind mid-length hair.
   const omegaDrape = 10.5 - Math.min(3.5, hairSway * 2.2);
-  const zetaDrape = 0.56 - Math.min(0.14, hairSway * 0.09);
+  const zetaDrape = Math.max(0.18, Math.min(1.2, (0.56 - Math.min(0.14, hairSway * 0.09)) * zetaScale));
   stepHairSpring(_hairDrapeSpring, yaw, pitch, roll, timeSec, omegaDrape, zetaDrape, active);
 
   return {
@@ -1230,8 +1246,8 @@ export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
     depthMapStrength = 1,
   } = params;
 
-  const hairSway = Math.max(0, Math.min(1.5, headSphere.hairSway ?? DEFAULT_HAIR_SWAY));
-  const reliefScale = Math.max(0.3, Math.min(1.8, headSphere.meshDepthScale ?? DEFAULT_FACEMESH_DEPTH));
+  const hairSway = Math.max(0, Math.min(2.2, (headSphere.hairSway ?? DEFAULT_HAIR_SWAY) * getParamValue('hair.sway.amplitude')));
+  const reliefScale = Math.max(0.3, Math.min(2.2, (headSphere.meshDepthScale ?? DEFAULT_FACEMESH_DEPTH) * getParamValue('head.reliefScale')));
   const invCamDist = 1.0 / (Math.max(width, height) * 3.0);
 
   // Real WebGL depth-buffered full-head 3D mesh (face + cranium + ears + hair).
@@ -1378,7 +1394,7 @@ export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
   gl.uniform1f(state.locMaxDepth, maxDepth);
   gl.uniform1f(state.locReliefScale, reliefScale);
   gl.uniform1f(state.locPoseMag, poseMag);
-  gl.uniform1f(state.locHairSwayWeight, wireOnly ? 0 : Math.min(1, hairSway));
+  gl.uniform1f(state.locHairSwayWeight, wireOnly ? 0 : Math.min(1, hairSway) * getParamValue('hair.layerWeight'));
   gl.uniform1f(state.locCrownCutY, sphere.cy - sphere.ry * 0.15);
   gl.uniform1f(state.locJawHangY, sphere.pivotY + sphere.ry * 0.04);
   gl.uniform1f(state.locNeckCenterX, sphere.pivotX);
@@ -1415,7 +1431,7 @@ export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
     gl.vertexAttrib1f(followLoc, 1);
   }
   if (neck && !wireOnly) {
-    drawWeldedNeck(state, neck, sphere, showWireframe);
+    drawWeldedNeck(state, neck, sphere, showWireframe, yaw, pitch, roll);
     // Re-point the shared attributes back at the head mesh.
     gl.bindBuffer(gl.ARRAY_BUFFER, state.vbo);
     if (state.locRest >= 0) gl.vertexAttribPointer(state.locRest, 3, gl.FLOAT, false, strideBytes, 0);

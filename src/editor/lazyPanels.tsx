@@ -131,6 +131,12 @@ export const NeckRegionMaskPainter = lazy(() =>
   }))
 );
 
+export const ArmRegionMaskPainter = lazy(() =>
+  import('./components/ArmRegionMaskPainter').then((m) => ({
+    default: m.ArmRegionMaskPainter,
+  }))
+);
+
 export const EyeIrisMaskPainter = lazy(() =>
   import('./components/EyeIrisMaskPainter').then((m) => ({
     default: m.EyeIrisMaskPainter,

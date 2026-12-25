@@ -295,6 +295,8 @@ export interface FaceLandmarks {
   hairWindConfig?: HairWindConfig; // Optional breeze/wind flutter simulation parameters
   neckRegionMaskDataUrl?: string; // MediaPipe-detected PNG alpha mask (0..1000 space) defining anatomical neck silhouette for split-free 3D head turns
   neckRegionMaskEnabled?: boolean; // Toggle MediaPipe neck region mask (default true when mask exists)
+  armRegionMaskDataUrl?: string; // Hand-painted PNG alpha mask (0..1000 space) defining arm boundaries and bone rigging/silhouette
+  armRegionMaskEnabled?: boolean; // Toggle hand-painted arm region mask (default true when mask exists)
   depthMapDataUrl?: string; // Cached 256x256 grayscale relative depth map from browser-side Depth Anything V2 (255=near, 0=far)
   depthMapEnabled?: boolean; // Toggle Depth Anything V2 3D parallax & neck depth guidance (default true when map exists)
   depthMapStrength?: number; // Multiplier for Depth Anything V2 volumetric relief (0..1.8, default 1.0)

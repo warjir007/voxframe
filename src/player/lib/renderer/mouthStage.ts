@@ -485,7 +485,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         : 0;
       // Emotion corner tint: additive only, zeroed by bilabial seal so
       // closure frames stay pixel-exact (speech lip priority, plan §4).
-      const emotionCornerLift = emotionCorner * mouthWidth * 0.06 * (1 - bilabialSeal);
+      const emotionCornerLift = emotionCorner * mouthWidth * 0.095 * (1 - bilabialSeal);
       const cornerLift = baseCornerLift + jawCornerDrop + speechCornerLift + emotionCornerLift;
       // Micro-expressions (plan §3/§4): corner travel capped at 4% of mouth
       // width, lip priority already applied by the engine (closure zeroes,

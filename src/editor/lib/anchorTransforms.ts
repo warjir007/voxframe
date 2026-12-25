@@ -49,6 +49,8 @@ export type LandmarkKey = Exclude<
   | 'hairWindConfig'
   | 'neckRegionMaskDataUrl'
   | 'neckRegionMaskEnabled'
+  | 'armRegionMaskDataUrl'
+  | 'armRegionMaskEnabled'
   | 'depthMapDataUrl'
   | 'depthMapEnabled'
   | 'depthMapStrength'

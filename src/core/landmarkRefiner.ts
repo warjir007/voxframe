@@ -1129,6 +1129,8 @@ export class LandmarkTemporalTracker {
       'hairWindConfig',
       'neckRegionMaskDataUrl',
       'neckRegionMaskEnabled',
+      'armRegionMaskDataUrl',
+      'armRegionMaskEnabled',
       'depthMapDataUrl',
       'depthMapEnabled',
       'depthMapStrength',
@@ -1218,7 +1220,7 @@ export class LandmarkTemporalTracker {
       }
 
       const smoothedPt: Point2D = { x: roundSub(finalX), y: roundSub(finalY) };
-      out[key] = smoothedPt as any;
+      (out as Record<string, any>)[key] = smoothedPt;
 
       this.states.set(key, {
         x: finalX,

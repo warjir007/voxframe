@@ -393,3 +393,5 @@ export const _visScratchCorner: PhonemeViseme = { ..._emptyPhVis };
 
 export const _visScratchRound: PhonemeViseme = { ..._emptyPhVis };
 export const _visScratchTongue: PhonemeViseme = { ..._emptyPhVis };
+export const _visScratchTongueBlade: PhonemeViseme = { ..._emptyPhVis };
+export const _visScratchTongueBody: PhonemeViseme = { ..._emptyPhVis };

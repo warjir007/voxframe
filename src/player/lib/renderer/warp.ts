@@ -823,9 +823,9 @@ export function applyChestBreathWarp(
   const roiH = roiB - roiY;
   if (roiW < 12 || roiH < 12) return;
 
-  const breathAmp = phys.breathLevel * faceH * 0.012 * (phys.deepBreath ? 1.5 : 1);
-  const shoulderAmp = phys.shoulderLevel * Math.min(2, faceH * 0.008);
-  const heartAmp = phys.chestDispPx * scale;
+  const breathAmp = phys.breathLevel * faceH * 0.026 * (phys.deepBreath ? 1.5 : 1);
+  const shoulderAmp = phys.shoulderLevel * Math.min(5.2, faceH * 0.020);
+  const heartAmp = phys.chestDispPx * scale * 1.4;
   if (Math.abs(breathAmp) < 0.03 && heartAmp < 0.02 && phys.neckPulse < 0.02) return;
 
   const { throatCanvas, throatCtx, throatImageData, throatImageU32 } =

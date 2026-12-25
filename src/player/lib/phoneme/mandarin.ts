@@ -916,6 +916,14 @@ export const CJK_POLYPHONE_PHRASES: Array<[string, string[]]> = [
   ['恶心', ['ě', 'xīn']],
 ];
 
+function stripPinyinTone(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[ǖǘǚǜü]/g, 'v')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
 /** Resolve phrase-level pinyin overrides keyed by character index in `text`. */
 export function buildCjkPinyinOverrides(text: string): Map<number, PhonemeViseme[]> {
   const overrides = new Map<number, PhonemeViseme[]>();
@@ -927,7 +935,7 @@ export function buildCjkPinyinOverrides(text: string): Map<number, PhonemeViseme
       if (idx < 0) break;
       for (let i = 0; i < phrase.length && i < pinyins.length; i++) {
         if (!isCjkChar(phrase[i])) continue;
-        const visemes = pinyinToVisemes(pinyins[i]);
+        const visemes = pinyinToVisemes(stripPinyinTone(pinyins[i]));
         if (visemes.length > 0) overrides.set(idx + i, visemes);
       }
       from = idx + phrase.length;

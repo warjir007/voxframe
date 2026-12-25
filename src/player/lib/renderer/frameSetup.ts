@@ -133,7 +133,7 @@ export function prepareFrame(frame: FrameSetupContext): FrameSetupResult {
       : null;
   const ctx = outCtx;
 
-  const hbActive = effIsLive && heartbeat ? Math.max(0, heartbeatIntensity) : 0;
+  const hbActive = !editingAnchors && !suppressMotion && heartbeat ? Math.max(0, heartbeatIntensity) : 0;
   const hbPulse = hbActive > 0 && heartbeat ? heartbeat.pulse * hbActive : 0;
   const hbLub = hbActive > 0 && heartbeat ? heartbeat.lub * hbActive : 0;
   return { size, rawSourceCanvas, hasCustomBg, sourceCanvas, sourcePixels, allowEyeOverlay, browCfg, hasCustomBrow, dentalHash, effExpression, effEyebrowRaise, effOcularInput, activeOcular, ctx, hbActive, hbPulse, hbLub };

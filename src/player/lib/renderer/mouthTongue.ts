@@ -135,14 +135,14 @@ export function drawTongueLocal(
     0,
     Math.min(
       1,
-      Math.max(bladeReach * 0.82, bodyUp * bodyFront * 0.55, jawAutoArch * (1 - oTongueFlatten * 0.48)) +
+      Math.max(bladeReach * 0.82, bodyUp * bodyFront * 0.72, jawAutoArch * (1 - oTongueFlatten * 0.48)) +
         (1 - oTongueFlatten) * jawAutoArch * 0.20
     )
   );
   const uGroovePinch = Math.min(
-    0.30,
+    0.36,
     (0.13 * finalArch + 0.05 * openness) * (1 - curlDrive * 0.45) * (1 - oTongueFlatten * 0.28) +
-      groove * 0.10
+      groove * 0.18
   );
   // Muscular hydrostat volume conservation: lateral narrowing (lift/curl/protrusion) subtly swells vertical thickness,
   // while wide relaxed flattening (open "aa") spreads width and eases thickness smoothly.
@@ -173,7 +173,7 @@ export function drawTongueLocal(
     1 +
     0.36 * openWide * (1 - Math.min(1, upReach * 0.6 + curlDrive * 0.4 + effProt * 0.5)) +
     0.10 * cornerSpreadWide * (1 - Math.min(1, upReach * 0.6 + curlDrive * 0.4 + effProt * 0.5)) +
-    lateral * 0.07 -
+    lateral * 0.14 -
     0.07 * cornerSpreadNarrow * (1 - Math.min(1, effProt * 0.6));
   const baseWidth =
     (mouthStyle === 'beak'
@@ -606,8 +606,8 @@ export function drawTongueLocal(
         curlDrive * 0.08 -
         effProt * 0.06 +
         (1 - upReach) * 0.05 -
-        lateral * 0.07 -
-        Math.max(0, 0.45 - tipFront) * 0.10
+        lateral * 0.14 -
+        Math.max(0, 0.45 - tipFront) * 0.18
     );
   const tipDepth = Math.max(2.6, Math.min(cavityH * 0.42, mouthSpan * 0.13 * tc.lengthScale));
   const tipRearY =
@@ -832,14 +832,14 @@ export function drawTongueLocal(
       finalArch * 0.86,
       smooth01(0.36, 0.86, openness) * 0.76,
       bladeReach * 0.42,
-      groove * 0.95
+      groove * 1.15
     );
-    if (troughFactor > 0.10 && (upReach < 0.42 || groove > 0.4)) {
+    if (troughFactor > 0.10 && (upReach < 0.42 || groove > 0.35)) {
       const troughGrad = ctx.createLinearGradient(-bodyW * 0.34 + troughCenterX, 0, bodyW * 0.34 + troughCenterX, 0);
       troughGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
-      troughGrad.addColorStop(0.26, `rgba(${tHighRgb[0]}, ${tHighRgb[1]}, ${tHighRgb[2]}, ${0.09 * troughFactor * tc.sheenIntensity * vis})`);
-      troughGrad.addColorStop(0.5, `rgba(${tSulcusRgb[0]}, ${tSulcusRgb[1]}, ${tSulcusRgb[2]}, ${0.28 * troughFactor * Math.max(0.45, tc.sulcusDepth) * vis})`);
-      troughGrad.addColorStop(0.74, `rgba(${tHighRgb[0]}, ${tHighRgb[1]}, ${tHighRgb[2]}, ${0.08 * troughFactor * tc.sheenIntensity * vis})`);
+      troughGrad.addColorStop(0.26, `rgba(${tHighRgb[0]}, ${tHighRgb[1]}, ${tHighRgb[2]}, ${0.11 * troughFactor * tc.sheenIntensity * vis})`);
+      troughGrad.addColorStop(0.5, `rgba(${tSulcusRgb[0]}, ${tSulcusRgb[1]}, ${tSulcusRgb[2]}, ${0.36 * troughFactor * Math.max(0.45, tc.sulcusDepth) * vis})`);
+      troughGrad.addColorStop(0.74, `rgba(${tHighRgb[0]}, ${tHighRgb[1]}, ${tHighRgb[2]}, ${0.10 * troughFactor * tc.sheenIntensity * vis})`);
       troughGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = troughGrad;
       ctx.fillRect(-bodyW * 0.36 + troughCenterX, dorsalVisibleTopY, bodyW * 0.72, dorsalVisibleBotY - dorsalVisibleTopY + 2);
@@ -967,7 +967,7 @@ export function drawTongueLocal(
   if (curlDrive < 0.45 && mouthStyle !== 'beak') {
     const sulcusAlpha =
       (tongueStyle === 'anime-flat' ? 0.20 : 0.32) * tc.sulcusDepth *
-      Math.max(0, 1 - curlDrive * 1.6) * (1 + groove * 1.3) * vis;
+      Math.max(0, 1 - curlDrive * 1.6) * (1 + groove * 1.8) * vis;
     const sulcusStartX = bodyMidX + yawInteriorShift * 0.55;
     if (sulcusAlpha > 0.01) {
       const sTopY = bodyTopY + cavityH * 0.05;
