@@ -334,11 +334,12 @@ export function drawUpperTeethLocal(
     sCtx.closePath();
     sCtx.fill();
 
-    // Anatomical gingival modeling: root eminences, mucogingival vestibule shadow & moist mucosal sheen
+    // Anatomical gingival modeling: root eminences, moist alveolar sheen & mucogingival vestibule shadow
     if (gumStyle === 'natural' || gumStyle === 'plump') {
       sCtx.save();
       sCtx.clip();
       const rootGlowAlpha = (gumStyle === 'plump' ? 0.24 : 0.16) * gumFade;
+      const gumSheenAlpha = (gumStyle === 'plump' ? 0.18 : 0.11) * gumFade;
       for (let i = 0; i < gumLim; i++) {
         if (!_gumEnabled[i]) continue;
         const role = getToothRole(i, teethCount);
@@ -349,6 +350,12 @@ export function drawUpperTeethLocal(
           sCtx.beginPath();
           sCtx.ellipse(_gumMidX[i], _gumMidY[i] - ry * 0.55, rx, ry, 0, 0, Math.PI * 2);
           sCtx.fill();
+          if (Math.abs(_gumMidX[i]) < archRx * 0.72) {
+            sCtx.fillStyle = `rgba(255, 240, 242, ${gumSheenAlpha.toFixed(3)})`;
+            sCtx.beginPath();
+            sCtx.ellipse(_gumMidX[i], _gumMidY[i] - ry * 0.24, Math.max(0.7, rx * 0.55), Math.max(0.45, toothH * 0.055), 0, 0, Math.PI * 2);
+            sCtx.fill();
+          }
         }
       }
       const vestShadow = sCtx.createLinearGradient(0, -toothH * 1.1 - 8, 0, -toothH * 0.18);
@@ -357,6 +364,32 @@ export function drawUpperTeethLocal(
       sCtx.fillStyle = vestShadow;
       sCtx.fillRect(minOuterX - 6, -toothH * 1.2 - 12, maxOuterX - minOuterX + 12, toothH * 1.15);
       sCtx.restore();
+
+      // Subtle scalloped free gingival margin contact shadow grounding crowns into gums
+      sCtx.strokeStyle = `rgba(38, 6, 12, ${(0.34 * gumFade).toFixed(3)})`;
+      sCtx.lineWidth = Math.max(0.65, toothH * 0.08);
+      sCtx.lineJoin = 'round';
+      sCtx.beginPath();
+      sCtx.moveTo(_gumLeftX[0] - 1, _gumLeftY[0] + gumDropOffset * 0.75);
+      for (let i = 0; i < gumLim; i++) {
+        if (_gumEnabled[i]) {
+          sCtx.quadraticCurveTo(
+            _gumMidX[i],
+            _gumMidY[i] + gumDropOffset * 0.45,
+            _gumRightX[i],
+            _gumRightY[i] + gumDropOffset * 0.75
+          );
+        } else {
+          sCtx.moveTo(_gumRightX[i], _gumRightY[i] + gumDropOffset * 0.75);
+        }
+        if (i < gumLim - 1 && (_gumEnabled[i] || _gumEnabled[i + 1])) {
+          const papMidX = 0.5 * (_gumRightX[i] + _gumLeftX[i + 1]);
+          const papY = 0.5 * (_gumPapApexY[i] + _gumPapApexY[i + 1]) + gumDropOffset * 0.35;
+          sCtx.lineTo(papMidX, papY);
+          sCtx.lineTo(_gumLeftX[i + 1], _gumLeftY[i + 1] + gumDropOffset * 0.75);
+        }
+      }
+      sCtx.stroke();
     } else if (gumStyle === 'dark-anime' || gumStyle === 'cartoon') {
       sCtx.strokeStyle = `rgba(${Math.round(gBot[0] * 0.45)}, ${Math.round(gBot[1] * 0.4)}, ${Math.round(gBot[2] * 0.45)}, 0.72)`;
       sCtx.lineWidth = gumStyle === 'cartoon' ? 1.1 : 0.85;
@@ -437,15 +470,23 @@ export function drawUpperTeethLocal(
       if (i < teethCount - 1 && gap > 0.1) {
         const cavDark = pal.cavityTop;
         const embrasureTopY = Math.max(p1.gumY, i < 24 ? _gumPapApexY[i] : p1.gumY);
-        const embrasureH = Math.max(1.5, Math.min(toothH * 1.05, localH1 * 0.94) - (embrasureTopY - p1.gumY));
+        const embrasureBotY = p1.gumY + Math.min(toothH * 1.05, localH1 * 0.94);
+        const embMidX = xR + gap * 0.5;
+        // Soft tapered triangular embrasure shadow instead of blocky rectangle
         sCtx.fillStyle = `rgb(${cavDark[0]}, ${cavDark[1]}, ${cavDark[2]})`;
-        sCtx.fillRect(xR - 0.15, embrasureTopY, gap + 0.3, embrasureH);
+        sCtx.beginPath();
+        sCtx.moveTo(xR - 0.12, embrasureTopY);
+        sCtx.lineTo(xR + gap + 0.12, embrasureTopY);
+        sCtx.lineTo(embMidX + gap * 0.36, embrasureBotY);
+        sCtx.lineTo(embMidX - gap * 0.36, embrasureBotY);
+        sCtx.closePath();
+        sCtx.fill();
         if (gumStyle !== 'minimal') {
           sCtx.fillStyle = `rgb(${Math.round(gPap[0] * gumFade)}, ${Math.round(gPap[1] * gumFade)}, ${Math.round(gPap[2] * gumFade)})`;
           sCtx.beginPath();
           sCtx.moveTo(xR - 0.2, p1.gumY);
           sCtx.lineTo(xR + gap + 0.2, p1.gumY);
-          sCtx.lineTo(xR + gap * 0.5, embrasureTopY + 0.35);
+          sCtx.lineTo(embMidX, embrasureTopY + 0.35);
           sCtx.closePath();
           sCtx.fill();
         }
@@ -468,16 +509,26 @@ export function drawUpperTeethLocal(
     sCtx.fillStyle = rightCorr;
     sCtx.fillRect(maxOuterX - corrW, corrTopY, corrW + 4, corrH);
 
-    // Upper-lip overhang cast shadow pushing the maxillary arch visually recessed behind the upper lip rim
+    // Curved upper-lip overhang cast shadow following natural lip-arch contour (no flat horizontal bar)
     if (mouthStyle === 'lips') {
-      const overhangAlpha = 0.56 - Math.min(0.24, openness * 0.26);
-      const overhangBotY = toothH * (0.48 + (1 - Math.min(1, openness)) * 0.22);
-      const overhangGrad = sCtx.createLinearGradient(0, -toothH * 0.95, 0, overhangBotY);
+      const overhangAlpha = 0.54 - Math.min(0.24, openness * 0.26);
+      const overhangCenterBotY = toothH * (0.44 + (1 - Math.min(1, openness)) * 0.20);
+      const overhangSideBotY = overhangCenterBotY + toothH * 0.34;
+      const overhangTopY = -toothH * 1.15;
+      sCtx.save();
+      sCtx.beginPath();
+      sCtx.moveTo(minOuterX - 4, overhangTopY);
+      sCtx.lineTo(maxOuterX + 4, overhangTopY);
+      sCtx.lineTo(maxOuterX + 4, overhangSideBotY);
+      sCtx.quadraticCurveTo(0, overhangCenterBotY - toothH * 0.24, minOuterX - 4, overhangSideBotY);
+      sCtx.closePath();
+      const overhangGrad = sCtx.createLinearGradient(0, -toothH * 0.92, 0, overhangSideBotY);
       overhangGrad.addColorStop(0, `rgba(20, 4, 8, ${overhangAlpha.toFixed(3)})`);
-      overhangGrad.addColorStop(0.55, `rgba(26, 6, 10, ${(overhangAlpha * 0.42).toFixed(3)})`);
+      overhangGrad.addColorStop(0.56, `rgba(26, 6, 10, ${(overhangAlpha * 0.42).toFixed(3)})`);
       overhangGrad.addColorStop(1, 'rgba(26, 6, 10, 0)');
       sCtx.fillStyle = overhangGrad;
-      sCtx.fillRect(minOuterX - 4, -toothH * 1.15, maxOuterX - minOuterX + 8, overhangBotY + toothH * 1.15);
+      sCtx.fill();
+      sCtx.restore();
     }
 
     sCtx.restore();

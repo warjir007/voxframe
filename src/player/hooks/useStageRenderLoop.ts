@@ -1537,18 +1537,21 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             }
           }
 
-          // Detect vocal stress/emphasis peaks for subtle brow-flick micro-move
+          // Detect major prosodic vocal stress / phrase accent beats for co-speech eyebrow flicks
+          // (spaced by a >=950ms refractory window so routine syllables don't keep brows moving).
           const openJump = openness - prevOpennessForEmphasisRef.current;
           prevOpennessForEmphasisRef.current = openness;
           if (
             isLiveRef.current &&
-            ((openness > 0.38 && volumeDb > -22) ||
-              (openJump > 0.085 && volumeDb > -28 && openness > 0.22))
+            ((openJump > 0.17 &&
+              volumeDb > -20 &&
+              openness > 0.36 &&
+              nowMs > vocalEmphasisUntilMsRef.current + 950) ||
+              (openness > 0.58 &&
+                volumeDb > -15 &&
+                nowMs > vocalEmphasisUntilMsRef.current + 1350))
           ) {
-            vocalEmphasisUntilMsRef.current = Math.max(
-              vocalEmphasisUntilMsRef.current,
-              nowMs + 165
-            );
+            vocalEmphasisUntilMsRef.current = nowMs + 240;
           }
           const isVocalEmphasis = isLiveRef.current && nowMs <= vocalEmphasisUntilMsRef.current;
 
@@ -1690,7 +1693,13 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
                 emphasis: isVocalEmphasis,
                 isLive: isLiveRef.current,
                 previewEmotionOnly: !isLiveRef.current,
-                eyebrowRaise: eyebrowRaiseRef.current + emotionChannels.browRaise * 0.35 + behaviorOffsets.browRaise,
+                eyebrowRaise:
+                  eyebrowRaiseRef.current +
+                  (rigExpression !== 'neutral' ||
+                  Boolean(landmarksRef.current.eyebrowConfig?.speechProsodyMotion)
+                    ? emotionChannels.browRaise * 0.35
+                    : 0) +
+                  behaviorOffsets.browRaise,
                 emotionArousal: emotionChannels.arousal,
                 browLidCoupling: browLidCouplingRef.current,
                 browSensitivity:

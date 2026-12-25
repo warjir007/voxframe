@@ -22,7 +22,8 @@ export function drawLowerTeethLocal(
   teethSpreadScale: number = 1.0,
   puckerTeethHide: number = 0,
   yawDeg: number = 0,
-  pitchDeg: number = 0
+  pitchDeg: number = 0,
+  interDentalGapPx?: number
 ) {
   if (mouthStyle === 'beak' || openness < 0.04 || cavityHeight < 4.2) return;
   if (
@@ -91,7 +92,11 @@ export function drawLowerTeethLocal(
   const qYaw = Math.abs(yawDeg) < 1 ? 0 : Math.round(Math.max(-90, Math.min(90, yawDeg)) * 0.5);
   const qPitch = Math.abs(pitchDeg) < 1 ? 0 : Math.round(Math.max(-35, Math.min(35, pitchDeg)) * 0.5);
 
-  const archRx = mouthWidth * 0.44 * safeSpreadScale;
+  const archRx = mouthWidth * 0.445 * safeSpreadScale;
+  const qBite =
+    interDentalGapPx !== undefined && Number.isFinite(interDentalGapPx)
+      ? Math.round(Math.max(-12, Math.min(24, interDentalGapPx)) * 2)
+      : -999;
   const extraPerspW = qYaw !== 0 ? archRx * 0.72 : 0;
   const spriteW = Math.max(32, Math.ceil(archRx * 2.45 + extraPerspW + 28));
   const originY = Math.ceil(toothH * Math.max(1.85, maxLowerExtScale + 0.85) + 20);
@@ -114,7 +119,8 @@ export function drawLowerTeethLocal(
     lowerTeethSprite.qSpread !== qSpread ||
     lowerTeethSprite.qPuckerHide !== qPuckerHide ||
     lowerTeethSprite.qYaw !== qYaw ||
-    lowerTeethSprite.qPitch !== qPitch
+    lowerTeethSprite.qPitch !== qPitch ||
+    lowerTeethSprite.qBite !== qBite
   ) {
     if (!lowerTeethSprite.canvas) {
       lowerTeethSprite.canvas = document.createElement('canvas');
@@ -172,8 +178,8 @@ export function drawLowerTeethLocal(
       const zNorm = zEff / Math.max(1, archRz);
       const phiFrac = phi / maxPhi;
       const lowerArcLift =
-        zNorm * toothH * (mouthStyle === 'lips' ? 0.60 : 0.40) +
-        phiFrac * phiFrac * toothH * (mouthStyle === 'lips' ? 0.16 : 0.09);
+        zNorm * toothH * (mouthStyle === 'lips' ? 0.54 : 0.38) +
+        phiFrac * phiFrac * toothH * (mouthStyle === 'lips' ? 0.13 : 0.08);
       const pitchShiftY = sinP * zNorm * toothH * 0.42;
       // Lower incisal edge rides solidly on the mandible; slight foreshortening from TMJ downward hinge
       const edgeY = -toothH * 0.96 - lowerArcLift + pitchShiftY;
@@ -311,6 +317,7 @@ export function drawLowerTeethLocal(
       sCtx.save();
       sCtx.clip();
       const lowerRootGlow = (gumStyle === 'plump' ? 0.20 : 0.13) * gumLum;
+      const lowerSheenAlpha = (gumStyle === 'plump' ? 0.14 : 0.085) * gumLum;
       for (let i = 0; i < gumLim; i++) {
         if (!_gumEnabled[i]) continue;
         const rx = Math.max(1.0, (_gumRightX[i] - _gumLeftX[i]) * 0.30);
@@ -319,6 +326,12 @@ export function drawLowerTeethLocal(
         sCtx.beginPath();
         sCtx.ellipse(_gumMidX[i], _gumMidY[i] + ry * 0.55, rx, ry, 0, 0, Math.PI * 2);
         sCtx.fill();
+        if (Math.abs(_gumMidX[i]) < archRx * 0.68) {
+          sCtx.fillStyle = `rgba(255, 238, 240, ${lowerSheenAlpha.toFixed(3)})`;
+          sCtx.beginPath();
+          sCtx.ellipse(_gumMidX[i], _gumMidY[i] + ry * 0.25, Math.max(0.6, rx * 0.5), Math.max(0.4, toothH * 0.05), 0, 0, Math.PI * 2);
+          sCtx.fill();
+        }
       }
       const lowerVestShadow = sCtx.createLinearGradient(0, -toothH * 0.15, 0, 10);
       lowerVestShadow.addColorStop(0, 'rgba(32, 6, 10, 0)');
@@ -326,6 +339,27 @@ export function drawLowerTeethLocal(
       sCtx.fillStyle = lowerVestShadow;
       sCtx.fillRect(minOuterX - 6, -toothH * 0.15, maxOuterX - minOuterX + 12, toothH + 12);
       sCtx.restore();
+
+      // Subtle scalloped lower gingival margin contact shadow
+      sCtx.strokeStyle = `rgba(42, 8, 14, ${(0.30 * gumLum).toFixed(3)})`;
+      sCtx.lineWidth = Math.max(0.6, toothH * 0.075);
+      sCtx.lineJoin = 'round';
+      sCtx.beginPath();
+      sCtx.moveTo(_gumLeftX[0] - 1, _gumLeftY[0]);
+      for (let i = 0; i < gumLim; i++) {
+        if (_gumEnabled[i]) {
+          sCtx.quadraticCurveTo(_gumMidX[i], _gumMidY[i], _gumRightX[i], _gumRightY[i]);
+        } else {
+          sCtx.moveTo(_gumRightX[i], _gumRightY[i]);
+        }
+        if (i < gumLim - 1 && (_gumEnabled[i] || _gumEnabled[i + 1])) {
+          const papMidX = 0.5 * (_gumRightX[i] + _gumLeftX[i + 1]);
+          const papY = 0.5 * (_gumPapApexY[i] + _gumPapApexY[i + 1]);
+          sCtx.lineTo(papMidX, papY);
+          sCtx.lineTo(_gumLeftX[i + 1], _gumLeftY[i + 1]);
+        }
+      }
+      sCtx.stroke();
     } else if (gumStyle === 'dark-anime' || gumStyle === 'cartoon') {
       sCtx.strokeStyle = `rgba(${Math.round(gBot[0] * 0.45)}, ${Math.round(gBot[1] * 0.4)}, ${Math.round(gBot[2] * 0.45)}, 0.7)`;
       sCtx.lineWidth = gumStyle === 'cartoon' ? 1.05 : 0.8;
@@ -383,6 +417,7 @@ export function drawLowerTeethLocal(
       const localH = Math.max(2.6, 0.5 * (botYL + botYR - topYL - topYR));
 
       const shadePhi = hasYaw ? phiMid - yawRad * 0.65 : phiMid;
+      const skipStaticOverbite = mouthStyle === 'lips' && interDentalGapPx !== undefined;
       traceAndFillSingleTooth(
         sCtx,
         spec,
@@ -403,20 +438,28 @@ export function drawLowerTeethLocal(
         openVis * roundShade,
         openness,
         role,
-        mouthStyle === 'lips'
+        mouthStyle === 'lips',
+        skipStaticOverbite
       );
 
       if (i < teethCount - 1 && gap > 0.1) {
         const cavDark = pal.cavityTop;
         const papTopY = i < 24 ? _gumPapApexY[i] : p1.edgeY + baseH1 * 0.34;
+        const embMidX = xR + gap * 0.5;
         sCtx.fillStyle = `rgb(${cavDark[0]}, ${cavDark[1]}, ${cavDark[2]})`;
-        sCtx.fillRect(xR - 0.15, p1.edgeY + 0.3, gap + 0.3, Math.max(1.2, papTopY - p1.edgeY));
+        sCtx.beginPath();
+        sCtx.moveTo(embMidX - gap * 0.36, p1.edgeY + 0.25);
+        sCtx.lineTo(embMidX + gap * 0.36, p1.edgeY + 0.25);
+        sCtx.lineTo(xR + gap + 0.12, papTopY + 0.25);
+        sCtx.lineTo(xR - 0.12, papTopY + 0.25);
+        sCtx.closePath();
+        sCtx.fill();
         if (gumStyle !== 'minimal') {
           sCtx.fillStyle = `rgb(${Math.round(gPap[0] * gumLum)}, ${Math.round(gPap[1] * gumLum)}, ${Math.round(gPap[2] * gumLum)})`;
           sCtx.beginPath();
           sCtx.moveTo(xR - 0.2, p1.edgeY + baseH1 * 0.68);
           sCtx.lineTo(xR + gap + 0.2, p1.edgeY + baseH1 * 0.68);
-          sCtx.lineTo(xR + gap * 0.5, papTopY - 0.25);
+          sCtx.lineTo(embMidX, papTopY - 0.25);
           sCtx.closePath();
           sCtx.fill();
         }
@@ -449,14 +492,30 @@ export function drawLowerTeethLocal(
       sCtx.fillStyle = botRimGrad;
       sCtx.fillRect(minOuterX - 4, botRimTopY, maxOuterX - minOuterX + 8, 10 - botRimTopY);
 
-      if (openness < 0.46) {
-        const crownShade = (1 - openness / 0.46) * 0.34;
-        const crownTopY = -toothH * 1.65;
-        const crownGrad = sCtx.createLinearGradient(0, crownTopY, 0, -toothH * 0.4);
+      const hasUpperOcclusion = !dentalConfig || dentalConfig.upperShow !== false;
+      const gapRatio =
+        interDentalGapPx !== undefined && Number.isFinite(interDentalGapPx)
+          ? Math.max(0, Math.min(1, 1 - interDentalGapPx / Math.max(4, toothH * 1.15)))
+          : Math.max(0, 1 - openness / 0.46);
+      if (hasUpperOcclusion && gapRatio > 0.04) {
+        const crownShade = gapRatio * 0.44;
+        const crownTopY = -toothH * 1.42;
+        const crownCenterBotY = -toothH * (0.34 - gapRatio * 0.24);
+        const crownSideBotY = crownCenterBotY + toothH * 0.32;
+        sCtx.save();
+        sCtx.beginPath();
+        sCtx.moveTo(minOuterX - 4, crownTopY);
+        sCtx.lineTo(maxOuterX + 4, crownTopY);
+        sCtx.lineTo(maxOuterX + 4, crownSideBotY);
+        sCtx.quadraticCurveTo(0, crownCenterBotY - toothH * 0.22, minOuterX - 4, crownSideBotY);
+        sCtx.closePath();
+        const crownGrad = sCtx.createLinearGradient(0, crownTopY, 0, crownSideBotY);
         crownGrad.addColorStop(0, `rgba(18, 3, 7, ${crownShade.toFixed(3)})`);
+        crownGrad.addColorStop(0.56, `rgba(22, 4, 9, ${(crownShade * 0.46).toFixed(3)})`);
         crownGrad.addColorStop(1, 'rgba(18, 3, 7, 0)');
         sCtx.fillStyle = crownGrad;
-        sCtx.fillRect(minOuterX - 4, crownTopY, maxOuterX - minOuterX + 8, toothH * 1.25);
+        sCtx.fill();
+        sCtx.restore();
       }
     }
 
@@ -478,6 +537,7 @@ export function drawLowerTeethLocal(
     lowerTeethSprite.qPuckerHide = qPuckerHide;
     lowerTeethSprite.qYaw = qYaw;
     lowerTeethSprite.qPitch = qPitch;
+    lowerTeethSprite.qBite = qBite;
     lowerTeethSprite.valid = true;
   }
 

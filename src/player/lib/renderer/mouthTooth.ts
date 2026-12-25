@@ -31,7 +31,8 @@ export function traceAndFillSingleTooth(
   visibility: number,
   openness: number,
   toothRole: AnatomicalToothRole = 'central',
-  isRealisticStyle: boolean = true
+  isRealisticStyle: boolean = true,
+  skipStaticOverbite: boolean = false
 ) {
   if (spec && (!spec.enabled || spec.type === 'missing')) {
     return;
@@ -59,12 +60,25 @@ export function traceAndFillSingleTooth(
 
   const sinPhi = Math.sin(phiMid);
   const cosPhi = Math.max(0.08, Math.cos(phiMid));
-  // Natural anterior brightness falloff along the horseshoe arch
+  // Natural anterior brightness & warmth differentiation:
+  // centrals lead slightly brightest, laterals softly dimmer, canines slightly warmer dentin-toned
+  const roleShadeMul =
+    !isRealisticStyle
+      ? 1.0
+      : toothRole === 'central'
+        ? 1.01
+        : toothRole === 'lateral'
+          ? 0.968
+          : toothRole === 'canine'
+            ? 0.962
+            : 0.935;
+  const roleWarmR = isRealisticStyle && toothRole === 'canine' ? 2 : 0;
+  const roleWarmB = isRealisticStyle && toothRole === 'canine' ? -7 : isRealisticStyle && toothRole === 'premolar' ? -4 : 0;
   const archLight = Math.max(0.20, (0.18 + 0.82 * Math.pow(cosPhi, 1.32)) * (0.30 + 0.70 * persp));
-  const baseShade = (isUpper ? 248 : 241) * enamelLum * archLight;
-  const r = Math.min(254, Math.round(baseShade));
-  const g = Math.min(250, Math.round(baseShade - (isUpper ? 3 : 5)));
-  const b = Math.min(242, Math.round(baseShade - (isUpper ? 9 : 11)));
+  const baseShade = (isUpper ? 248 : 240) * enamelLum * archLight * roleShadeMul;
+  const r = Math.min(254, Math.max(0, Math.round(baseShade + roleWarmR)));
+  const g = Math.min(250, Math.max(0, Math.round(baseShade - (isUpper ? 3 : 5))));
+  const b = Math.min(244, Math.max(0, Math.round(baseShade - (isUpper ? 9 : 11) + roleWarmB)));
 
   const isSharp = tType === 'fang' || tType === 'snaggle' || pointiness > 0.45;
   const tipSharpAmt =
@@ -176,30 +190,34 @@ export function traceAndFillSingleTooth(
     enamelGrad.addColorStop(0.7, `rgb(${Math.round(218 * gScale)}, ${Math.round(166 * gScale)}, ${Math.round(38 * gScale)})`);
     enamelGrad.addColorStop(1, `rgb(${Math.round(148 * gScale)}, ${Math.round(104 * gScale)}, ${Math.round(22 * gScale)})`);
   } else if (isUpper) {
-    // Cervical gingival-sulcus crevice + warm cervical dentin + ivory mid-crown + subtle cool translucent incisal halo
-    const incisalCool = isRealisticStyle ? 4 : 0;
+    // Cervical gingival-sulcus crevice + warm cervical dentin + ivory mid-crown + vitreous translucent incisal halo
+    const incisalCool = isRealisticStyle ? 7 : 0;
     enamelGrad.addColorStop(
       0,
-      `rgb(${Math.max(0, r - 38)}, ${Math.max(0, g - 44)}, ${Math.max(0, b - 44)})`
+      `rgb(${Math.max(0, r - 44)}, ${Math.max(0, g - 50)}, ${Math.max(0, b - 48)})`
     );
     enamelGrad.addColorStop(
       0.16,
-      `rgb(${Math.max(0, r - 8)}, ${Math.max(0, g - 12)}, ${Math.max(0, b - 18)})`
+      `rgb(${Math.max(0, r - 9)}, ${Math.max(0, g - 14)}, ${Math.max(0, b - 21)})`
     );
     enamelGrad.addColorStop(0.46, `rgb(${r}, ${g}, ${b})`);
     enamelGrad.addColorStop(
-      0.86,
-      `rgb(${Math.max(0, r - 9)}, ${Math.max(0, g - 9)}, ${Math.max(0, b - 6)})`
+      0.83,
+      `rgb(${Math.max(0, r - 8)}, ${Math.max(0, g - 8)}, ${Math.max(0, b - 5)})`
+    );
+    enamelGrad.addColorStop(
+      0.95,
+      `rgb(${Math.max(0, r - 18 - incisalCool)}, ${Math.max(0, g - 14)}, ${Math.max(0, b - 5 + incisalCool)})`
     );
     enamelGrad.addColorStop(
       1,
-      `rgb(${Math.max(0, r - 20 - incisalCool)}, ${Math.max(0, g - 17)}, ${Math.max(0, b - 10 + incisalCool)})`
+      `rgb(${Math.max(0, r - 24 - incisalCool)}, ${Math.max(0, g - 18)}, ${Math.max(0, b - 8 + incisalCool)})`
     );
   } else {
-    const incisalCool = isRealisticStyle ? 3 : 0;
+    const incisalCool = isRealisticStyle ? 5 : 0;
     enamelGrad.addColorStop(
       0,
-      `rgb(${Math.max(0, r - 12 - incisalCool)}, ${Math.max(0, g - 10)}, ${Math.max(0, b - 6 + incisalCool)})`
+      `rgb(${Math.max(0, r - 16 - incisalCool)}, ${Math.max(0, g - 12)}, ${Math.max(0, b - 5 + incisalCool)})`
     );
     enamelGrad.addColorStop(0.24, `rgb(${Math.min(255, r + 3)}, ${Math.min(252, g + 3)}, ${Math.min(246, b + 3)})`);
     enamelGrad.addColorStop(
@@ -208,7 +226,7 @@ export function traceAndFillSingleTooth(
     );
     enamelGrad.addColorStop(
       1,
-      `rgb(${Math.max(0, r - 52)}, ${Math.max(0, g - 60)}, ${Math.max(0, b - 58)})`
+      `rgb(${Math.max(0, r - 54)}, ${Math.max(0, g - 62)}, ${Math.max(0, b - 58)})`
     );
   }
   sCtx.fillStyle = enamelGrad;
@@ -256,8 +274,28 @@ export function traceAndFillSingleTooth(
     sCtx.fill();
   }
 
+  // Subtle vitreous incisal edge specular rim on anterior realistic teeth
+  if (
+    isRealisticStyle &&
+    tType !== 'gold' &&
+    Math.abs(phiMid) < 0.78 &&
+    localH > 4.2 &&
+    wDraw > 2.2
+  ) {
+    const edgeRimY = isUpper ? crownBotY - localH * 0.08 : crownTopY + localH * 0.10;
+    const rimAlpha = (isUpper ? 0.22 : 0.14) * Math.max(0.25, cosPhi) * visibility;
+    sCtx.strokeStyle = `rgba(255, 255, 255, ${rimAlpha.toFixed(3)})`;
+    sCtx.lineWidth = Math.max(0.45, Math.min(0.95, localH * 0.06));
+    sCtx.lineCap = 'round';
+    sCtx.beginPath();
+    sCtx.moveTo(xL + wDraw * 0.22, edgeRimY);
+    sCtx.quadraticCurveTo(xMid, edgeRimY + (isUpper ? 0.25 : -0.2), xR - wDraw * 0.22, edgeRimY);
+    sCtx.stroke();
+  }
+
   // Overbite & upper-arch cast shadow onto lower incisors when jaw opening is small-to-medium
-  if (!isUpper && openness < 0.34 && (!spec || spec.offsetY < 0.18)) {
+  // (Skipped when the curved arch-level dynamic bite shadow is already drawn in mouthLowerTeeth.)
+  if (!skipStaticOverbite && !isUpper && openness < 0.34 && (!spec || spec.offsetY < 0.18)) {
     const obNorm = 1 - openness / 0.34;
     const overbiteAlpha = obNorm * (0.14 + obNorm * 0.28);
     const ovH = Math.max(1.2, localH * (0.20 + obNorm * 0.22));

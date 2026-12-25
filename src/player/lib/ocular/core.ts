@@ -260,22 +260,32 @@ export function computeOcularTargetsInto(
   const effSensitivity = clamp(browSensitivity ?? 1.0, 0.2, 2.5);
   const emoBrow = (emoMap.browHeight ?? (emoMap.pupilY * 0.3)) * emoScale;
 
-  // Continuous speech-prosody frontalis lift + gesture browLift + pitch intonation + emphasis flick
-  // Gated by allowSpeechBrow (defaults to false) to eliminate constant eyebrow muscle wiggling during
-  // speech and avoid conflicting with natural eyelid blinking kinematics.
+  // Co-speech eyebrow kinesics: communicative brows mark genuine prosodic stress peaks,
+  // questions, invitations/surprise, and high rising intonation without knitting or pumping
+  // the inner brow (glabella) on routine speech phonemes or speaker pitch register.
+  // Optional `speechProsodyMotion` adds extra continuous periodic undulation & steady asymmetry.
   const allowSpeechBrow = Boolean(speechProsodyMotion);
   const cadBrow = clamp(speechRate, 0.72, 1.45);
-  const gestureBrow = isLive && gesture ? clamp(gesture.browLift, -0.75, 0.9) * 0.34 : 0;
+  const gestureBrow =
+    isLive && gesture
+      ? clamp(gesture.browLift, -0.75, 0.9) * 0.34
+      : 0;
+  // Only lift for unmistakable rising interrogative pitch peaks (voiced F0 > ~240 Hz),
+  // avoiding constant lifts on ordinary bright phonemes or normal female speech pitch.
+  const intonationBrow =
+    isLive && speechActiveMix > 0.2 && voicedF0 > 240 && pitchNorm > 0.50
+      ? clamp((pitchNorm - 0.50) * 0.28 * vocalDrive, 0, 0.12) * speechActiveMix
+      : 0;
   const prosodyBrowWave = isLive && allowSpeechBrow
     ? speechActiveMix *
-      (0.055 * (0.5 + 0.5 * Math.sin(timeSec * 2.65 * cadBrow)) * vocalDrive +
-        pitchNorm * 0.12 * vocalDrive)
+      (0.05 * (0.5 + 0.5 * Math.sin(timeSec * 2.65 * cadBrow)) * vocalDrive +
+        Math.max(0, pitchNorm) * 0.08 * vocalDrive)
     : 0;
-  const speechBrowAccent = isLive && allowSpeechBrow && emphasis ? 0.17 : 0;
+  const speechBrowAccent = isLive && emphasis ? 0.14 : 0;
   const speechSquint =
     (isLive && openness > 0.52 ? (openness - 0.52) * 0.10 : 0) + smileEyeDrive * 0.18;
   const rawBrowHeight = clamp(
-    emoBrow + eyebrowRaise + speechBrowAccent + prosodyBrowWave + gestureBrow,
+    emoBrow + eyebrowRaise + speechBrowAccent + intonationBrow + prosodyBrowWave + gestureBrow,
     -1,
     1
   );
@@ -284,14 +294,22 @@ export function computeOcularTargetsInto(
   const rawCatchlight = clamp(emoMap.catchlight ?? 1.0, 0.4, 2.0);
   const catchlight = 1 + (rawCatchlight - 1) * emoScale;
 
-  // Data-driven expressive brow curvature from emotion's browArch, browTilt, browPinch + speech cadence
+  // Data-driven expressive brow curvature from emotion's browArch, browTilt, browPinch + speech cues
   const emoArch = clamp(emoMap.browArch ?? 0.0, -1, 1) * effSensitivity * emoScale;
   const emoTilt = clamp(emoMap.browTilt ?? 0.0, -1, 1) * effSensitivity * emoScale;
   const emoPinch = clamp(emoMap.browPinch ?? 0.0, 0, 1) * effSensitivity * emoScale;
 
-  const browFlickArch = isLive && allowSpeechBrow && emphasis ? 0.10 * effSensitivity : 0;
-  const speechArchLift = isLive ? (prosodyBrowWave * 0.35 + Math.max(0, gestureBrow) * 0.25) * effSensitivity : 0;
-  let innerDelta = clamp(browHeight - emoTilt * 0.58 - emoArch * 0.12, -1.5, 1.5);
+  const browFlickArch = isLive && emphasis ? 0.10 * effSensitivity : 0;
+  const speechArchLift = isLive
+    ? (intonationBrow * 0.38 +
+        prosodyBrowWave * 0.35 +
+        Math.max(0, gestureBrow) * 0.28) *
+      effSensitivity
+    : 0;
+  // Soften medial (inner-brow) lift for routine conversational gestures so arches stay expressive
+  // without jerking the glabella / inner brow up and down on every clause.
+  const medialGestureAtten = gestureBrow * 0.32 * effSensitivity;
+  let innerDelta = clamp(browHeight - medialGestureAtten - emoTilt * 0.58 - emoArch * 0.12, -1.5, 1.5);
   let peakDelta = clamp(browHeight + emoArch * 0.54 + browFlickArch + speechArchLift, -1.5, 1.5);
   let tailDelta = clamp(browHeight * 0.88 + emoTilt * 0.46 - emoArch * 0.14, -1.5, 1.5);
   let asymLeft = 0;
@@ -303,21 +321,28 @@ export function computeOcularTargetsInto(
   } else if (expression === 'curious') {
     asymLeft = -0.04 * effSensitivity * emoScale;
     asymRight = 0.16 * effSensitivity * emoScale;
-  } else if (isLive && speechActiveMix > 0.15 && allowSpeechBrow) {
-    // Ultra-subtle organic left-right brow micro-asymmetry during live phrasing (when enabled)
-    const microAsym = Math.sin(timeSec * 0.92 + 0.4) * 0.032 * speechActiveMix * effSensitivity;
+  } else if (
+    isLive &&
+    speechActiveMix > 0.2 &&
+    (allowSpeechBrow || emphasis || Math.abs(gestureBrow) > 0.05 || intonationBrow > 0.03)
+  ) {
+    // Subtle human left-right asymmetry during communicative brow movement or enabled continuous prosody
+    const asymScale = allowSpeechBrow ? 0.032 : 0.024;
+    const microAsym = Math.sin(timeSec * 0.92 + 0.4) * asymScale * speechActiveMix * effSensitivity;
     asymLeft = -microAsym * 0.6;
     asymRight = microAsym;
   }
 
-  // Corrugator effort micro-knit during concentrated low-pitch phrasing or gesture negation/thinking
-  const speechEffortPinch =
-    isLive && allowSpeechBrow && speechActiveMix > 0.2 && pitchNorm < 0.05 && !emphasis
-      ? clamp((-pitchNorm + 0.12) * 0.18 * speechActiveMix * vocalDrive, 0, 0.12)
-      : 0;
+  // Only genuine emotional pinch or explicit negation/thinking intent knits the glabella;
+  // never furrow the inner brow from raw vocal pitch register or vowel formants.
+  const speechEffortPinch = 0;
   const gesturePinch =
-    isLive && gesture && (gesture.intent === 'negation' || gesture.intent === 'thinking')
-      ? 0.14
+    isLive && gesture
+      ? gesture.intent === 'negation'
+        ? 0.10
+        : gesture.intent === 'thinking'
+          ? 0.05
+          : 0
       : 0;
   const furrowFromBrow = browHeight < 0 ? Math.min(1.2, -browHeight * 0.88) : 0;
   const browFurrow = clamp(

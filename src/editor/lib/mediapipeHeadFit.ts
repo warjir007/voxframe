@@ -1552,7 +1552,6 @@ function applyExtractedBrowsToLandmarks(
   };
 
   if (enableMuscleLinkage) {
-    nextPatch.speechProsodyMotion = true;
     nextPatch.subBrowMuscleDeform = true;
     nextPatch.glabellaTightness = Math.max(0.95, cur.glabellaTightness ?? 1.0);
     nextPatch.periocularTension = Math.max(0.95, cur.periocularTension ?? 1.0);

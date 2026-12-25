@@ -65,6 +65,7 @@ import { ANCHOR_META, type AnchorOrganTab } from '../../lib/anchorTransforms';
 import type {
   BodyRigState,
   DentalArchConfig,
+  EyebrowConfig,
   EyebrowStylePreset,
   EyeCustomConfig,
   EyePerspectiveOcclusion,
@@ -194,6 +195,10 @@ export interface AnchorEditorPanelProps {
   eyebrowRaise: number;
   onChangeEyebrowRaise: (next: number) => void;
   onApplyEyebrowPreset: (preset: EyebrowStylePreset) => void;
+  onUpdateEyebrowConfig?: (patch: Partial<EyebrowConfig>) => void;
+  onAutoDetectBrowsMediaPipe?: () => Promise<void> | void;
+  mediaPipeBrowFitting?: boolean;
+  mediaPipeBrowStatus?: string | null;
   showFineBrowContour: boolean;
   onToggleFineBrowContour: () => void;
   insertBrowPointMode: boolean;
@@ -212,6 +217,9 @@ export interface AnchorEditorPanelProps {
   onResetBodyIk: () => void;
   onResetBodyRigToFace: () => void;
   onOpenHandStudio: () => void;
+  onAutoDetectBodyRig?: () => Promise<void> | void;
+  isDetectingBodyRig?: boolean;
+  bodyRigNotice?: string | null;
   selectedBodyAnchorId?: string | null;
   onSelectBodyAnchorId?: (id: string | null) => void;
   selectionLocked?: boolean;
@@ -256,6 +264,8 @@ export interface AnchorEditorPanelProps {
   mediaPipeNeckStatus?: string | null;
   editingNeckRegionMask?: boolean;
   onToggleEditingNeckRegionMask?: (force?: boolean, initialTool?: 'brush' | 'eraser') => void;
+  editingArmRegionMask?: boolean;
+  onToggleEditingArmRegionMask?: (force?: boolean, initialTool?: 'brush' | 'eraser') => void;
   onEstimateDepthAnything?: () => Promise<string | null> | void;
   depthAnythingRunning?: boolean;
   depthAnythingStatus?: string | null;

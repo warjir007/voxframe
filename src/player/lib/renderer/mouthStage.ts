@@ -732,20 +732,67 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
               cavCtx.fillRect(cavLeft, cavTop, cavSpanW, cavH);
             }
 
-            // 3D deep pharyngeal dark core & lateral buccal-wall AO for ALL open vowels (a/o/e/i), never flat pure black
+            // 3D deep pharyngeal vault, soft palate, faucial pillars, subtle uvula & buccal walls
+            // Rendered inside the cached cavity canvas so steady/cached frames cost zero extra work.
             if (effectiveOpenness > 0.08 && mouthStyle !== 'beak') {
               const openDepthMix = Math.min(1, (effectiveOpenness - 0.08) / 0.30);
               const oExtraMix = roundness > 0.18 ? Math.min(1, (roundness - 0.18) / 0.52) : 0;
+              const cavLumMul = Math.max(0.70, Math.min(1.22, lumScale));
               const yawCoreShift =
                 Math.abs(perspTeethYaw) > 1
                   ? Math.sin((perspTeethYaw * Math.PI) / 180) * effectiveHalfW * 0.24
                   : 0;
-              const chamberMidY = cavTop + cavH * (0.48 - 0.04 * oExtraMix);
+              const pitchShiftV =
+                Math.abs(perspTeethPitch) > 1
+                  ? Math.sin((perspTeethPitch * Math.PI) / 180) * cavH * 0.10
+                  : 0;
+              const chamberMidY = cavTop + cavH * (0.48 - 0.04 * oExtraMix) + pitchShiftV * 0.5;
               const chamberR = Math.max(
                 8,
                 Math.max(effectiveHalfW * (0.98 - 0.08 * oExtraMix), cavH * 0.56)
               );
-              const deepCoreAlpha = (0.42 * openDepthMix + 0.38 * oExtraMix) * (cavStyle === 'shadowed' ? 1.12 : 1.0);
+
+              // Subtle moist inner buccal cheek walls (warm bounce light near corners on wide smiles)
+              if (mouthStyle === 'lips' && cavH > 7.0) {
+                const buccalBounce =
+                  (0.14 + 0.16 * Math.min(1, laughStrength + Math.max(0, spread) * 0.5)) *
+                  openDepthMix *
+                  (cavStyle === 'shadowed' ? 0.65 : 1.0);
+                const cheekGrad = cavCtx.createRadialGradient(
+                  -effectiveHalfW * 0.72,
+                  cavTop + cavH * 0.56,
+                  1,
+                  -effectiveHalfW * 0.72,
+                  cavTop + cavH * 0.56,
+                  Math.max(4, effectiveHalfW * 0.42)
+                );
+                cheekGrad.addColorStop(
+                  0,
+                  `rgba(${Math.min(255, Math.round((cavBotRgb[0] + 42) * cavLumMul))}, ${Math.min(255, Math.round((cavBotRgb[1] + 18) * cavLumMul))}, ${Math.min(255, Math.round((cavBotRgb[2] + 22) * cavLumMul))}, ${buccalBounce.toFixed(3)})`
+                );
+                cheekGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                cavCtx.fillStyle = cheekGrad;
+                cavCtx.fillRect(cavLeft, cavTop, cavSpanW * 0.55, cavH);
+
+                const cheekGradR = cavCtx.createRadialGradient(
+                  effectiveHalfW * 0.72,
+                  cavTop + cavH * 0.56,
+                  1,
+                  effectiveHalfW * 0.72,
+                  cavTop + cavH * 0.56,
+                  Math.max(4, effectiveHalfW * 0.42)
+                );
+                cheekGradR.addColorStop(
+                  0,
+                  `rgba(${Math.min(255, Math.round((cavBotRgb[0] + 42) * cavLumMul))}, ${Math.min(255, Math.round((cavBotRgb[1] + 18) * cavLumMul))}, ${Math.min(255, Math.round((cavBotRgb[2] + 22) * cavLumMul))}, ${buccalBounce.toFixed(3)})`
+                );
+                cheekGradR.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                cavCtx.fillStyle = cheekGradR;
+                cavCtx.fillRect(-cavSpanW * 0.05, cavTop, cavSpanW * 0.55, cavH);
+              }
+
+              // Deep pharyngeal tunnel radial core (never flat pure black)
+              const deepCoreAlpha = (0.42 * openDepthMix + 0.36 * oExtraMix) * (cavStyle === 'shadowed' ? 1.12 : 1.0);
               const midCoreAlpha = 0.21 * openDepthMix + 0.20 * oExtraMix;
               const eggChamber = cavCtx.createRadialGradient(
                 yawCoreShift,
@@ -757,15 +804,82 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
               );
               eggChamber.addColorStop(
                 0,
-                `rgba(18, 4, 8, ${Math.min(0.82, deepCoreAlpha).toFixed(3)})`
+                `rgba(16, 4, 8, ${Math.min(0.84, deepCoreAlpha).toFixed(3)})`
               );
               eggChamber.addColorStop(
                 0.55,
-                `rgba(32, 7, 13, ${Math.min(0.52, midCoreAlpha).toFixed(3)})`
+                `rgba(32, 7, 13, ${Math.min(0.54, midCoreAlpha).toFixed(3)})`
               );
               eggChamber.addColorStop(1, 'rgba(0, 0, 0, 0)');
               cavCtx.fillStyle = eggChamber;
               cavCtx.fillRect(cavLeft, cavTop, cavSpanW, cavH);
+
+              // Hard/soft palate vault dome & subtle faucial arches framing the oropharynx
+              if (mouthStyle === 'lips' && cavH > 8.5 && effectiveOpenness > 0.20) {
+                const throatVis = Math.min(1, (effectiveOpenness - 0.20) / 0.34) * (cavStyle === 'shadowed' ? 0.65 : 1.0);
+                const archHalfW = effectiveHalfW * (0.48 - 0.08 * oExtraMix);
+                const archApexY = cavTop + cavH * 0.20 + pitchShiftV * 0.45;
+                const archBaseY = cavTop + cavH * 0.86;
+                const archCx = yawCoreShift * 0.72;
+
+                // Subtle warm posterior pharyngeal wall catching soft frontal bounce light inside the arch
+                const wallGrad = cavCtx.createRadialGradient(
+                  archCx,
+                  cavTop + cavH * 0.46 + pitchShiftV * 0.35,
+                  Math.max(1.2, archHalfW * 0.10),
+                  archCx,
+                  cavTop + cavH * 0.48 + pitchShiftV * 0.35,
+                  Math.max(4, archHalfW * 0.92)
+                );
+                wallGrad.addColorStop(
+                  0,
+                  `rgba(${Math.min(255, Math.round((cavBotRgb[0] + 22) * cavLumMul))}, ${Math.min(255, Math.round((cavBotRgb[1] + 5) * cavLumMul))}, ${Math.min(255, Math.round((cavBotRgb[2] + 8) * cavLumMul))}, ${(0.28 * throatVis).toFixed(3)})`
+                );
+                wallGrad.addColorStop(1, 'rgba(18, 4, 8, 0)');
+                cavCtx.fillStyle = wallGrad;
+                cavCtx.fillRect(archCx - archHalfW * 1.1, cavTop, archHalfW * 2.2, cavH);
+
+                // Bilateral dark tonsillar recesses behind the faucial pillars
+                const recessAlpha = (0.34 * throatVis).toFixed(3);
+                cavCtx.fillStyle = `rgba(14, 3, 6, ${recessAlpha})`;
+                cavCtx.beginPath();
+                cavCtx.ellipse(archCx - archHalfW * 0.82, cavTop + cavH * 0.48, Math.max(1.5, archHalfW * 0.28), Math.max(2.0, cavH * 0.24), -0.18, 0, Math.PI * 2);
+                cavCtx.ellipse(archCx + archHalfW * 0.82, cavTop + cavH * 0.48, Math.max(1.5, archHalfW * 0.28), Math.max(2.0, cavH * 0.24), 0.18, 0, Math.PI * 2);
+                cavCtx.fill();
+
+                // Soft paired faucial pillars (palatoglossal arches) curving smoothly out of the soft palate
+                const pillarR = Math.min(255, Math.round((cavBotRgb[0] + 18) * cavLumMul));
+                const pillarG = Math.min(255, Math.round((cavBotRgb[1] + 6) * cavLumMul));
+                const pillarB = Math.min(255, Math.round((cavBotRgb[2] + 9) * cavLumMul));
+                cavCtx.strokeStyle = `rgba(${pillarR}, ${pillarG}, ${pillarB}, ${(0.24 * throatVis).toFixed(3)})`;
+                cavCtx.lineWidth = Math.max(1.4, Math.min(4.8, archHalfW * 0.18));
+                cavCtx.lineCap = 'round';
+                cavCtx.beginPath();
+                cavCtx.moveTo(archCx - archHalfW * 0.96, archBaseY);
+                cavCtx.quadraticCurveTo(archCx - archHalfW * 0.72, archApexY + cavH * 0.04, archCx - archHalfW * 0.16, archApexY);
+                cavCtx.moveTo(archCx + archHalfW * 0.96, archBaseY);
+                cavCtx.quadraticCurveTo(archCx + archHalfW * 0.72, archApexY + cavH * 0.04, archCx + archHalfW * 0.16, archApexY);
+                cavCtx.stroke();
+
+                // Subtle soft-palate edge & pendant uvula hint ONLY during wide-open deep vowels
+                if (effectiveOpenness > 0.36 && cavH > 11.5) {
+                  const uvulaVis = Math.min(1, (effectiveOpenness - 0.36) / 0.32) * (1 - oExtraMix * 0.35) * throatVis;
+                  const uvW = Math.max(1.2, Math.min(3.4, mouthWidth * 0.030));
+                  const uvH = Math.max(1.8, Math.min(5.8, cavH * 0.17));
+                  const uvTopY = archApexY - uvH * 0.15;
+                  const uvGrad = cavCtx.createLinearGradient(0, uvTopY, 0, uvTopY + uvH);
+                  uvGrad.addColorStop(0, `rgba(${Math.round(pillarR * 0.72)}, ${Math.round(pillarG * 0.65)}, ${Math.round(pillarB * 0.68)}, ${(0.38 * uvulaVis).toFixed(3)})`);
+                  uvGrad.addColorStop(0.68, `rgba(${pillarR}, ${pillarG}, ${pillarB}, ${(0.44 * uvulaVis).toFixed(3)})`);
+                  uvGrad.addColorStop(1, `rgba(28, 6, 11, ${(0.22 * uvulaVis).toFixed(3)})`);
+                  cavCtx.fillStyle = uvGrad;
+                  cavCtx.beginPath();
+                  cavCtx.moveTo(archCx - uvW, uvTopY);
+                  cavCtx.quadraticCurveTo(archCx - uvW * 0.95, uvTopY + uvH * 0.95, archCx, uvTopY + uvH);
+                  cavCtx.quadraticCurveTo(archCx + uvW * 0.95, uvTopY + uvH * 0.95, archCx + uvW, uvTopY);
+                  cavCtx.closePath();
+                  cavCtx.fill();
+                }
+              }
 
               // Subtle palatal vault occlusion band arching beneath the upper vestibule so cavity recedes inward
               const vaultH = Math.max(4, Math.min(cavH * 0.36, mouthWidth * 0.18));
@@ -778,10 +892,10 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           }
 
           const isAnimCav = mouthStyle === 'anime' || mouthStyle === 'chibi' || mouthStyle === 'cartoon';
-          // Tooth height scales with mouth width (relative clamp, no absolute
-          // px cap) and matches the heights drawn in mouthUpper/LowerTeeth.
+          const safeTeethBal = Math.max(0.5, Math.min(2.0, teethBalance));
+          // Tooth height scales with mouth width & teethBalance, matching mouthUpperTeeth / mouthLowerTeeth exactly.
           const upperToothH =
-            mouthStyle === 'lips'
+            (mouthStyle === 'lips'
               ? Math.max(4.5, Math.min(mouthWidth * 0.16, mouthWidth * 0.118))
               : isAnimCav
                 ? Math.max(4.5, Math.min(mouthWidth * 0.16, mouthWidth * 0.102))
@@ -789,15 +903,15 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
                   ? Math.max(4.5, Math.min(mouthWidth * 0.16, mouthWidth * 0.096))
                   : mouthStyle === 'cat' || mouthStyle === 'muzzle'
                     ? Math.max(4.5, Math.min(mouthWidth * 0.16, mouthWidth * 0.09))
-                    : 0;
+                    : 0) * safeTeethBal;
           const lowerToothH =
-            mouthStyle === 'lips' || isAnimCav
-              ? Math.max(4.2, Math.min(mouthWidth * 0.12, mouthWidth * (mouthStyle === 'lips' ? 0.088 : 0.072))) /
-                Math.max(0.5, Math.min(2.0, teethBalance))
-              : mouthStyle === 'cat' || mouthStyle === 'muzzle'
-                ? Math.max(4.2, Math.min(mouthWidth * 0.12, mouthWidth * 0.068)) /
-                  Math.max(0.5, Math.min(2.0, teethBalance))
-                : 0;
+            mouthStyle === 'lips'
+              ? Math.max(4.2, Math.min(mouthWidth * 0.12, mouthWidth * 0.088)) / safeTeethBal
+              : isAnimCav
+                ? Math.max(4.2, Math.min(mouthWidth * 0.12, mouthWidth * 0.072)) / safeTeethBal
+                : mouthStyle === 'cat' || mouthStyle === 'muzzle'
+                  ? Math.max(4.2, Math.min(mouthWidth * 0.12, mouthWidth * 0.068)) / safeTeethBal
+                  : 0;
 
           // Center inner-lip boundaries (口缘) so upper teeth stay flush with upper lip and lower teeth track lower lip + jaw
           const ulInnerRestC = sampleLipLut(lutRestInnerTop, 0.5);
@@ -821,32 +935,40 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           const topEdgeCenter = Math.min(topEdgeCenterRaw, 0.5 * (topEdgeCenterRaw + botEdgeCenterRaw));
           const botEdgeCenter = Math.max(botEdgeCenterRaw, 0.5 * (topEdgeCenterRaw + botEdgeCenterRaw));
 
-          // Upper teeth hang from the skull: anchor to the rest inner-lip
-          // LUT centre, not the moving upper-lip edge (lip lift / edge
-          // anchors reveal more tooth, they must not drag the teeth up).
-          // Upper teeth are skull-fixed; spread reveals more of them,
-          // rounding hides them behind the lips (puckerTeethHide below).
-          const spreadReveal = Math.max(0, Math.min(1, spread)) * upperToothH * 0.16;
+          // Upper teeth hang from the skull: anchor to the rest inner-lip LUT centre.
+          // Spread reveals slightly more upper enamel; rounding hides them behind the lips.
+          const spreadReveal = Math.max(0, Math.min(1, spread)) * upperToothH * 0.14;
           const upperTeethAnchorY =
             ulInnerRestC -
             upperToothH * (mouthStyle === 'lips' ? 0.34 : 0.28) -
             laughTeethReveal * upperToothH * 0.14 +
             spreadReveal;
-          const upperTeethEdgeY = upperTeethAnchorY + upperToothH;
-          // Lower teeth ride the mandible: crown sits jawTeethGap below the
-          // upper edge, blended with the lower-lip edge so they never detach.
+          // Match central incisor crown extension (1.045x in mouthUpperTeeth for 'lips')
+          const upperTeethEdgeY =
+            upperTeethAnchorY + upperToothH * (mouthStyle === 'lips' ? 1.03 : 1.0);
+          // Match lower central incisor edge offset (-0.96 * toothH in mouthLowerTeeth)
+          const lowerCrownOffset = lowerToothH * 0.96;
+          // Natural Class I overbite clamp prevents lower incisors from crashing up past upper gumline
+          const hasCustomUnderbite =
+            Boolean(dentalConfig?.lower?.some((t) => t.enabled && (t.type === 'snaggle' || t.offsetY < -0.22)));
           const lipTrackedBottomY = botEdgeCenter + (mouthStyle === 'lips' ? 1.4 : 1.0);
           const gapCrownY =
             upperTeethEdgeY + Math.max(0, Math.min(1, jawTeethGap)) * mouthWidth * 0.20;
-          const gapBottomY = gapCrownY + lowerToothH * 0.88;
-          const lowerTeethBottomY =
+          const gapBottomY = gapCrownY + lowerCrownOffset;
+          const rawLowerBottomY =
             jawTeethGap > 0.01
               ? Math.max(
                   upperTeethEdgeY + lowerToothH * 0.5,
                   Math.min(lipTrackedBottomY + mouthWidth * 0.03, lipTrackedBottomY * 0.45 + gapBottomY * 0.55)
                 )
               : lipTrackedBottomY;
-          const lowerTeethCrownY = lowerTeethBottomY - lowerToothH * 0.88;
+          const minLowerCrownY =
+            !hasCustomUnderbite && upperToothH > 0
+              ? upperTeethEdgeY - upperToothH * (mouthStyle === 'lips' ? 0.32 : 0.22)
+              : -1e6;
+          const lowerTeethCrownY = Math.max(minLowerCrownY, rawLowerBottomY - lowerCrownOffset);
+          const lowerTeethBottomY = lowerTeethCrownY + lowerCrownOffset;
+          const interDentalGapPx = lowerTeethCrownY - upperTeethEdgeY;
 
           const palateContactY =
             mouthStyle === 'beak'
@@ -858,8 +980,40 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           const tongueFloorY = botEdgeCenter + 1.6;
           cavCtx.restore();
 
-          // Draw order: 口腔 -> 上齿 -> 下齿和舌 -> 嘴唇 (lips composited by warp)
-          // Layer 2: tongue (+ lower teeth drawn onto same canvas after tongue)
+          const isInterdentalLayer =
+            tongueProtrusion > 0.20 &&
+            effectiveOpenness >= 0.05 &&
+            (mouthStyle !== 'lips' || interDentalGapPx > 0.8);
+
+          const lowerPuckerHide = Math.min(0.95, puckerTeethHide + labioTuck * 0.85);
+          const drawLowerArchOn = (targetCtx: CanvasRenderingContext2D) => {
+            targetCtx.save();
+            targetCtx.translate(localOriginX + cavAnchorShiftU * cosT - cavSubX, localOriginY + cavAnchorShiftU * sinT - cavSubY);
+            targetCtx.rotate(theta);
+            drawLowerTeethLocal(
+              targetCtx,
+              lowerTeethBottomY,
+              mouthWidth,
+              cavH,
+              effectiveOpenness,
+              roundness,
+              mouthStyle,
+              lumScale,
+              teethBalance,
+              teethGap,
+              timeSec,
+              dentalConfig,
+              dentalHash,
+              teethSpreadScale,
+              lowerPuckerHide,
+              perspTeethYaw,
+              perspTeethPitch,
+              interDentalGapPx
+            );
+            targetCtx.restore();
+          };
+
+          // Render tongue onto its clean layer
           tongueCtx.clearRect(0, 0, cavSubW, cavSubH);
           tongueCtx.save();
           tongueCtx.translate(localOriginX + cavAnchorShiftU * cosT - cavSubX, localOriginY + cavAnchorShiftU * sinT - cavSubY);
@@ -889,64 +1043,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           );
           tongueCtx.restore();
 
-          const isInterdentalLayer =
-            tongueProtrusion > 0.20 &&
-            effectiveOpenness >= 0.05 &&
-            (mouthStyle !== 'lips' || lowerTeethCrownY - upperTeethEdgeY > 1.0);
-
-          if (isInterdentalLayer) {
-            cavCtx.save();
-            cavCtx.translate(localOriginX + cavAnchorShiftU * cosT - cavSubX, localOriginY + cavAnchorShiftU * sinT - cavSubY);
-            cavCtx.rotate(theta);
-            drawLowerTeethLocal(
-              cavCtx,
-              lowerTeethBottomY,
-              mouthWidth,
-              cavH,
-              effectiveOpenness,
-              roundness,
-              mouthStyle,
-              lumScale,
-              teethBalance,
-              teethGap,
-              timeSec,
-              dentalConfig,
-              dentalHash,
-              teethSpreadScale,
-              Math.min(0.95, puckerTeethHide + labioTuck * 0.85),
-              perspTeethYaw,
-              perspTeethPitch
-            );
-            cavCtx.restore();
-          }
-
-          if (!isInterdentalLayer) {
-            tongueCtx.save();
-            tongueCtx.translate(localOriginX + cavAnchorShiftU * cosT - cavSubX, localOriginY + cavAnchorShiftU * sinT - cavSubY);
-            tongueCtx.rotate(theta);
-            drawLowerTeethLocal(
-              tongueCtx,
-              lowerTeethBottomY,
-              mouthWidth,
-              cavH,
-              effectiveOpenness,
-              roundness,
-              mouthStyle,
-              lumScale,
-              teethBalance,
-              teethGap,
-              timeSec,
-              dentalConfig,
-              dentalHash,
-              teethSpreadScale,
-              Math.min(0.95, puckerTeethHide + labioTuck * 0.85),
-              perspTeethYaw,
-              perspTeethPitch
-            );
-            tongueCtx.restore();
-          }
-
-          // Layer 3: upper teeth only (skull-fixed, revealed by spread)
+          // Render upper teeth (skull-fixed, revealed by spread & laugh)
           teethCtx.clearRect(0, 0, cavSubW, cavSubH);
           teethCtx.save();
           teethCtx.translate(localOriginX + cavAnchorShiftU * cosT - cavSubX, localOriginY + cavAnchorShiftU * sinT - cavSubY);
@@ -970,9 +1067,18 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           );
           teethCtx.restore();
 
-          // Z-order: 口腔 (cavCtx [+ 下牙 when TH]) -> 上齿 (teethCanvas) -> 下齿和舌 (tongueCanvas)
-          cavCtx.drawImage(teethCanvas, 0, 0);
-          cavCtx.drawImage(tongueCanvas, 0, 0);
+          // Anatomically true depth order (back -> front):
+          //   Normal speech:     口腔 -> 舌头 (behind both arches) -> 下牙 -> 上牙 (Class I overbite on top)
+          //   Interdental (TH):  口腔 -> 下牙 (below tip) -> 舌尖 (between teeth) -> 上牙 (on top casting bite shadow)
+          if (isInterdentalLayer) {
+            drawLowerArchOn(cavCtx);
+            cavCtx.drawImage(tongueCanvas, 0, 0);
+            cavCtx.drawImage(teethCanvas, 0, 0);
+          } else {
+            cavCtx.drawImage(tongueCanvas, 0, 0);
+            drawLowerArchOn(cavCtx);
+            cavCtx.drawImage(teethCanvas, 0, 0);
+          }
 
           cavData = cavCtx.getImageData(0, 0, cavSubW, cavSubH).data;
           R.cachedCavPixels = cavData;
@@ -2233,12 +2339,13 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             const cr = cavData[cIdx];
             const cg = cavData[cIdx + 1];
             const cb = cavData[cIdx + 2];
-            // Lateral buccal-corridor darkening near corners (brighter lateral smile corridor during wide Big Laugh)
+            // Lateral buccal-corridor darkening near corners (upper corner sits deeper in shadow than lower)
             let cornerShadow = 1;
             if (!isFrontProfileRim && hx > cornerDarkStart) {
               const ct = (hx - cornerDarkStart) / (1 - cornerDarkStart);
               const ctClamp = ct > 1 ? 1 : ct;
-              cornerShadow = 1 - cornerDarkDepth * ctClamp * (0.65 + 0.35 * ctClamp);
+              const upperCornerBias = distTop < distBot ? 1.12 : 0.94;
+              cornerShadow = Math.max(0.18, 1 - cornerDarkDepth * upperCornerBias * ctClamp * (0.65 + 0.35 * ctClamp));
             }
 
             if (minEdgeDist >= featherPx) {
@@ -2278,9 +2385,9 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
                     (isRightSide ? nearCornerSign > 0 : nearCornerSign < 0);
                   const perspRimFade = perspThickAsym > 0 && !isNearSide ? 0.72 : 1;
                   const mMix =
-                    omM * omM * 0.68 * openMucosalVis * cornerFade * apertureGapScale * perspRimFade;
+                    omM * omM * 0.70 * openMucosalVis * cornerFade * apertureGapScale * perspRimFade;
                   const rimTone = (0.76 + 0.24 * omM) * cornerShadow;
-                  outR = outR * (1 - mMix) + lipInBotR * rimTone * mMix;
+                  outR = outR * (1 - mMix) + (lipInBotR * rimTone + 10 * omM) * mMix;
                   outG = outG * (1 - mMix) + lipInBotG * rimTone * mMix;
                   outB = outB * (1 - mMix) + lipInBotB * rimTone * mMix;
                   // Subtle wet-line specular glint tracing the lower inner mucosal crest
@@ -2305,11 +2412,23 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
                   const omM = 1 - mT;
                   const cornerFade = hx > 0.52 ? 1 - smoothstep(0.52, 0.90, hx) : 1;
                   const mMix =
-                    omM * omM * 0.48 * openMucosalVis * cornerFade * apertureGapScale;
-                  const rimTone = (0.58 + 0.20 * omM) * cornerShadow;
-                  outR = outR * (1 - mMix) + lipInTopR * rimTone * mMix;
+                    omM * omM * 0.50 * openMucosalVis * cornerFade * apertureGapScale;
+                  const rimTone = (0.60 + 0.20 * omM) * cornerShadow;
+                  outR = outR * (1 - mMix) + (lipInTopR * rimTone + 6 * omM) * mMix;
                   outG = outG * (1 - mMix) + lipInTopG * rimTone * mMix;
                   outB = outB * (1 - mMix) + lipInTopB * rimTone * mMix;
+                }
+                // Whisper-soft mucosal moisture highlight tucked at inner oral commissure corners
+                if (hx > 0.78 && hx < 0.95 && distTop + distBot < mucosalBandBot * 2.1 && effectiveOpenness < 0.44) {
+                  const cOpenFade = effectiveOpenness < 0.10 ? 0 : 1 - (effectiveOpenness - 0.10) / 0.34;
+                  const cPos = 1 - Math.abs(hx - 0.87) / 0.09;
+                  const cGap = 1 - Math.abs(distTop - distBot) / Math.max(1.2, distTop + distBot);
+                  const cGlint = cPos * cGap * cOpenFade * openMucosalVis * 0.16;
+                  if (cGlint > 0.002) {
+                    outR += 110 * cGlint;
+                    outG += 78 * cGlint;
+                    outB += 82 * cGlint;
+                  }
                 }
               }
 

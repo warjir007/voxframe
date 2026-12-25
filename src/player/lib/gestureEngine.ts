@@ -320,7 +320,7 @@ export function getTargetForIntent(
         rightArmAngle: (-0.18 - beatArm) * settleEnv,
         waveAmp: 0.11,
         waveSpeed: 6.8,
-        browLift: 0.55 * Math.max(0.35, openness),
+        browLift: 0.38 * pulse,
         leftWristDelta: { x: 18 * pulse, y: (-44 + beat * 18) * settleEnv },
         rightWristDelta: { x: -20 * pulse, y: (-48 + beat * 20) * settleEnv },
         leftHandPose: 'fist',
@@ -507,7 +507,7 @@ export function getTargetForIntent(
         rightArmAngle: -0.03 + 0.018 * slowSway,
         waveAmp: 0.025,
         waveSpeed: 1.5,
-        browLift: 0.04 * Math.sin(timeSec * 0.7),
+        browLift: 0,
         leftWristDelta: { x: -4 + slowSway * 2.5, y: -8 + breathRise * 2.5 },
         rightWristDelta: { x: 4 + slowSway * 2.5, y: -8 + breathRise * 2.5 },
         leftHandPose: 'neutral',
@@ -530,7 +530,7 @@ export function getTargetForIntent(
         rightArmAngle: -0.08 - 0.11 * openness - 0.055 * Math.cos(timeSec * 3.5),
         waveAmp: 0.06 + openness * 0.07,
         waveSpeed: 4.2,
-        browLift: 0.2 * openness,
+        browLift: 0,
         leftWristDelta: { x: -13 * openness + speechSway * 3, y: -23 * openness },
         rightWristDelta: { x: 15 * openness + speechSway * 3, y: -27 * openness },
         leftHandPose: 'open-palm',
@@ -684,12 +684,10 @@ export function sampleLiveGesturePose(
   const gain = Math.max(0, Math.min(1.8, intensity));
   let intent: GestureIntent = manualIntentOverride ?? 'neutral';
   if (!manualIntentOverride) {
-    if (openness > 0.58) {
+    if (openness > 0.72) {
       intent = 'emphasis';
-    } else if (peakHz > 1750 && openness > 0.16 && spread > 0.12) {
+    } else if (peakHz > 2350 && openness > 0.20 && spread > 0.24) {
       intent = 'question';
-    } else if (roundness > 0.48 && openness > 0.14) {
-      intent = 'thinking';
     } else if (openness < 0.05) {
       intent = 'calm';
     }

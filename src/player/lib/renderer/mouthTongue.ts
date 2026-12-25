@@ -63,7 +63,8 @@ export function drawTongueLocal(
   const yawRad = (Math.max(-90, Math.min(90, yawDeg)) * Math.PI) / 180;
   const sinYaw = Math.sin(yawRad);
   const absSinYaw = Math.abs(sinYaw);
-  const yawShiftX = Math.abs(yawDeg) >= 1 ? sinYaw * mouthSpan * 0.068 : 0;
+  // mouthStage already shifts cavity origin by cavAnchorShiftU; keep tongue parallax subtle so it stays centered inside the arch
+  const yawShiftX = Math.abs(yawDeg) >= 1 ? sinYaw * mouthSpan * 0.042 : 0;
   const pitchShiftY = Math.abs(pitchDeg) >= 1 ? Math.sin((pitchDeg * Math.PI) / 180) * cavityH * 0.045 : 0;
   // Realistic 3/4 turn foreshortening: near side stays fuller, far side narrows smoothly into buccal shadow
   const leftSideScale = Math.max(0.62, Math.min(1.12, 1 + sinYaw * 0.22));
@@ -225,27 +226,32 @@ export function drawTongueLocal(
 
   const cavSpanSafe = Math.max(3.0, safeClampBotY - safeClampTopY);
   const restHeightBias = Math.max(-0.65, Math.min(0.65, tc.restHeight));
-  // Neutral resting baseline inside oral chamber (~68% down from upper safe bound toward mandibular floor),
-  // raised upward linearly by positive "舌位" or dropped smoothly downward by negative "舌位".
+  // Natural resting baseline leaves a dark palatal air gap on open vowels ("a/o/e") instead of filling up under upper incisors,
+  // while remaining linearly tunable via user "舌位" (restHeight).
   const tongueHeightNorm01 = Math.max(
     0.04,
-    Math.min(0.96, 0.68 + 0.14 * openWide * (1 - upReach) - restHeightBias * 0.72)
+    Math.min(0.96, 0.72 + 0.16 * openWide * (1 - upReach) - restHeightBias * 0.72)
   );
   const neutralTongueLevelY = safeClampTopY + cavSpanSafe * tongueHeightNorm01;
+  // Upper alveolar contact point sits naturally tucked behind the upper incisors (now guaranteed by Z-order)
   const upperPalateTargetY = Math.max(
     safeClampTopY,
-    Math.min(safeClampBotY - 1.6, safeClampTopY + Math.max(0.4, cavSpanSafe * 0.12))
+    Math.min(safeClampBotY - 1.6, safeClampTopY + Math.max(0.35, cavSpanSafe * 0.10))
   );
   const lowerFloorRestY = Math.max(
     upperPalateTargetY + 1.4,
-    Math.min(safeClampBotY - 0.4, neutralTongueLevelY + closedTeethFactor * 0.8)
+    Math.min(safeClampBotY - 0.35, neutralTongueLevelY + closedTeethFactor * 0.8)
   );
+  // Center interdental tip ("TH") cleanly between the real upper & lower incisal edges
+  const interdentalMidY = hasUpperArch && hasLowerArch
+    ? 0.5 * (teethEdgeY + lowerTeethCrownY)
+    : safePalateY + (bottomY - safePalateY) * 0.46;
   const biteMidY = Math.max(
     safePalateY + 0.8,
-    Math.min(bottomY - 1.0, safePalateY + (bottomY - safePalateY) * 0.46)
+    Math.min(bottomY - 1.0, interdentalMidY)
   );
 
-  const floorEdgeY = Math.min(bottomY + 2.0, safeClampBotY + 2.4);
+  const floorEdgeY = Math.min(bottomY + 1.8, Math.max(safeClampBotY + 2.2, lowerTeethCrownY + 2.2));
   const restShiftPx = -restHeightBias * cavSpanSafe * 0.42;
 
   // 1) 舌尖 (Tip): independent "舌位" height + phoneme reach + gravity/negative-curl slope toward lower incisors
@@ -299,16 +305,17 @@ export function drawTongueLocal(
     Math.min(safeClampBotY - 1.8, baseRootTopY - backRaisePx + microDispY * 0.2)
   );
 
-  // 3) 舌背/舌身 (Dorsum Spatial Slope): arches UP and FORWARD from deep root pivot when jaw opens wide
+  // 3) 舌背/舌身 (Dorsum Spatial Slope): arches UP and FORWARD from deep root pivot;
+  // stays low and broad on open vowels ("a/o") so the dark palatal cavity vault reads clearly above it.
   const dorsalArchY = Math.max(
-    upperPalateTargetY + 0.5,
-    safeClampTopY + Math.max(0.9, cavSpanSafe * 0.14)
+    upperPalateTargetY + 0.8,
+    safeClampTopY + Math.max(1.2, cavSpanSafe * (0.20 - 0.06 * bladeReach))
   );
   const slopeArchTargetY = Math.max(
     dorsalArchY + 0.5,
     Math.min(
       safeClampBotY - 1.2,
-      lowerFloorRestY - Math.max(1.2, cavSpanSafe * (0.16 + finalArch * 0.28))
+      lowerFloorRestY - Math.max(1.0, cavSpanSafe * (0.12 + finalArch * 0.24))
     )
   );
   const restArchCrestY = Math.max(
@@ -952,15 +959,15 @@ export function drawTongueLocal(
   }
 
   // Real upper-incisor bite/contact indentation shadow across interdentally protruding blade ("TH")
-  if (mouthStyle === 'lips' && effProt > 0.22 && hasUpperArch) {
-    const biteAlpha = Math.min(0.46, (effProt - 0.22) * 0.62) * vis;
-    const biteY = Math.max(dorsalVisibleTopY, Math.min(dorsalVisibleBotY - 1.0, teethEdgeY));
-    const biteGrad = ctx.createLinearGradient(0, biteY - 1.6, 0, biteY + 2.6);
-    biteGrad.addColorStop(0, `rgba(18, 3, 6, ${(biteAlpha * 0.92).toFixed(3)})`);
-    biteGrad.addColorStop(0.55, `rgba(26, 5, 10, ${(biteAlpha * 0.42).toFixed(3)})`);
-    biteGrad.addColorStop(1, 'rgba(26, 5, 10, 0)');
+  if (mouthStyle === 'lips' && effProt > 0.20 && hasUpperArch) {
+    const biteAlpha = Math.min(0.52, (effProt - 0.20) * 0.68) * vis;
+    const biteY = Math.max(dorsalVisibleTopY, Math.min(dorsalVisibleBotY - 0.8, teethEdgeY));
+    const biteGrad = ctx.createLinearGradient(0, biteY - 1.2, 0, biteY + 2.8);
+    biteGrad.addColorStop(0, `rgba(14, 2, 5, ${(biteAlpha * 0.96).toFixed(3)})`);
+    biteGrad.addColorStop(0.52, `rgba(24, 4, 9, ${(biteAlpha * 0.45).toFixed(3)})`);
+    biteGrad.addColorStop(1, 'rgba(24, 4, 9, 0)');
     ctx.fillStyle = biteGrad;
-    ctx.fillRect(-tipWidth * 0.68 + tipMidX, biteY - 1.6, tipWidth * 1.36, 4.2);
+    ctx.fillRect(-tipWidth * 0.72 + tipMidX, biteY - 1.2, tipWidth * 1.44, 4.0);
   }
 
   // Median Lingual Sulcus (舌中沟) + Curvature-Tracking Dorsolateral Salivary Sheen & Specular Glints

@@ -46,6 +46,7 @@ export const lowerTeethSprite = {
   qPuckerHide: -1,
   qYaw: 0,
   qPitch: 0,
+  qBite: -999,
 };
 
 export const _perspToothOrder = new Uint8Array(24);

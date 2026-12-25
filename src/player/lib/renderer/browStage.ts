@@ -74,20 +74,22 @@ export function renderBrowStage(frame: BrowStageContext): void {
     const effectiveClosureL = computeBrowEyeClosure(leftCfgBrow, ocBrow.blinkLeft, ocBrow.squint ?? 0);
     const effectiveClosureR = computeBrowEyeClosure(rightCfgBrow, ocBrow.blinkRight, ocBrow.squint ?? 0);
 
-    // Sustained brow follow-down for resting eye closure and intentional squints only;
-    // transient reflexive blink excursions do not yank or plunge the eyebrow muscles during emotions!
+    // Sustained brow follow-down for resting eye closure and emotional squints only;
+    // transient reflexive blinks and neutral speech-phoneme cheek/mouth spread must not yank brows down.
+    const emoBrowClosure = expression !== 'neutral' ? (ocBrow.emotionClosure ?? 0) * 0.35 : 0;
+    const emoBrowSquint = expression !== 'neutral' ? (ocBrow.squint ?? 0) * 0.15 : 0;
     const restClosureL = Math.max(
       -0.20,
       Math.min(
         0.35,
-        leftCfgBrow.eyelidClosure + (ocBrow.emotionClosure ?? 0) * 0.35 + (ocBrow.squint ?? 0) * 0.15
+        leftCfgBrow.eyelidClosure + emoBrowClosure + emoBrowSquint
       )
     );
     const restClosureR = Math.max(
       -0.20,
       Math.min(
         0.35,
-        rightCfgBrow.eyelidClosure + (ocBrow.emotionClosure ?? 0) * 0.35 + (ocBrow.squint ?? 0) * 0.15
+        rightCfgBrow.eyelidClosure + emoBrowClosure + emoBrowSquint
       )
     );
     const closureDropL =

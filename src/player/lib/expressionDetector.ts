@@ -462,47 +462,26 @@ export function inferAcousticExpression(params: {
     return 'neutral';
   }
 
-  // Extreme peak + bright overtones -> shocked / surprise / excited
+  // Strong emotional peaks only — routine conversational speech stays 'neutral'
+  // so eyebrows and expressions react to real emotions rather than every syllable.
   if (volumeDb > -12 && openness > 0.7) {
     return peakHz > 2100 ? 'shocked' : peakHz > 1650 ? 'surprise' : 'excited';
   }
-  if (volumeDb > -16 && openness > 0.56) {
+  if (volumeDb > -15 && openness > 0.58) {
     return peakHz > 1800 ? 'surprise' : 'excited';
   }
-  if (volumeDb > -20 && speechRate > 1.38 && peakHz > 1400 && openness > 0.16 && openness < 0.42) {
+  if (volumeDb > -16 && speechRate > 1.42 && peakHz > 1550 && openness > 0.24) {
     return 'anxious';
   }
-  // High energy + fast speech -> excited (bright) or angry (tense low register)
-  if (volumeDb > -20 && speechRate > 1.25 && openness > 0.3) {
+  if (volumeDb > -16 && speechRate > 1.32 && openness > 0.38) {
     return peakHz > 80 && peakHz < 420 ? 'angry' : 'excited';
   }
-  // Low, tense, punchy vocal energy -> angry; warm resonant mid-low -> confident
-  if (volumeDb > -19 && peakHz > 80 && peakHz < 380 && openness > 0.32) {
+  if (volumeDb > -15 && peakHz > 80 && peakHz < 380 && openness > 0.38) {
     return 'angry';
   }
-  if (volumeDb > -24 && peakHz >= 380 && peakHz < 780 && openness > 0.22 && speechRate >= 0.85 && speechRate <= 1.2) {
-    return 'confident';
-  }
-  // Very slow, quiet, flat low-energy cadence -> bored or fatigued
-  if (volumeDb < -31 && openness > 0.07 && openness < 0.2 && speechRate < 0.76 && peakHz < 720) {
-    return peakHz < 520 ? 'bored' : 'fatigued';
-  }
-  // Soft, slow, low-energy trail-off -> sad
-  if (volumeDb < -28 && openness > 0.08 && openness < 0.26 && speechRate < 0.85 && peakHz < 950) {
-    return 'sad';
-  }
-  // Bright pitch inflection + gentle/moderate speech -> curious, shy/amused, thoughtful, or happy
-  if (peakHz > 1950 && openness > 0.16 && openness < 0.48) {
-    return speechRate < 0.92 ? 'thoughtful' : speechRate < 1.12 ? 'curious' : 'happy';
-  }
-  if (openness > 0.15 && openness < 0.32 && volumeDb > -29 && volumeDb < -20 && peakHz > 1350 && speechRate < 0.98) {
-    return 'shy';
-  }
-  if (openness > 0.18 && openness < 0.36 && volumeDb > -27 && peakHz > 1450) {
-    return 'amused';
-  }
-  if (openness > 0.22 && volumeDb > -26 && peakHz > 1150) {
-    return 'happy';
+  // Very slow, unusually quiet sustained delivery -> fatigued / bored / sad
+  if (volumeDb < -36 && openness > 0.09 && openness < 0.24 && speechRate < 0.72) {
+    return peakHz < 520 ? 'bored' : peakHz < 720 ? 'fatigued' : 'sad';
   }
 
   return 'neutral';
