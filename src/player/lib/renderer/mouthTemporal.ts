@@ -412,3 +412,26 @@ export function stepMouthTemporalPredictor(
 /**
  * Ensures strictly increasing local u coordinates before PCHIP interpolation when extra lip anchors sit close together.
  */
+
+// Jaw-silhouette temporal smoothing: the chin/mandible outline (head edge)
+// must not jump at phoneme rate even though the lip aperture does. The
+// aperture keeps raw jawDropCenter; only the silhouette envelope uses
+// this damped value (attack tau ~45 ms, release ~70 ms).
+const _jawSilhouette = new WeakMap<CanvasRenderingContext2D, { t: number; v: number }>();
+export function stepJawSilhouette(
+  ctx: CanvasRenderingContext2D,
+  timeSec: number,
+  isLive: boolean,
+  jawDropCenter: number
+): number {
+  let st = _jawSilhouette.get(ctx);
+  if (!st) { st = { t: timeSec, v: jawDropCenter }; _jawSilhouette.set(ctx, st); return jawDropCenter; }
+  const dt = timeSec - st.t;
+  if (!isLive || dt < 0 || dt > 0.25) { st.t = timeSec; st.v = jawDropCenter; return jawDropCenter; }
+  if (dt >= 0.0005) {
+    st.t = timeSec;
+    const tau = jawDropCenter > st.v ? 0.045 : 0.07;
+    st.v += (jawDropCenter - st.v) * (1 - Math.exp(-dt / tau));
+  }
+  return st.v;
+}

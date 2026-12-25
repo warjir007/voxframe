@@ -38,6 +38,26 @@ export interface BodySwayResult {
   perspFarDampen: number;
 }
 
+// Speech-activity envelope for body sway amplitude. Raw openness jumps at
+// phoneme rate (5-10 Hz); feeding it straight into speechBobAmp modulated
+// the whole-body transform amplitude frame-to-frame, which read as head
+// edge shimmer/flicker against the background while speaking. The envelope
+// attacks in ~180 ms and releases in ~450 ms, so sway grows with a phrase
+// instead of twitching with every syllable. Lip sync itself is untouched.
+const _speechEnv = { level: 0, t: -1 };
+function speechActivityEnvelope(openness: number, timeSec: number): number {
+  const target = Math.min(1, Math.max(0, openness));
+  const s = _speechEnv;
+  if (s.t < 0 || !Number.isFinite(timeSec)) { s.level = target; s.t = timeSec; return s.level; }
+  const dt = timeSec - s.t;
+  if (dt <= 0.0005) return s.level;
+  if (dt > 0.5) { s.level = target; s.t = timeSec; return s.level; }
+  const tau = target > s.level ? 0.18 : 0.45;
+  s.level += (target - s.level) * (1 - Math.exp(-dt / tau));
+  s.t = timeSec;
+  return s.level;
+}
+
 /** Organic multi-harmonic body sway, breathing and perspective scalars. */
 export function resolveBodySway(frame: BodySwayContext): BodySwayResult {
   const { landmarks, timeSec, heartbeat, gesture, bodyMotion, effIsLive, openness } = frame;
@@ -48,7 +68,8 @@ export function resolveBodySway(frame: BodySwayContext): BodySwayResult {
   const breatheY = heartbeat
     ? ((heartbeat.headLevel ?? heartbeat.breathLevel ?? 0.42) - 0.42) * 3.2
     : Math.sin(timeSec * 1.38) * 1.5;
-  const speechBobAmp = 0.2 + 0.24 * Math.min(1, openness);
+  const speechEnv = speechActivityEnvelope(openness, timeSec);
+  const speechBobAmp = 0.2 + 0.24 * speechEnv;
   const speechBob = effIsLive
     ? speechBobAmp * 1.1 * (0.65 * Math.sin(timeSec * 2.3) + 0.35 * Math.sin(timeSec * 1.5))
     : Math.sin(timeSec * 1.1) * 0.4;
@@ -83,7 +104,7 @@ export function resolveBodySway(frame: BodySwayContext): BodySwayResult {
       bodyFloatY = 0; // Keep feet planted on the ground during left-right sway
       bodyFloatTilt = Math.sin(timeSec * 1.8) * 0.042 * bmGain;
     } else {
-      bodyFloatY = -Math.abs(Math.sin(timeSec * 3.6)) * (5.5 + openness * 6) * bmGain;
+      bodyFloatY = -Math.abs(Math.sin(timeSec * 3.6)) * (5.5 + speechEnv * 6) * bmGain;
       const squash = Math.sin(timeSec * 7.2) * 0.015 * bmGain;
       bodyScaleX = 1 - squash;
       bodyScaleY = 1 + squash;

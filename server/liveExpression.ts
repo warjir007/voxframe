@@ -17,7 +17,9 @@ export type LiveExpression =
   | 'thoughtful'
   | 'angry'
   | 'sad'
-  | 'skeptical';
+  | 'skeptical'
+  | 'sarcastic' // disgust mapping target
+  | 'anxious'; // fear mapping target
 
 export function detectFastLiveExpression(raw: string): LiveExpression | null {
   const lower = raw.toLowerCase().trim();

@@ -12,11 +12,26 @@ import { classifyTextExpression } from '../api/expressionDetector';
 import { parseEmotionMarker } from '../lib/emotion/appraisal';
 import { applyAiPhonemeAnchorsClient, applyPhonemesToAudioTimeline } from '../api/phonemeVisemes';
 import { formatLiveSubtitleWindow } from '../api/subtitleEngine';
+import { liveTurnClock, LIVE_START_CUSHION_SEC, parseInlineEmotionMarkers, countUnits } from '../lib/live/turnClock';
+import { ensureCmudictLoaded } from '../lib/phoneme/english';
 import { useEffect, useCallback } from 'react';
 import type { AfterStageRenderLoop } from './useStageRenderLoop';
 
 export function useLiveCallLogic(appCtx: AfterStageRenderLoop & { stopRecording: () => void }) {
   const { analysis, isLive, setIsLive, audioMode, setAudioMode, setMicError, defaultLanguage, ttsVoice, ttsStyle, elevenLabsSettingsRef, useElevenLabsVoice, setIsPlayingGeneratedAudio, isRecording, setRecordingSec, setAvatarExpression, setAvatarEmotionIntensity, setActiveSubtitle, liveCallStatus, setLiveCallStatus, setLiveCallMuted, setLiveCallError, setNetworkPingMs, setIsNetworkDegraded, networkPingMsRef, isNetworkDegradedRef, setLiveCallSearchingQuery, setLiveCallSources, setAvatarSentences, liveCallTextInput, setLiveCallTextInput, cameraActive, setCameraActive, cameraFacing, setCameraFacing, setCameraError, webSearchEnabled, subtitleClearTimerRef, stageMicMeterBarRef, stageMicDbRef, pipStreamRef, pipVideoTrackRef, audioCtxRef, activeBufferSourceRef, playbackTimelineRef, browserLoopTimerRef, speechLoopAllowedRef, speechSynthRef, activeSubtitleRef, audioModeRef, liveCallMutedRef, liveCallWsRef, liveCallInputCtxRef, liveCallMicStreamRef, liveCallRecordSourceRef, liveCallRecordGainRef, liveCallSilentSinkRef, liveCallMicSourceRef, liveCallMicSilentGainRef, liveCallProcessorRef, liveCallWorkletNodeRef, liveCallWorkletUrlRef, liveCallWorkletLoadedCtxRef, liveCallMicMeterBarRef, liveCallMicRmsLastUpdateRef, liveCallUserMicRmsRef, liveCallNextStartTimeRef, liveCallLastAudioEndTimeRef, liveCallActiveSourcesRef, liveCallChunksRef, liveCallPeakRmsRef, liveCallSentenceAccumRef, liveCallTurnJustEndedRef, elevenLiveBufferRef, elevenLiveQueueRef, elevenLiveBusyRef, elevenLiveAbortRef, elevenLiveFailedRef, elevenLiveGenRef, cameraActiveRef, cameraStreamRef, cameraVideoRef, cameraCaptureCanvasRef, isLiveRef, avatarExpressionRef, targetEmotionIntensityRef, lastEmotionUpdateTimeRef, liveCallToolEmotionTurnRef, autoExpressionRef, rigParamsRef, ensureAudioGraph, stopMicrophone, requestMicrophoneStream, startMicrophone } = appCtx;
+
+  // Turn clock: assign transcript spans to scheduled Gemini audio chunks
+  // and fuse phonemes before they play; sync fused timelines back into the
+  // render loop's chunk list (same startTime key).
+  const syncTurnClockTimelines = (nowSec: number) => {
+    liveTurnClock.assign(nowSec, (tl, text) => applyPhonemesToAudioTimeline(tl, text));
+    for (const tc of liveTurnClock.chunks) {
+      const entry = liveCallChunksRef.current.find((c) => Math.abs(c.startTime - tc.start) < 0.001);
+      if (entry && entry.timeline !== tc.timeline) entry.timeline = tc.timeline;
+    }
+  };
+  const voicedSecOf = (timeline: { frames: Array<{ openness: number }>; fps: number }) =>
+    Math.max(0.05, timeline.frames.filter((f) => f.openness >= 0.038).length / Math.max(1, timeline.fps));
 
   // Recording timer
   useEffect(() => {
@@ -308,7 +323,10 @@ export function useLiveCallLogic(appCtx: AfterStageRenderLoop & { stopRecording:
     elevenLiveBusyRef.current = true;
     try {
       while (elevenLiveQueueRef.current.length > 0) {
-        const sentence = elevenLiveQueueRef.current.shift() as string;
+        const rawSentence = elevenLiveQueueRef.current.shift() as string;
+        // Inline [表情:强度] markers: strip from synthesis/subtitle text,
+        // schedule as timed cues against this sentence's audio below.
+        const { clean: sentence, cues: inlineCues } = parseInlineEmotionMarkers(rawSentence);
         const generation = elevenLiveGenRef.current;
         const controller = new AbortController();
         elevenLiveAbortRef.current = controller;
@@ -349,6 +367,13 @@ export function useLiveCallLogic(appCtx: AfterStageRenderLoop & { stopRecording:
           source.connect(timbreInput);
           liveCallActiveSourcesRef.current.add(source);
           liveCallChunksRef.current.push({ startTime, endTime, timeline });
+          const totalUnits = Math.max(1, countUnits(sentence));
+          for (const ic of inlineCues) {
+            liveTurnClock.cues.push({
+              atUnit: ic.atUnit, expr: ic.expr, intensity: ic.intensity, fired: false,
+              atTime: startTime + (ic.atUnit / totalUnits) * audioBuffer.duration,
+            });
+          }
           source.onended = () => {
             liveCallActiveSourcesRef.current.delete(source);
           };
@@ -398,6 +423,9 @@ export function useLiveCallLogic(appCtx: AfterStageRenderLoop & { stopRecording:
   );
 
   const startLiveAudioCall = async () => {
+    // Warm the CMUdict lazy asset so English phoneme fusion is ready
+    // before the first reply chunk is assigned (upstream 62cbb85 init).
+    void ensureCmudictLoaded();
     stopMicrophone();
     stopGeneratedAudioPlayback();
     stopLiveAudioCall();
@@ -648,6 +676,16 @@ export function useLiveCallLogic(appCtx: AfterStageRenderLoop & { stopRecording:
               if (msg.fromTool !== false) {
                 liveCallToolEmotionTurnRef.current = true;
               }
+              // Word-level sync: record the cue at the current received-unit
+              // position; if its audio moment is still ahead, the render
+              // loop fires it 150 ms before that word. Already-played or
+              // no-audio-yet cues apply immediately below.
+              const cue = liveTurnClock.addCue(baseExpr, rawInt, { marker: msg.marker });
+              const audioNow = audioCtxRef.current?.currentTime ?? 0;
+              if (cue.atTime !== undefined && cue.atTime > audioNow + 0.05) {
+                return;
+              }
+              cue.fired = true;
               // AI tool emotion = explicit intent; schedule/acoustic/silence
               // cannot stomp it during its hold window.
               rigParamsRef.current.setExpressionIntent({
@@ -708,6 +746,14 @@ export function useLiveCallLogic(appCtx: AfterStageRenderLoop & { stopRecording:
             liveCallNextStartTimeRef.current = 0;
             liveCallPeakRmsRef.current = 0.06;
             cancelElevenLiveQueue();
+            liveTurnClock.interrupt();
+            if (autoExpressionRef.current) {
+              rigParamsRef.current.setExpressionIntent({
+                id: 'neutral', source: 'explicit', nowMs: performance.now(), intensity: 0.55,
+              });
+              avatarExpressionRef.current = 'neutral';
+              setAvatarExpression('neutral');
+            }
             liveCallTurnJustEndedRef.current = true;
             liveCallToolEmotionTurnRef.current = false;
             setLiveCallSearchingQuery(null);
@@ -722,6 +768,14 @@ export function useLiveCallLogic(appCtx: AfterStageRenderLoop & { stopRecording:
             liveCallToolEmotionTurnRef.current = false;
             liveCallPeakRmsRef.current = 0.06;
             setLiveCallSearchingQuery(null);
+            // Wait for queued audio to drain before closing the turn clock
+            // (transcript/audio may arrive after turnComplete; turn id in
+            // the clock discards stale data on the next beginTurn).
+            const drainMs = Math.max(0, (liveCallLastAudioEndTimeRef.current - (audioCtxRef.current?.currentTime ?? 0)) * 1000);
+            const closingTurn = liveTurnClock.id;
+            window.setTimeout(() => {
+              if (liveTurnClock.id === closingTurn) liveTurnClock.complete();
+            }, drainMs + 50);
             return;
           }
 
@@ -732,7 +786,14 @@ export function useLiveCallLogic(appCtx: AfterStageRenderLoop & { stopRecording:
               liveCallTurnJustEndedRef.current = false;
             }
             const isStartOfTurn = liveCallSentenceAccumRef.current.length === 0;
-            liveCallSentenceAccumRef.current += msg.text;
+            if (isStartOfTurn && liveCallTurnJustEndedRef.current === false && liveTurnClock.receivedUnits > 0 && liveTurnClock.chunks.length === 0) {
+              // stale clock from a drained turn
+              liveTurnClock.beginTurn();
+            }
+            const cleanText = parseInlineEmotionMarkers(msg.text).clean;
+            liveTurnClock.addText(cleanText);
+            syncTurnClockTimelines(audioCtxRef.current?.currentTime ?? 0);
+            liveCallSentenceAccumRef.current += cleanText;
             const nextText = liveCallSentenceAccumRef.current.trim();
             if (nextText) {
               if (autoExpressionRef.current && !liveCallToolEmotionTurnRef.current) {
@@ -807,7 +868,11 @@ export function useLiveCallLogic(appCtx: AfterStageRenderLoop & { stopRecording:
               peakVocalRms: liveCallPeakRmsRef.current,
               noiseFloorRms: Math.max(0.004, liveCallPeakRmsRef.current * 0.032),
             });
-            const startCushion = 0;
+            // 250 ms start cushion on the first chunk of a burst so the
+            // transcript/tool messages can assign phonemes + emotion cues
+            // before playback; back-to-back chunks keep their schedule.
+            const startCushion = liveCallNextStartTimeRef.current <= ctx.currentTime
+              ? LIVE_START_CUSHION_SEC : 0;
             const startTime = Math.max(
               ctx.currentTime + startCushion,
               liveCallNextStartTimeRef.current
@@ -822,6 +887,8 @@ export function useLiveCallLogic(appCtx: AfterStageRenderLoop & { stopRecording:
 
             liveCallActiveSourcesRef.current.add(source);
             liveCallChunksRef.current.push({ startTime, endTime, timeline });
+            liveTurnClock.addChunk(startTime, endTime, voicedSecOf(timeline), timeline);
+            syncTurnClockTimelines(ctx.currentTime);
 
             source.onended = () => {
               liveCallActiveSourcesRef.current.delete(source);

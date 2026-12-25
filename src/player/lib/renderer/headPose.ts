@@ -71,6 +71,7 @@ export interface HeadPoseResolved {
 }
 
 const NOOP_AFFINE: ApplyHeadAffine = () => {};
+const _headPoseLatch = { active: false, quietSince: -1 };
 
 export function resolveRestingHeadSphereGeometry(
   frame: Pick<
@@ -249,13 +250,31 @@ export function resolveHeadPose(frame: HeadPoseContext): HeadPoseResolved {
   const headYawC = budgeted.yaw;
   const headRollC = budgeted.roll;
 
+  // Hysteresis latch for the 2D<->3D composite switch. Speaking micro-motion
+  // (beat nods, physiology noise <0.5 deg) crosses a single small threshold
+  // back and forth near neutral, and each crossing swaps the whole head
+  // composite path (base portrait vs 3D mesh + erased wedge), which reads
+  // as head-edge flicker frame to frame. Enter 3D at a clearly nonzero pose,
+  // leave only when the pose is essentially identity for a sustained beat;
+  // while latched, near-identity poses still render through the mesh so the
+  // silhouette/edge treatment never toggles.
+  const poseMag = Math.max(Math.abs(headPitchC), Math.abs(headYawC), Math.abs(headRollC) * 1.5);
+  if (!rigidHeadEnabled || !poseActiveInput || !sourcePixels) {
+    _headPoseLatch.active = false;
+    _headPoseLatch.quietSince = -1;
+  } else if (!_headPoseLatch.active) {
+    if (poseMag > 0.004) { _headPoseLatch.active = true; _headPoseLatch.quietSince = -1; }
+  } else if (poseMag < 0.0006) {
+    if (_headPoseLatch.quietSince < 0) _headPoseLatch.quietSince = timeSec;
+    else if (timeSec - _headPoseLatch.quietSince > 0.6) {
+      _headPoseLatch.active = false;
+      _headPoseLatch.quietSince = -1;
+    }
+  } else {
+    _headPoseLatch.quietSince = -1;
+  }
   const hasHeadPose =
-    rigidHeadEnabled &&
-    poseActiveInput &&
-    Boolean(sourcePixels) &&
-    (Math.abs(headPitchC) > 0.0012 ||
-      Math.abs(headYawC) > 0.0012 ||
-      Math.abs(headRollC) > 0.0008);
+    rigidHeadEnabled && poseActiveInput && Boolean(sourcePixels) && _headPoseLatch.active;
 
   if (!hasHeadPose || !sourcePixels) {
     return {

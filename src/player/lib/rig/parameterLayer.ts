@@ -58,6 +58,7 @@ import {
   type EmotionMarker, type EmotionSource,
 } from '../emotion/appraisal';
 import { BehaviorEngine } from '../behavior/engine';
+import { liveTurnClock } from '../live/turnClock';
 import {
   HeadMotionEngine, type HeadGestureKind, type HeadMotionInput, type HeadMotionOutput,
 } from '../headMotion';
@@ -424,7 +425,11 @@ export class RigParameterStore {
     // Feed the continuous engine. Manual locks it; schedule re-asserts
     // every frame (cheap retarget, same target). Acoustic is prosody-like:
     // weak confidence so it tints rather than stomps.
-    if (intent.source === 'manual') this.manualIntensity = intent.intensity ?? 0.6;
+    if (intent.source === 'manual') {
+      this.manualIntensity = intent.intensity ?? 0.6;
+      // Immediate instruction clears pending word-timed cues (plan §4).
+      liveTurnClock.clearPendingCues();
+    }
     const sourceMap: Record<ExpressionSource, EmotionSource> = {
       manual: 'manual', explicit: 'explicit', schedule: 'schedule',
       'text-classify': 'text', acoustic: 'text', system: 'context',

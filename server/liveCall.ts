@@ -141,14 +141,14 @@ export function attachLiveCallWebSocket(httpServer: http.Server, ctx: ServerCont
         name: 'set_emotion',
         behavior: Behavior.NON_BLOCKING,
         description:
-          'Set facial expression and emotional intensity asynchronously without pausing or interrupting speech. Call this when your emotional tone or mood shifts.',
+          'Set facial expression and emotional intensity asynchronously without pausing or interrupting speech. Call this BEFORE speaking the content it belongs to, so the expression lands on the right word.',
         parameters: {
           type: Type.OBJECT,
           properties: {
             emotion: {
               type: Type.STRING,
               description:
-                'Emotion name: neutral, happy, joy, excited, playful, amused, confident, surprise, shocked, shy, curious, thoughtful, angry, sad, skeptical, concern. Respond to the user, do not mirror their emotion (angry user -> concern).',
+                'Emotion name: neutral, happy, joy, excited, playful, amused, confident, surprise, shocked, shy, curious, thoughtful, angry, sad, skeptical, concern, disgust, fear. Respond to the user, do not mirror their emotion (angry user -> concern).',
             },
             intensity: {
               type: Type.NUMBER,
@@ -425,6 +425,11 @@ STRICT OUTPUT RULES:
                       mad: 'angry',
                       furious: 'angry',
                       calm: 'neutral',
+                      disgust: 'sarcastic',
+                      disgusted: 'sarcastic',
+                      fear: 'anxious',
+                      afraid: 'anxious',
+                      scared: 'shocked',
                     };
                     const emotionArg = aliasMap[rawEmotionArg] ?? rawEmotionArg;
                     const intensityArg =
@@ -447,6 +452,8 @@ STRICT OUTPUT RULES:
                       'angry',
                       'sad',
                       'skeptical',
+                      'sarcastic',
+                      'anxious',
                     ];
                     const safeExpr = validExprs.includes(emotionArg as LiveExpression)
                       ? (emotionArg as LiveExpression)

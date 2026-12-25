@@ -10,7 +10,7 @@ import { getGlassesProtectMask } from './eye';
 import { evalPchipN, evalPchipZeroAlloc, sampleBellLut, sampleCrispBicubicInto, smoothstep } from './math';
 import { JAW_DROP_HEADROOM, jawDropGain } from './mouthMotion';
 import { samplePerioralCreaseShade } from './mouthSkin';
-import { CHEEK_GRID_NX, CHEEK_GRID_NY, CHEEK_GRID_STRIDE, CHEEK_VERTS, LIP_LUT_N, LUT_COS_BELL, LUT_JAW_ARCH, LUT_SIN_BELL, MAX_EDGE_RIM_PTS, MOUTH_EDGE_CURVE_SAMPLES, _edgePtsBotU, _edgePtsBotV, _edgePtsTopU, _edgePtsTopV, _liveMouthEdgeContour, _meshMouthLive, _rgbScratch, _rimPtsDv, _rimPtsNom, _rimPtsU, cheekVertDispU, cheekVertDispV, cheekVertShade, drawLowerTeethLocal, drawTongueLocal, drawUpperTeethLocal, lutChinDropW, lutEdgeBotDv, lutEdgeBotU01, lutEdgeTopDv, lutEdgeTopU01, lutLowerArch, lutRestChinV, lutRestInnerBot, lutRestInnerTop, lutRestThickBot, lutRestThickTop, lutUpperArch, sampleLipLut, stepCheekSoftTissueInto } from './mouth';
+import { CHEEK_GRID_NX, CHEEK_GRID_NY, CHEEK_GRID_STRIDE, CHEEK_VERTS, LIP_LUT_N, LUT_COS_BELL, LUT_JAW_ARCH, LUT_SIN_BELL, MAX_EDGE_RIM_PTS, MOUTH_EDGE_CURVE_SAMPLES, _edgePtsBotU, _edgePtsBotV, _edgePtsTopU, _edgePtsTopV, _liveMouthEdgeContour, _meshMouthLive, _rgbScratch, _rimPtsDv, _rimPtsNom, _rimPtsU, cheekVertDispU, cheekVertDispV, cheekVertShade, drawLowerTeethLocal, drawTongueLocal, drawUpperTeethLocal, lutChinDropW, lutEdgeBotDv, lutEdgeBotU01, lutEdgeTopDv, lutEdgeTopU01, lutLowerArch, lutRestChinV, lutRestInnerBot, lutRestInnerTop, lutRestThickBot, lutRestThickTop, lutUpperArch, sampleLipLut, stepCheekSoftTissueInto, stepJawSilhouette } from './mouth';
 import type { WeightedEdgeViseme } from './expressivePose';
 import { R } from './state';
 import { getReusableRoiBuffers } from './warp';
@@ -425,6 +425,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       }
 
       // Expressive width modulation with vertical-oval O aspect ratio & constant-perimeter narrowing
+      const jawDropSilhouette = stepJawSilhouette(ctx, timeSec, effIsLive, jawDropCenter);
       const vertAperturePx = Math.max(
         4,
         upLiftCenter + jawDropCenter + Math.max(0, llLocalV - ulLocalV) * restRimBlend
@@ -485,7 +486,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         : 0;
       // Emotion corner tint: additive only, zeroed by bilabial seal so
       // closure frames stay pixel-exact (speech lip priority, plan §4).
-      const emotionCornerLift = emotionCorner * mouthWidth * 0.095 * (1 - bilabialSeal);
+      const emotionCornerLift = emotionCorner * mouthWidth * 0.06 * (1 - bilabialSeal);
       const cornerLift = baseCornerLift + jawCornerDrop + speechCornerLift + emotionCornerLift;
       // Micro-expressions (plan §3/§4): corner travel capped at 4% of mouth
       // width, lip priority already applied by the engine (closure zeroes,
@@ -2114,7 +2115,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
               : sampleLipLut(lutChinDropW, chinU01) * frontAirClamp;
           const effMandibleW = chinArchW > jawArch * 0.82 ? chinArchW : jawArch * 0.82;
           const chinDropAtU =
-            jawDropCenter * effMandibleW -
+            jawDropSilhouette * effMandibleW -
             pressOffset * 0.45 * effMandibleW -
             labioTuck * mouthWidth * 0.014 * effMandibleW -
             smileLiftLower * 0.28;

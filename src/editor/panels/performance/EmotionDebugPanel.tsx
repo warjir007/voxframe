@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import {
   getEmotionDebug, subscribeEmotionDebug,
 } from '../../../player/lib/emotion/state';
+import { liveTurnClock } from '../../../player/lib/live/turnClock';
 
 const SOURCE_LABELS: Record<string, string> = {
   manual: '手动', llm: '大模型标记', explicit: 'AI/聊天', schedule: '脚本',
@@ -33,9 +34,18 @@ function Bar({ label, value }: { label: string; value: number }) {
 export function EmotionDebugPanel() {
   const [, setTick] = useState(0);
   useEffect(() => subscribeEmotionDebug(() => setTick((t) => t + 1)), []);
+  useEffect(() => {
+    const id = window.setInterval(() => setTick((t) => t + 1), 500);
+    return () => window.clearInterval(id);
+  }, []);
   const snap = getEmotionDebug();
   if (!snap) {
-    return <p className="text-[11px] text-slate-500">情绪引擎尚未运行（开始表演/通话后显示 V/A/D 轨迹）。性格参数在上方参数注册表的「情绪」组。</p>;
+    return (
+      <div className="space-y-2">
+        <p className="text-[11px] text-slate-500">情绪引擎尚未运行（开始表演/通话后显示 V/A/D 轨迹）。性格参数在上方参数注册表的「情绪」组。</p>
+        <pre className="overflow-x-auto rounded bg-slate-50 p-1.5 text-[10px] leading-relaxed text-slate-600">{liveTurnClock.debugSnapshot(0)}</pre>
+      </div>
+    );
   }
   const { output, trajectory } = snap;
   const points = (key: 'v' | 'a' | 'd') =>
@@ -76,6 +86,7 @@ export function EmotionDebugPanel() {
       <p className="text-[11px] leading-snug text-slate-500">
         性格（基线/敏感度/外显/恢复）在参数注册表「情绪」组调整，全局或当前角色覆盖。
       </p>
+      <pre className="overflow-x-auto rounded bg-slate-50 p-1.5 text-[10px] leading-relaxed text-slate-600">{liveTurnClock.debugSnapshot(performance.now() / 1000)}</pre>
     </div>
   );
 }

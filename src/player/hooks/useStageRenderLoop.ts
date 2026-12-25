@@ -31,6 +31,8 @@ import { getParamValue } from '../../core/params/tuningStore';
 import { sampleSubtitleAt, drawCanvasSubtitles } from '../api/subtitleEngine';
 import { useEffect } from 'react';
 import { REST_TONGUE } from '../lib/phoneme/tongueModel';
+import { liveTurnClock } from '../lib/live/turnClock';
+import { parseEmotionMarker } from '../lib/emotion/appraisal';
 import type { TongueArticulation } from '../../core/phoneme/types';
 import type { AfterPortraitBufferAudioLogic } from './usePortraitBufferAudioLogic';
 
@@ -345,6 +347,24 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               0.015;
             const speakerLatency = Math.min(0.12, Math.max(0, ctxLatency));
             const nowT = audioCtx.currentTime - speakerLatency + visualLeadSec;
+            // Word-timed emotion cues (turn clock): fire 150 ms before the
+            // word so the expression attack lands on it; explicit intent
+            // keeps manual priority above it.
+            if (autoExpressionRef.current) {
+              for (const cue of liveTurnClock.dueCues(nowT)) {
+                rigParamsRef.current.setExpressionIntent({
+                  id: cue.expr, source: 'explicit', nowMs: performance.now(), intensity: cue.intensity,
+                });
+                const marker = parseEmotionMarker(cue.marker);
+                if (marker) rigParamsRef.current.submitEmotionMarker(marker, performance.now());
+                avatarExpressionRef.current = cue.expr;
+                rigParamsRef.current.lastMirroredExpression = cue.expr;
+                setAvatarExpression(cue.expr);
+                targetEmotionIntensityRef.current = cue.intensity;
+                setAvatarEmotionIntensity(cue.intensity);
+                lastEmotionUpdateTimeRef.current = performance.now();
+              }
+            }
             while (
               liveCallChunksRef.current.length > 0 &&
               liveCallChunksRef.current[0].endTime < nowT - 0.1
