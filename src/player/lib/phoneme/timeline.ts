@@ -1,3 +1,4 @@
+import { applyLipDynamics } from './lipDynamics';
 // Split from phonemeVisemes.ts (behaviour-preserving modularization): timeline responsibility.
 import { PhonemeViseme, SpeechPlaybackTracker, SpeechVisemeSchedule, WordVisemeEntry } from './types';
 import { ALVEOLAR_TAIL_N, MANDARIN_INITIAL_RULES, MEDIAL_I, MEDIAL_U, MEDIAL_V, NEUTRAL_CJK_PARTICLES, VELAR_TAIL_NG, buildCjkPinyinOverrides, isCjkChar } from './mandarin';
@@ -1809,6 +1810,6 @@ export function applyPhonemesToAudioTimeline(
 
   return {
     ...timeline,
-    frames: updatedFrames,
+    frames: applyLipDynamics(updatedFrames, timeline.fps),
   };
 }
