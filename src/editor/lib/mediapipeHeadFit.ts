@@ -2806,6 +2806,41 @@ function morphClose3x3(src: Uint8Array, size: number): Uint8Array {
   return out;
 }
 
+/**
+ * Remove 1px staircase teeth / fill 1px notches left by nearest-neighbour
+ * upsampling the 256px category mask to the 512px bake grid. A set pixel
+ * with <=2 set neighbours is a tooth tip; an unset pixel with >=7 set
+ * neighbours is a notch. Two passes; genuine hair strands (long, >=3
+ * neighbours along their length) survive.
+ */
+function despikeMask(src: Uint8Array, size: number): Uint8Array {
+  let cur = src;
+  for (let pass = 0; pass < 2; pass++) {
+    const out = new Uint8Array(cur);
+    for (let y = 0; y < size; y++) {
+      const row = y * size;
+      for (let x = 0; x < size; x++) {
+        let n = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= size) continue;
+          const nrow = ny * size;
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = x + dx;
+            if (nx >= 0 && nx < size && cur[nrow + nx]) n++;
+          }
+        }
+        const idx = row + x;
+        if (cur[idx] && n <= 2) out[idx] = 0;
+        else if (!cur[idx] && n >= 7) out[idx] = 1;
+      }
+    }
+    cur = out;
+  }
+  return cur;
+}
+
 interface ResolvedMediaPipeSource {
   coarseCanvas: HTMLCanvasElement;
   effectiveOrigWidth: number;
@@ -3302,7 +3337,7 @@ export async function detectHeadCapsuleWithMediaPipe(
 
         // Remove disconnected background blobs & seal tiny pinholes cleanly.
         const connectedMask = filterConnectedToSeeds(allowedMask, seedMask, segOutSize);
-        const finalMask = morphClose3x3(connectedMask, segOutSize);
+        const finalMask = despikeMask(morphClose3x3(connectedMask, segOutSize), segOutSize);
 
         const headU: number[] = [];
         const headV: number[] = [];
@@ -3770,7 +3805,7 @@ export async function detectHairRegionWithMediaPipe(
   }
 
   // Seal pinholes between strands & curls so the hair forms one cohesive whole.
-  const closedHair = morphClose3x3(rawHair, segSize);
+  const closedHair = despikeMask(morphClose3x3(rawHair, segSize), segSize);
 
   // Strict face-core guard from current landmarks (zero impact on eyes/brows/mouth/lips).
   const fullLm = resolveFullLandmarks(baseLandmarks);
