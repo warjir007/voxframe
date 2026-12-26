@@ -21,6 +21,7 @@ import {
 } from './faceMeshTopology';
 import { drawHeadPivotCrosshair, type HeadSphereGeometry } from './headSphere3D';
 import { stepHairSpring, type HairSpringState } from './hairSystem3D';
+import { computeFaceOuterRings, OUTER_RING_FRACS } from './faceOuterRing';
 
 export interface HeadFaceMeshRenderParams {
   outCtx: CanvasRenderingContext2D;
@@ -269,12 +270,6 @@ interface FaceMeshGlState {
   locIsNeck: WebGLUniformLocation | null;
   locIsWire: WebGLUniformLocation | null;
 }
-
-const OUTER_RING_FRACS = [0.34, 0.68, 1.0] as const;
-const OUTER_RING_MIX_SEG = [0.55, 0.92, 1.0] as const;
-const OUTER_RING_MIX_ELLIPSE = [0.68, 0.94, 1.0] as const;
-const OUTER_RING_ALPHA_SEG = [1.0, 1.0, 1.0] as const;
-const OUTER_RING_ALPHA_ELLIPSE = [1.0, 0.96, 0.78] as const;
 
 let _glState: FaceMeshGlState | null = null;
 let _glUnavailable = false;
@@ -615,61 +610,6 @@ function buildRefinedTopology(): void {
   _boundaryLoop72 = new Uint16Array(bLoop);
 }
 
-/**
- * Ray-intersect from interior local point `(ou, ov)` along direction `(du, dv)`
- * against the outer capsule/ellipse silhouette `(rx, ry, capsuleStraight)`.
- */
-function rayIntersectCapsuleLocal(
-  ou: number,
-  ov: number,
-  du: number,
-  dv: number,
-  rx: number,
-  ry: number,
-  capsuleStraight: number
-): number {
-  const safeRx = Math.max(12, rx);
-  const safeRy = Math.max(12, ry);
-  const s = Math.max(0, Math.min(0.65, capsuleStraight));
-
-  // First solve exact analytical ray-ellipse intersection as base / starting radius.
-  const invRx2 = 1 / (safeRx * safeRx);
-  const invRy2 = 1 / (safeRy * safeRy);
-  const a = du * du * invRx2 + dv * dv * invRy2;
-  const b = 2 * (ou * du * invRx2 + ov * dv * invRy2);
-  const c = ou * ou * invRx2 + ov * ov * invRy2 - 1;
-  if (a <= 1e-8) return 1.05;
-  const disc = Math.max(0, b * b - 4 * a * c);
-  let tHit = (-b + Math.sqrt(disc)) / (2 * a);
-  if (!Number.isFinite(tHit) || tHit < 1.0) tHit = 1.05;
-
-  if (s <= 0.005) return tHit;
-
-  // Evaluate signed capsule inside/outside metric f(u, v) <= 0 for C1 capsule.
-  const halfShaft = safeRy * s;
-  const capRy = Math.max(4, safeRy * (1 - s));
-  const evalCapF = (u: number, v: number): number => {
-    const av = Math.abs(v);
-    if (av <= halfShaft) {
-      return (u / safeRx) * (u / safeRx) - 1;
-    }
-    const dvCap = (av - halfShaft) / capRy;
-    return (u / safeRx) * (u / safeRx) + dvCap * dvCap - 1;
-  };
-
-  let lo = Math.max(1.0, tHit * 0.72);
-  let hi = Math.max(lo + 0.05, tHit * 1.38);
-  while (evalCapF(ou + hi * du, ov + hi * dv) < 0 && hi < 6.0) {
-    hi *= 1.25;
-  }
-  for (let iter = 0; iter < 7; iter++) {
-    const mid = (lo + hi) * 0.5;
-    if (evalCapF(ou + mid * du, ov + mid * dv) <= 0) lo = mid;
-    else hi = mid;
-  }
-  return (lo + hi) * 0.5;
-}
-
 // 2nd-order spring-damper physics states for mid-length hair and lower shoulder-drape tips.
 const _hairMidSpring: HairSpringState = {
   yaw: 0, pitch: 0, roll: 0, vy: 0, vp: 0, vr: 0, t: -1, init: false,
@@ -903,7 +843,8 @@ function uploadMeshGeometry(
   headSphere: HeadSphereConfig,
   width: number,
   height: number,
-  sphereKey: string
+  sphereKey: string,
+  hasWeldedNeck: boolean
 ): void {
   const { gl } = state;
   const src = meshData.verts;
@@ -968,56 +909,35 @@ function uploadMeshGeometry(
   // --- Full-Head Cranium / Forehead / Temples / Ears / Jaw Extension Rings ---
   const bLoop = _boundaryLoop72!;
   const ringCount = bLoop.length;
-  let ovalCx = 0;
-  let ovalCy = 0;
-  for (let k = 0; k < ringCount; k++) {
-    const vi = bLoop[k] * FLOATS_PER_VERT;
-    ovalCx += _vertScratch[vi];
-    ovalCy += _vertScratch[vi + 1];
-  }
-  ovalCx /= Math.max(1, ringCount);
-  ovalCy /= Math.max(1, ringCount);
-
-  const cosT = Math.cos(sphere.tiltRad);
-  const sinT = Math.sin(sphere.tiltRad);
-  const toLocal = (px: number, py: number) => {
-    const dx = px - sphere.cx;
-    const dy = py - sphere.cy;
-    return {
-      u: dx * cosT + dy * sinT,
-      v: -dx * sinT + dy * cosT,
-    };
-  };
-  const fromLocal = (u: number, v: number) => ({
-    x: sphere.cx + u * cosT - v * sinT,
-    y: sphere.cy + u * sinT + v * cosT,
-  });
-
-  const ovalLocalCenter = toLocal(ovalCx, ovalCy);
-  const hasSegMask = Boolean(headSphere.meshData?.hairMaskDataUrl);
-  // Generous outer dome reach ensures full unified hair (crown, side hair, long tips)
-  // stays enclosed inside the single 3D mesh with zero clipping or seam splits.
-  const outerScale = hasSegMask ? 1.48 : 1.24;
-  const outerRx = sphere.rx * outerScale;
-  const outerRy = sphere.ry * outerScale;
-  const ringAlphas = hasSegMask ? OUTER_RING_ALPHA_SEG : OUTER_RING_ALPHA_ELLIPSE;
-  const ringMix = hasSegMask ? OUTER_RING_MIX_SEG : OUTER_RING_MIX_ELLIPSE;
-  const chinSafeDrop = Math.max(2, sphere.ry * ((headSphere.chinDrop ?? 0) / 100));
-
-  const jawSet = new Set<number>();
+  const boundaryPts = new Array<{ x: number; y: number; z: number }>(ringCount);
   for (let k = 0; k < ringCount; k++) {
     const off = bLoop[k] * FLOATS_PER_VERT;
-    const loc = toLocal(_vertScratch[off], _vertScratch[off + 1]);
-    if (loc.v - ovalLocalCenter.v > sphere.ry * 0.18 && Math.abs(loc.u - ovalLocalCenter.u) < sphere.rx * 0.56) {
-      jawSet.add(k);
-    }
+    boundaryPts[k] = {
+      x: _vertScratch[off],
+      y: _vertScratch[off + 1],
+      z: _vertScratch[off + 2],
+    };
   }
-  _jawVerts = [...jawSet]
-    .map((k) => {
-      const off = bLoop[k] * FLOATS_PER_VERT;
-      return [_vertScratch[off], _vertScratch[off + 1], _vertScratch[off + 2]];
-    })
-    .sort((a, b) => a[0] - b[0]);
+
+  const outerResult = computeFaceOuterRings({
+    boundaryPoints: boundaryPts,
+    sphere,
+    chinDrop: headSphere.chinDrop ?? 0,
+    hasSegMask: Boolean(headSphere.meshData?.hairMaskDataUrl),
+    manualMaskEdited: Boolean(headSphere.meshData?.manualMaskEdited),
+    width,
+    height,
+  });
+
+  const jawSet = new Set<number>();
+  const jawVerts: number[][] = [];
+  for (let k = 0; k < ringCount; k++) {
+    if (!outerResult.jawMask[k]) continue;
+    jawSet.add(k);
+    const pt = boundaryPts[k];
+    jawVerts.push([pt.x, pt.y, pt.z]);
+  }
+  _jawVerts = jawVerts.sort((a, b) => a[0] - b[0]);
 
   const ringBaseIds: number[] = [
     innerCount,
@@ -1025,86 +945,17 @@ function uploadMeshGeometry(
     innerCount + ringCount * 2,
   ];
 
-  for (let k = 0; k < ringCount; k++) {
-    const bIdx = bLoop[k];
-    const bOff = bIdx * FLOATS_PER_VERT;
-    const bx = _vertScratch[bOff];
-    const by = _vertScratch[bOff + 1];
-    const bz = _vertScratch[bOff + 2];
-
-    const locB = toLocal(bx, by);
-    const du = locB.u - ovalLocalCenter.u;
-    const dv = locB.v - ovalLocalCenter.v;
-    let tHit = rayIntersectCapsuleLocal(
-      ovalLocalCenter.u,
-      ovalLocalCenter.v,
-      du,
-      dv,
-      outerRx,
-      outerRy,
-      sphere.capsuleStraight
-    );
-    tHit = Math.max(1.03, tHit);
-
-    let outU = ovalLocalCenter.u + tHit * du;
-    let outV = ovalLocalCenter.v + tHit * dv;
-
-    // On the central neck/chin column and flanking collar zone below the jawline,
-    // clamp vertical extension onto neck/clothes; only far-lateral hanging hair
-    // (outside collar/neck reach) may extend downward when seg mask is active.
-    const isCentralNeckCol = Math.abs(outU - ovalLocalCenter.u) < sphere.rx * 0.56;
-    const isCollarZone = Math.abs(outU - ovalLocalCenter.u) < sphere.rx * 0.88;
-    if (dv > sphere.ry * 0.16 && isCollarZone) {
-      const chinLimitV = locB.v + (isCentralNeckCol ? Math.min(chinSafeDrop, Math.max(2, sphere.ry * 0.02)) : chinSafeDrop + Math.max(3, sphere.ry * 0.03));
-      if (outV > chinLimitV) {
-        outV = chinLimitV;
-      }
-    }
-
-    // Without a hand/auto hair mask, stop the side rings at jaw level too,
-    // otherwise the head mesh carries shoulder pixels along when turning.
-    if (!hasSegMask && dv > sphere.ry * 0.18 && !isCentralNeckCol) {
-      outV = Math.min(outV, Math.max(locB.v, sphere.ry * 0.75) + chinSafeDrop);
-    }
-
-    const outPt = fromLocal(outU, outV);
-    const outX = Math.max(0, Math.min(width, outPt.x));
-    const outY = Math.max(0, Math.min(height, outPt.y));
-    // Cranium/temple spherical curvature: wraps smoothly backward from the face oval
-    // plane on top/sides, while easing the lower-central mandible underside softly into
-    // the cervical neck cylinder depth so turns/nods never create a sharp cliff or tear.
-    const topWeight = locB.v < ovalLocalCenter.v ? 1.0 : 0.82;
-    let outZ = Math.min(bz - sphere.rz * 0.14 * topWeight, -sphere.rz * 0.48 * topWeight);
-    if (dv > sphere.ry * 0.16 && isCentralNeckCol) {
-      const colFrac = Math.abs(outU - ovalLocalCenter.u) / Math.max(1, sphere.rx * 0.56);
-      const jawEase = Math.max(0, 1 - colFrac * colFrac);
-      const cervicalZ = Math.max(sphere.pivotZ + sphere.rz * 0.24, bz - sphere.rz * 0.09);
-      outZ = outZ + (cervicalZ - outZ) * (jawEase * 0.82);
-    }
-
-    const isBelowJaw = dv > sphere.ry * 0.12;
-    for (let r = 0; r < OUTER_RING_FRACS.length; r++) {
-      const f = OUTER_RING_FRACS[r];
-      const zCurve = Math.pow(f, 1.32);
-      const vid = ringBaseIds[r] + k;
-      const vo = vid * FLOATS_PER_VERT;
-      _vertScratch[vo] = bx + (outX - bx) * f;
-      _vertScratch[vo + 1] = by + (outY - by) * f;
-      _vertScratch[vo + 2] = bz + (outZ - bz) * zCurve;
-      // Lower jaw-side segment: strictly gate with uMaskTex (outerMix=1.0) and taper edge
-      // alpha so neck skin and surrounding collars NEVER bleed into the turning head mesh.
-      const jawSeg = dv > sphere.ry * 0.16 && !isCentralNeckCol;
-      const underChin = dv > sphere.ry * 0.16 && isCentralNeckCol;
-      const edgeMix = underChin
-        ? Math.pow(Math.min(1, Math.abs(outU - ovalLocalCenter.u) / Math.max(1, sphere.rx * 0.56)), 2)
-        : 0;
-      const sideFade = isCollarZone ? [0.42, 0.08, 0.0][r] : [0.85, 0.5, 0.14][r];
-      const chinFade = [0.25, 0.0, 0.0][r];
-      const jawFade = underChin
-        ? chinFade + (sideFade - chinFade) * edgeMix
-        : jawSeg ? sideFade : 1.0;
-      _vertScratch[vo + 3] = ringAlphas[r] * jawFade;
-      _vertScratch[vo + 4] = isBelowJaw ? 1.0 : ringMix[r];
+  for (let r = 0; r < OUTER_RING_FRACS.length; r++) {
+    const ring = outerResult.rings[r];
+    const baseId = ringBaseIds[r];
+    for (let k = 0; k < ringCount; k++) {
+      const vo = (baseId + k) * FLOATS_PER_VERT;
+      const v = ring[k];
+      _vertScratch[vo] = v.x;
+      _vertScratch[vo + 1] = v.y;
+      _vertScratch[vo + 2] = v.z;
+      _vertScratch[vo + 3] = v.edgeAlpha;
+      _vertScratch[vo + 4] = v.outerMix;
     }
   }
 
@@ -1138,8 +989,8 @@ function uploadMeshGeometry(
   }
   for (let k = 0; k < ringCount; k++) {
     const kNext = (k + 1) % ringCount;
-    // The welded neck replaces the head skirt under the chin.
-    if (jawSet.has(k) && jawSet.has(kNext)) continue;
+    // Only skip the under-chin head skirt when a welded neck replaces it.
+    if (hasWeldedNeck && jawSet.has(k) && jawSet.has(kNext)) continue;
     // Strip 0: boundary oval loop -> Ring 1
     const a0 = bLoop[k];
     const b0 = bLoop[kNext];
@@ -1243,6 +1094,7 @@ export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
     return;
   }
 
+  const hasWeldedNeck = Boolean(neck && !wireOnly);
   const sphereKey = [
     Math.round(sphere.cx),
     Math.round(sphere.cy),
@@ -1252,7 +1104,9 @@ export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
     Math.round(sphere.capsuleStraight * 100),
     Math.round(sphere.tiltRad * 1000),
     headSphere.meshData?.hairMaskDataUrl ? 1 : 0,
+    headSphere.meshData?.manualMaskEdited ? 1 : 0,
     headSphere.chinDrop ?? 0,
+    hasWeldedNeck ? 1 : 0,
   ].join(':');
 
   if (
@@ -1261,7 +1115,7 @@ export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
     state.lastMeshH !== height ||
     state.lastSphereKey !== sphereKey
   ) {
-    uploadMeshGeometry(state, meshData, sphere, headSphere, width, height, sphereKey);
+    uploadMeshGeometry(state, meshData, sphere, headSphere, width, height, sphereKey, hasWeldedNeck);
   }
 
   const { gl } = state;
