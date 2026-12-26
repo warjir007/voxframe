@@ -1,4 +1,4 @@
-import { buildLipRings, drawLipRings } from './lipRings';
+import { buildLipRings, drawLipRings, LiveRingBins } from './lipRings';
 // Mouth stage: bilinear inverse mesh warp + oral-cavity composite
 // (lips, oral slit, jaw & chin ROI), cheek soft tissue and cheek flush.
 // Moved verbatim from renderLipSyncFrame; behaviour unchanged.
@@ -222,6 +222,7 @@ const lip3dStrength = () => getParamValue('render.lipReliefStrength');
 /** Deform the mouth/jaw ROI and composite the oral cavity. */
 export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
   const { sourcePixels, width, height, landmarks, mouthStyle, timeSec, isLive, skinLuminance, teethBalance, teethGap, dentalConfig, editingAnchors, showMeshDeformOverlay, activeOcular, cg, chin, chinSpan, cosT, ctx, dentalHash, effIsLive, expressiveCfg, halfW, hasHeadPose, hbLub, hfCrispness, labiodental, le, lipPress, ll, ml, mouthCenterX, mouthCenterY, mouthWidth, mr, openness, perspCfg, perspEnabled, perspFarDampen, perspPitchDeg, perspYawDeg, re, roundness, widthScale = 1.0, sinT, size, spread, theta, tongueBlade, tongueCurl, tongueLift, tongueProtrusion, jawTeethGap = 0, tongueBack = 0, tongue, ul, edgeOffsets, hasEdgeAnchors = false, activeEdgeVisemes, activeEdgeVisemeCount = 0, hasExtraEdgeAnchors = false, emotionCorner = 0, micro = null } = frame;
+  const liveRingBins = showMeshDeformOverlay ? new LiveRingBins() : null;
   const tunedWidthScale = Math.max(0.5, Math.min(1.65, widthScale));
   const hasEdge = Boolean(hasEdgeAnchors && edgeOffsets);
   const eaMlU = hasEdge ? edgeOffsets![0] * mouthWidth : 0;
@@ -2268,6 +2269,9 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           const defThickBot = restThickBotOut * thickScaleBot * sidePerspThickMul;
           const outerTopEdge = topEdge - defThickTop;
           const outerBotEdge = botEdge + defThickBot;
+          if (liveRingBins && hx <= 1) {
+            liveRingBins.add(0.5 + (isRightSide ? 0.5 : -0.5) * hx, u, outerTopEdge, topEdge, botEdge, outerBotEdge);
+          }
 
           // Mandibular U-contour & primary jaw-drop envelope from 5 chin/jaw anchors
           const chinU01 = (u + chinHalfSpanU) * inv2ChinHalfSpanU;
@@ -3224,7 +3228,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       recordCanvasNormPt(uLeft + 0.5 * localSpan, sampleLipLut(lutRestInnerBot, 0.5), m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 6);
       recordCanvasNormPt(uLeft + 0.25 * localSpan, sampleLipLut(lutRestInnerBot, 0.25), m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 7);
       if (showMeshDeformOverlay) {
-        const rings = buildLipRings(uLeft, uLeft + localSpan, lutRestInnerTop, lutRestInnerBot, lutRestTop, lutRestBot);
+        const rings = liveRingBins?.toRings() ?? buildLipRings(uLeft, uLeft + localSpan, lutRestInnerTop, lutRestInnerBot, lutRestTop, lutRestBot);
         drawLipRings(ctx, rings, mouthCenterX, mouthCenterY, cosT, sinT);
       }
     }

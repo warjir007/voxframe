@@ -77,3 +77,34 @@ export function drawLipRings(
   }
   ctx.restore();
 }
+
+const BINS = 65;
+
+/**
+ * Collects the live (deformed) edges from the warp loop, one bin per column,
+ * so the overlay shows exactly the contour that masks the cavity.
+ */
+export class LiveRingBins {
+  private readonly data = new Float32Array(BINS * 5); // u, outerTop, innerTop, innerBot, outerBot
+  private readonly seen = new Uint8Array(BINS);
+
+  /** t: 0 = left corner, 1 = right corner. */
+  add(t: number, u: number, outerTop: number, innerTop: number, innerBot: number, outerBot: number): void {
+    const b = Math.round(t * (BINS - 1));
+    if (!(b >= 0 && b < BINS) || this.seen[b]) return;
+    this.seen[b] = 1;
+    this.data.set([u, outerTop, innerTop, innerBot, outerBot], b * 5);
+  }
+
+  /** Null until enough columns were visited (e.g. no deformation this frame). */
+  toRings(): LipRings | null {
+    const cols: number[] = [];
+    for (let b = 0; b < BINS; b++) if (this.seen[b]) cols.push(b);
+    if (cols.length < 8) return null;
+    const pick = (k: number) => Float32Array.from(cols, (b) => this.data[b * 5 + k]);
+    const u = pick(0);
+    const rings = buildLipRings(u[0], u[u.length - 1], pick(2), pick(3), pick(1), pick(4));
+    rings.u.set(u);
+    return rings;
+  }
+}
