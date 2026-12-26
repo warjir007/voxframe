@@ -273,6 +273,8 @@ export interface FaceLandmarks {
   lowerLipExtra?: Point2D[]; // Extra lower lip contour anchors (total lip anchors up to 20)
   upperInnerLip?: Point2D;   // Inner upper lip midpoint on true lip edge
   lowerInnerLip?: Point2D;   // Inner lower lip midpoint on true lip edge
+  upperInnerLipExtra?: Point2D[]; // Inner upper wet-line contour anchors (MediaPipe multi-anchor, max 8)
+  lowerInnerLipExtra?: Point2D[]; // Inner lower wet-line contour anchors (MediaPipe multi-anchor, max 8)
   mouthOpenCenter?: Point2D; // Stomion / oral opening center
   chinJawLeft?: Point2D;     // Left outer jawline / gonial curve anchor
   chinLeft?: Point2D;        // Left chin / mentalis curve anchor

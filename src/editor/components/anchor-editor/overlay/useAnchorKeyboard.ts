@@ -225,6 +225,8 @@ export function useAnchorKeyboard(deps: AnchorKeyboardDeps) {
         'rightBrowExtra',
         'hairExtra',
         'faceExtra',
+        'upperInnerLipExtra',
+        'lowerInnerLipExtra',
       ] as const;
       for (const f of extraFields) {
         if (selKey.startsWith(`${f}:`)) {

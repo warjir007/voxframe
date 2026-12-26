@@ -529,6 +529,12 @@ export function AnchorsOverlay({ ctx }: AnchorsOverlayProps) {
         }
 
         const contourExtraGroups = [
+          ...(detailedLipAnchors
+            ? ([
+                { field: 'upperInnerLipExtra' as const, pts: full.upperInnerLipExtra, prefix: 'UI', color: '#fbbf24', isEye: false, sideActive: isMouthTabActive },
+                { field: 'lowerInnerLipExtra' as const, pts: full.lowerInnerLipExtra, prefix: 'LI', color: '#fb923c', isEye: false, sideActive: isMouthTabActive },
+              ] as const)
+            : []),
           ...(showFineEyeNodes
             ? ([
                 { field: 'leftUpperLidExtra' as const, pts: full.leftUpperLidExtra, prefix: 'LU', color: '#34d399', isEye: true, sideActive: isLeftEyeTabActive },

@@ -338,6 +338,8 @@ export function createDragHandlers(deps: DragHandlerDeps) {
       'rightBrowExtra',
       'hairExtra',
       'faceExtra',
+      'upperInnerLipExtra',
+      'lowerInnerLipExtra',
     ] as const;
     for (const f of extraFields) {
       if (keyStr.startsWith(`${f}:`)) {
@@ -458,7 +460,9 @@ export function createDragHandlers(deps: DragHandlerDeps) {
       | 'leftBrowExtra'
       | 'rightBrowExtra'
       | 'hairExtra'
-      | 'faceExtra',
+      | 'faceExtra'
+      | 'upperInnerLipExtra'
+      | 'lowerInnerLipExtra',
     index: number,
     e: React.PointerEvent
   ) => {

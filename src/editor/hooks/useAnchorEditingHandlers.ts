@@ -26,7 +26,7 @@ import { useCallback } from 'react';
 import type { AfterRecordingStageHandlers } from '../../app/logic/useRecordingStageHandlers';
 
 export function useAnchorEditingHandlers(appCtx: AfterRecordingStageHandlers) {
-  const { selectedPresetId, analysis, setAnalysis, landmarks, setLandmarks, setAnalyzeError, setEditingAnchors, setPlacingEyeStep, setPreviewEyeInEditor, setAnchorFullscreen, anchorOrganTab, setAnchorOrganTab, anchorNudgeTarget, setAnchorNudgeTarget, selectedAnchorKey, setSelectedAnchorKey, setIrisScaleTarget, pupilSymmetry, setPupilSymmetry, syncJawWithMouth, syncBrowWithEyes, setShowEyeRigAnchors, showDetailedLipAnchors, setShowDetailedLipAnchors, setInsertLipPointMode, setShowFineEyeContour, setInsertEyePointMode, setShowFineBrowContour, setInsertBrowPointMode, setInsertFacePointMode, setMobileEditorExpandedStage, anchorZoom, setAnchorZoom, setAnchorPan, setAnchorCanvasTool, setSpacePanHeld, setIsPinchingStage, setMarqueeZoomRect, setOcclusionEditSide, selectedBodyAnchorId, setAnchorSelectionLocked, setSecondaryAnchorKey, setPickingSecondaryMode, isLive, setIsLive, ttsText, isPlayingGeneratedAudio, chatVoiceMode, setAnchorSaveNotice, setBodyRig, anchorEditTarget, setAnchorEditTarget, stageViewportRef, stageInnerTransformRef, marqueeRectRef, wheelCommitTimerRef, anchorZoomRef, anchorPanRef, anchorTouchPtsRef, pinchStartRef, marqueeStartRef, bufferRef, loadedPortraitSrcRef, previewEyeInEditorRef, landmarksRef, bodyRigRef, standbyOcularVersionRef, setCanUndoAnchor, setCanRedoAnchor, undoAnchorStackRef, redoAnchorStackRef, initialAnchorLandmarksRef, initialAnchorBodyRigRef, lastNudgeTimeRef, pushUndoSnapshot, refreshPortraitBuffer, stopMicrophone, stopGeneratedAudioPlayback, stopLiveAudioCall, speakTextWithAvatar, clampPan, applyStageTransformDom, updateAnchorZoom, mobileTopHeaderDragRef, mobileTopHeaderIsDownRef, mobileTopHeaderStartXRef, mobileTopHeaderScrollLeftRef, mobileTopHeaderHasMovedRef, mediaPipeFitting, setMediaPipeFitting, setMediaPipeStatus, mediaPipeEyeFitting, setMediaPipeEyeFitting, setMediaPipeEyeStatus, mediaPipeBrowFitting, setMediaPipeBrowFitting, setMediaPipeBrowStatus, mouthEdgeEditMode, setMouthEdgeEditMode, mouthExpressiveConfigRef, setMouthExpressiveConfig, selectedVisemeInEditor, setShowVisemeTuneInEditor, oralDebugActiveRef, setOralDebugActive, oralDebugAutoCycleRef, setOralDebugAutoCycle, oralDebugParamsRef, setOralDebugParams, oralDebugVersionRef } = appCtx;
+  const { selectedPresetId, analysis, setAnalysis, landmarks, setLandmarks, setAnalyzeError, setEditingAnchors, setPlacingEyeStep, setPreviewEyeInEditor, setAnchorFullscreen, anchorOrganTab, setAnchorOrganTab, anchorNudgeTarget, setAnchorNudgeTarget, selectedAnchorKey, setSelectedAnchorKey, setIrisScaleTarget, pupilSymmetry, setPupilSymmetry, syncJawWithMouth, syncBrowWithEyes, setShowEyeRigAnchors, showDetailedLipAnchors, setShowDetailedLipAnchors, setInsertLipPointMode, setShowFineEyeContour, setInsertEyePointMode, setShowFineBrowContour, setInsertBrowPointMode, setInsertFacePointMode, setMobileEditorExpandedStage, anchorZoom, setAnchorZoom, setAnchorPan, setAnchorCanvasTool, setSpacePanHeld, setIsPinchingStage, setMarqueeZoomRect, setOcclusionEditSide, selectedBodyAnchorId, setAnchorSelectionLocked, setSecondaryAnchorKey, setPickingSecondaryMode, isLive, setIsLive, ttsText, isPlayingGeneratedAudio, chatVoiceMode, setAnchorSaveNotice, setBodyRig, anchorEditTarget, setAnchorEditTarget, stageViewportRef, stageInnerTransformRef, marqueeRectRef, wheelCommitTimerRef, anchorZoomRef, anchorPanRef, anchorTouchPtsRef, pinchStartRef, marqueeStartRef, bufferRef, loadedPortraitSrcRef, previewEyeInEditorRef, landmarksRef, bodyRigRef, standbyOcularVersionRef, setCanUndoAnchor, setCanRedoAnchor, undoAnchorStackRef, redoAnchorStackRef, initialAnchorLandmarksRef, initialAnchorBodyRigRef, lastNudgeTimeRef, pushUndoSnapshot, refreshPortraitBuffer, stopMicrophone, stopGeneratedAudioPlayback, stopLiveAudioCall, speakTextWithAvatar, clampPan, applyStageTransformDom, updateAnchorZoom, mobileTopHeaderDragRef, mobileTopHeaderIsDownRef, mobileTopHeaderStartXRef, mobileTopHeaderScrollLeftRef, mobileTopHeaderHasMovedRef, mediaPipeFitting, setMediaPipeFitting, setMediaPipeStatus, mediaPipeEyeFitting, setMediaPipeEyeFitting, setMediaPipeEyeStatus, mediaPipeMouthFitting, setMediaPipeMouthFitting, setMediaPipeMouthStatus, mouthEdgeEditMode, setMouthEdgeEditMode, mouthExpressiveConfigRef, setMouthExpressiveConfig, selectedVisemeInEditor, setShowVisemeTuneInEditor, oralDebugActiveRef, setOralDebugActive, oralDebugAutoCycleRef, setOralDebugAutoCycle, oralDebugParamsRef, setOralDebugParams, oralDebugVersionRef } = appCtx;
 
   const stopAllPerformances = () => {
     setIsLive(false);
@@ -713,44 +713,50 @@ export function useAnchorEditingHandlers(appCtx: AfterRecordingStageHandlers) {
     }
   }, [mediaPipeEyeFitting, pushUndoSnapshot, setAnchorSaveNotice, setLandmarks, setPreviewEyeInEditor]);
 
-  const handleAutoDetectBrowsMediaPipe = useCallback(async () => {
-    if (mediaPipeBrowFitting) return;
+  const handleAutoDetectMouthMediaPipe = useCallback(async () => {
+    if (mediaPipeMouthFitting) return;
     const prep = bufferRef.current;
     if (!prep?.buffer) {
-      setMediaPipeBrowStatus('请先加载或上传头像图片');
+      setMediaPipeMouthStatus('请先加载或上传头像图片');
       return;
     }
     const mpSource = prep.sourceImage
       ? { canvas: prep.buffer, sourceImage: prep.sourceImage, crop: prep.crop }
       : prep.buffer;
-    setMediaPipeBrowFitting(true);
-    setMediaPipeBrowStatus('正在启动 MediaPipe 眉毛识别...');
+    setMediaPipeMouthFitting(true);
+    setMediaPipeMouthStatus('正在启动 MediaPipe 嘴巴识别...');
     try {
-      const { detectBrowsWithMediaPipe } = await import('../lib/mediapipeHeadFit');
-      const result = await detectBrowsWithMediaPipe(
+      const { detectMouthWithMediaPipe } = await import('../lib/mediapipeHeadFit');
+      const result = await detectMouthWithMediaPipe(
         mpSource,
         landmarksRef.current,
-        (msg) => setMediaPipeBrowStatus(msg)
+        (msg) => setMediaPipeMouthStatus(msg)
       );
       pushUndoSnapshot();
       landmarksRef.current = result.landmarks;
       standbyOcularVersionRef.current += 1;
       setLandmarks(result.landmarks);
-      setShowFineBrowContour(true);
-      setMediaPipeBrowStatus(result.summary);
+      setShowDetailedLipAnchors(true);
+      setMediaPipeMouthStatus(result.summary);
       setAnchorSaveNotice?.(result.summary);
+      // Zoom to the mouth so every anchor can be checked/dragged immediately.
+      const lm = result.landmarks;
+      updateAnchorZoom(2.6, {
+        x: (lm.mouthLeft.x + lm.mouthRight.x) / 2,
+        y: (lm.upperLip.y + lm.lowerLip.y) / 2,
+      });
     } catch (err) {
       const message =
         err instanceof Error && err.message
           ? err.message
-          : 'MediaPipe 眉毛识别失败，请重试或手动微调眉形锚点';
-      setMediaPipeBrowStatus(message);
+          : 'MediaPipe 嘴巴识别失败，请重试或手动调整嘴巴锚点';
+      setMediaPipeMouthStatus(message);
     } finally {
-      setMediaPipeBrowFitting(false);
+      setMediaPipeMouthFitting(false);
     }
-  }, [mediaPipeBrowFitting, pushUndoSnapshot, setAnchorSaveNotice, setLandmarks, setShowFineBrowContour]);
+  }, [mediaPipeMouthFitting, pushUndoSnapshot, setAnchorSaveNotice, setLandmarks, setShowDetailedLipAnchors]);
 
-  return { stopAllPerformances, handleToggleEditingAnchors, handleStartPlaceEyes, handleStartPlaceLeftEye, handleStartPlaceRightEye, handleUndoAnchor, handleRedoAnchor, handleResetViewportToOrigin, handleResetToOrigin, handleResetPresetAnchors, handleResetSelectedAnchorToOrigin, handleResetBodyRigToFace, handlePlaceEyeClick, handleToggleAnchorFullscreen, handleOpenFullscreenAnchorEditor, handleOpenPhonemeAnchorFullscreen, handleMobileTopHeaderPointerDown, handleMobileTopHeaderClickCapture, handleFocusMouthZoom, handleFocusEyesZoom, handleFocusBrowsZoom, handleScaleMouth, handleInsertFacePoint, handlePanelAddFaceAnchor, handleRemoveFaceAnchor, handleResetFaceAnchors, handleScaleFace, handleUpdateFaceWarpParams, handleUpdateHeadSphere, handleToggleMouthPerspective, handleUpdateMouthPerspective, handleAutoEstimateMouthPerspective, handleUpdateThroatConfig, handleAddLipAnchorPair, handleAddSingleLipAnchor, handleAddPresetOuterLipAnchors, handleResetOuterLipAnchors, handleRemoveLipAnchorPair, handleAlignLipSingleLine, handleSeparateCoincidentLips, handleAddEyeContourAnchor, handleRemoveEyeContourAnchor, handleAddHiddenLidAnchor, handleRemoveHiddenLidAnchor, handleResetEyeFineContour, handleAddBrowContourAnchor, handleRemoveBrowContourAnchor, handlePlaySampleVoiceInEditor, handleNudgeSelectedAnchors, handleScaleEyes, handleScaleIris, handleSetIrisScale, handleSetEyeRadius, handleUpdateEyeCustomConfig, handleUpdateEyePerspectiveOcclusion, handleAutoAdaptEyeOcclusionFromPerspective, handleToggleSyncBothEyes, handleUpdateEyeMaskShape, handleApplyEyeMaskPreset, handleUpdateSymmetricPupilPosition, handleChangePupilSymmetry, handleResetEyeCustomization, handleUpdateEyebrowConfig, handleApplyEyebrowPreset, handleResetEyebrowConfig, handleUpdateEyeMotionConfig, handleApplyEyeMotionPreset, handleResetEyeMotionConfig, handleUpdateGlassesConfig, handleApplyGlassesPreset, handleResetGlassesConfig, handleRotateSelectedAnchors, handleAutoFitHeadCapsuleMediaPipe, handleAutoDetectEyesMediaPipe, handleAutoDetectPupilsMediaPipe, handleAutoDetectBrowsMediaPipe };
+  return { stopAllPerformances, handleToggleEditingAnchors, handleStartPlaceEyes, handleStartPlaceLeftEye, handleStartPlaceRightEye, handleUndoAnchor, handleRedoAnchor, handleResetViewportToOrigin, handleResetToOrigin, handleResetPresetAnchors, handleResetSelectedAnchorToOrigin, handleResetBodyRigToFace, handlePlaceEyeClick, handleToggleAnchorFullscreen, handleOpenFullscreenAnchorEditor, handleOpenPhonemeAnchorFullscreen, handleMobileTopHeaderPointerDown, handleMobileTopHeaderClickCapture, handleFocusMouthZoom, handleFocusEyesZoom, handleFocusBrowsZoom, handleScaleMouth, handleInsertFacePoint, handlePanelAddFaceAnchor, handleRemoveFaceAnchor, handleResetFaceAnchors, handleScaleFace, handleUpdateFaceWarpParams, handleUpdateHeadSphere, handleToggleMouthPerspective, handleUpdateMouthPerspective, handleAutoEstimateMouthPerspective, handleUpdateThroatConfig, handleAddLipAnchorPair, handleAddSingleLipAnchor, handleAddPresetOuterLipAnchors, handleResetOuterLipAnchors, handleRemoveLipAnchorPair, handleAlignLipSingleLine, handleSeparateCoincidentLips, handleAddEyeContourAnchor, handleRemoveEyeContourAnchor, handleAddHiddenLidAnchor, handleRemoveHiddenLidAnchor, handleResetEyeFineContour, handleAddBrowContourAnchor, handleRemoveBrowContourAnchor, handlePlaySampleVoiceInEditor, handleNudgeSelectedAnchors, handleScaleEyes, handleScaleIris, handleSetIrisScale, handleSetEyeRadius, handleUpdateEyeCustomConfig, handleUpdateEyePerspectiveOcclusion, handleAutoAdaptEyeOcclusionFromPerspective, handleToggleSyncBothEyes, handleUpdateEyeMaskShape, handleApplyEyeMaskPreset, handleUpdateSymmetricPupilPosition, handleChangePupilSymmetry, handleResetEyeCustomization, handleUpdateEyebrowConfig, handleApplyEyebrowPreset, handleResetEyebrowConfig, handleUpdateEyeMotionConfig, handleApplyEyeMotionPreset, handleResetEyeMotionConfig, handleUpdateGlassesConfig, handleApplyGlassesPreset, handleResetGlassesConfig, handleRotateSelectedAnchors, handleAutoFitHeadCapsuleMediaPipe, handleAutoDetectEyesMediaPipe, handleAutoDetectPupilsMediaPipe, handleAutoDetectMouthMediaPipe };
 }
 
 export type AfterAnchorEditingHandlers = AfterRecordingStageHandlers & ReturnType<typeof useAnchorEditingHandlers>;

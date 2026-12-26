@@ -399,6 +399,10 @@ export interface CachedMouthGeometry {
   lowerLipExtraRef?: Point2D[];
   upperExtraLen: number;
   lowerExtraLen: number;
+  upperInnerExtraRef?: Point2D[];
+  lowerInnerExtraRef?: Point2D[];
+  upperInnerExtraLen: number;
+  lowerInnerExtraLen: number;
   version: number;
   fullLm: ReturnType<typeof resolveFullLandmarks>;
   ml: { x: number; y: number };

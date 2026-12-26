@@ -292,6 +292,9 @@ export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
     onUndo,
     onRedo,
     onDoneEditing,
+    onAutoDetectMouthMediaPipe,
+    mediaPipeMouthFitting = false,
+    mediaPipeMouthStatus = null,
   } = props;
   const {
     fullLm, lipPairSummary, effectiveEyeSide, activeEyeCfg, isNativeLid,
@@ -329,6 +332,28 @@ export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                   </button>
                 </div>
               </div>
+
+              {onAutoDetectMouthMediaPipe && (
+                <div className="rounded-lg border border-teal-400/35 bg-teal-950/30 p-2 space-y-1.5">
+                  <button
+                    type="button"
+                    disabled={mediaPipeMouthFitting}
+                    onClick={() => onAutoDetectMouthMediaPipe()}
+                    className="inline-flex w-full min-h-[38px] sm:min-h-[34px] items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-teal-400 to-emerald-500 px-3 py-1.5 text-[11px] font-bold text-slate-950 shadow-sm transition-opacity hover:opacity-95 disabled:opacity-60 cursor-pointer touch-manipulation"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">
+                      {mediaPipeMouthFitting
+                        ? mediaPipeMouthStatus || '正在识别整个嘴巴...'
+                        : 'MediaPipe 一键锚定整个嘴巴（40 点）'}
+                    </span>
+                  </button>
+                  <p className="text-[10px] leading-snug text-teal-100/85">
+                    {mediaPipeMouthStatus ||
+                      '外唇唇红缘/丘比特弓 20 点 + 内唇湿线 20 点一次精准锚定，不动眼睛/头部锚点；完成后自动放大嘴部逐点拖动微调，撤销可恢复。'}
+                  </p>
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[10.5px] text-slate-400">缩放:</span>
@@ -368,7 +393,7 @@ export const MouthRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                           嘴唇外沿线锚点
                         </span>
                         <span className="rounded bg-teal-500/20 px-1.5 py-0.5 text-[10px] font-mono text-teal-300">
-                          {lipCount}/{MAX_LIP_CONTOUR_ANCHORS} 点
+                          {lipCount} 外沿点 · 内唇 {(landmarks.upperInnerLipExtra?.length ?? 0) + (landmarks.lowerInnerLipExtra?.length ?? 0) + 4} 点
                         </span>
                         {extraCount > 0 && (
                           <span className="text-[10px] text-slate-400">

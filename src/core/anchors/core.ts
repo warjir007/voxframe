@@ -274,6 +274,8 @@ export function resolveFullLandmarks(
     lowerLipExtra: sanitizeLipExtraPoints(lm.lowerLipExtra, MAX_LIP_CONTOUR_ANCHORS - BASE_LIP_CONTOUR_ANCHORS),
     upperInnerLip: lipSub.upperInnerLip,
     lowerInnerLip: lipSub.lowerInnerLip,
+    upperInnerLipExtra: sanitizeLipExtraPoints(lm.upperInnerLipExtra, 8),
+    lowerInnerLipExtra: sanitizeLipExtraPoints(lm.lowerInnerLipExtra, 8),
     mouthOpenCenter: lipSub.mouthOpenCenter,
     chinJawLeft: chinSub.chinJawLeft,
     chinLeft: chinSub.chinLeft,
@@ -410,7 +412,7 @@ export function cloneLandmarks(lm: FaceLandmarks): FaceLandmarks {
     out.throatConfig = clampThroatConfig(lm.throatConfig);
   }
 
-  const optionalKeys: Array<Exclude<keyof FaceLandmarks, keyof Pick<FaceLandmarks, 'leftEye' | 'rightEye' | 'leftEyeRadius' | 'rightEyeRadius' | 'leftIrisScale' | 'rightIrisScale' | 'leftEyeConfig' | 'rightEyeConfig' | 'syncBothEyes' | 'eyeMotionConfig' | 'eyebrowConfig' | 'glassesConfig' | 'mouthPerspective' | 'throatConfig' | 'mouthLeft' | 'mouthRight' | 'upperLip' | 'lowerLip' | 'chinBottom' | 'upperLipExtra' | 'lowerLipExtra' | 'leftUpperLidExtra' | 'leftLowerLidExtra' | 'rightUpperLidExtra' | 'rightLowerLidExtra' | 'leftHiddenLidExtra' | 'rightHiddenLidExtra' | 'leftBrowExtra' | 'rightBrowExtra' | 'leftEyeContourActive' | 'rightEyeContourActive' | 'leftIrisContourActive' | 'rightIrisContourActive' | 'eyeIrisMaskDataUrl' | 'eyeIrisMaskEnabled'>>> = [
+  const optionalKeys: Array<Exclude<keyof FaceLandmarks, keyof Pick<FaceLandmarks, 'leftEye' | 'rightEye' | 'leftEyeRadius' | 'rightEyeRadius' | 'leftIrisScale' | 'rightIrisScale' | 'leftEyeConfig' | 'rightEyeConfig' | 'syncBothEyes' | 'eyeMotionConfig' | 'eyebrowConfig' | 'glassesConfig' | 'mouthPerspective' | 'throatConfig' | 'mouthLeft' | 'mouthRight' | 'upperLip' | 'lowerLip' | 'chinBottom' | 'upperLipExtra' | 'lowerLipExtra' | 'upperInnerLipExtra' | 'lowerInnerLipExtra' | 'leftUpperLidExtra' | 'leftLowerLidExtra' | 'rightUpperLidExtra' | 'rightLowerLidExtra' | 'leftHiddenLidExtra' | 'rightHiddenLidExtra' | 'leftBrowExtra' | 'rightBrowExtra' | 'leftEyeContourActive' | 'rightEyeContourActive' | 'leftIrisContourActive' | 'rightIrisContourActive' | 'eyeIrisMaskDataUrl' | 'eyeIrisMaskEnabled'>>> = [
     'leftEyeInner',
     'leftEyeOuter',
     'leftEyeTop',
@@ -489,6 +491,10 @@ export function cloneLandmarks(lm: FaceLandmarks): FaceLandmarks {
   const lExtra = sanitizeLipExtraPoints(lm.lowerLipExtra, Math.max(0, maxLipExtra - uExtra.length));
   if (uExtra.length > 0) out.upperLipExtra = uExtra;
   if (lExtra.length > 0) out.lowerLipExtra = lExtra;
+  const uiExtra = sanitizeLipExtraPoints(lm.upperInnerLipExtra, 8);
+  const liExtra = sanitizeLipExtraPoints(lm.lowerInnerLipExtra, 8);
+  if (uiExtra.length > 0) out.upperInnerLipExtra = uiExtra;
+  if (liExtra.length > 0) out.lowerInnerLipExtra = liExtra;
 
   const maxEyeExtra = MAX_EYE_CONTOUR_ANCHORS_PER_EYE - 8;
   const luExtra = sanitizeLipExtraPoints(lm.leftUpperLidExtra, maxEyeExtra);

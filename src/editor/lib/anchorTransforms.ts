@@ -27,6 +27,8 @@ export type LandmarkKey = Exclude<
   | 'mouthPerspective'
   | 'upperLipExtra'
   | 'lowerLipExtra'
+  | 'upperInnerLipExtra'
+  | 'lowerInnerLipExtra'
   | 'leftUpperLidExtra'
   | 'leftLowerLidExtra'
   | 'rightUpperLidExtra'
@@ -248,6 +250,8 @@ export function translateMouthAnchors(
   }
   snapshot.upperLipExtra?.forEach(expandBounds);
   snapshot.lowerLipExtra?.forEach(expandBounds);
+  snapshot.upperInnerLipExtra?.forEach(expandBounds);
+  snapshot.lowerInnerLipExtra?.forEach(expandBounds);
 
   const dx = Math.round(Math.max(minDx, Math.min(maxDx, rawDx)) * 100) / 100;
   const dy = Math.round(Math.max(minDy, Math.min(maxDy, rawDy)) * 100) / 100;
@@ -264,6 +268,12 @@ export function translateMouthAnchors(
   }
   if (snapshot.lowerLipExtra?.length) {
     base.lowerLipExtra = snapshot.lowerLipExtra.map((pt) => ({ x: pt.x + dx, y: pt.y + dy }));
+  }
+  if (snapshot.upperInnerLipExtra?.length) {
+    base.upperInnerLipExtra = snapshot.upperInnerLipExtra.map((pt) => ({ x: pt.x + dx, y: pt.y + dy }));
+  }
+  if (snapshot.lowerInnerLipExtra?.length) {
+    base.lowerInnerLipExtra = snapshot.lowerInnerLipExtra.map((pt) => ({ x: pt.x + dx, y: pt.y + dy }));
   }
   return base;
 }
@@ -587,6 +597,12 @@ export function rotateMouthAnchors(
   if (snapshot.lowerLipExtra?.length) {
     base.lowerLipExtra = snapshot.lowerLipExtra.map((pt) => rotatePointAround(pt, center, cosA, sinA));
   }
+  if (snapshot.upperInnerLipExtra?.length) {
+    base.upperInnerLipExtra = snapshot.upperInnerLipExtra.map((pt) => rotatePointAround(pt, center, cosA, sinA));
+  }
+  if (snapshot.lowerInnerLipExtra?.length) {
+    base.lowerInnerLipExtra = snapshot.lowerInnerLipExtra.map((pt) => rotatePointAround(pt, center, cosA, sinA));
+  }
   return base;
 }
 
@@ -618,6 +634,12 @@ export function scaleMouthAnchors(
   }
   if (snapshot.lowerLipExtra?.length) {
     base.lowerLipExtra = snapshot.lowerLipExtra.map(scalePt);
+  }
+  if (snapshot.upperInnerLipExtra?.length) {
+    base.upperInnerLipExtra = snapshot.upperInnerLipExtra.map(scalePt);
+  }
+  if (snapshot.lowerInnerLipExtra?.length) {
+    base.lowerInnerLipExtra = snapshot.lowerInnerLipExtra.map(scalePt);
   }
   delete base.innerCornerLeft;
   delete base.innerCornerRight;

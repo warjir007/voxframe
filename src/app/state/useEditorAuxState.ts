@@ -27,10 +27,10 @@ export function useEditorAuxState(appCtx: AfterAudioLiveRefs) {
 
   const [mediaPipeEyeStatus, setMediaPipeEyeStatus] = useState<string | null>(null);
 
-  const [mediaPipeBrowFitting, setMediaPipeBrowFitting] = useState(false);
+  const [mediaPipeMouthFitting, setMediaPipeMouthFitting] = useState(false);
 
-  const [mediaPipeBrowStatus, setMediaPipeBrowStatus] = useState<string | null>(null);
-  return { mobileTopHeaderDragRef, mobileTopHeaderIsDownRef, mobileTopHeaderStartXRef, mobileTopHeaderScrollLeftRef, mobileTopHeaderHasMovedRef, mediaPipeFitting, setMediaPipeFitting, mediaPipeStatus, setMediaPipeStatus, mediaPipeEyeFitting, setMediaPipeEyeFitting, mediaPipeEyeStatus, setMediaPipeEyeStatus, mediaPipeBrowFitting, setMediaPipeBrowFitting, mediaPipeBrowStatus, setMediaPipeBrowStatus };
+  const [mediaPipeMouthStatus, setMediaPipeMouthStatus] = useState<string | null>(null);
+  return { mobileTopHeaderDragRef, mobileTopHeaderIsDownRef, mobileTopHeaderStartXRef, mobileTopHeaderScrollLeftRef, mobileTopHeaderHasMovedRef, mediaPipeFitting, setMediaPipeFitting, mediaPipeStatus, setMediaPipeStatus, mediaPipeEyeFitting, setMediaPipeEyeFitting, mediaPipeEyeStatus, setMediaPipeEyeStatus, mediaPipeMouthFitting, setMediaPipeMouthFitting, mediaPipeMouthStatus, setMediaPipeMouthStatus };
 }
 
 export type AfterEditorAuxState = AfterAudioLiveRefs & ReturnType<typeof useEditorAuxState>;

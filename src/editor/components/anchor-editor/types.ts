@@ -272,6 +272,9 @@ export interface AnchorEditorPanelProps {
   editingEyeIrisMask?: boolean;
   onToggleEditingEyeIrisMask?: (force?: boolean, initialTool?: 'brush' | 'eraser') => void;
   onAutoDetectEyesMediaPipe?: () => void;
+  onAutoDetectMouthMediaPipe?: () => void;
+  mediaPipeMouthFitting?: boolean;
+  mediaPipeMouthStatus?: string | null;
   onAutoDetectPupilsMediaPipe?: () => void;
   onUpdateSymmetricPupilPosition?: (sourceSide: 'left' | 'right', offsetX: number, offsetY: number) => void;
   pupilSymmetry?: 'parallel' | 'mirror';

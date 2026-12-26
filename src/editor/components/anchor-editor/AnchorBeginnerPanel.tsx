@@ -14,7 +14,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import { ANCHOR_META, type AnchorOrganTab } from '../../lib/anchorTransforms';
-import { autoFitHeadSphereFromLandmarks, getEyebrowConfig, getEyeCustomConfig, getThroatConfig } from '../../../core/anchorStorage';
+import { autoFitHeadSphereFromLandmarks, getEyeCustomConfig, getThroatConfig } from '../../../core/anchorStorage';
 import type { AnchorEditorRegionProps } from './types';
 import { BODY_JOINT_LABELS, FOCUS_RING, getAnchorDisplayLabel } from './shared';
 
@@ -241,10 +241,6 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
     eyebrowRaise,
     onChangeEyebrowRaise,
     onApplyEyebrowPreset,
-    onUpdateEyebrowConfig,
-    onAutoDetectBrowsMediaPipe,
-    mediaPipeBrowFitting = false,
-    mediaPipeBrowStatus = null,
     onScaleFace,
     onResetFaceAnchors,
     onAddHairAnchor,
@@ -274,13 +270,15 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
     onUnifyScleraColor,
     mediaPipeEyeFitting = false,
     mediaPipeEyeStatus = null,
+    onAutoDetectMouthMediaPipe,
+    mediaPipeMouthFitting = false,
+    mediaPipeMouthStatus = null,
     lipPairSummary,
   } = props;
 
   const info = REGION_INFO[anchorOrganTab];
   const isBody = anchorOrganTab === 'body';
   const throatCfg = useMemo(() => getThroatConfig(landmarks), [landmarks]);
-  const browCfg = useMemo(() => getEyebrowConfig(landmarks), [landmarks]);
   const syncEyes = landmarks.syncBothEyes !== false;
 
   const quickAnchors = useMemo(() => {
@@ -446,6 +444,23 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
         const coincidentCount = lipPairSummary.coincidentUpperKeys.size;
         return (
           <>
+            {onAutoDetectMouthMediaPipe && (
+              <ActionButton
+                label={
+                  mediaPipeMouthFitting
+                    ? mediaPipeMouthStatus || 'MediaPipe 正在识别整个嘴巴...'
+                    : 'MediaPipe 一键锚定整个嘴巴（40 点）'
+                }
+                desc={
+                  !mediaPipeMouthFitting && mediaPipeMouthStatus
+                    ? mediaPipeMouthStatus
+                    : '外唇 20 点 + 内唇 20 点一次精准锚定，完成后放大嘴部逐点微调，撤销可恢复'
+                }
+                tone="primary"
+                disabled={mediaPipeMouthFitting}
+                onClick={() => onAutoDetectMouthMediaPipe()}
+              />
+            )}
             <ActionButton
               label="自动测算侧脸角度"
               desc="侧脸 / 3-4 分脸照片用：一键把嘴巴透视调到合适角度"
@@ -573,31 +588,6 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
       case 'eyebrows':
         return (
           <>
-            {onAutoDetectBrowsMediaPipe && (
-              <div className="space-y-1.5">
-                <ActionButton
-                  label={mediaPipeBrowFitting ? 'MediaPipe 正在识别精修双眉...' : 'MediaPipe 一键识别眉毛并启用联动微动'}
-                  desc={mediaPipeBrowStatus ?? '自动识别双眉 10 点轮廓与眉色，并开启眉下眼帘与眼神呼吸微动'}
-                  tone="primary"
-                  disabled={mediaPipeBrowFitting}
-                  onClick={onAutoDetectBrowsMediaPipe}
-                />
-                {onUpdateEyebrowConfig && (
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <ActionButton
-                      label={browCfg.subBrowMuscleDeform ? '眉下眼帘联动：已开' : '眉下眼帘联动：已关'}
-                      active={Boolean(browCfg.subBrowMuscleDeform)}
-                      onClick={() => onUpdateEyebrowConfig({ subBrowMuscleDeform: !browCfg.subBrowMuscleDeform })}
-                    />
-                    <ActionButton
-                      label={browCfg.speechProsodyMotion ? '说话/眼神微动：已开' : '说话/眼神微动：已关'}
-                      active={Boolean(browCfg.speechProsodyMotion)}
-                      onClick={() => onUpdateEyebrowConfig({ speechProsodyMotion: !browCfg.speechProsodyMotion })}
-                    />
-                  </div>
-                )}
-              </div>
-            )}
             <div>
               <div className="mb-1.5 text-[11px] font-medium text-slate-400">
                 先挑一个眉形（不知道就点「自然」）

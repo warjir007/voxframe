@@ -89,6 +89,10 @@ export function resolveMouthGeometry(frame: MouthGeometryContext): MouthGeometry
     R._cachedMouthGeom.lowerLipExtraRef === landmarks.lowerLipExtra &&
     R._cachedMouthGeom.upperExtraLen === (landmarks.upperLipExtra?.length ?? 0) &&
     R._cachedMouthGeom.lowerExtraLen === (landmarks.lowerLipExtra?.length ?? 0) &&
+    R._cachedMouthGeom.upperInnerExtraRef === landmarks.upperInnerLipExtra &&
+    R._cachedMouthGeom.lowerInnerExtraRef === landmarks.lowerInnerLipExtra &&
+    R._cachedMouthGeom.upperInnerExtraLen === (landmarks.upperInnerLipExtra?.length ?? 0) &&
+    R._cachedMouthGeom.lowerInnerExtraLen === (landmarks.lowerInnerLipExtra?.length ?? 0) &&
     R._cachedMouthGeom.perspEnabled === perspEnabled &&
     R._cachedMouthGeom.perspYawDeg === perspYawDeg &&
     R._cachedMouthGeom.perspPitchDeg === perspPitchDeg &&
@@ -237,11 +241,24 @@ export function resolveMouthGeometry(frame: MouthGeometryContext): MouthGeometry
           const ulrIn = { u: ulrL.u, v: ulrL.v + Math.max(0, uiL.v - ulL.v) * 0.72 };
           const lllIn = { u: lllL.u, v: lllL.v - Math.max(0, llL.v - liL.v) * 0.72 };
           const llrIn = { u: llrL.u, v: llrL.v - Math.max(0, llL.v - liL.v) * 0.72 };
+          // Inner wet-line multi-anchors (MediaPipe one-click) drive the inner
+          // rim directly when present; otherwise fall back to the derived
+          // 0.72-thickness shoulders so old profiles render unchanged.
+          const innerCornerLL = toLF(fullLm.innerCornerLeft);
+          const innerCornerRL = toLF(fullLm.innerCornerRight);
+          const upperInnerExtraL = fullLm.upperInnerLipExtra.map(toLF);
+          const lowerInnerExtraL = fullLm.lowerInnerLipExtra.map(toLF);
           const innerUpperOrdered = dedupeSortedLipPts(
-            [mlL, ullIn, uiL, ulrIn, mrL].sort((a, b) => a.u - b.u)
+            (upperInnerExtraL.length > 0
+              ? [innerCornerLL, ...upperInnerExtraL, uiL, innerCornerRL]
+              : [mlL, ullIn, uiL, ulrIn, mrL]
+            ).sort((a, b) => a.u - b.u)
           );
           const innerLowerOrdered = dedupeSortedLipPts(
-            [mlL, lllIn, liL, llrIn, mrL].sort((a, b) => a.u - b.u)
+            (lowerInnerExtraL.length > 0
+              ? [innerCornerLL, ...lowerInnerExtraL, liL, innerCornerRL]
+              : [mlL, lllIn, liL, llrIn, mrL]
+            ).sort((a, b) => a.u - b.u)
           );
 
           const uLeft = mlL.u;
@@ -477,6 +494,10 @@ export function resolveMouthGeometry(frame: MouthGeometryContext): MouthGeometry
             lowerLipExtraRef: landmarks.lowerLipExtra,
             upperExtraLen: landmarks.upperLipExtra?.length ?? 0,
             lowerExtraLen: landmarks.lowerLipExtra?.length ?? 0,
+            upperInnerExtraRef: landmarks.upperInnerLipExtra,
+            lowerInnerExtraRef: landmarks.lowerInnerLipExtra,
+            upperInnerExtraLen: landmarks.upperInnerLipExtra?.length ?? 0,
+            lowerInnerExtraLen: landmarks.lowerInnerLipExtra?.length ?? 0,
             version: ++R._geomVersionCounter,
             fullLm,
             ml,
