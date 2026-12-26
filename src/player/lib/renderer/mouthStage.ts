@@ -18,6 +18,7 @@ import { getReusableRoiBuffers } from './warp';
 import type { CachedMouthGeometry } from './types';
 import type { DentalArchConfig, FaceLandmarks, MouthExpressiveConfig, MouthPerspectiveConfig, MouthStyle, VisemeEdgeAnchors } from '../../../core/types';
 import type { OcularFrameState } from '../ocularExpression';
+import { createFaceMuscleState, stepFaceMuscle, type FaceMuscleState } from './faceMuscle';
 
 export interface MouthStageContext {
   sourcePixels: Uint8ClampedArray | undefined;
@@ -190,6 +191,10 @@ function bakeSingleRimEdgeLuts(
     outDv[i] += wg * evalPchipZeroAlloc(_rimPtsU, _rimPtsDv, count, uq);
   }
 }
+
+/** Strength of chin / cheek muscle micro-motion (0 disables). */
+const FACE_MUSCLE_STRENGTH = 1;
+const _faceMuscle = new WeakMap<CanvasRenderingContext2D, FaceMuscleState>();
 
 function recordCanvasNormPt(
   u: number,
@@ -1455,6 +1460,19 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       const pressLabioSum = pressFactor + labioTuck;
       const cPressFactor = pressLabioSum > 0.001 ? softCheek.labioPress * (pressFactor / pressLabioSum) : 0;
       const cLabioTuck = pressLabioSum > 0.001 ? softCheek.labioPress * (labioTuck / pressLabioSum) : 0;
+      // Chin / cheek muscle micro-motion (live speech only).
+      let muscleState = _faceMuscle.get(ctx);
+      if (!muscleState) _faceMuscle.set(ctx, (muscleState = createFaceMuscleState()));
+      const muscle = stepFaceMuscle(
+        muscleState,
+        effIsLive && !editingAnchors ? timeSec : -1,
+        effectiveOpenness,
+        pressFactor,
+        labioTuck,
+        roundNormVal
+      );
+      const muscleGain = FACE_MUSCLE_STRENGTH * mouthWidth * cheekStyleGain;
+
       const cHinge = smoothstep(0.0, 0.42, cOpen);
       const cCondyleSlide = smoothstep(0.36, 1.0, cOpen);
       const openDrive = Math.min(1.15, cHinge * 0.72 + cCondyleSlide * 0.43);
@@ -1559,13 +1577,15 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           cPressFactor * 0.030 +
           speechBuccalDu) *
         mouthWidth *
-        cheekStyleGain;
+        cheekStyleGain +
+        (muscle.puff * 0.022 - Math.max(0, muscle.jawLag) * 0.03) * muscleGain;
       const buccalDv =
         (cJawDropEst * (0.34 + 0.05 * cCondyleSlide) -
           smileCheekSpread * mouthWidth * 0.086 * laughCheekGain -
           cCornerLift * 0.20 +
           (cNegSpread * 0.022 + cRound * 0.014) * mouthWidth) *
-        cheekStyleGain;
+        cheekStyleGain +
+        muscle.jawLag * 0.11 * muscleGain;
 
       // Mentalis / chin-pad & lateral mandibular border: follows smooth jaw drop + lip-seal mentalis elevation
       const jawDu =
@@ -1580,7 +1600,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           smileCheekSpread * mouthWidth * 0.028 * laughCheekGain -
           cRound * mouthWidth * 0.020 * expressiveCfg.oPucker.lipProtrusion -
           (cPressFactor * 0.068 + cLabioTuck * 0.054) * mouthWidth) *
-        cheekStyleGain;
+        cheekStyleGain +
+        (muscle.jawLag * 0.16 - muscle.mentalis * 0.038) * muscleGain;
 
       // Smooth volumetric muscle shading (soft-tissue damped so cheek lighting never flickers)
       const speechFoldDrive =
