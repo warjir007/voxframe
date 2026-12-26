@@ -24,7 +24,7 @@ export function drawUpperTeethLocal(
 ) {
   if (mouthStyle === 'beak') return;
   if (dentalConfig && dentalConfig.upperShow === false) return;
-  if (puckerTeethHide >= 0.94) return;
+  if (puckerTeethHide >= 0.985) return;
 
   const isAnimStyle = mouthStyle === 'anime' || mouthStyle === 'chibi' || mouthStyle === 'cartoon';
   const minOpen =
@@ -39,10 +39,13 @@ export function drawUpperTeethLocal(
             : 0.22;
   if (openness < minOpen) return;
 
-  const teethVisibility = Math.min(1, (openness - minOpen) / 0.08);
+  const rawTeethVis = Math.max(0, Math.min(1, (openness - minOpen) / 0.08));
+  const teethVisibility = rawTeethVis * rawTeethVis * (3 - 2 * rawTeethVis);
   const brightMul = dentalConfig?.enamelBright ?? 1.0;
-  const puckerDim = 1 - Math.max(0, Math.min(1, puckerTeethHide)) * 0.85;
-  const enamelLum = lumScale * brightMul * (0.62 + 0.38 * teethVisibility) * puckerDim;
+  const puckerClamped = Math.max(0, Math.min(1, puckerTeethHide));
+  const puckerFade = 1 - puckerClamped;
+  const puckerDim = 0.28 + 0.72 * puckerFade;
+  const enamelLum = lumScale * brightMul * (0.64 + 0.36 * teethVisibility) * puckerDim;
   const gumFade = Math.min(1, 0.45 + 0.55 * teethVisibility) * puckerDim;
   // Relative clamp (no absolute px cap) so tooth height scales with mouth
   // width on large faces / close crops: coeff * mouthWidth in [4.5, 0.16*w].
@@ -71,13 +74,14 @@ export function drawUpperTeethLocal(
   }
 
   const safeSpreadScale = Math.max(0.72, Math.min(1.42, teethSpreadScale));
-  const qMouthW = Math.round(mouthWidth * 4);
-  const qOpen = openness >= 0.3 ? Math.round(openness * 20) : Math.round(openness * 64);
-  const qLum = Math.round(lumScale * 50);
-  const qBal = Math.round(teethBalance * 100);
-  const qGap = Math.round(teethGap * 100);
-  const qSpread = Math.round(safeSpreadScale * 50);
-  const qPuckerHide = Math.round(puckerTeethHide * 40);
+  const qMouthW = Math.round(mouthWidth * 2);
+  const qOpen = openness >= 0.16 ? Math.round(openness * 12) : Math.round(openness * 24);
+  const qLum = Math.round(lumScale * 25);
+  const qBal = Math.round(teethBalance * 50);
+  const qGap = Math.round(teethGap * 50);
+  const qSpread = Math.round(safeSpreadScale * 20);
+  // Blit-time globalAlpha handles smooth final fade, so coarse buckets avoid 14-tooth rebuilds every frame
+  const qPuckerHide = Math.round(puckerTeethHide * 6);
   const qYaw = Math.abs(yawDeg) < 1 ? 0 : Math.round(Math.max(-90, Math.min(90, yawDeg)) * 0.5);
   const qPitch = Math.abs(pitchDeg) < 1 ? 0 : Math.round(Math.max(-35, Math.min(35, pitchDeg)) * 0.5);
 
@@ -121,9 +125,9 @@ export function drawUpperTeethLocal(
     if (upperTeethSprite.canvas.width !== spriteW || upperTeethSprite.canvas.height !== spriteH) {
       upperTeethSprite.canvas.width = spriteW;
       upperTeethSprite.canvas.height = spriteH;
-      upperTeethSprite.ctx = upperTeethSprite.canvas.getContext('2d');
+      upperTeethSprite.ctx = upperTeethSprite.canvas.getContext('2d', { willReadFrequently: true });
     } else if (!upperTeethSprite.ctx) {
-      upperTeethSprite.ctx = upperTeethSprite.canvas.getContext('2d');
+      upperTeethSprite.ctx = upperTeethSprite.canvas.getContext('2d', { willReadFrequently: true });
     }
     const sCtx = upperTeethSprite.ctx;
     if (!sCtx) return;
@@ -325,8 +329,19 @@ export function drawUpperTeethLocal(
           (_gumEnabled[i] || _gumEnabled[i + 1]) && gumStyle !== 'minimal'
             ? 0.5 * (_gumPapApexY[i] + _gumPapApexY[i + 1]) + gumDropOffset * 0.5
             : 0.5 * (_gumRightY[i] + _gumLeftY[i + 1]) + gumDropOffset;
-        sCtx.lineTo(papMidX, papY);
-        sCtx.lineTo(_gumLeftX[i + 1], _gumLeftY[i + 1] + gumDropOffset);
+        const papHalfSpan = Math.max(0.25, (_gumLeftX[i + 1] - _gumRightX[i]) * 0.34);
+        sCtx.quadraticCurveTo(
+          papMidX - papHalfSpan * 0.55,
+          papY + 0.35,
+          papMidX,
+          papY
+        );
+        sCtx.quadraticCurveTo(
+          papMidX + papHalfSpan * 0.55,
+          papY + 0.35,
+          _gumLeftX[i + 1],
+          _gumLeftY[i + 1] + gumDropOffset
+        );
       }
     }
     sCtx.lineTo(_gumRightX[gumLim - 1] + 2, _gumRightY[gumLim - 1] + gumDropOffset + 0.5);
@@ -358,6 +373,18 @@ export function drawUpperTeethLocal(
           }
         }
       }
+      // Subtle midline maxillary labial frenulum ridge when natural/plump upper gingiva is visible
+      if (teethVisibility > 0.35 && toothH > 5.0) {
+        const frenAlpha = (gumStyle === 'plump' ? 0.22 : 0.15) * gumFade;
+        const frenH = toothH * 0.62;
+        sCtx.strokeStyle = `rgba(255, 224, 228, ${frenAlpha.toFixed(3)})`;
+        sCtx.lineWidth = Math.max(0.75, toothH * 0.085);
+        sCtx.lineCap = 'round';
+        sCtx.beginPath();
+        sCtx.moveTo(0, -frenH - toothH * 0.12);
+        sCtx.lineTo(0, -toothH * 0.04);
+        sCtx.stroke();
+      }
       const vestShadow = sCtx.createLinearGradient(0, -toothH * 1.1 - 8, 0, -toothH * 0.18);
       vestShadow.addColorStop(0, `rgba(28, 4, 8, ${0.42 * gumFade})`);
       vestShadow.addColorStop(1, 'rgba(28, 4, 8, 0)');
@@ -385,8 +412,19 @@ export function drawUpperTeethLocal(
         if (i < gumLim - 1 && (_gumEnabled[i] || _gumEnabled[i + 1])) {
           const papMidX = 0.5 * (_gumRightX[i] + _gumLeftX[i + 1]);
           const papY = 0.5 * (_gumPapApexY[i] + _gumPapApexY[i + 1]) + gumDropOffset * 0.35;
-          sCtx.lineTo(papMidX, papY);
-          sCtx.lineTo(_gumLeftX[i + 1], _gumLeftY[i + 1] + gumDropOffset * 0.75);
+          const papHalfSpan = Math.max(0.25, (_gumLeftX[i + 1] - _gumRightX[i]) * 0.34);
+          sCtx.quadraticCurveTo(
+            papMidX - papHalfSpan * 0.55,
+            papY + 0.3,
+            papMidX,
+            papY
+          );
+          sCtx.quadraticCurveTo(
+            papMidX + papHalfSpan * 0.55,
+            papY + 0.3,
+            _gumLeftX[i + 1],
+            _gumLeftY[i + 1] + gumDropOffset * 0.75
+          );
         }
       }
       sCtx.stroke();
@@ -472,21 +510,24 @@ export function drawUpperTeethLocal(
         const embrasureTopY = Math.max(p1.gumY, i < 24 ? _gumPapApexY[i] : p1.gumY);
         const embrasureBotY = p1.gumY + Math.min(toothH * 1.05, localH1 * 0.94);
         const embMidX = xR + gap * 0.5;
-        // Soft tapered triangular embrasure shadow instead of blocky rectangle
-        sCtx.fillStyle = `rgb(${cavDark[0]}, ${cavDark[1]}, ${cavDark[2]})`;
+        // Depth-graded tapered embrasure shadow (deepest at cervical papilla, softly open toward incisal light)
+        const embGrad = sCtx.createLinearGradient(0, embrasureTopY, 0, embrasureBotY);
+        embGrad.addColorStop(0, `rgba(${cavDark[0]}, ${cavDark[1]}, ${cavDark[2]}, 0.96)`);
+        embGrad.addColorStop(0.72, `rgba(${cavDark[0]}, ${cavDark[1]}, ${cavDark[2]}, 0.82)`);
+        embGrad.addColorStop(1, `rgba(${cavDark[0]}, ${cavDark[1]}, ${cavDark[2]}, 0.42)`);
+        sCtx.fillStyle = embGrad;
         sCtx.beginPath();
         sCtx.moveTo(xR - 0.12, embrasureTopY);
         sCtx.lineTo(xR + gap + 0.12, embrasureTopY);
-        sCtx.lineTo(embMidX + gap * 0.36, embrasureBotY);
-        sCtx.lineTo(embMidX - gap * 0.36, embrasureBotY);
+        sCtx.lineTo(embMidX + gap * 0.34, embrasureBotY);
+        sCtx.lineTo(embMidX - gap * 0.34, embrasureBotY);
         sCtx.closePath();
         sCtx.fill();
         if (gumStyle !== 'minimal') {
           sCtx.fillStyle = `rgb(${Math.round(gPap[0] * gumFade)}, ${Math.round(gPap[1] * gumFade)}, ${Math.round(gPap[2] * gumFade)})`;
           sCtx.beginPath();
           sCtx.moveTo(xR - 0.2, p1.gumY);
-          sCtx.lineTo(xR + gap + 0.2, p1.gumY);
-          sCtx.lineTo(embMidX, embrasureTopY + 0.35);
+          sCtx.quadraticCurveTo(embMidX, embrasureTopY + 0.65, xR + gap + 0.2, p1.gumY);
           sCtx.closePath();
           sCtx.fill();
         }
@@ -552,11 +593,24 @@ export function drawUpperTeethLocal(
   }
 
   if (upperTeethSprite.valid && upperTeethSprite.canvas) {
-    ctx.drawImage(
-      upperTeethSprite.canvas,
-      -upperTeethSprite.originX,
-      topY - upperTeethSprite.originY
-    );
+    // Smooth final alpha veil behind protruded lips without extra sprite re-renders
+    const puckerAlpha = puckerFade < 0.45 ? puckerFade / 0.45 : 1;
+    if (puckerAlpha < 0.999) {
+      ctx.save();
+      ctx.globalAlpha *= puckerAlpha * puckerAlpha * (3 - 2 * puckerAlpha);
+      ctx.drawImage(
+        upperTeethSprite.canvas,
+        -upperTeethSprite.originX,
+        topY - upperTeethSprite.originY
+      );
+      ctx.restore();
+    } else {
+      ctx.drawImage(
+        upperTeethSprite.canvas,
+        -upperTeethSprite.originX,
+        topY - upperTeethSprite.originY
+      );
+    }
   }
 }
 

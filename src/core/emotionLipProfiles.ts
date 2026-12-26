@@ -35,6 +35,10 @@ const PROFILES: Partial<Record<AvatarExpression, EmotionLipProfile>> = {
   shy: p(0.78, 0.04, 0.06, 0.95, 0.10),
   ashamed: p(0.72, -0.06, 0.04, 0.95, 0.12),
   confident: p(1.08, 0.08, 0, 1.02, 0),
+  energy: p(1.18, 0.16, 0, 1.05, 0),
+  confused: p(0.92, -0.06, 0.08, 0.97, 0.04),
+  sarcastic: p(0.92, 0.08, 0, 1.01, 0.06),
+  trust: p(1.04, 0.10, 0, 1.03, 0),
   skeptical: p(0.90, -0.04, 0.04, 0.98, 0.10),
   suspicious: p(0.84, -0.02, 0, 0.98, 0.16),
 };

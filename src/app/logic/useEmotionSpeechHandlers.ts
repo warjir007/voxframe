@@ -6,6 +6,7 @@
 
 import { arrayBufferToBase64 } from '../../core/audioCodec';
 import { synthesizeElevenLabs, isElevenLabsReady } from '../../core/elevenlabs';
+import { resolveEmotionSpeechProfile } from '../../core/emotionSpeechProfiles';
 import { type EmotionOcularConfigMap, type AvatarExpression } from '../../core/types';
 import { isProbablyLipSyncShapeJson, parseLipSyncShapeJson, parseAvatarProfileJson } from '../../editor/lib/avatarProfile';
 import { sanitizeEmotionOcularMap } from '../../editor/lib/defaults';
@@ -373,19 +374,21 @@ export function useEmotionSpeechHandlers(appCtx: AfterProfileShapeHandlers) {
     speechLoopAllowedRef.current = false;
     window.speechSynthesis.cancel();
     speechLoopAllowedRef.current = true;
-    const schedule = buildSpeechVisemeSchedule(spokenClean);
+    const exprSchedule = buildExpressionSchedule(clean, expressionFallback);
+    speechExpressionScheduleRef.current = exprSchedule;
+    const initExpr: AvatarExpression =
+      exprSchedule.cues.length > 0 ? exprSchedule.cues[0].expression : expressionFallback;
+    if (autoExpressionRef.current && exprSchedule.cues.length > 0) {
+      avatarExpressionRef.current = initExpr;
+      setAvatarExpression(initExpr);
+    }
+    const emoSpeech = resolveEmotionSpeechProfile(initExpr, 0.85);
+    const schedule = buildSpeechVisemeSchedule(spokenClean, emoSpeech.pauseScale);
     speechGestureScheduleRef.current = buildGestureSchedule(spokenClean);
     speechSubtitleScheduleRef.current = buildSubtitleScheduleFromText(
       spokenClean,
       schedule.totalDurationSec
     );
-    const exprSchedule = buildExpressionSchedule(clean, expressionFallback);
-    speechExpressionScheduleRef.current = exprSchedule;
-    if (autoExpressionRef.current && exprSchedule.cues.length > 0) {
-      const initExpr = exprSchedule.cues[0].expression;
-      avatarExpressionRef.current = initExpr;
-      setAvatarExpression(initExpr);
-    }
     const utterance = new SpeechSynthesisUtterance(spokenClean);
     utterance.lang =
       defaultLanguage === 'auto'
@@ -393,10 +396,17 @@ export function useEmotionSpeechHandlers(appCtx: AfterProfileShapeHandlers) {
           ? 'zh-CN'
           : 'en-US'
         : defaultLanguage;
-    const effBrowserRate = Math.max(0.25, Math.min(2.0, browserRate * speechPlaybackSpeedRef.current));
+    const effBrowserRate = Math.max(
+      0.35,
+      Math.min(1.85, browserRate * speechPlaybackSpeedRef.current * emoSpeech.rateMul)
+    );
     utterance.rate = effBrowserRate;
     const timbrePitchRatio = Math.pow(2, voiceTimbreRef.current.pitchSemitones / 12);
-    utterance.pitch = Math.max(0.3, Math.min(2.0, browserPitch * timbrePitchRatio));
+    utterance.pitch = Math.max(
+      0.45,
+      Math.min(1.85, browserPitch * timbrePitchRatio * emoSpeech.pitchMul)
+    );
+    utterance.volume = Math.max(0.55, Math.min(1.0, emoSpeech.volumeMul));
 
     if (selectedBrowserVoiceUri && browserVoices.length > 0) {
       const v = browserVoices.find((bv) => bv.voiceURI === selectedBrowserVoiceUri);
@@ -474,7 +484,7 @@ export function useEmotionSpeechHandlers(appCtx: AfterProfileShapeHandlers) {
       if (loopAudioRef.current && speechLoopAllowedRef.current && isLiveRef.current) {
         browserLoopTimerRef.current = window.setTimeout(() => {
           if (loopAudioRef.current && speechLoopAllowedRef.current && isLiveRef.current) {
-            speakWithBrowserFallback(clean);
+            speakWithBrowserFallback(clean, expressionFallback);
           } else {
             setIsPlayingGeneratedAudio(false);
           }
@@ -541,11 +551,24 @@ export function useEmotionSpeechHandlers(appCtx: AfterProfileShapeHandlers) {
       return;
     }
 
+    const ttsExprSchedule = buildExpressionSchedule(cleanText, expressionFallback);
+    const ttsEmotion: AvatarExpression =
+      ttsExprSchedule.cues.length > 0 ? ttsExprSchedule.cues[0].expression : expressionFallback;
+    const ttsEmoSpeech = resolveEmotionSpeechProfile(ttsEmotion, 0.85);
+
     if (useElevenLabsVoice()) {
-      const settings = elevenLabsSettingsRef.current;
+      const baseSettings = elevenLabsSettingsRef.current;
+      const settings = {
+        ...baseSettings,
+        style: Math.max(0, Math.min(1, baseSettings.style + ttsEmoSpeech.elevenStyleDelta)),
+        stability: Math.max(
+          0.15,
+          Math.min(0.95, baseSettings.stability + ttsEmoSpeech.elevenStabilityDelta)
+        ),
+      };
       const elevenCacheKey =
-        `elevenlabs|${settings.voiceId}|${settings.modelId}|` +
-        `${settings.stability}|${settings.similarityBoost}|${settings.style}|${spokenCleanText}`;
+        `elevenlabs|${settings.voiceId}|${settings.modelId}|${ttsEmotion}|` +
+        `${settings.stability.toFixed(2)}|${settings.similarityBoost}|${settings.style.toFixed(2)}|${spokenCleanText}`;
       const cachedEleven = ttsClientCacheRef.current.get(elevenCacheKey);
       if (cachedEleven) {
         latestAudioSourceRef.current = {
@@ -593,7 +616,7 @@ export function useEmotionSpeechHandlers(appCtx: AfterProfileShapeHandlers) {
       return;
     }
 
-    const cacheKey = `${defaultLanguage}|${ttsVoice}|${ttsStyle.trim()}|${spokenCleanText}`;
+    const cacheKey = `${defaultLanguage}|${ttsVoice}|${ttsEmotion}|${ttsStyle.trim()}|${spokenCleanText}`;
     const cachedBuffer = ttsClientCacheRef.current.get(cacheKey);
     if (cachedBuffer) {
       const wavBuf = encodeAudioBufferToWav(cachedBuffer);
@@ -616,6 +639,8 @@ export function useEmotionSpeechHandlers(appCtx: AfterProfileShapeHandlers) {
         voiceName: ttsVoice,
         style: ttsStyle,
         lang: defaultLanguage,
+        emotion: ttsEmotion,
+        emotionIntensity: 0.85,
       }),
     });
     const data = await res.json();

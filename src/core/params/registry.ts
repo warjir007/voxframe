@@ -200,12 +200,12 @@ export const PARAM_DEFS: readonly ParamDef[] = [
   tuning('render.lipReliefStrength', '唇部浮雕明暗强度', 0, 3, 1.28, 'ratio', 'tuning', 'render'),
   tuning('render.featherWidth', '边缘羽化宽度（脸高比）', 0, 0.2, 0.02, 'ratio', 'tuning', 'render', 0.001),
   // mouth decay / anticipation taus (ms), previously literals in audioFeatures.
-  tuning('mouth.decay.pauseMs', '停顿开口衰减', 1, 500, 55, 'ms', 'tuning', 'mouth', 1),
-  tuning('mouth.decay.fastMs', '连读开口衰减', 1, 500, 30, 'ms', 'tuning', 'mouth', 1),
-  tuning('mouth.decay.cornerPauseMs', '停顿嘴角衰减', 1, 500, 65, 'ms', 'tuning', 'mouth', 1),
-  tuning('mouth.decay.cornerFastMs', '连读嘴角衰减', 1, 500, 40, 'ms', 'tuning', 'mouth', 1),
-  tuning('mouth.anticipation.openMs', '开口提前量', 1, 500, 22, 'ms', 'tuning', 'mouth', 1),
-  tuning('mouth.anticipation.roundMs', '圆唇提前量', 1, 500, 50, 'ms', 'tuning', 'mouth', 1),
+  tuning('mouth.decay.pauseMs', '停顿开口衰减', 1, 500, 46, 'ms', 'tuning', 'mouth', 1),
+  tuning('mouth.decay.fastMs', '连读开口衰减', 1, 500, 24, 'ms', 'tuning', 'mouth', 1),
+  tuning('mouth.decay.cornerPauseMs', '停顿嘴角衰减', 1, 500, 52, 'ms', 'tuning', 'mouth', 1),
+  tuning('mouth.decay.cornerFastMs', '连读嘴角衰减', 1, 500, 30, 'ms', 'tuning', 'mouth', 1),
+  tuning('mouth.anticipation.openMs', '开口提前量', 1, 500, 26, 'ms', 'tuning', 'mouth', 1),
+  tuning('mouth.anticipation.roundMs', '圆唇提前量', 1, 500, 70, 'ms', 'tuning', 'mouth', 1),
 ];
 
 // Defined but not yet consumed by any producer/renderer. The generated

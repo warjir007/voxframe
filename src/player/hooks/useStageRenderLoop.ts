@@ -42,6 +42,11 @@ const _oneEuroOut = { next: 0, vel: 0 };
 let _smoothJawTeethGap = 0;
 let _smoothTongueBack = 0;
 const _smoothTongue: TongueArticulation = { ...REST_TONGUE };
+const _tongueVel = { lift: 0, curl: 0, blade: 0, prot: 0, gap: 0, back: 0 };
+const _tonguePrev = { lift: 0.04, curl: 0, blade: 0, prot: 0, gap: 0, back: 0 };
+let _renderOcularScratch: any = null;
+let _effMicroScratch: any = null;
+let _heartbeatScratch: any = null;
 // Duplex behaviour scratch (zero-allocation two-channel features).
 const _userFeatTracker = new UserFeatureTracker();
 const _agentFeat: AudioFeat = { ...SILENT_FEAT };
@@ -79,11 +84,17 @@ function stepOneEuroInto(
   reversalVelScale: number,
   minCutoff: number,
   beta: number,
-  maxStepPerFrame: number
+  maxStepPerFrame: number,
+  reversalBoost = 1.35
 ): void {
   const rawVel = (target - prevTarget) / velDtSec;
   const isReversing = rawVel * prevVel < -0.15;
-  const filtVel = prevVel + dAlpha * (rawVel - prevVel);
+  // Track genuine large direction reversals promptly at normal speed, while easing the boost at fast rates to avoid chatter
+  const dAlphaEff =
+    isReversing && Math.abs(rawVel) > 0.45 && Math.abs(prevVel) > 0.35
+      ? Math.min(0.95, dAlpha * reversalBoost)
+      : dAlpha;
+  const filtVel = prevVel + dAlphaEff * (rawVel - prevVel);
   const effectiveVelMag = isReversing
     ? Math.abs(filtVel) * reversalVelScale
     : Math.abs(filtVel);
@@ -805,7 +816,9 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
           const clampedVelDt = Math.max(0.008, Math.min(0.042, dtSec));
           smoothedVelDtSec += (clampedVelDt - smoothedVelDtSec) * 0.25;
           const baseEffS = isPrecomputedSource ? s * 0.32 : s * 0.78;
-          const effS = Math.max(0, baseEffS / Math.pow(rateGain, 0.85));
+          // Preserve baseline smoothing floor at fast speech rates so rapid syllable flips don't chatter
+          const effS = Math.max(0, baseEffS / Math.pow(Math.min(1.22, rateGain), 0.35));
+          const fastJitterMix = smoothstep01((rateGain - 1.14) / 0.52);
           const dtAlpha = (alpha60: number) =>
             1 - Math.pow(1 - Math.min(0.995, Math.max(0.02, alpha60)), dtFrames);
           const oneEuroAlpha = (cutoffHz: number) => {
@@ -813,27 +826,30 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             return r / (r + 1);
           };
 
-          // Coarticulatory lateral damping at very fast speeds prevents violent left-right corner whipping
-          // while preserving full vertical mouth openness and bilabial closures.
+          // Coarticulatory lateral damping at fast speeds prevents left-right corner buzzing/whipping
+          // while preserving full vertical mouth openness, expressiveness, and bilabial closures.
           const fastShapeDamp =
-            1 - Math.min(0.2, Math.max(0, rateGain - 1.2) * 0.28) * (0.4 + 0.6 * damp);
+            1 - Math.min(0.20, Math.max(0, rateGain - 1.18) * 0.30) * (0.45 + 0.55 * damp);
           const adjTargetSpread = targetSpread * fastShapeDamp;
           const adjTargetRound = targetRound * fastShapeDamp;
 
+          const baseDCutoff = isPrecomputedSource ? 21 : 19;
           const dAlpha = oneEuroAlpha(
-            (isPrecomputedSource ? 18 : 17) * Math.max(0.8, Math.min(1.5, resp))
+            (baseDCutoff * (1 - fastJitterMix * 0.14)) * Math.max(0.82, Math.min(1.45, resp))
           );
+          const reversalBoost = 1.35 - fastJitterMix * 0.22;
           const velState = smoothVelRef.current;
           const prevTgt = smoothPrevTargetRef.current;
-          const reversalVelScale = isPrecomputedSource
-            ? 1 - damp * 0.36
-            : 1 - damp * 0.44;
+          const reversalVelScale =
+            (isPrecomputedSource ? 1 - damp * 0.18 : 1 - damp * 0.22) *
+            (1 - fastJitterMix * (0.16 + 0.10 * damp));
+          const fastVelDamp = 1 - fastJitterMix * (0.14 + 0.10 * damp);
 
           const smoothGain = Math.max(
-            0.48,
-            (1.08 + (resp - 1.0) * 0.62) * (1 - effS * 0.64) * (1 - damp * 0.2)
+            0.52,
+            (1.10 + (resp - 1.0) * 0.62) * (1 - effS * 0.58) * (1 - damp * 0.16)
           );
-          const precompCutoffBoost = isPrecomputedSource ? 0.96 : 1.0;
+          const precompCutoffBoost = isPrecomputedSource ? 1.0 : 1.0;
           const isBilabialClose = targetLipPress > 0.45 && targetOpen < smoothOpenRef.current;
           const isBilabialRelease =
             smoothLipPressRef.current > 0.34 &&
@@ -842,54 +858,67 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
           const isSoftClosing =
             !isBilabialClose && targetOpen < smoothOpenRef.current && targetLipPress < 0.38;
           // Preserve velvety closing into real pauses, while keeping rapid connected-speech dips crisp
-          const valleyCrispMix = Math.max(0, Math.min(1, (targetOpen - 0.05) / 0.14));
-          const rateCrispMix = Math.max(0, Math.min(1, (rateGain - 0.95) / 0.35));
+          const valleyCrispMix = Math.max(0, Math.min(1, (targetOpen - 0.04) / 0.13));
+          const rateCrispMix = Math.max(0, Math.min(1, (rateGain - 0.95) / 0.30));
           const openClosingCutoffScale = isSoftClosing
-            ? 0.68 + 0.22 * Math.max(valleyCrispMix * 0.65, rateCrispMix * 0.85)
+            ? (0.76 + 0.18 * Math.max(valleyCrispMix * 0.72, rateCrispMix * 0.85)) *
+              (1 - fastJitterMix * 0.12)
             : 1.0;
+          // Gently raise min cutoff up to ~1.20x for crispness and plateau smoothly above it (never subtract below baseline)
+          const minCutRateBump =
+            Math.min(0.24, Math.max(0, rateGain - 1.0)) * 4.2;
           const openMinCut =
-            ((isPrecomputedSource ? 13.5 : 12.5) + Math.max(0, rateGain - 1.0) * 4.0) *
+            ((isPrecomputedSource ? 16.5 : 15.5) + minCutRateBump) *
             smoothGain *
             precompCutoffBoost;
           const openBeta =
-            (isBilabialClose ? 4.2 : isBilabialRelease ? 3.8 : isSoftClosing ? 2.4 : 3.0) * resp;
+            (isBilabialClose
+              ? 4.9
+              : isBilabialRelease
+                ? 4.3
+                : (isSoftClosing ? 2.9 : 3.5) * fastVelDamp) * resp;
+          const cappedStepRate = Math.min(1.32, rateGain);
           const openMaxStep =
             ((isBilabialClose
-              ? 0.30
+              ? 0.34
               : isBilabialRelease
-                ? 0.28
+                ? 0.32
                 : isSoftClosing
-                  ? 0.17 + 0.04 * valleyCrispMix
+                  ? 0.19 + 0.045 * valleyCrispMix
                   : isPrecomputedSource
-                    ? 0.23
-                    : 0.24) +
-              0.055 * Math.min(1.5, rateGain)) *
-            (0.65 + 0.46 * resp) *
-            (1.08 - 0.22 * damp);
+                    ? 0.26
+                    : 0.27) +
+              0.055 * cappedStepRate) *
+            (0.68 + 0.44 * resp) *
+            (1.06 - 0.16 * damp);
           const shapeMinCut =
-            ((isPrecomputedSource ? 10.5 : 9.5) + Math.max(0, rateGain - 1.0) * 2.8) *
+            ((isPrecomputedSource ? 13.0 : 12.0) + minCutRateBump * 0.75) *
             smoothGain *
             precompCutoffBoost *
-            (isSoftClosing ? 0.76 : 1.0);
+            (isSoftClosing ? 0.85 : 1.0);
           const shapeMaxStep =
-            ((isPrecomputedSource ? 0.17 : 0.16) + 0.055 * rateGain) * (0.65 + 0.42 * resp);
+            ((isPrecomputedSource ? 0.20 : 0.19) + 0.055 * cappedStepRate) *
+            (0.68 + 0.40 * resp) *
+            (1 - fastJitterMix * 0.08);
           const spreadMaxStep =
-            ((isPrecomputedSource ? 0.24 : 0.22) + 0.075 * rateGain) * (0.65 + 0.42 * resp);
+            ((isPrecomputedSource ? 0.255 : 0.245) + 0.07 * cappedStepRate) *
+            (0.68 + 0.40 * resp) *
+            (1 - fastJitterMix * 0.09);
 
           // Anatomically staggered tongue responsiveness: tip (lift/protrusion) > curl > blade/dorsum
           const tongueAlpha = dtAlpha(
             targetTongueLift > smoothTongueLiftRef.current
-              ? Math.max(0.44, Math.min(0.92, (0.78 - effS * 0.24) * (0.88 + 0.12 * resp)))
-              : Math.max(0.34, Math.min(0.86, (0.66 - effS * 0.24) * (0.88 + 0.12 * resp)))
+              ? Math.max(0.48, Math.min(0.94, (0.82 - effS * 0.22) * (0.88 + 0.12 * resp)))
+              : Math.max(0.38, Math.min(0.88, (0.72 - effS * 0.22) * (0.88 + 0.12 * resp)))
           );
           const tongueProtAlpha = dtAlpha(
-            Math.max(0.40, Math.min(0.88, (0.74 - effS * 0.22) * (0.88 + 0.12 * resp)))
+            Math.max(0.44, Math.min(0.90, (0.78 - effS * 0.20) * (0.88 + 0.12 * resp)))
           );
           const tongueCurlAlpha = dtAlpha(
-            Math.max(0.36, Math.min(0.85, (0.69 - effS * 0.22) * (0.88 + 0.12 * resp)))
+            Math.max(0.40, Math.min(0.88, (0.74 - effS * 0.20) * (0.88 + 0.12 * resp)))
           );
           const tongueBladeAlpha = dtAlpha(
-            Math.max(0.32, Math.min(0.80, (0.62 - effS * 0.22) * (0.88 + 0.12 * resp)))
+            Math.max(0.36, Math.min(0.84, (0.67 - effS * 0.20) * (0.88 + 0.12 * resp)))
           );
           const maxTongueStep = Math.min(0.4, 0.22 * rateGain * (0.65 + 0.38 * resp) * dtFrames);
           const dampLimited = (cur: number, target: number, alpha: number) =>
@@ -922,6 +951,18 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               prevTgt.round = adjTargetRound;
               prevTgt.lipPress = targetLipPress;
               prevTgt.labiodental = targetLabiodental;
+              _tongueVel.lift = 0;
+              _tongueVel.curl = 0;
+              _tongueVel.blade = 0;
+              _tongueVel.prot = 0;
+              _tongueVel.gap = 0;
+              _tongueVel.back = 0;
+              _tonguePrev.lift = targetTongueLift;
+              _tonguePrev.curl = targetTongueCurl;
+              _tonguePrev.blade = targetTongueBlade;
+              _tonguePrev.prot = targetTongueProtrusion;
+              _tonguePrev.gap = targetJawTeethGap;
+              _tonguePrev.back = targetTongueBack;
             } else {
               stepOneEuroInto(
                 smoothOpenRef.current,
@@ -935,30 +976,32 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
                 reversalVelScale,
                 openMinCut * openClosingCutoffScale,
                 openBeta,
-                openMaxStep
+                openMaxStep,
+                isBilabialClose ? 1.35 : reversalBoost
               );
               smoothOpenRef.current = _oneEuroOut.next;
               velState.open = _oneEuroOut.vel;
               prevTgt.open = targetOpen;
-              // Critically-damped stage-2 polish with gentle soft fade when closing toward pauses
+              // Minimal stage-2 polish without double phase lag (instant bilabial seal, crisp fast connected speech)
               const openStage2Alpha = dtAlpha(
                 Math.max(
-                  0.48,
+                  0.76,
                   Math.min(
-                    0.96,
+                    1.0,
                     isBilabialClose
-                      ? 0.94 - damp * 0.14
+                      ? 1.0
                       : isSoftClosing
-                        ? 0.72 - damp * 0.2
-                        : (isPrecomputedSource ? 0.90 : 0.85) - damp * 0.18
+                        ? (0.91 + 0.05 * valleyCrispMix - damp * 0.08) * (1 - fastJitterMix * 0.06)
+                        : ((isPrecomputedSource ? 0.99 : 0.96) - damp * 0.06) *
+                          (1 - fastJitterMix * 0.06)
                   )
                 )
               );
               smoothOpenOutRef.current +=
                 (smoothOpenRef.current - smoothOpenOutRef.current) * openStage2Alpha;
 
-              const cornerCutoffMul = isPrecomputedSource ? 1.0 : 0.82;
-              const cornerBeta = isPrecomputedSource ? 1.75 : 1.15;
+              const cornerCutoffMul = isPrecomputedSource ? 1.04 : 0.96;
+              const cornerBeta = (isPrecomputedSource ? 2.05 : 1.72) * fastVelDamp;
               stepOneEuroInto(
                 smoothSpreadRef.current,
                 adjTargetSpread,
@@ -969,9 +1012,10 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
                 dtFrames,
                 dAlpha,
                 reversalVelScale,
-                shapeMinCut * (isBilabialClose ? 1.15 : 0.9) * cornerCutoffMul,
+                shapeMinCut * (isBilabialClose ? 1.18 : 0.95) * cornerCutoffMul,
                 cornerBeta,
-                spreadMaxStep
+                spreadMaxStep,
+                reversalBoost
               );
               smoothSpreadRef.current = _oneEuroOut.next;
               velState.spread = _oneEuroOut.vel;
@@ -988,36 +1032,125 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
                 dtFrames,
                 dAlpha,
                 reversalVelScale,
-                shapeMinCut * cornerCutoffMul * (isUnrounding ? 1.12 : 1.0),
-                isUnrounding ? cornerBeta * 1.15 : cornerBeta,
-                shapeMaxStep * (isUnrounding ? 1.10 : 1.0)
+                shapeMinCut * cornerCutoffMul * (isUnrounding ? 1.16 : 1.0),
+                isUnrounding ? cornerBeta * 1.2 : cornerBeta,
+                shapeMaxStep * (isUnrounding ? 1.14 : 1.0),
+                reversalBoost
               );
               smoothRoundRef.current = _oneEuroOut.next;
               velState.round = _oneEuroOut.vel;
               prevTgt.round = adjTargetRound;
 
-              smoothTongueLiftRef.current = dampLimited(
+              const maxTongueOeStep = Math.min(0.42, (0.24 + 0.06 * rateGain) * (0.68 + 0.42 * resp));
+              // Velocity-adaptive anatomically staggered tongue kinematics:
+              // agile tip (d/t/n/l) > protrusion/curl (th, zh/ch/sh/r) > blade (j/q/x) > heavy dorsum/root (g/k/h/-ng)
+              stepOneEuroInto(
                 smoothTongueLiftRef.current,
                 targetTongueLift,
-                tongueAlpha
+                _tonguePrev.lift,
+                _tongueVel.lift,
+                smoothedVelDtSec,
+                dtSec,
+                dtFrames,
+                dAlpha,
+                reversalVelScale,
+                shapeMinCut * 1.18,
+                2.8 * resp,
+                maxTongueOeStep * 1.08
               );
-              smoothTongueCurlRef.current = dampLimited(
+              smoothTongueLiftRef.current = _oneEuroOut.next;
+              _tongueVel.lift = _oneEuroOut.vel;
+              _tonguePrev.lift = targetTongueLift;
+
+              stepOneEuroInto(
                 smoothTongueCurlRef.current,
                 targetTongueCurl,
-                tongueCurlAlpha
+                _tonguePrev.curl,
+                _tongueVel.curl,
+                smoothedVelDtSec,
+                dtSec,
+                dtFrames,
+                dAlpha,
+                reversalVelScale,
+                shapeMinCut * 1.05,
+                2.3 * resp,
+                maxTongueOeStep * 0.96
               );
-              smoothTongueBladeRef.current = dampLimited(
+              smoothTongueCurlRef.current = _oneEuroOut.next;
+              _tongueVel.curl = _oneEuroOut.vel;
+              _tonguePrev.curl = targetTongueCurl;
+
+              stepOneEuroInto(
                 smoothTongueBladeRef.current,
                 targetTongueBlade,
-                tongueBladeAlpha
+                _tonguePrev.blade,
+                _tongueVel.blade,
+                smoothedVelDtSec,
+                dtSec,
+                dtFrames,
+                dAlpha,
+                reversalVelScale,
+                shapeMinCut * 0.94,
+                1.9 * resp,
+                maxTongueOeStep * 0.88
               );
-              smoothTongueProtrusionRef.current = dampLimited(
+              smoothTongueBladeRef.current = _oneEuroOut.next;
+              _tongueVel.blade = _oneEuroOut.vel;
+              _tonguePrev.blade = targetTongueBlade;
+
+              stepOneEuroInto(
                 smoothTongueProtrusionRef.current,
                 targetTongueProtrusion,
-                tongueProtAlpha
+                _tonguePrev.prot,
+                _tongueVel.prot,
+                smoothedVelDtSec,
+                dtSec,
+                dtFrames,
+                dAlpha,
+                reversalVelScale,
+                shapeMinCut * 1.12,
+                2.6 * resp,
+                maxTongueOeStep * 1.02
               );
-              _smoothJawTeethGap = dampLimited(_smoothJawTeethGap, targetJawTeethGap, tongueBladeAlpha);
-              _smoothTongueBack = dampLimited(_smoothTongueBack, targetTongueBack, tongueBladeAlpha);
+              smoothTongueProtrusionRef.current = _oneEuroOut.next;
+              _tongueVel.prot = _oneEuroOut.vel;
+              _tonguePrev.prot = targetTongueProtrusion;
+
+              stepOneEuroInto(
+                _smoothJawTeethGap,
+                targetJawTeethGap,
+                _tonguePrev.gap,
+                _tongueVel.gap,
+                smoothedVelDtSec,
+                dtSec,
+                dtFrames,
+                dAlpha,
+                reversalVelScale,
+                openMinCut,
+                3.0 * resp,
+                openMaxStep
+              );
+              _smoothJawTeethGap = _oneEuroOut.next;
+              _tongueVel.gap = _oneEuroOut.vel;
+              _tonguePrev.gap = targetJawTeethGap;
+
+              stepOneEuroInto(
+                _smoothTongueBack,
+                targetTongueBack,
+                _tonguePrev.back,
+                _tongueVel.back,
+                smoothedVelDtSec,
+                dtSec,
+                dtFrames,
+                dAlpha,
+                reversalVelScale,
+                shapeMinCut * 0.86,
+                1.6 * resp,
+                maxTongueOeStep * 0.82
+              );
+              _smoothTongueBack = _oneEuroOut.next;
+              _tongueVel.back = _oneEuroOut.vel;
+              _tonguePrev.back = targetTongueBack;
               {
                 // Four-point tongue: tip articulator fastest, body slowest.
                 const tm = targetTongueModel;
@@ -1043,9 +1176,9 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
                 dtFrames,
                 dAlpha,
                 reversalVelScale,
-                openMinCut * 1.15,
-                3.0,
-                0.44 + 0.1 * rateGain
+                openMinCut * 1.22,
+                3.6,
+                0.48 + 0.1 * rateGain
               );
               smoothLipPressRef.current = _oneEuroOut.next;
               velState.lipPress = _oneEuroOut.vel;
@@ -1061,9 +1194,9 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
                 dtFrames,
                 dAlpha,
                 reversalVelScale,
-                openMinCut * 1.1,
-                2.6,
-                0.4 + 0.1 * rateGain
+                openMinCut * 1.16,
+                3.1,
+                0.44 + 0.1 * rateGain
               );
               smoothLabiodentalRef.current = _oneEuroOut.next;
               velState.labiodental = _oneEuroOut.vel;
@@ -1127,6 +1260,18 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             prevTgt.round = 0;
             prevTgt.lipPress = 0;
             prevTgt.labiodental = 0;
+            _tongueVel.lift = 0;
+            _tongueVel.curl = 0;
+            _tongueVel.blade = 0;
+            _tongueVel.prot = 0;
+            _tongueVel.gap = 0;
+            _tongueVel.back = 0;
+            _tonguePrev.lift = 0.04;
+            _tonguePrev.curl = 0;
+            _tonguePrev.blade = 0;
+            _tonguePrev.prot = 0;
+            _tonguePrev.gap = 0;
+            _tonguePrev.back = 0;
           }
 
           const rig = rigParamsRef.current;
@@ -1144,7 +1289,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             tongueProtrusion: smoothTongueProtrusionRef.current,
             teethGap: _smoothJawTeethGap,
             tongueBack: _smoothTongueBack,
-            tongue: { ..._smoothTongue },
+            tongue: _smoothTongue,
             lipPress: smoothLipPressRef.current,
             labiodental: smoothLabiodentalRef.current,
           }, dtMs);
@@ -1783,24 +1928,25 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               breathPhase: heartbeat ? heartbeat.breathPhase : null,
               special: false,
             });
-            renderOcular = {
-              ...renderOcular,
-              headYaw: headPoseDeg.yaw * DEG,
-              headPitch: headPoseDeg.pitch * DEG,
-              headTiltRad: headPoseDeg.roll * DEG,
-              eyeBallX: Math.max(-0.6, Math.min(0.6, renderOcular.eyeBallX + behaviorOffsets.gazeX + headPoseDeg.gazeCompX)),
-              eyeBallY: Math.max(-0.45, Math.min(0.45, renderOcular.eyeBallY + behaviorOffsets.gazeY + headPoseDeg.gazeCompY)),
-              gazeXNorm: Math.max(-0.6, Math.min(0.6, renderOcular.gazeXNorm + behaviorOffsets.gazeX)),
-              gazeYNorm: Math.max(-0.45, Math.min(0.45, renderOcular.gazeYNorm - behaviorOffsets.gazeY)),
-              eyeLOpen: Math.min(1.35, renderOcular.eyeLOpen * (1 + behaviorOffsets.eyeWiden)),
-              eyeROpen: Math.min(1.35, renderOcular.eyeROpen * (1 + behaviorOffsets.eyeWiden)),
-              blinkLeft: Math.max(renderOcular.blinkLeft ?? 0, behaviorOffsets.blink),
-              blinkRight: Math.max(renderOcular.blinkRight ?? 0, behaviorOffsets.blink),
-              browLY: (renderOcular.browLY ?? 0) + behaviorOffsets.browRaiseL * 0.8,
-              browRY: (renderOcular.browRY ?? 0) + behaviorOffsets.browRaiseR * 0.8,
-              browPeakLeft: (renderOcular.browPeakLeft ?? 0) + behaviorOffsets.browRaiseL - behaviorOffsets.browInner * 0.5,
-              browPeakRight: (renderOcular.browPeakRight ?? 0) + behaviorOffsets.browRaiseR - behaviorOffsets.browInner * 0.5,
-            };
+            if (!_renderOcularScratch) _renderOcularScratch = { ...renderOcular };
+            else Object.assign(_renderOcularScratch, renderOcular);
+            const ro = _renderOcularScratch;
+            ro.headYaw = headPoseDeg.yaw * DEG;
+            ro.headPitch = headPoseDeg.pitch * DEG;
+            ro.headTiltRad = headPoseDeg.roll * DEG;
+            ro.eyeBallX = Math.max(-0.6, Math.min(0.6, ro.eyeBallX + behaviorOffsets.gazeX + headPoseDeg.gazeCompX));
+            ro.eyeBallY = Math.max(-0.45, Math.min(0.45, ro.eyeBallY + behaviorOffsets.gazeY + headPoseDeg.gazeCompY));
+            ro.gazeXNorm = Math.max(-0.6, Math.min(0.6, ro.gazeXNorm + behaviorOffsets.gazeX));
+            ro.gazeYNorm = Math.max(-0.45, Math.min(0.45, ro.gazeYNorm - behaviorOffsets.gazeY));
+            ro.eyeLOpen = Math.min(1.35, ro.eyeLOpen * (1 + behaviorOffsets.eyeWiden));
+            ro.eyeROpen = Math.min(1.35, ro.eyeROpen * (1 + behaviorOffsets.eyeWiden));
+            ro.blinkLeft = Math.max(ro.blinkLeft ?? 0, behaviorOffsets.blink);
+            ro.blinkRight = Math.max(ro.blinkRight ?? 0, behaviorOffsets.blink);
+            ro.browLY = (ro.browLY ?? 0) + behaviorOffsets.browRaiseL * 0.8;
+            ro.browRY = (ro.browRY ?? 0) + behaviorOffsets.browRaiseR * 0.8;
+            ro.browPeakLeft = (ro.browPeakLeft ?? 0) + behaviorOffsets.browRaiseL - behaviorOffsets.browInner * 0.5;
+            ro.browPeakRight = (ro.browPeakRight ?? 0) + behaviorOffsets.browRaiseR - behaviorOffsets.browInner * 0.5;
+            renderOcular = ro;
           }
           // Duchenne coupling: true-smile micro-expression raises eye smile.
           const choreoEyeSmile = Math.max(microParams.eyeSmile, behaviorOffsets.eyeSmile);
@@ -1808,16 +1954,17 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             renderOcular.eyeLSmile = Math.max(renderOcular.eyeLSmile ?? 0, choreoEyeSmile);
             renderOcular.eyeRSmile = Math.max(renderOcular.eyeRSmile ?? 0, choreoEyeSmile);
           }
-          const effMicro = behaviorOffsets.cornerPull > 0.001
-            ? {
-                ...microParams,
-                cornerPullL: Math.min(1, microParams.cornerPullL + behaviorOffsets.cornerPull),
-                cornerPullR: Math.min(1, microParams.cornerPullR + behaviorOffsets.cornerPull * 0.92),
-                cheekRaiseL: Math.min(1, microParams.cheekRaiseL + behaviorOffsets.cornerPull * 0.6),
-                cheekRaiseR: Math.min(1, microParams.cheekRaiseR + behaviorOffsets.cornerPull * 0.55),
-                eyeSmile: choreoEyeSmile,
-              }
-            : microParams;
+          let effMicro = microParams;
+          if (behaviorOffsets.cornerPull > 0.001) {
+            if (!_effMicroScratch) _effMicroScratch = { ...microParams };
+            else Object.assign(_effMicroScratch, microParams);
+            _effMicroScratch.cornerPullL = Math.min(1, microParams.cornerPullL + behaviorOffsets.cornerPull);
+            _effMicroScratch.cornerPullR = Math.min(1, microParams.cornerPullR + behaviorOffsets.cornerPull * 0.92);
+            _effMicroScratch.cheekRaiseL = Math.min(1, microParams.cheekRaiseL + behaviorOffsets.cornerPull * 0.6);
+            _effMicroScratch.cheekRaiseR = Math.min(1, microParams.cheekRaiseR + behaviorOffsets.cornerPull * 0.55);
+            _effMicroScratch.eyeSmile = choreoEyeSmile;
+            effMicro = _effMicroScratch;
+          }
           const poseComposed = rig.composePose({
             freezeSway: freezeSwayNow,
             gesture: gestureState,
@@ -1874,7 +2021,13 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             eyelidColorRight: prepared.eyelidColorRight,
             skinLuminance: prepared.skinLuminance,
             heartbeat: poseComposed.heartbeat && behaviorOffsets.shoulderLift > 0.001
-              ? { ...poseComposed.heartbeat, shoulderLevel: (poseComposed.heartbeat.shoulderLevel ?? 0) + behaviorOffsets.shoulderLift * 0.9 }
+              ? (
+                  _heartbeatScratch
+                    ? Object.assign(_heartbeatScratch, poseComposed.heartbeat)
+                    : (_heartbeatScratch = { ...poseComposed.heartbeat }),
+                  (_heartbeatScratch.shoulderLevel = (poseComposed.heartbeat.shoulderLevel ?? 0) + behaviorOffsets.shoulderLift * 0.9),
+                  _heartbeatScratch
+                )
               : poseComposed.heartbeat,
             heartbeatIntensity: poseComposed.heartbeatIntensity,
             gesture: poseComposed.gesture,

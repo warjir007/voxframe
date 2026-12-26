@@ -151,6 +151,15 @@ function softGlideEase01(t: number): number {
   return q * 0.85 + c * c * (3 - 2 * c) * 0.15;
 }
 
+function smoothLead01(t: number, gain: number): number {
+  const c = t < 0 ? 0 : t > 1 ? 1 : t;
+  if (c <= 0) return 0;
+  if (c >= 1) return 1;
+  // Front-loaded C2 progression without a flat early-clamp plateau
+  const exp = gain > 1 ? 1 / gain : 1;
+  return quintic01(Math.pow(c, exp));
+}
+
 /**
  * Interpolates articulatory transition from `a` to `b` at normalized `u ∈ [0, 1]` using C2 curves:
  * - Bilabial M/B/P snaps shut firmly, stays sealed across M/B/P clusters, and bursts open crisply
@@ -169,11 +178,10 @@ export function interpArticulationInto(
 ): PhonemeViseme {
   const clampedU = u < 0 ? 0 : u > 1 ? 1 : u;
   const s = quintic01(clampedU);
-  // Mandarin: distinct lip targets, reached early with the jaw trailing slightly.
-  // English: stress-timed continuous gliding with a slightly quicker tongue.
+  // Keep lipU as a raw [0,1] progress so downstream smoothLead01/quintic01 eases it exactly ONCE (no double-quintic steepness)
   const zh = a.zh === true;
-  const lipU = zh ? Math.min(1, clampedU * 1.22) : Math.pow(clampedU, 1.12);
-  const tipRate = zh ? 1.08 : 1.18;
+  const lipU = zh ? (clampedU > 0 ? Math.pow(clampedU, 0.80) : 0) : (clampedU > 0 ? Math.pow(clampedU, 1.04) : 0);
+  const tipRate = zh ? 1.12 : 1.22;
 
   const aMix = a.customMix ?? (a.isCustom ? 1 : 0);
   const bMix = b.customMix ?? (b.isCustom ? 1 : 0);
@@ -214,7 +222,7 @@ export function interpArticulationInto(
     sOpen = burstOutEase01(clampedU);
   } else if (isVowelPair && (aIsOpenVowel !== bIsOpenVowel)) {
     // Jaw accelerates slightly faster opening/closing across wide-to-close vowel jumps (A <-> I/U)
-    sOpen = quintic01(Math.min(1, clampedU * 1.12));
+    sOpen = smoothLead01(clampedU, 1.18);
   }
 
   // Bidirectional rounding/spread decoupling (prevents unnatural stretched-pucker overlap):
@@ -229,54 +237,61 @@ export function interpArticulationInto(
     roundSmoothOverride >= 0
       ? roundSmoothOverride
       : isOToI
-        ? quintic01(Math.min(1, lipU * 1.36))
+        ? smoothLead01(lipU, 1.30)
         : isIToO
-          ? quintic01(Math.max(0, (lipU - 0.10) / 0.90))
+          ? quintic01(Math.max(0, (lipU - 0.08) / 0.92))
           : isToRound
-            ? quintic01(Math.min(1, lipU * 1.24))
+            ? smoothLead01(lipU, 1.22)
             : isFromRound
-              ? quintic01(Math.min(1, lipU * 1.18))
+              ? smoothLead01(lipU, 1.18)
               : quintic01(lipU);
 
   const effSpreadSmooth = isOToI
-    ? quintic01(Math.max(0, (lipU - 0.14) / 0.86))
+    ? quintic01(Math.max(0, (lipU - 0.11) / 0.89))
     : isIToO
-      ? quintic01(Math.min(1, lipU * 1.34))
+      ? smoothLead01(lipU, 1.30)
       : isToRound
-        ? quintic01(Math.min(1, lipU * 1.16))
+        ? smoothLead01(lipU, 1.14)
         : isVowelPair && aIsOpenVowel !== bIsOpenVowel
           ? softGlideEase01(lipU)
           : zh ? quintic01(lipU) : sOpen;
 
   // Plain vowel-to-vowel jaw motion only: stops and closures keep their curves.
+  // Keep endpoint derivatives strictly 0 (C1/C2 continuous) while preserving brisk mid-stroke speed.
   if (isVowelPair) {
-    sOpen = zh
-      ? quintic01(Math.max(0, (clampedU - 0.07) / 0.93))
-      : sOpen * 0.65 + clampedU * 0.35;
+    if (zh) {
+      const zhJawDelay = !aIsOpenVowel && bIsOpenVowel ? 0.025 : 0.045;
+      sOpen = quintic01(Math.max(0, (clampedU - zhJawDelay) / (1 - zhJawDelay)));
+    } else {
+      const cubic = clampedU * clampedU * (3 - 2 * clampedU);
+      sOpen = sOpen * 0.70 + cubic * 0.30;
+    }
   }
   const baseOpen = a.openness + (b.openness - a.openness) * sOpen;
-  // Soft mid-transition lip clearance bridge for O <-> I shifts (attenuated for explicit user custom poses)
+  // Soft C1 mid-transition lip clearance bridge for O <-> I shifts (zero slope at u=0 and u=1)
   const bridgeScale = 1 - outCustomMix * 0.65;
+  const invU = 1 - clampedU;
+  const c1Bump = 16 * clampedU * clampedU * invU * invU;
   const oToIBridgeBump = isOToI
-    ? Math.sin(Math.PI * clampedU) * 0.13 * bridgeScale
+    ? c1Bump * 0.125 * bridgeScale
     : isIToO
-      ? Math.sin(Math.PI * clampedU) * 0.08 * bridgeScale
+      ? c1Bump * 0.075 * bridgeScale
       : 0;
 
-  // Lip press snaps shut briskly, stays sealed across M/B/P -> M/B/P, and releases sharply off the burst
+  // Lip press snaps shut briskly, stays sealed across M/B/P -> M/B/P, and releases crisply without a 1-frame pop
   const sLipPress =
     aIsBilabial && bIsBilabial
       ? s
       : bIsBilabial && !aIsBilabial
         ? fastInEase01(clampedU)
         : aIsBilabial && !bIsBilabial
-          ? quintic01(Math.min(1, clampedU * 1.30))
+          ? s
           : s;
   const sLabio =
     bIsLabio && !aIsLabio
       ? fastInEase01(clampedU)
       : aIsLabio && !bIsLabio
-        ? quintic01(Math.min(1, clampedU * 1.24))
+        ? s
         : s;
 
   // Anatomically staggered tongue musculature:
@@ -284,10 +299,10 @@ export function interpArticulationInto(
   const sTip =
     (aIsStopOrAffricate && b.openness >= 0.38) || (bIsStopOrAffricate && a.openness >= 0.38)
       ? fastInEase01(clampedU)
-      : quintic01(Math.min(1, clampedU * tipRate));
+      : smoothLead01(clampedU, tipRate);
   const sCurl =
     (a.tongueCurl ?? 0) >= 0.55 && b.spread >= 0.45
-      ? quintic01(Math.min(1, clampedU * 1.22))
+      ? smoothLead01(clampedU, 1.24)
       : s;
   const sBlade = aIsStopOrAffricate && b.openness >= 0.42 ? s : softGlideEase01(clampedU);
 
@@ -329,7 +344,10 @@ export function interpArticulationInto(
     : bKey && !aKey
       ? softGlideEase01(clampedU)
       : sBlade;
-  interpTongueInto(a, b, { tip: sTongueTip, blade: sBlade, body: sTongueBody }, out);
+  _tongueCurvesScratch.tip = sTongueTip;
+  _tongueCurvesScratch.blade = sBlade;
+  _tongueCurvesScratch.body = sTongueBody;
+  interpTongueInto(a, b, _tongueCurvesScratch, out);
   out.lipPress = nextLipPress;
   out.labiodental = (a.labiodental ?? 0) + ((b.labiodental ?? 0) - (a.labiodental ?? 0)) * sLabio;
   const aCornerLift = a.cornerLift ?? 0;
@@ -413,3 +431,4 @@ export const _visScratchRound: PhonemeViseme = { ..._emptyPhVis };
 export const _visScratchTongue: PhonemeViseme = { ..._emptyPhVis };
 export const _visScratchTongueBlade: PhonemeViseme = { ..._emptyPhVis };
 export const _visScratchTongueBody: PhonemeViseme = { ..._emptyPhVis };
+const _tongueCurvesScratch = { tip: 0, blade: 0, body: 0 };

@@ -69,16 +69,24 @@ export function resolveBodySway(frame: BodySwayContext): BodySwayResult {
     ? ((heartbeat.headLevel ?? heartbeat.breathLevel ?? 0.42) - 0.42) * 3.2
     : Math.sin(timeSec * 1.38) * 1.5;
   const speechEnv = speechActivityEnvelope(openness, timeSec);
-  const speechBobAmp = 0.2 + 0.24 * speechEnv;
+  // Smoothly calm whole-body sway while actively speaking so lips stay anchored & readable
+  const speakSwayCalm = 1 - 0.36 * speechEnv;
+  const speakTiltCalm = 1 - 0.44 * speechEnv;
+  const speakMotionCalm = 1 - 0.58 * speechEnv;
+  const speakTentacleCalm = 1 - 0.52 * speechEnv;
+  const speakBounceCalm = 1 - 0.68 * speechEnv;
+  const speechBobAmp = 0.18 + 0.14 * speechEnv;
   const speechBob = effIsLive
-    ? speechBobAmp * 1.1 * (0.65 * Math.sin(timeSec * 2.3) + 0.35 * Math.sin(timeSec * 1.5))
-    : Math.sin(timeSec * 1.1) * 0.4;
+    ? speechBobAmp * 0.75 * (0.68 * Math.sin(timeSec * 1.75) + 0.32 * Math.sin(timeSec * 1.15))
+    : Math.sin(timeSec * 1.05) * 0.35;
   const ambientSwayX =
-    (Math.sin(timeSec * 0.78) * 3.2 + Math.sin(timeSec * 1.37 + 1.1) * 1.3) *
-    (0.75 + 0.35 * speechBobAmp);
+    (Math.sin(timeSec * 0.72) * 2.9 + Math.sin(timeSec * 1.24 + 1.1) * 1.1) *
+    0.72 *
+    speakSwayCalm;
   const microTilt =
-    Math.sin(timeSec * 0.78 - 0.35) * 0.01 +
-    speechBobAmp * Math.sin(timeSec * 1.9 + 0.6) * 0.003;
+    (Math.sin(timeSec * 0.72 - 0.35) * 0.0085 +
+      speechBobAmp * Math.sin(timeSec * 1.55 + 0.6) * 0.0018) *
+    speakTiltCalm;
 
   const poseLeanX = effIsLive && gesture ? gesture.leanX : 0;
   const poseLeanY = effIsLive && gesture ? gesture.leanY : 0;
@@ -93,19 +101,20 @@ export function resolveBodySway(frame: BodySwayContext): BodySwayResult {
   if (effIsLive && bodyMotion?.enabled) {
     const bmGain = Math.max(0.25, Math.min(1.8, bodyMotion.intensity));
     if (bodyMotion.mode === 'tentacles') {
-      bodyFloatX = Math.sin(timeSec * 1.15) * 4.5 * bmGain;
-      bodyFloatY = Math.cos(timeSec * 1.55) * 4.0 * bmGain;
-      bodyFloatTilt = Math.sin(timeSec * 0.95) * 0.025 * bmGain;
-      const pulseScale = 1 + Math.sin(timeSec * 1.8) * 0.012 * bmGain;
+      bodyFloatX = Math.sin(timeSec * 1.1) * 4.2 * bmGain * speakTentacleCalm;
+      bodyFloatY = Math.cos(timeSec * 1.45) * 3.6 * bmGain * speakTentacleCalm;
+      bodyFloatTilt = Math.sin(timeSec * 0.9) * 0.022 * bmGain * speakTentacleCalm;
+      const pulseScale = 1 + Math.sin(timeSec * 1.65) * 0.01 * bmGain * speakTentacleCalm;
       bodyScaleX = pulseScale;
       bodyScaleY = pulseScale;
     } else if (bodyMotion.mode === 'sway') {
-      bodyFloatX = Math.sin(timeSec * 1.8) * 6.5 * bmGain;
+      bodyFloatX = Math.sin(timeSec * 1.45) * 5.6 * bmGain * speakMotionCalm;
       bodyFloatY = 0; // Keep feet planted on the ground during left-right sway
-      bodyFloatTilt = Math.sin(timeSec * 1.8) * 0.042 * bmGain;
+      bodyFloatTilt = Math.sin(timeSec * 1.45) * 0.032 * bmGain * speakMotionCalm;
     } else {
-      bodyFloatY = -Math.abs(Math.sin(timeSec * 3.6)) * (5.5 + speechEnv * 6) * bmGain;
-      const squash = Math.sin(timeSec * 7.2) * 0.015 * bmGain;
+      // Settle bounce gently during speech instead of shaking the mouth vertically
+      bodyFloatY = -Math.abs(Math.sin(timeSec * 3.1)) * 4.8 * bmGain * speakBounceCalm;
+      const squash = Math.sin(timeSec * 6.2) * 0.011 * bmGain * speakBounceCalm;
       bodyScaleX = 1 - squash;
       bodyScaleY = 1 + squash;
     }

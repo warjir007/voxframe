@@ -66,19 +66,22 @@ export function traceAndFillSingleTooth(
     !isRealisticStyle
       ? 1.0
       : toothRole === 'central'
-        ? 1.01
+        ? 1.015
         : toothRole === 'lateral'
-          ? 0.968
+          ? 0.966
           : toothRole === 'canine'
-            ? 0.962
-            : 0.935;
-  const roleWarmR = isRealisticStyle && toothRole === 'canine' ? 2 : 0;
-  const roleWarmB = isRealisticStyle && toothRole === 'canine' ? -7 : isRealisticStyle && toothRole === 'premolar' ? -4 : 0;
-  const archLight = Math.max(0.20, (0.18 + 0.82 * Math.pow(cosPhi, 1.32)) * (0.30 + 0.70 * persp));
-  const baseShade = (isUpper ? 248 : 240) * enamelLum * archLight * roleShadeMul;
-  const r = Math.min(254, Math.max(0, Math.round(baseShade + roleWarmR)));
-  const g = Math.min(250, Math.max(0, Math.round(baseShade - (isUpper ? 3 : 5))));
-  const b = Math.min(244, Math.max(0, Math.round(baseShade - (isUpper ? 9 : 11) + roleWarmB)));
+            ? 0.958
+            : 0.928;
+  const roleWarmR = isRealisticStyle && toothRole === 'canine' ? 3 : isRealisticStyle && toothRole === 'premolar' ? 1 : 0;
+  const roleWarmG = isRealisticStyle && toothRole === 'canine' ? 0 : 0;
+  const roleWarmB = isRealisticStyle && toothRole === 'canine' ? -9 : isRealisticStyle && toothRole === 'premolar' ? -5 : isRealisticStyle && toothRole === 'lateral' ? -2 : 0;
+  const archLight = Math.max(0.20, (0.18 + 0.82 * Math.pow(cosPhi, 1.30)) * (0.30 + 0.70 * persp));
+  const baseShade = (isUpper ? 248 : 239) * enamelLum * archLight * roleShadeMul;
+  // Subtle warm inner-cheek bounce softens deep buccal teeth so they stay organic pink-ivory instead of flat grey
+  const buccalWarmBounce = isRealisticStyle ? Math.max(0, 1 - cosPhi) * 14 * archLight : 0;
+  const r = Math.min(254, Math.max(0, Math.round(baseShade + roleWarmR + buccalWarmBounce * 0.45)));
+  const g = Math.min(250, Math.max(0, Math.round(baseShade - (isUpper ? 3 : 5) + roleWarmG)));
+  const b = Math.min(244, Math.max(0, Math.round(baseShade - (isUpper ? 9 : 12) + roleWarmB)));
 
   const isSharp = tType === 'fang' || tType === 'snaggle' || pointiness > 0.45;
   const tipSharpAmt =
@@ -94,7 +97,7 @@ export function traceAndFillSingleTooth(
   const rightIncInset = isRightSide ? distalInset : mesialInset;
   const zenithOffsetX =
     isUpper && (toothRole === 'central' || toothRole === 'canine')
-      ? (isRightSide ? wDraw * 0.07 : -wDraw * 0.07)
+      ? (isRightSide ? wDraw * 0.075 : -wDraw * 0.075)
       : 0;
 
   sCtx.beginPath();
@@ -103,7 +106,7 @@ export function traceAndFillSingleTooth(
     sCtx.moveTo(xL + gumInset, topYL + localH * 0.08);
     sCtx.quadraticCurveTo(
       xMid + zenithOffsetX,
-      crownTopY - localH * 0.08,
+      crownTopY - localH * 0.085,
       xR - gumInset,
       topYR + localH * 0.08
     );
@@ -128,19 +131,19 @@ export function traceAndFillSingleTooth(
     } else {
       const cuspDip =
         toothRole === 'canine'
-          ? localH * (0.09 + tipSharpAmt * 0.14)
+          ? localH * (0.095 + tipSharpAmt * 0.14)
           : toothRole === 'premolar'
             ? localH * 0.08
-            : localH * (0.025 + tipSharpAmt * 0.08);
+            : localH * (0.026 + tipSharpAmt * 0.08);
       const shoulderL = leftIncInset + tipSharpAmt * wDraw * 0.07;
       const shoulderR = rightIncInset + tipSharpAmt * wDraw * 0.07;
       const cuspX =
         toothRole === 'canine'
           ? xMid + (isRightSide ? -wDraw * 0.05 : wDraw * 0.05)
           : xMid;
-      sCtx.quadraticCurveTo(xR + wDraw * 0.035, topYR + localH * 0.52, xR - shoulderR, botYR - localH * 0.09);
+      sCtx.quadraticCurveTo(xR + wDraw * 0.036, topYR + localH * 0.52, xR - shoulderR, botYR - localH * 0.09);
       sCtx.quadraticCurveTo(cuspX, crownBotY + cuspDip, xL + shoulderL, botYL - localH * 0.09);
-      sCtx.quadraticCurveTo(xL - wDraw * 0.035, topYL + localH * 0.52, xL + gumInset, topYL + localH * 0.08);
+      sCtx.quadraticCurveTo(xL - wDraw * 0.036, topYL + localH * 0.52, xL + gumInset, topYL + localH * 0.08);
     }
   } else {
     const gumInset = wDraw * 0.10;
@@ -167,8 +170,8 @@ export function traceAndFillSingleTooth(
     } else {
       const cuspRise =
         toothRole === 'canine'
-          ? localH * (0.08 + tipSharpAmt * 0.14)
-          : localH * (0.02 + tipSharpAmt * 0.09);
+          ? localH * (0.085 + tipSharpAmt * 0.14)
+          : localH * (0.022 + tipSharpAmt * 0.09);
       const shoulderL = leftIncInset + tipSharpAmt * wDraw * 0.06;
       const shoulderR = rightIncInset + tipSharpAmt * wDraw * 0.06;
       sCtx.moveTo(xL + shoulderL, topYL + localH * 0.09);
@@ -190,106 +193,155 @@ export function traceAndFillSingleTooth(
     enamelGrad.addColorStop(0.7, `rgb(${Math.round(218 * gScale)}, ${Math.round(166 * gScale)}, ${Math.round(38 * gScale)})`);
     enamelGrad.addColorStop(1, `rgb(${Math.round(148 * gScale)}, ${Math.round(104 * gScale)}, ${Math.round(22 * gScale)})`);
   } else if (isUpper) {
-    // Cervical gingival-sulcus crevice + warm cervical dentin + ivory mid-crown + vitreous translucent incisal halo
-    const incisalCool = isRealisticStyle ? 7 : 0;
+    // Cervical gingival-sulcus crevice + warm cervical dentin + ivory mid-crown + subtle warm mamelon edge + cool vitreous translucent incisal halo
+    const incisalCool = isRealisticStyle ? 10 : 0;
     enamelGrad.addColorStop(
       0,
-      `rgb(${Math.max(0, r - 44)}, ${Math.max(0, g - 50)}, ${Math.max(0, b - 48)})`
+      `rgb(${Math.max(0, r - 48)}, ${Math.max(0, g - 55)}, ${Math.max(0, b - 52)})`
     );
     enamelGrad.addColorStop(
-      0.16,
-      `rgb(${Math.max(0, r - 9)}, ${Math.max(0, g - 14)}, ${Math.max(0, b - 21)})`
+      0.14,
+      `rgb(${Math.max(0, r - 10)}, ${Math.max(0, g - 16)}, ${Math.max(0, b - 24)})`
     );
     enamelGrad.addColorStop(0.46, `rgb(${r}, ${g}, ${b})`);
     enamelGrad.addColorStop(
-      0.83,
-      `rgb(${Math.max(0, r - 8)}, ${Math.max(0, g - 8)}, ${Math.max(0, b - 5)})`
+      0.79,
+      `rgb(${Math.min(255, r + (isRealisticStyle ? 2 : 0))}, ${Math.max(0, g - 5)}, ${Math.max(0, b - (isRealisticStyle ? 10 : 5))})`
     );
     enamelGrad.addColorStop(
-      0.95,
-      `rgb(${Math.max(0, r - 18 - incisalCool)}, ${Math.max(0, g - 14)}, ${Math.max(0, b - 5 + incisalCool)})`
+      0.92,
+      `rgb(${Math.max(0, r - 20 - incisalCool)}, ${Math.max(0, g - 15)}, ${Math.max(0, b - 4 + incisalCool)})`
     );
     enamelGrad.addColorStop(
       1,
-      `rgb(${Math.max(0, r - 24 - incisalCool)}, ${Math.max(0, g - 18)}, ${Math.max(0, b - 8 + incisalCool)})`
+      `rgb(${Math.max(0, r - 29 - incisalCool)}, ${Math.max(0, g - 21)}, ${Math.max(0, b - 7 + incisalCool)})`
     );
   } else {
-    const incisalCool = isRealisticStyle ? 5 : 0;
+    const incisalCool = isRealisticStyle ? 8 : 0;
     enamelGrad.addColorStop(
       0,
-      `rgb(${Math.max(0, r - 16 - incisalCool)}, ${Math.max(0, g - 12)}, ${Math.max(0, b - 5 + incisalCool)})`
+      `rgb(${Math.max(0, r - 22 - incisalCool)}, ${Math.max(0, g - 15)}, ${Math.max(0, b - 4 + incisalCool)})`
     );
-    enamelGrad.addColorStop(0.24, `rgb(${Math.min(255, r + 3)}, ${Math.min(252, g + 3)}, ${Math.min(246, b + 3)})`);
+    enamelGrad.addColorStop(
+      0.14,
+      `rgb(${Math.max(0, r - 10 - incisalCool * 0.5)}, ${Math.max(0, g - 7)}, ${Math.max(0, b - 3 + incisalCool * 0.4)})`
+    );
+    enamelGrad.addColorStop(0.32, `rgb(${Math.min(255, r + 3)}, ${Math.min(252, g + 2)}, ${Math.min(246, b + 1)})`);
     enamelGrad.addColorStop(
       0.72,
-      `rgb(${Math.max(0, r - 16)}, ${Math.max(0, g - 20)}, ${Math.max(0, b - 24)})`
+      `rgb(${Math.max(0, r - 16)}, ${Math.max(0, g - 22)}, ${Math.max(0, b - 28)})`
     );
     enamelGrad.addColorStop(
       1,
-      `rgb(${Math.max(0, r - 54)}, ${Math.max(0, g - 62)}, ${Math.max(0, b - 58)})`
+      `rgb(${Math.max(0, r - 56)}, ${Math.max(0, g - 65)}, ${Math.max(0, b - 60)})`
     );
   }
   sCtx.fillStyle = enamelGrad;
   sCtx.fill();
 
-  // Asymmetric 3D cylindrical wrap: mesial (camera-facing) side catches light while distal side wraps into buccal shadow
+  // Subtle developmental labial lobes (two faint vertical flutes) on anterior realistic incisors for organic enamel relief
+  if (
+    isRealisticStyle &&
+    tType !== 'gold' &&
+    tType !== 'flat' &&
+    (toothRole === 'central' || toothRole === 'lateral') &&
+    Math.abs(phiMid) < 0.72 &&
+    wDraw > 3.2 &&
+    localH > 4.6
+  ) {
+    const fluteAlpha = (toothRole === 'central' ? 0.085 : 0.055) * Math.max(0.3, cosPhi) * visibility;
+    sCtx.save();
+    sCtx.clip();
+    const fluteW = Math.max(0.45, wDraw * 0.09);
+    const fY0 = isUpper ? crownTopY + localH * 0.24 : crownTopY + localH * 0.08;
+    const fY1 = isUpper ? crownBotY - localH * 0.08 : crownBotY - localH * 0.24;
+    const fGrad = sCtx.createLinearGradient(0, fY0, 0, fY1);
+    fGrad.addColorStop(0, 'rgba(60, 28, 34, 0)');
+    fGrad.addColorStop(0.55, `rgba(62, 30, 36, ${fluteAlpha.toFixed(3)})`);
+    fGrad.addColorStop(1, `rgba(48, 22, 28, ${(fluteAlpha * 0.6).toFixed(3)})`);
+    sCtx.fillStyle = fGrad;
+    sCtx.fillRect(xMid - wDraw * 0.22 - fluteW * 0.5, fY0, fluteW, fY1 - fY0);
+    sCtx.fillRect(xMid + wDraw * 0.22 - fluteW * 0.5, fY0, fluteW, fY1 - fY0);
+    sCtx.restore();
+  }
+
+  // Asymmetric 3D cylindrical wrap: mesial (camera-facing) side catches light while distal side wraps into warm buccal shadow
   const turnFrac = Math.max(-0.85, Math.min(0.85, sinPhi));
   const leftSideDark =
-    (tType === 'gold' ? 0.30 : 0.21) +
+    (tType === 'gold' ? 0.30 : 0.22) +
     Math.max(0, -turnFrac) * 0.38 +
     Math.max(0, turnFrac) * 0.05;
   const rightSideDark =
-    (tType === 'gold' ? 0.30 : 0.21) +
+    (tType === 'gold' ? 0.30 : 0.22) +
     Math.max(0, turnFrac) * 0.38 +
     Math.max(0, -turnFrac) * 0.05;
-  const hiStop = Math.max(0.20, Math.min(0.80, 0.50 - turnFrac * 0.28));
+  const hiStop =
+    toothRole === 'canine'
+      ? Math.max(0.22, Math.min(0.78, 0.50 + (isRightSide ? -0.14 : 0.14) - turnFrac * 0.22))
+      : Math.max(0.20, Math.min(0.80, 0.50 - turnFrac * 0.28));
   const cylGrad = sCtx.createLinearGradient(xL, 0, xR, 0);
-  cylGrad.addColorStop(0, `rgba(26, 6, 10, ${leftSideDark})`);
+  cylGrad.addColorStop(0, `rgba(34, 8, 13, ${leftSideDark})`);
   cylGrad.addColorStop(Math.max(0.08, hiStop - 0.18), 'rgba(255, 255, 255, 0)');
   cylGrad.addColorStop(
     hiStop,
-    `rgba(255, 255, 255, ${(tType === 'gold' ? 0.30 : isSharp ? 0.17 : 0.10) * Math.max(0.35, cosPhi) * visibility})`
+    `rgba(255, 255, 255, ${(tType === 'gold' ? 0.30 : isSharp ? 0.18 : 0.115) * Math.max(0.35, cosPhi) * visibility})`
   );
   cylGrad.addColorStop(Math.min(0.92, hiStop + 0.20), 'rgba(255, 255, 255, 0)');
-  cylGrad.addColorStop(1, `rgba(26, 6, 10, ${rightSideDark})`);
+  cylGrad.addColorStop(1, `rgba(34, 8, 13, ${rightSideDark})`);
   sCtx.fillStyle = cylGrad;
   sCtx.fill();
 
-  // Labial enamel specular lobe
+  // Dual-lobe labial enamel specular reflection: soft broad studio sheen + tight crisp wet glint
   if (Math.abs(phiMid) < 0.94 && localH > 3.6 && wDraw > 1.7) {
-    sCtx.fillStyle = `rgba(255, 255, 255, ${(tType === 'gold' ? 0.44 : 0.28) * Math.max(0.30, cosPhi) * visibility})`;
-    sCtx.beginPath();
+    const specX = xMid - sinPhi * wDraw * (toothRole === 'canine' ? 0.16 : 0.22);
     const specY = isUpper
-      ? crownTopY + localH * (isSharp ? 0.34 : 0.42)
-      : crownTopY + Math.min(localH * 0.34, 3.0);
+      ? crownTopY + localH * (isSharp ? 0.34 : 0.40)
+      : crownTopY + Math.min(localH * 0.33, 3.0);
+    sCtx.fillStyle = `rgba(255, 253, 250, ${(tType === 'gold' ? 0.42 : 0.21) * Math.max(0.30, cosPhi) * visibility})`;
+    sCtx.beginPath();
     sCtx.ellipse(
-      xMid - sinPhi * wDraw * 0.22,
+      specX,
       specY,
-      Math.max(0.55, wDraw * (isSharp ? 0.14 : 0.19)),
-      Math.max(0.75, localH * (isSharp ? 0.22 : 0.17)),
+      Math.max(0.65, wDraw * (isSharp ? 0.15 : 0.22)),
+      Math.max(0.8, localH * (isSharp ? 0.23 : 0.19)),
       phiMid * 0.22,
       0,
       Math.PI * 2
     );
     sCtx.fill();
+
+    if (isRealisticStyle && localH > 4.2 && wDraw > 2.4) {
+      sCtx.fillStyle = `rgba(255, 255, 255, ${(tType === 'gold' ? 0.52 : 0.34) * Math.max(0.28, cosPhi) * visibility})`;
+      sCtx.beginPath();
+      sCtx.ellipse(
+        specX + (isRightSide ? -wDraw * 0.04 : wDraw * 0.04),
+        specY - localH * 0.04,
+        Math.max(0.35, wDraw * 0.075),
+        Math.max(0.45, localH * 0.095),
+        phiMid * 0.2,
+        0,
+        Math.PI * 2
+      );
+      sCtx.fill();
+    }
   }
 
-  // Subtle vitreous incisal edge specular rim on anterior realistic teeth
+  // Subtle vitreous incisal edge wet meniscus rim on anterior realistic teeth
   if (
     isRealisticStyle &&
     tType !== 'gold' &&
-    Math.abs(phiMid) < 0.78 &&
-    localH > 4.2 &&
-    wDraw > 2.2
+    Math.abs(phiMid) < 0.80 &&
+    localH > 4.0 &&
+    wDraw > 2.0
   ) {
-    const edgeRimY = isUpper ? crownBotY - localH * 0.08 : crownTopY + localH * 0.10;
-    const rimAlpha = (isUpper ? 0.22 : 0.14) * Math.max(0.25, cosPhi) * visibility;
+    const edgeRimY = isUpper ? crownBotY - localH * 0.075 : crownTopY + localH * 0.095;
+    const rimAlpha = (isUpper ? 0.26 : 0.16) * Math.max(0.25, cosPhi) * visibility;
     sCtx.strokeStyle = `rgba(255, 255, 255, ${rimAlpha.toFixed(3)})`;
-    sCtx.lineWidth = Math.max(0.45, Math.min(0.95, localH * 0.06));
+    sCtx.lineWidth = Math.max(0.45, Math.min(1.0, localH * 0.062));
     sCtx.lineCap = 'round';
     sCtx.beginPath();
-    sCtx.moveTo(xL + wDraw * 0.22, edgeRimY);
-    sCtx.quadraticCurveTo(xMid, edgeRimY + (isUpper ? 0.25 : -0.2), xR - wDraw * 0.22, edgeRimY);
+    sCtx.moveTo(xL + wDraw * 0.21, edgeRimY);
+    sCtx.quadraticCurveTo(xMid, edgeRimY + (isUpper ? 0.28 : -0.22), xR - wDraw * 0.21, edgeRimY);
     sCtx.stroke();
   }
 

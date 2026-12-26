@@ -38,8 +38,13 @@ export function getReusableRoiBuffers(w: number, h: number) {
   const cavCtx = R.cachedCavityCanvas.getContext('2d', {
     willReadFrequently: true,
   });
-  const tongueCtx = R.cachedTongueCanvas.getContext('2d');
-  const teethCtx = R.cachedTeethCanvas.getContext('2d');
+  // Match CPU backing with cavCtx so drawImage compositing never stalls on GPU->CPU texture readbacks
+  const tongueCtx = R.cachedTongueCanvas.getContext('2d', {
+    willReadFrequently: true,
+  });
+  const teethCtx = R.cachedTeethCanvas.getContext('2d', {
+    willReadFrequently: true,
+  });
   if (roiCtx && (!R.cachedOutImageData || R.cachedOutImageData.width !== w || R.cachedOutImageData.height !== h)) {
     R.cachedOutImageData = roiCtx.createImageData(w, h);
     R.cachedOutImageU32 = new Uint32Array(

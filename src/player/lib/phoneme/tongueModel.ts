@@ -56,6 +56,39 @@ export function cloneTongue(t: TongueArticulation): TongueArticulation {
   return { ...t };
 }
 
+/** Zero-alloc copy of TongueArticulation fields into a caller-owned scratch object. */
+export function copyTongueInto(src: TongueArticulation, dst: TongueArticulation): TongueArticulation {
+  dst.tipUp = src.tipUp;
+  dst.tipFront = src.tipFront;
+  dst.bladeUp = src.bladeUp;
+  dst.bodyUp = src.bodyUp;
+  dst.bodyFront = src.bodyFront;
+  dst.curl = src.curl;
+  dst.groove = src.groove;
+  dst.lateral = src.lateral;
+  return dst;
+}
+
+/** Zero-alloc derivation of four-point tongue fields from a PhonemeViseme into dst. */
+export function writeDerivedTongueInto(v: PhonemeViseme, dst: TongueArticulation): TongueArticulation {
+  if (v.tongue) return copyTongueInto(v.tongue, dst);
+  const prot = clamp01(v.tongueProtrusion ?? 0);
+  const blade = clamp01(v.tongueBlade ?? 0);
+  const back = clamp01(v.tongueBack ?? 0);
+  dst.tipUp = clamp01(v.tongueLift);
+  dst.tipFront = clamp01(0.55 + prot * 0.45 - back * 0.25);
+  dst.bladeUp = blade;
+  dst.bodyUp = clamp01(Math.max(back, blade * 0.75));
+  dst.bodyFront = clamp01(0.5 + blade * 0.4 - back * 0.45);
+  dst.curl = clamp01(v.tongueCurl ?? 0);
+  dst.groove = 0;
+  dst.lateral = 0;
+  return dst;
+}
+
+const _taScratch: TongueArticulation = { ...REST_TONGUE };
+const _tbScratch: TongueArticulation = { ...REST_TONGUE };
+
 /**
  * Dominance-weighted tongue interpolation. Each articulator follows its own
  * curve (tip fastest ~30ms, blade ~45ms, body slowest ~80ms, scaled into the
@@ -69,19 +102,32 @@ export function interpTongueInto(
   curves: { tip: number; blade: number; body: number },
   out: PhonemeViseme
 ): void {
-  const ta = deriveTongue(a);
-  const tb = deriveTongue(b);
-  const mix = (x: number, y: number, s: number) => x + (y - x) * s;
-  const t: TongueArticulation = {
-    tipUp: mix(ta.tipUp, tb.tipUp, curves.tip),
-    tipFront: mix(ta.tipFront, tb.tipFront, curves.tip),
-    bladeUp: mix(ta.bladeUp, tb.bladeUp, curves.blade),
-    bodyUp: mix(ta.bodyUp, tb.bodyUp, curves.body),
-    bodyFront: mix(ta.bodyFront, tb.bodyFront, curves.body),
-    curl: mix(ta.curl, tb.curl, curves.blade),
-    groove: mix(ta.groove, tb.groove, curves.tip),
-    lateral: mix(ta.lateral, tb.lateral, curves.tip),
-  };
-  out.tongue = t;
-  out.tongueKey = curves.tip < 0.5 ? a.tongueKey : b.tongueKey;
+  const ta = a.tongue ? a.tongue : writeDerivedTongueInto(a, _taScratch);
+  const tb = b.tongue ? b.tongue : writeDerivedTongueInto(b, _tbScratch);
+  const cTip = curves.tip;
+  const cBlade = curves.blade;
+  const cBody = curves.body;
+  const dst =
+    out.tongue && out.tongue !== REST_TONGUE && out.tongue !== a.tongue && out.tongue !== b.tongue
+      ? out.tongue
+      : {
+          tipUp: 0,
+          tipFront: 0,
+          bladeUp: 0,
+          bodyUp: 0,
+          bodyFront: 0,
+          curl: 0,
+          groove: 0,
+          lateral: 0,
+        };
+  dst.tipUp = ta.tipUp + (tb.tipUp - ta.tipUp) * cTip;
+  dst.tipFront = ta.tipFront + (tb.tipFront - ta.tipFront) * cTip;
+  dst.bladeUp = ta.bladeUp + (tb.bladeUp - ta.bladeUp) * cBlade;
+  dst.bodyUp = ta.bodyUp + (tb.bodyUp - ta.bodyUp) * cBody;
+  dst.bodyFront = ta.bodyFront + (tb.bodyFront - ta.bodyFront) * cBody;
+  dst.curl = ta.curl + (tb.curl - ta.curl) * cBlade;
+  dst.groove = ta.groove + (tb.groove - ta.groove) * cTip;
+  dst.lateral = ta.lateral + (tb.lateral - ta.lateral) * cTip;
+  out.tongue = dst;
+  out.tongueKey = cTip < 0.5 ? a.tongueKey : b.tongueKey;
 }

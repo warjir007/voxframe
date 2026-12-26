@@ -891,8 +891,10 @@ export function buildAudioTimelineFromSamples(
     for (let f = 0; f < frameCount; f++) {
       const fM = f > 0 ? f - 1 : 0;
       const fP = f + 1 < frameCount ? f + 1 : frameCount - 1;
-      frames[f].lipPress = rawPressArr[fM] * 0.22 + rawPressArr[f] * 0.56 + rawPressArr[fP] * 0.22;
-      frames[f].labiodental = rawLabioArr[fM] * 0.22 + rawLabioArr[f] * 0.56 + rawLabioArr[fP] * 0.22;
+      const pressBlur = rawPressArr[fM] * 0.22 + rawPressArr[f] * 0.56 + rawPressArr[fP] * 0.22;
+      frames[f].lipPress = rawPressArr[f] > 0.62 ? Math.max(pressBlur, rawPressArr[f] * 0.94) : pressBlur;
+      const labioBlur = rawLabioArr[fM] * 0.22 + rawLabioArr[f] * 0.56 + rawLabioArr[fP] * 0.22;
+      frames[f].labiodental = rawLabioArr[f] > 0.58 ? Math.max(labioBlur, rawLabioArr[f] * 0.94) : labioBlur;
       if (f > 0 && frames[f].lipPress < 0.42 && frames[f].labiodental < 0.42) {
         const prev = frames[f - 1];
         const cur = frames[f];

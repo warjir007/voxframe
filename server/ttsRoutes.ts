@@ -4,15 +4,19 @@ import type { ServerContext } from './context';
 import { formatGeminiError, withRetry } from './gemini';
 import type { Express, Request, Response } from 'express';
 
+import { resolveEmotionSpeechProfile } from '../src/core/emotionSpeechProfiles';
+
 export function registerTtsRoutes(app: Express, ctx: ServerContext): void {
   const { ai, tts } = ctx;
 app.post('/api/tts', async (req: Request, res: Response) => {
   try {
-    const { text, voiceName, style, lang } = req.body as {
+    const { text, voiceName, style, lang, emotion, emotionIntensity } = req.body as {
       text?: string;
       voiceName?: string;
       style?: string;
       lang?: string;
+      emotion?: string;
+      emotionIntensity?: number;
     };
 
     if (!text || !text.trim()) {
@@ -28,13 +32,19 @@ app.post('/api/tts', async (req: Request, res: Response) => {
     const cleanText = text.trim().slice(0, 600);
     const cleanStyle = style ? style.trim().slice(0, 120) : '';
     const cleanLang = lang && lang !== 'auto' ? lang.trim().slice(0, 16) : '';
+    const cleanEmotion = typeof emotion === 'string' ? emotion.trim().toLowerCase().slice(0, 24) : '';
+    const effEmotionInt =
+      typeof emotionIntensity === 'number' && Number.isFinite(emotionIntensity)
+        ? Math.max(0, Math.min(1, emotionIntensity))
+        : 0.85;
+    const emoCue = resolveEmotionSpeechProfile(cleanEmotion, effEmotionInt).voiceCue;
     const pacingStyle =
-      'natural human conversational rhythm and tone, slightly quicker flow inside clauses, subtle breath pause at commas and opening phrases, gentle lengthening on phrase-final words, soft pitch taper on statements, natural upward lift on questions, and clear pauses between sentences';
-    const baseStyle = cleanStyle ? `${cleanStyle}, ${pacingStyle}` : pacingStyle;
+      'natural human conversational rhythm and tone, subtle breath pause at commas and opening phrases, gentle lengthening on phrase-final words, soft pitch taper on statements, natural upward lift on questions, and clear pauses between sentences';
+    const baseStyle = [cleanStyle, emoCue, pacingStyle].filter(Boolean).join(', ');
     const styleWithLang = cleanLang
       ? `${baseStyle}, spoken naturally in ${cleanLang}`
       : baseStyle;
-    const cacheKey = `${selectedVoice}|${styleWithLang}|${cleanText}`;
+    const cacheKey = `${selectedVoice}|${cleanEmotion}|${styleWithLang}|${cleanText}`;
 
     const cached = tts.cache.get(cacheKey);
     if (cached) {

@@ -255,16 +255,18 @@ export function drawTongueLocal(
   const restShiftPx = -restHeightBias * cavSpanSafe * 0.42;
 
   // 1) 舌尖 (Tip): independent "舌位" height + phoneme reach + gravity/negative-curl slope toward lower incisors
+  // Smooth continuous blending across blade / lifted / interdental regimes (zero binary jump!)
   const tipLiftY = lowerFloorRestY + (upperPalateTargetY - lowerFloorRestY) * upReach;
   const gravityTipDrop =
     (smooth01(0.42, 0.92, openness) * 0.24 * (1 - upReach) + curlDown * 0.46) *
     Math.min(cavSpanSafe * 0.24, 4.8);
-  const rawTipApexY =
-    effProt > 0.18
-      ? tipLiftY + (biteMidY - tipLiftY) * effProt
-      : bladeReach > 0.18 && upReach < 0.42
-        ? lowerFloorRestY + gravityTipDrop * 0.35
-        : tipLiftY + gravityTipDrop * (1 - upReach * 0.85);
+  const baseLiftTipY = tipLiftY + gravityTipDrop * (1 - upReach * 0.85);
+  const bladeTipY = lowerFloorRestY + gravityTipDrop * 0.35;
+  const bladeTipMix = smooth01(0.10, 0.34, bladeReach) * (1 - smooth01(0.26, 0.56, upReach));
+  const nonProtTipY = baseLiftTipY + (bladeTipY - baseLiftTipY) * bladeTipMix;
+  const protMix = smooth01(0.08, 0.28, effProt);
+  const protTipY = tipLiftY + (biteMidY - tipLiftY) * effProt;
+  const rawTipApexY = nonProtTipY + (protTipY - nonProtTipY) * protMix;
   const unshiftedTipY = Math.max(
     safeClampTopY,
     Math.min(safeClampBotY, rawTipApexY)
@@ -326,21 +328,21 @@ export function drawTongueLocal(
     )
   );
 
-  let bodyCrestY: number;
-  if (bladeReach > 0.18 && upReach < 0.72) {
-    bodyCrestY = restArchCrestY + (dorsalArchY - restArchCrestY) * bladeReach;
-  } else if (upReach > 0.38) {
-    bodyCrestY = tipApexY + (rootTopY - tipApexY) * (0.4 - curlDrive * 0.08);
-  } else {
-    const flatOCrestTarget = Math.min(
-      safeClampBotY - 0.8,
-      Math.max(restArchCrestY, lowerFloorRestY + Math.max(0.4, cavSpanSafe * 0.05))
-    );
-    bodyCrestY = Math.min(
-      tipApexY - Math.max(0.45, finalArch * cavSpanSafe * 0.14),
-      restArchCrestY + (flatOCrestTarget - restArchCrestY) * oTongueFlatten
-    );
-  }
+  // Continuous smooth blend between flat/rounded dorsum, elevated tip arch, and raised blade (zero snap!)
+  const flatOCrestTarget = Math.min(
+    safeClampBotY - 0.8,
+    Math.max(restArchCrestY, lowerFloorRestY + Math.max(0.4, cavSpanSafe * 0.05))
+  );
+  const restCrestY = Math.min(
+    tipApexY - Math.max(0.45, finalArch * cavSpanSafe * 0.14),
+    restArchCrestY + (flatOCrestTarget - restArchCrestY) * oTongueFlatten
+  );
+  const upCrestY = tipApexY + (rootTopY - tipApexY) * (0.4 - curlDrive * 0.08);
+  const bladeCrestY = restArchCrestY + (dorsalArchY - restArchCrestY) * bladeReach;
+  const upCrestMix = smooth01(0.24, 0.56, upReach);
+  const bladeCrestMix = smooth01(0.10, 0.34, bladeReach) * (1 - smooth01(0.54, 0.82, upReach));
+  const restOrUpCrestY = restCrestY + (upCrestY - restCrestY) * upCrestMix;
+  let bodyCrestY = restOrUpCrestY + (bladeCrestY - restOrUpCrestY) * bladeCrestMix;
   bodyCrestY = Math.max(safeClampTopY + 0.4, Math.min(safeClampBotY - 0.9, bodyCrestY - backRaisePx * 0.45 + microDispY * 0.5));
 
   // Sublingual underside lift when anterior tip elevates or curls upward toward upper alveolar ridge
@@ -691,32 +693,15 @@ export function drawTongueLocal(
     ctx.moveTo(-bodyW * 0.46 * leftSideScale, bodyBaseY);
     ctx.quadraticCurveTo(bodyMidX, beakApexY, bodyW * 0.46 * rightSideScale, bodyBaseY);
     ctx.quadraticCurveTo(bodyMidX * 0.5, underCenterY, -bodyW * 0.46 * leftSideScale, bodyBaseY);
-  } else if (raiseBlend > 0.5) {
-    // Raised / Curled alveolar-retroflex dorsum arch behind upturned tip (yaw-foreshortened)
-    const bodyShoulderW = bodyW * (0.38 + bladeReach * 0.05 - curlDrive * 0.04);
-    const bodyShoulderY = bodyTopY + cavityH * 0.04;
-    ctx.moveTo(-bodyHalfLW, bodyBaseY);
-    ctx.bezierCurveTo(
-      -bodyHalfLW * 0.96,
-      bodyShoulderY,
-      -bodyShoulderW * leftSideScale + bodyMidX,
-      bodyTopY,
-      bodyMidX,
-      bodyTopY
-    );
-    ctx.bezierCurveTo(
-      bodyShoulderW * rightSideScale + bodyMidX,
-      bodyTopY,
-      bodyHalfRW * 0.96,
-      bodyShoulderY,
-      bodyHalfRW,
-      bodyBaseY
-    );
-    ctx.quadraticCurveTo(bodyMidX * 0.5, underCenterY, -bodyHalfLW, bodyBaseY);
   } else {
-    // Unified organic dorsum -> lateral U-pinched margins -> forward-sloping tip (yaw-foreshortened, zero flat slab look!)
-    const shoulderW = bodyW * (0.43 + bladeReach * 0.04 - sharp * 0.06 - uGroovePinch * 0.30);
-    const shoulderY = bodyTopY + cavityH * (0.045 + (1 - effectiveLift) * 0.03) * (1 - oTongueFlatten * 0.42);
+    // Single unified continuous bezier morph from resting forward-sloping dorsum to raised/curled alveolar arch
+    // Eliminates the previous hard topology flip at raiseBlend === 0.5!
+    const restShoulderW = bodyW * (0.43 + bladeReach * 0.04 - sharp * 0.06 - uGroovePinch * 0.30);
+    const raisedShoulderW = bodyW * (0.38 + bladeReach * 0.05 - curlDrive * 0.04);
+    const shoulderW = restShoulderW + (raisedShoulderW - restShoulderW) * raiseBlend;
+    const restShoulderY = bodyTopY + cavityH * (0.045 + (1 - effectiveLift) * 0.03) * (1 - oTongueFlatten * 0.42);
+    const raisedShoulderY = bodyTopY + cavityH * 0.04;
+    const shoulderY = restShoulderY + (raisedShoulderY - restShoulderY) * raiseBlend;
     const marginY = bodyTopY + Math.max(1.5, (dorsalVisibleBotY - bodyTopY) * 0.34);
     const waistW = uniHalfW * (0.94 - sharp * 0.16 - uGroovePinch * 0.42);
     ctx.moveTo(-bodyHalfLW, bodyBaseY);
@@ -736,30 +721,40 @@ export function drawTongueLocal(
       bodyHalfRW,
       bodyBaseY
     );
-    // Smooth continuous sweep from right lateral margin down into anterior tip / cleft or rounded apex
-    if (effFork > 0.04) {
+    if (effFork > 0.04 && raiseBlend < 0.85) {
       const forkSpan = Math.max(1.2, dorsalVisibleBotY - marginY);
       const forkCleftY = tipApexY - Math.max(0.8, forkSpan * Math.min(0.62, 0.16 + effFork * 0.44));
       const prongX = tipWidth * (0.26 - sharp * 0.06);
-      ctx.quadraticCurveTo(tipWidth * 0.45 * rightSideScale + tipMidX, tipApexY + 0.5, tipMidX + prongX * rightSideScale, tipApexY + 1.0);
+      const forkApexY = tipApexY + (underCenterY - tipApexY) * raiseBlend;
+      ctx.quadraticCurveTo(tipWidth * 0.45 * rightSideScale + tipMidX, forkApexY + 0.5, tipMidX + prongX * rightSideScale, forkApexY + 1.0);
       ctx.quadraticCurveTo(tipMidX + prongX * 0.35 * rightSideScale, forkCleftY, tipMidX, forkCleftY);
-      ctx.quadraticCurveTo(tipMidX - prongX * 0.35 * leftSideScale, forkCleftY, tipMidX - prongX * leftSideScale, tipApexY + 1.0);
-      ctx.quadraticCurveTo(-tipWidth * 0.45 * leftSideScale + tipMidX, tipApexY + 0.5, -bodyHalfLW, bodyBaseY);
+      ctx.quadraticCurveTo(tipMidX - prongX * 0.35 * leftSideScale, forkCleftY, tipMidX - prongX * leftSideScale, forkApexY + 1.0);
+      ctx.quadraticCurveTo(-tipWidth * 0.45 * leftSideScale + tipMidX, forkApexY + 0.5, -bodyHalfLW, bodyBaseY);
     } else {
-      const apexY = Math.min(safeClampBotY, Math.max(bodyTopY + 1.8, tipApexY + 0.6 + sharp * 0.9));
+      const restApexY = Math.min(safeClampBotY, Math.max(bodyTopY + 1.8, tipApexY + 0.6 + sharp * 0.9));
+      const restCtrlY = Math.max(marginY, restApexY - (restApexY - marginY) * (0.18 + sharp * 0.22));
+      const restCtrlX = waistW;
+      const restEndCtrlX = tipWidth * tipShoulderFactor;
+      const morphApexY = restApexY + (underCenterY - restApexY) * raiseBlend;
+      const morphCtrlY = restCtrlY + (underCenterY - restCtrlY) * raiseBlend;
+      const morphCtrlXR = restCtrlX + (bodyHalfRW * 0.45 - restCtrlX) * raiseBlend;
+      const morphCtrlXL = restCtrlX + (bodyHalfLW * 0.45 - restCtrlX) * raiseBlend;
+      const morphEndXR = restEndCtrlX + (bodyMidX * 0.35 + tipWidth * 0.12 - restEndCtrlX) * raiseBlend;
+      const morphEndXL = restEndCtrlX + (-bodyMidX * 0.35 + tipWidth * 0.12 - restEndCtrlX) * raiseBlend;
+      const morphTipX = tipMidX + (bodyMidX * 0.5 - tipMidX) * raiseBlend;
       ctx.bezierCurveTo(
-        waistW * rightSideScale + tipMidX * 0.5,
-        Math.max(marginY, apexY - (apexY - marginY) * (0.18 + sharp * 0.22)),
-        tipWidth * tipShoulderFactor * rightSideScale + tipMidX,
-        apexY,
-        tipMidX,
-        apexY
+        morphCtrlXR * rightSideScale + morphTipX * 0.5,
+        morphCtrlY,
+        morphEndXR * rightSideScale + morphTipX,
+        morphApexY,
+        morphTipX,
+        morphApexY
       );
       ctx.bezierCurveTo(
-        -tipWidth * tipShoulderFactor * leftSideScale + tipMidX,
-        apexY,
-        -waistW * leftSideScale + tipMidX * 0.5,
-        Math.max(marginY, apexY - (apexY - marginY) * (0.18 + sharp * 0.22)),
+        -morphEndXL * leftSideScale + morphTipX,
+        morphApexY,
+        -morphCtrlXL * leftSideScale + morphTipX * 0.5,
+        morphCtrlY,
         -bodyHalfLW,
         bodyBaseY
       );
@@ -874,36 +869,37 @@ export function drawTongueLocal(
       ctx.fillRect(-bodyW * 0.48 + bodyMidX, dorsalVisibleTopY, bodyW * 0.96, dorsalVisibleBotY - dorsalVisibleTopY);
     }
 
-    // Organic zero-allocation velvety filiform & scattered fungiform mucosal micro-texture across anterior 2/3 dorsum
+    // Organic zero-allocation velvety filiform & anterior-enriched fungiform papilla micro-texture
     if (
       (tongueStyle === 'anatomical' || tongueStyle === 'cute-round') &&
       restBlend > 0.06 &&
-      cavityH > 6.8 &&
-      openness > 0.16
+      cavityH > 6.4 &&
+      openness > 0.15
     ) {
       const pSpanY = Math.max(2.0, dorsalVisibleBotY - bodyTopY - 2.0);
-      const pStartY = bodyTopY + pSpanY * 0.18;
-      const baseDotR = Math.max(0.32, Math.min(0.82, mouthSpan * 0.0056));
-      const papAlpha = (tongueStyle === 'anatomical' ? 0.13 : 0.085) * vis * restBlend * retractShade;
-      const sampleCount = tongueStyle === 'anatomical' ? 28 : 14;
+      const pStartY = bodyTopY + pSpanY * 0.16;
+      const baseDotR = Math.max(0.30, Math.min(0.84, mouthSpan * 0.0056));
+      const papAlpha = (tongueStyle === 'anatomical' ? 0.145 : 0.09) * vis * restBlend * retractShade;
+      const sampleCount = tongueStyle === 'anatomical' ? 40 : 16;
       for (let i = 0; i < sampleCount; i++) {
         // Deterministic integer hash mix (zero heap allocations)
         const h1 = (((i + 1) * 2654435761) >>> 0) / 4294967296;
         const h2 = (((i * 7 + 3) * 2246822519) >>> 0) / 4294967296;
         const h3 = (((i * 13 + 11) * 3266489917) >>> 0) / 4294967296;
-        // Concentrate lightly along lateral cushions & anterior 2/3, avoiding exact deep midline sulcus
         const rawU = h1 * 2 - 1;
         const sideSignU = rawU >= 0 ? 1 : -1;
-        const uMag = 0.09 + Math.abs(rawU) * 0.66;
-        const vFrac = Math.pow(h2, 0.85);
-        const taperW = bodyW * (0.44 - vFrac * 0.11);
+        const uMag = 0.08 + Math.abs(rawU) * 0.72;
+        const vFrac = Math.pow(h2, 0.78);
+        const taperW = bodyW * (0.45 - vFrac * 0.12);
         const px = troughCenterX * (1 - vFrac * 0.35) + tipMidX * (vFrac * 0.35) + sideSignU * uMag * taperW;
-        const py = pStartY + vFrac * pSpanY * 0.72;
-        const dotR = baseDotR * (0.52 + 0.68 * h3);
-        const isFungiform = h3 > 0.56;
+        const py = pStartY + vFrac * pSpanY * 0.76;
+        const dotR = baseDotR * (0.48 + 0.72 * h3);
+        // Fungiform taste buds naturally concentrate more toward the anterior tip & lateral margins
+        const isFungiform = h3 + vFrac * 0.22 + uMag * 0.10 > 0.72;
+        const alphaMul = isFungiform ? 0.58 + 0.42 * h3 : 0.48 + 0.48 * (1 - h3);
         ctx.fillStyle = isFungiform
-          ? `rgba(${Math.min(255, tHighRgb[0] + 8)}, ${Math.min(242, tHighRgb[1])}, ${Math.min(242, tHighRgb[2])}, ${(papAlpha * (0.55 + 0.45 * h3)).toFixed(3)})`
-          : `rgba(${tSulcusRgb[0]}, ${tSulcusRgb[1]}, ${tSulcusRgb[2]}, ${(papAlpha * (0.55 + 0.55 * (1 - h3))).toFixed(3)})`;
+          ? `rgba(${Math.min(255, rTip + 26)}, ${Math.min(216, gTip + 6)}, ${Math.min(216, bTip + 6)}, ${(papAlpha * alphaMul).toFixed(3)})`
+          : `rgba(${tSulcusRgb[0]}, ${tSulcusRgb[1]}, ${tSulcusRgb[2]}, ${(papAlpha * alphaMul).toFixed(3)})`;
         ctx.beginPath();
         ctx.ellipse(px, py, dotR, dotR * (0.72 + 0.35 * h1), (h1 - 0.5) * 0.6, 0, Math.PI * 2);
         ctx.fill();
@@ -1302,12 +1298,24 @@ export function drawTongueLocal(
     }
 
     if (upReach > 0.40) {
-      const contactAlpha = Math.min(0.38, (upReach - 0.40) * 0.60) * tipVis;
-      const palContactGrad = ctx.createLinearGradient(0, tipApexY - 0.6, 0, tipApexY + 2.4);
+      const contactAlpha = Math.min(0.40, (upReach - 0.40) * 0.62) * tipVis;
+      const palContactGrad = ctx.createLinearGradient(0, tipApexY - 0.6, 0, tipApexY + 2.6);
       palContactGrad.addColorStop(0, `rgba(18, 3, 6, ${contactAlpha.toFixed(3)})`);
       palContactGrad.addColorStop(1, 'rgba(18, 3, 6, 0)');
       ctx.fillStyle = palContactGrad;
-      ctx.fillRect(-tipWidth * 0.6 + tipMidX, tipApexY - 0.6, tipWidth * 1.2, 3.0);
+      ctx.fillRect(-tipWidth * 0.6 + tipMidX, tipApexY - 0.6, tipWidth * 1.2, 3.2);
+
+      // Subtle wet saliva meniscus sheen right below the alveolar/palatal contact shadow
+      if (tongueStyle !== 'anime-flat' && cavityH > 6.2) {
+        const menAlpha = Math.min(0.32, (upReach - 0.40) * 0.50 * tc.sheenIntensity) * tipVis;
+        ctx.strokeStyle = `rgba(255, 244, 246, ${menAlpha.toFixed(3)})`;
+        ctx.lineWidth = Math.max(0.55, Math.min(1.15, mouthSpan * 0.008));
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-tipWidth * 0.24 + tipMidX, tipApexY + 1.55);
+        ctx.quadraticCurveTo(tipMidX, tipApexY + 0.85, tipWidth * 0.24 + tipMidX, tipApexY + 1.55);
+        ctx.stroke();
+      }
     }
 
     const tipSheenAlpha =

@@ -82,13 +82,13 @@ export function stepCheekSoftTissueInto(
       const k = Math.abs(tgt) >= Math.abs(cur) ? kAttack : kRelease;
       return cur + (tgt - cur) * (1 - Math.exp(-k * dt));
     };
-    // Viscoelastic soft-tissue inertia (~85-165ms) prevents cheek vibration while keeping cheeks & lateral jaw coupled to mandible motion
-    buf.cheekOpen = dampAsym(buf.cheekOpen, rawOpenness, 13.5, 7.8);
-    buf.cheekSpread = dampAsym(buf.cheekSpread, rawSpread, 7.4, 5.4);
-    buf.cheekRound = dampAsym(buf.cheekRound, rawRoundness, 8.8, 6.0);
-    buf.cheekCornerLift = dampAsym(buf.cheekCornerLift, rawCornerLift, 7.4, 5.2);
-    buf.cheekLabioPress = dampAsym(buf.cheekLabioPress, rawLabioPress, 11.2, 7.0);
-    buf.cheekSmileGate = dampAsym(buf.cheekSmileGate, rawSmileGate, 6.8, 4.8);
+    // Viscoelastic soft-tissue inertia (~60-130ms) prevents cheek vibration while keeping cheeks & lateral jaw coupled to mandible motion
+    buf.cheekOpen = dampAsym(buf.cheekOpen, rawOpenness, 16.5, 10.0);
+    buf.cheekSpread = dampAsym(buf.cheekSpread, rawSpread, 10.5, 7.8);
+    buf.cheekRound = dampAsym(buf.cheekRound, rawRoundness, 11.8, 8.4);
+    buf.cheekCornerLift = dampAsym(buf.cheekCornerLift, rawCornerLift, 10.2, 7.6);
+    buf.cheekLabioPress = dampAsym(buf.cheekLabioPress, rawLabioPress, 14.0, 9.2);
+    buf.cheekSmileGate = dampAsym(buf.cheekSmileGate, rawSmileGate, 8.5, 6.2);
   }
   _cheekSoftOut.openness = buf.cheekOpen;
   _cheekSoftOut.spread = buf.cheekSpread;
@@ -173,7 +173,18 @@ export function stepMouthTemporalPredictor(
     buf.samples[6] = rawTongueCurl;
     buf.samples[7] = rawTongueBlade;
     buf.samples[8] = rawTongueProtrusion;
-    if (hasPrev && dt <= 1.0) {
+    if (isPrecomputedTimeline || temporalFilterApplied) {
+      // Upstream already applied One-Euro/timeline shaping: pass lip/jaw channels through with zero extra phase lag
+      buf.filtered[0] = rawOpenness;
+      buf.filtered[1] = rawSpread;
+      buf.filtered[2] = rawRoundness;
+      buf.filtered[3] = rawLipPress;
+      buf.filtered[4] = rawLabiodental;
+      buf.filtered[5] = rawTongueLift;
+      buf.filtered[6] = rawTongueCurl;
+      buf.filtered[7] = rawTongueBlade;
+      buf.filtered[8] = rawTongueProtrusion;
+    } else if (hasPrev && dt <= 1.0) {
       const alpha = 1 - Math.exp(-dt * 26.0);
       buf.filtered[0] = p0 + (rawOpenness - p0) * alpha;
       buf.filtered[1] = p1 + (rawSpread - p1) * alpha;

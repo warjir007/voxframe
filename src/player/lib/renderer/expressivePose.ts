@@ -684,14 +684,22 @@ export function resolveExpressiveOralPose(frame: ExpressiveOralPoseContext): Exp
   const dt = timeSec - _lipProfileTime;
   const k = dt > 0 && dt < 0.5 ? 1 - Math.exp(-dt / 0.18) : 1;
   _lipProfileTime = timeSec;
-  for (const key of Object.keys(_lipProfile) as (keyof typeof _lipProfile)[]) {
-    const goal = NEUTRAL_LIP_PROFILE[key] + (target[key] - NEUTRAL_LIP_PROFILE[key]) * amount;
-    _lipProfile[key] += (goal - _lipProfile[key]) * k;
-  }
-  // Closures (b p m, f v) keep their own shape.
+  const gOpenGain = NEUTRAL_LIP_PROFILE.openGain + (target.openGain - NEUTRAL_LIP_PROFILE.openGain) * amount;
+  const gSpread = NEUTRAL_LIP_PROFILE.spread + (target.spread - NEUTRAL_LIP_PROFILE.spread) * amount;
+  const gRound = NEUTRAL_LIP_PROFILE.round + (target.round - NEUTRAL_LIP_PROFILE.round) * amount;
+  const gWidth = NEUTRAL_LIP_PROFILE.width + (target.width - NEUTRAL_LIP_PROFILE.width) * amount;
+  const gPress = NEUTRAL_LIP_PROFILE.press + (target.press - NEUTRAL_LIP_PROFILE.press) * amount;
+  _lipProfile.openGain += (gOpenGain - _lipProfile.openGain) * k;
+  _lipProfile.spread += (gSpread - _lipProfile.spread) * k;
+  _lipProfile.round += (gRound - _lipProfile.round) * k;
+  _lipProfile.width += (gWidth - _lipProfile.width) * k;
+  _lipProfile.press += (gPress - _lipProfile.press) * k;
+  // Closures (b p m, f v) keep their own shape; soft anatomical ceiling avoids over-stretching anchors on loud/excited peaks.
   const free = profileOn ? 1 - Math.min(1, Math.max(lipPress, labiodental) * 1.8) : 0;
   const speaking = Math.min(1, openness / 0.12);
-  const emoOpen = openness * (1 + (_lipProfile.openGain - 1) * free);
+  const rawEmoOpen = openness * (1 + (_lipProfile.openGain - 1) * free);
+  const emoOpen =
+    rawEmoOpen <= 0.96 ? rawEmoOpen : 0.96 + 0.16 * Math.tanh((rawEmoOpen - 0.96) / 0.16);
   const emoSpread = Math.max(-1, Math.min(1, spread + _lipProfile.spread * free * (1 - 0.6 * roundness)));
   const emoRound = Math.max(0, Math.min(1, roundness + _lipProfile.round * free * speaking));
   const emoWidth = effWidthScale * (1 + (_lipProfile.width - 1) * free);
