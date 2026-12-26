@@ -169,6 +169,11 @@ export function interpArticulationInto(
 ): PhonemeViseme {
   const clampedU = u < 0 ? 0 : u > 1 ? 1 : u;
   const s = quintic01(clampedU);
+  // Mandarin: distinct lip targets, reached early with the jaw trailing slightly.
+  // English: stress-timed continuous gliding with a slightly quicker tongue.
+  const zh = a.zh === true;
+  const lipU = zh ? Math.min(1, clampedU * 1.22) : Math.pow(clampedU, 1.12);
+  const tipRate = zh ? 1.08 : 1.18;
 
   const aMix = a.customMix ?? (a.isCustom ? 1 : 0);
   const bMix = b.customMix ?? (b.isCustom ? 1 : 0);
@@ -224,25 +229,31 @@ export function interpArticulationInto(
     roundSmoothOverride >= 0
       ? roundSmoothOverride
       : isOToI
-        ? quintic01(Math.min(1, clampedU * 1.36))
+        ? quintic01(Math.min(1, lipU * 1.36))
         : isIToO
-          ? quintic01(Math.max(0, (clampedU - 0.10) / 0.90))
+          ? quintic01(Math.max(0, (lipU - 0.10) / 0.90))
           : isToRound
-            ? quintic01(Math.min(1, clampedU * 1.24))
+            ? quintic01(Math.min(1, lipU * 1.24))
             : isFromRound
-              ? quintic01(Math.min(1, clampedU * 1.18))
-              : s;
+              ? quintic01(Math.min(1, lipU * 1.18))
+              : quintic01(lipU);
 
   const effSpreadSmooth = isOToI
-    ? quintic01(Math.max(0, (clampedU - 0.14) / 0.86))
+    ? quintic01(Math.max(0, (lipU - 0.14) / 0.86))
     : isIToO
-      ? quintic01(Math.min(1, clampedU * 1.34))
+      ? quintic01(Math.min(1, lipU * 1.34))
       : isToRound
-        ? quintic01(Math.min(1, clampedU * 1.16))
+        ? quintic01(Math.min(1, lipU * 1.16))
         : isVowelPair && aIsOpenVowel !== bIsOpenVowel
-          ? softGlideEase01(clampedU)
-          : sOpen;
+          ? softGlideEase01(lipU)
+          : zh ? quintic01(lipU) : sOpen;
 
+  // Plain vowel-to-vowel jaw motion only: stops and closures keep their curves.
+  if (isVowelPair) {
+    sOpen = zh
+      ? quintic01(Math.max(0, (clampedU - 0.07) / 0.93))
+      : sOpen * 0.65 + clampedU * 0.35;
+  }
   const baseOpen = a.openness + (b.openness - a.openness) * sOpen;
   // Soft mid-transition lip clearance bridge for O <-> I shifts (attenuated for explicit user custom poses)
   const bridgeScale = 1 - outCustomMix * 0.65;
@@ -273,7 +284,7 @@ export function interpArticulationInto(
   const sTip =
     (aIsStopOrAffricate && b.openness >= 0.38) || (bIsStopOrAffricate && a.openness >= 0.38)
       ? fastInEase01(clampedU)
-      : quintic01(Math.min(1, clampedU * 1.08));
+      : quintic01(Math.min(1, clampedU * tipRate));
   const sCurl =
     (a.tongueCurl ?? 0) >= 0.55 && b.spread >= 0.45
       ? quintic01(Math.min(1, clampedU * 1.22))
@@ -293,6 +304,7 @@ export function interpArticulationInto(
     nextLipPress = Math.max(nextLipPress, Math.min(a.lipPress, b.lipPress));
   }
 
+  out.zh = a.zh;
   out.openness = Math.min(1, baseOpen + oToIBridgeBump);
   out.spread = nextSpread;
   out.roundness = nextRound;

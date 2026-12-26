@@ -5,6 +5,8 @@ export type { TongueArticulation };
 
 // Split from phonemeVisemes.ts (behaviour-preserving modularization): types responsibility.
 export interface PhonemeViseme {
+  /** True for Mandarin syllables: selects the lip-led transition curve. */
+  zh?: boolean;
   openness: number;          // 0..1
   spread: number;            // -1..1 (-1 pursed .. +1 retracted)
   roundness: number;         // 0..1

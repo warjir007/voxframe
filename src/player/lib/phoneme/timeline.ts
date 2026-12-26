@@ -459,6 +459,9 @@ export function buildSpeechVisemeSchedule(text: string): SpeechVisemeSchedule {
       estDurationSec = Math.max(estDurationSec, minPhonemeSec);
     }
 
+    // Tag after all per-word adjustments so every viseme carries its language.
+    for (const v of visemes) v.zh = isCjk;
+
     words.push({
       charStart,
       charEnd,
@@ -668,6 +671,7 @@ export function copyPhonemeVisemeInto(src: PhonemeViseme, out: PhonemeViseme): P
   out.arpabet = src.arpabet;
   out.stress = src.stress;
   out.holdRatio = src.holdRatio ?? 0.35;
+  out.zh = src.zh;
   out.transitionRatio = src.transitionRatio ?? 0.40;
   out.minDurationMs = src.minDurationMs ?? 0;
   if (src.edgeAnchors) {
@@ -780,10 +784,12 @@ export function sampleVisemesAtProgressInto(
                     : isVowelToVowel
                       ? Math.max(0.27, Math.min(0.42, 0.34 - rateShift * 0.6))
                       : Math.max(0.32, Math.min(0.54, 0.43 - rateShift * 0.5));
+      // Mandarin vowels hold their target a little longer; English moves on sooner.
+      const langHold = v.openness >= 0.22 && v.lipPress < 0.3 ? (v.zh ? 0.07 : -0.04) : 0;
       const blendStart =
         v.holdRatio !== undefined
           ? Math.max(0.05, Math.min(0.85, v.holdRatio - rateShift * 0.5))
-          : defaultBlendStart;
+          : defaultBlendStart + langHold;
       const transRatio =
         v.transitionRatio !== undefined
           ? Math.max(0.10, Math.min(0.90, v.transitionRatio))
