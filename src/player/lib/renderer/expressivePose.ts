@@ -1,3 +1,4 @@
+import { getEmotionLipProfile, NEUTRAL_LIP_PROFILE } from '../../../core/emotionLipProfiles';
 // Expressive oral-pose resolution: idle/emotion laugh & pucker blend,
 // per-viseme fine-tuning, then the mouth temporal predictor.
 // Moved verbatim from renderLipSyncFrame; behaviour unchanged.
@@ -27,6 +28,8 @@ let _hasExtraEdgeInFrame = false;
 // expression onsets/offsets and speech-activity changes cannot pop the mouth.
 let _wEmoSmooth = 0;
 let _wEmoSmoothTimeSec = -1;
+let _lipProfileTime = 0;
+const _lipProfile = { ...NEUTRAL_LIP_PROFILE };
 
 function accumulateRawEdgeOffsets(w: number, ea: VisemeEdgeAnchors | undefined): void {
   if (w <= 0.0005 || !ea) return;
@@ -673,5 +676,25 @@ export function resolveExpressiveOralPose(frame: ExpressiveOralPoseContext): Exp
     _activeEdgeVisemeCount = 0;
     _hasExtraEdgeInFrame = false;
   }
-  return { hasManualOralPose, suppressMotion, openness, spread, roundness, widthScale: suppressMotion ? 1 : effWidthScale, lipPress, labiodental, tongueLift, tongueCurl, tongueBlade, tongueProtrusion, hfCrispness, edgeOffsets: _visemeEdgeOffsets, hasEdgeAnchors, activeEdgeVisemes: _activeEdgeVisemes, activeEdgeVisemeCount: hasEdgeAnchors ? _activeEdgeVisemeCount : 0, hasExtraEdgeAnchors: hasEdgeAnchors && _hasExtraEdgeInFrame };
+  // Emotion-specific lip deformation, eased so expression changes do not pop.
+  // Skipped for manual / editor poses so sculpting stays exact.
+  const profileOn = !suppressMotion && !hasManualOralPose && !editingAnchors;
+  const target = getEmotionLipProfile(profileOn ? expression : undefined);
+  const amount = Math.max(0, Math.min(1, effEmotionIntensity));
+  const dt = timeSec - _lipProfileTime;
+  const k = dt > 0 && dt < 0.5 ? 1 - Math.exp(-dt / 0.18) : 1;
+  _lipProfileTime = timeSec;
+  for (const key of Object.keys(_lipProfile) as (keyof typeof _lipProfile)[]) {
+    const goal = NEUTRAL_LIP_PROFILE[key] + (target[key] - NEUTRAL_LIP_PROFILE[key]) * amount;
+    _lipProfile[key] += (goal - _lipProfile[key]) * k;
+  }
+  // Closures (b p m, f v) keep their own shape.
+  const free = profileOn ? 1 - Math.min(1, Math.max(lipPress, labiodental) * 1.8) : 0;
+  const speaking = Math.min(1, openness / 0.12);
+  const emoOpen = openness * (1 + (_lipProfile.openGain - 1) * free);
+  const emoSpread = Math.max(-1, Math.min(1, spread + _lipProfile.spread * free * (1 - 0.6 * roundness)));
+  const emoRound = Math.max(0, Math.min(1, roundness + _lipProfile.round * free * speaking));
+  const emoWidth = effWidthScale * (1 + (_lipProfile.width - 1) * free);
+  const emoPress = Math.max(lipPress, _lipProfile.press * (1 - speaking) * free);
+  return { hasManualOralPose, suppressMotion, openness: emoOpen, spread: emoSpread, roundness: emoRound, widthScale: suppressMotion ? 1 : emoWidth, lipPress: emoPress, labiodental, tongueLift, tongueCurl, tongueBlade, tongueProtrusion, hfCrispness, edgeOffsets: _visemeEdgeOffsets, hasEdgeAnchors, activeEdgeVisemes: _activeEdgeVisemes, activeEdgeVisemeCount: hasEdgeAnchors ? _activeEdgeVisemeCount : 0, hasExtraEdgeAnchors: hasEdgeAnchors && _hasExtraEdgeInFrame };
 }
