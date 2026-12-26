@@ -39,7 +39,7 @@ export function ExportTab(props: ExportTabProps) {
   } = props;
   return (
     <div className="p-5 space-y-5">
-      <div className="sticky top-0 z-10 -mx-5 -mt-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-white/95 px-5 py-3 backdrop-blur">
+      <div className="sticky top-12 z-20 sm:top-14 -mx-5 -mt-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-white/95 px-5 py-3 backdrop-blur">
         <div>
           <h3 className="flex items-center gap-2 text-xs font-semibold text-slate-900">
             <Film className="h-4 w-4 text-blue-600" />

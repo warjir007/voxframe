@@ -83,11 +83,14 @@
       .step::before{counter-increment:step;content:counter(step);display:grid;place-items:center;width:40px;height:40px;border-radius:50%;font-weight:900;color:#fff;background:linear-gradient(135deg,var(--accent),var(--accent2));margin-bottom:16px}
       /* compare */
       .compare{overflow-x:auto;border:1px solid var(--line);border-radius:var(--radius)}
+      .compare{-webkit-overflow-scrolling:touch;scrollbar-width:none}.compare::-webkit-scrollbar{display:none}
+      .compare-hint{display:none;color:var(--muted);font-size:12.5px;margin-top:8px}
       table{width:100%;border-collapse:collapse;min-width:620px;font-size:15px}
       th,td{padding:16px 18px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
       th{background:rgba(255,255,255,.05);font-size:15px}
       td{color:var(--muted)} td:first-child{color:var(--text);font-weight:700;white-space:nowrap}
       .yes{color:var(--accent3);font-weight:700}
+      @media(max-width:759px){table{min-width:520px;font-size:13px}th,td{padding:10px 12px}th:first-child,td:first-child{position:sticky;left:0;background:#141c3d;z-index:1}.compare-hint{display:block}}
       /* roadmap */
       .road{display:grid;gap:18px}
       .road .card{border-style:dashed}
@@ -233,6 +236,7 @@
               </tbody>
             </table>
           </div>
+          <p class="compare-hint">左右滑动查看完整对比 →</p>
         </div>
       </section>
 

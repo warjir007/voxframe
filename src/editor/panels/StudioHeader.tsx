@@ -30,7 +30,7 @@ export function StudioHeader(props: StudioHeaderProps) {
     setStudioInspectorTab, studioInspectorTab, onOpenGlobalSearch,
   } = props;
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur-md">
+    <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/88 shadow-[0_1px_12px_rgba(15,23,42,.05)] backdrop-blur-xl backdrop-saturate-150">
       <div className="mx-auto flex h-12 sm:h-14 max-w-[1440px] items-center justify-between gap-3 sm:gap-6 px-3 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <a

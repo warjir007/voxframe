@@ -16,7 +16,7 @@ export function MobileBottomNav(props: MobileBottomNavProps) {
   return (
     <nav
       aria-label="Mobile studio navigation"
-      className="lg:hidden fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/90 bg-white/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
+      className="lg:hidden fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/80 bg-white/90 shadow-[0_-8px_24px_-16px_rgba(15,23,42,.35)] backdrop-blur-xl backdrop-saturate-150 pb-[env(safe-area-inset-bottom)]"
     >
       <div className="grid h-14 grid-cols-5 items-center">
         {STUDIO_TABS.map((item) => {
@@ -42,7 +42,7 @@ export function MobileBottomNav(props: MobileBottomNavProps) {
               {active && (
                 <span className="absolute top-0 inset-x-4 h-0.5 rounded-full bg-blue-600" />
               )}
-              <Icon className="h-[18px] w-[18px]" />
+              <Icon className={`h-[18px] w-[18px] transition-transform duration-150 ${active ? 'scale-110' : ''}`} />
               <span className="tracking-tight leading-none">{item.shortLabel}</span>
             </button>
           );

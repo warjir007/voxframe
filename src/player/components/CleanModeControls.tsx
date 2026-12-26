@@ -40,11 +40,11 @@ export function CleanModeControls(props: CleanModeControlsProps) {
           {micError || liveCallError}
         </p>
       )}
-      <div className="flex flex-wrap items-center justify-center gap-2 rounded-xl border border-white/10 bg-slate-900/85 px-3 py-2 backdrop-blur-md shadow-xl">
+      <div className="grid w-full grid-cols-4 items-stretch gap-1.5 rounded-2xl border border-white/10 bg-slate-900/85 p-1.5 shadow-2xl backdrop-blur-xl backdrop-saturate-150 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:justify-center sm:gap-2 sm:px-3 sm:py-2">
         <button
           type="button"
           onClick={handleToggleLiveVideo}
-          className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+          className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center justify-center gap-1 rounded-xl px-1.5 sm:gap-1.5 sm:px-3 py-1.5 text-[11px] font-semibold sm:text-xs transition-colors whitespace-nowrap cursor-pointer ${
             isLive
               ? 'bg-red-600 text-white hover:bg-red-700'
               : 'bg-blue-600 text-white hover:bg-blue-700'
@@ -75,7 +75,7 @@ export function CleanModeControls(props: CleanModeControlsProps) {
               void startMicrophone();
             }
           }}
-          className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+          className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center justify-center gap-1 rounded-xl border px-1.5 sm:gap-1.5 sm:px-2.5 py-1.5 text-[11px] font-medium sm:text-xs transition-colors whitespace-nowrap cursor-pointer ${
             audioMode === 'livecall' && liveCallStatus !== 'idle'
               ? !liveCallMuted
                 ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-200'
@@ -101,7 +101,7 @@ export function CleanModeControls(props: CleanModeControlsProps) {
                 ? 'Mic On'
                 : 'Mic'}
           </span>
-          <span className="h-1.5 w-8 overflow-hidden rounded-full bg-white/15">
+          <span className="hidden h-1.5 w-8 overflow-hidden min-[420px]:block rounded-full bg-white/15">
             <span
               ref={stageMicMeterBarRef}
               className="block h-full rounded-full bg-emerald-400 transition-[width] duration-75"
@@ -120,7 +120,7 @@ export function CleanModeControls(props: CleanModeControlsProps) {
               void startLiveAudioCall();
             }
           }}
-          className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+          className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center justify-center gap-1 rounded-xl border px-1.5 sm:gap-1.5 sm:px-2.5 py-1.5 text-[11px] font-medium sm:text-xs transition-colors whitespace-nowrap cursor-pointer ${
             audioMode === 'livecall' && liveCallStatus !== 'idle'
               ? 'border-rose-400/40 bg-rose-500/25 text-rose-200 hover:bg-rose-500/35'
               : 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/15'
@@ -142,7 +142,7 @@ export function CleanModeControls(props: CleanModeControlsProps) {
         <button
           type="button"
           onClick={handleTogglePip}
-          className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+          className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center justify-center gap-1 rounded-xl border px-1.5 sm:gap-1.5 sm:px-2.5 py-1.5 text-[11px] font-medium sm:text-xs transition-colors whitespace-nowrap cursor-pointer ${
             isPipActive
               ? 'border-blue-400/40 bg-blue-500/25 text-blue-200'
               : 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/15'

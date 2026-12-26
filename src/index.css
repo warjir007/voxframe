@@ -111,6 +111,42 @@
     border-radius: 4px;
   }
 
+
+  /* --- polish layer (2026-12-26): texture, feedback, smoothness --- */
+  body {
+    background: #f6f8fb;
+    color: #0f172a;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    -webkit-tap-highlight-color: transparent;
+  }
+  ::selection { background: rgba(37, 99, 235, .18); }
+  button, a, [role='tab'], [role='switch'] { touch-action: manipulation; }
+  button:not(:disabled):not([class*='translate']):active { transform: scale(.985); }
+  button { transition-property: color, background-color, border-color, box-shadow, opacity, transform; transition-duration: .15s; transition-timing-function: cubic-bezier(.16,1,.3,1); }
+  :focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+  @media (pointer: fine) {
+    ::-webkit-scrollbar { width: 10px; height: 10px; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border: 3px solid transparent; background-clip: padding-box; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; border: 3px solid transparent; background-clip: padding-box; }
+    ::-webkit-scrollbar-track { background: transparent; }
+  }
+  .vf-fade-in { animation: vf-fade-in .22s cubic-bezier(.16,1,.3,1) both; }
+  @keyframes vf-fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  .vf-skeleton {
+    background: linear-gradient(100deg, #eef2f7 40%, #f8fafc 50%, #eef2f7 60%);
+    background-size: 200% 100%;
+    animation: vf-shimmer 1.4s ease-in-out infinite;
+  }
+  @keyframes vf-shimmer { from { background-position: 120% 0; } to { background-position: -80% 0; } }
+  @media (max-width: 767px) { .vf-chiprow {
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+            mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+    scroll-snap-type: x proximity;
+    overscroll-behavior-x: contain;
+  } }
+  .vf-chiprow > * { scroll-snap-align: start; }
+
   @media (prefers-reduced-motion: reduce) {
     html {
       scroll-behavior: auto;

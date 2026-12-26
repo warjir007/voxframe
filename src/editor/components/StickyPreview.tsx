@@ -268,7 +268,7 @@ export default function StickyPreview({ sourceCanvasRef, renderSeqRef, landmarks
     if (prefs.minimized && isMobileViewport()) {
       // Collapsed phone dock: park it just under the top bar, out of the way of
       // the stage and the bottom controls (instead of mid-screen over buttons).
-      setPos({ x: Math.max(4, window.innerWidth - 60), y: 68 });
+      setPos({ x: Math.max(4, window.innerWidth - 60), y: Math.max(68, window.innerHeight - 148) });
     } else {
       setPos(cornerPosition(prefs.corner, frameW, frameH));
     }
@@ -316,7 +316,7 @@ export default function StickyPreview({ sourceCanvasRef, renderSeqRef, landmarks
         type="button"
         onClick={() => update({ minimized: false })}
         title="展开实时预览 (Sticky Preview)"
-        className="fixed z-[62] flex h-12 w-12 items-center justify-center rounded-full border border-emerald-400/40 bg-slate-900/90 text-emerald-300 shadow-xl backdrop-blur-md transition-transform hover:scale-105 cursor-pointer"
+        className="fixed z-[62] flex h-12 w-12 items-center justify-center rounded-full border border-emerald-400/40 bg-slate-900/85 opacity-90 backdrop-blur-md text-emerald-300 shadow-xl backdrop-blur-md transition-transform hover:scale-105 cursor-pointer"
         style={{ left: pos.x, top: pos.y }}
       >
         <ScanFace className="h-5 w-5" />

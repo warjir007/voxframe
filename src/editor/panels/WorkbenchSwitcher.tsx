@@ -37,9 +37,9 @@ export function WorkbenchSwitcher(props: WorkbenchSwitcherProps) {
                   setOralDebugActive(true);
                 }
               }}
-              className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-t-lg border-b-2 px-3 py-2 text-xs font-medium transition-[color,background-color,border-color] duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
                 active
-                  ? 'border-blue-600 text-slate-950 font-semibold'
+                  ? 'border-blue-600 bg-blue-50/70 text-slate-950 font-semibold'
                   : 'border-transparent text-slate-500 hover:text-slate-800'
               }`}
             >
