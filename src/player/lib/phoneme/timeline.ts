@@ -7,6 +7,7 @@ import { _emptyPhVis, _visScratch, _visScratchA, _visScratchB, _visScratchCorner
 import { clearActiveSpeechPhonemeEdgeAnchors, getCustomMandarinPhoneme, resolveMandarinPhoneme, setActiveSpeechPhonemeEdgeAnchors } from './customLibrary';
 import { PrecomputedAudioTimeline, VISUAL_AUDIO_LEAD_SEC, VisemeState, applyDynamicSensitivityCurve, createEmptyVisemeState } from '../audioFeatures';
 import { REST_TONGUE, cloneTongue, copyTongueInto, deriveTongue, writeDerivedTongueInto } from './tongueModel';
+import { findSyllableSegments } from './syllableAlign';
 
 export function pinyinToVisemes(pinyin: string): PhonemeViseme[] {
   let initial = '';
@@ -1452,13 +1453,46 @@ export function applyPhonemesToAudioTimeline(
     }
   }
 
+  // Mandarin: one character is one syllable, so pin each to its own audio segment.
+  let syllableAnchored = false;
+  const words = schedule.words.filter((w) => w.visemes.length > 0);
+  if (words.every((w) => w.visemes[0].zh)) {
+    const segments = findSyllableSegments(frames.map((f) => f.openness), timeline.fps, words.length);
+    if (segments) {
+      let group = 0;
+      let before = 0;
+      let groupWeight = clauseGroups[0].visemes.reduce((t, v) => t + v.weight, 0);
+      let used = 0;
+      for (let k = 0; k < words.length; k++) {
+        if (used >= clauseGroups[group].visemes.length) {
+          group++;
+          used = 0;
+          before = 0;
+          groupWeight = clauseGroups[group].visemes.reduce((t, v) => t + v.weight, 0);
+        }
+        used += words[k].visemes.length;
+        const weight = words[k].visemes.reduce((t, v) => t + v.weight, 0);
+        const { start, end } = segments[k];
+        const next = k + 1 < segments.length ? segments[k + 1].start : frameCount;
+        for (let i = k === 0 ? 0 : start; i < next; i++) {
+          const u = Math.max(0, Math.min(0.999, (i - start) / Math.max(1, end - start)));
+          frameClauseIndex[i] = group;
+          frameClauseProgress[i] = (before + u * weight) / Math.max(1e-6, groupWeight);
+        }
+        before += weight;
+      }
+      syllableAnchored = true;
+    }
+  }
+
+
   const valleyRadius = Math.max(2, Math.round(timeline.fps * 0.05));
   const invRunning = 1 / running;
   const _tlPhScratch: PhonemeViseme = { ..._emptyPhVis };
   const _tlPhNeighbor: PhonemeViseme = { ..._emptyPhVis };
 
   const samplePhonemeAtIdx = (frameIdx: number, out: PhonemeViseme = _tlPhScratch): PhonemeViseme => {
-    if (canAnchorClauses) {
+    if ((canAnchorClauses || syllableAnchored)) {
       const gIdx = frameClauseIndex[frameIdx];
       if (gIdx >= 0 && gIdx < clauseGroups.length) {
         return sampleVisemesAtProgressInto(
