@@ -24,6 +24,41 @@ export function pointToSegDist(
 }
 
 /**
+ * Only fully opaque interior triangles may be expanded by 0.9px to hide
+ * HTML5 canvas anti-alias seams. Expanding feathered boundary triangles makes
+ * adjacent triangles double-composite their alpha, producing dark mesh lines
+ * that look like tears along the arm contour.
+ */
+export function buildTriangleExpandFlags(
+  uvs: Float32Array,
+  indices: ArrayLike<number>,
+  triCount: number,
+  alphaMask: Uint8ClampedArray,
+  roiW: number,
+  roiH: number
+): Uint8Array {
+  const flags = new Uint8Array(triCount);
+  const sample = (u: number, v: number) => {
+    const x = Math.min(roiW - 1, Math.max(0, Math.round(u)));
+    const y = Math.min(roiH - 1, Math.max(0, Math.round(v)));
+    return alphaMask[y * roiW + x];
+  };
+  for (let t = 0; t < triCount; t++) {
+    const i0 = indices[t * 3], i1 = indices[t * 3 + 1], i2 = indices[t * 3 + 2];
+    const u0 = uvs[i0 * 2], v0 = uvs[i0 * 2 + 1];
+    const u1 = uvs[i1 * 2], v1 = uvs[i1 * 2 + 1];
+    const u2 = uvs[i2 * 2], v2 = uvs[i2 * 2 + 1];
+    flags[t] = (
+      sample(u0, v0) >= 250 && sample(u1, v1) >= 250 && sample(u2, v2) >= 250 &&
+      sample((u0 + u1) * 0.5, (v0 + v1) * 0.5) >= 250 &&
+      sample((u1 + u2) * 0.5, (v1 + v2) * 0.5) >= 250 &&
+      sample((u2 + u0) * 0.5, (v2 + v0) * 0.5) >= 250
+    ) ? 1 : 0;
+  }
+  return flags;
+}
+
+/**
  * Builds a dense continuous 2D skinning mesh grid (26x34 vertices) over the arm ROI with C2-smooth
  * soft joint-distance weights (torso-armpit blend zone -> upperArm -> forearm -> hand).
  */
@@ -75,6 +110,7 @@ export function buildArmMeshGrid(
         armpitFollowWeights: new Float32Array(contour.vertexCount),
         indices: new Uint16Array(contour.indices),
         activeTriangles: contour.triangles,
+        triExpand: buildTriangleExpandFlags(uvs, contour.indices, contour.indices.length / 3, alphaMask, roiW, roiH),
         deformedCoords: new Float32Array(contour.vertexCount * 2),
         rigV2: true, limits: contour.limits,
       };
@@ -260,6 +296,7 @@ export function buildArmMeshGrid(
     armpitFollowWeights,
     indices,
     activeTriangles,
+    triExpand: buildTriangleExpandFlags(uvs, indices, totalTriangles, alphaMask, roiW, roiH),
     deformedCoords,
   };
 }

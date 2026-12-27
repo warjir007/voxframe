@@ -143,7 +143,7 @@ export function renderSkinnedArmAndHand(
         { angle: fA, oldPivot: eOld, newPivot: eNew },
         { angle: hA, oldPivot: wOld, newPivot: wNew },
       ], defCoords);
-      relaxDeformed(restCoords, defCoords, new Uint32Array(mg.indices), mg.activeTriangles, 3, wts);
+      relaxDeformed(restCoords, defCoords, mg.indices, mg.activeTriangles, 3, wts);
     } else {
     // Exact pivot-preserving 2D skinning for upper arm -> forearm -> rigid palm (T0 = wrist)
     for (let i = 0; i < vCount; i++) {
@@ -267,27 +267,35 @@ export function renderSkinnedArmAndHand(
       const u2 = uvs[i2 * 2];
       const v2 = uvs[i2 * 2 + 1];
 
-      // Expand clip triangle by 0.9px from centroid to completely eliminate HTML5 anti-alias triangle seams
-      const cx = (x0 + x1 + x2) / 3;
-      const cy = (y0 + y1 + y2) / 3;
-      const expandX = (px: number, py: number) => {
-        const dx = px - cx;
-        const dy = py - cy;
-        const len = Math.hypot(dx, dy) || 1;
-        return px + (dx / len) * 0.9;
-      };
-      const expandY = (px: number, py: number) => {
-        const dx = px - cx;
-        const dy = py - cy;
-        const len = Math.hypot(dx, dy) || 1;
-        return py + (dy / len) * 0.9;
-      };
+      // Expand only fully opaque interior triangles by 0.9px to hide HTML5
+      // anti-alias seams. Expanding feathered boundary triangles double-composites
+      // alpha and creates visible dark mesh lines along the arm contour.
+      let tx0 = x0, ty0 = y0, tx1 = x1, ty1 = y1, tx2 = x2, ty2 = y2;
+      if (mg.triExpand?.[triIdx]) {
+        const cx = (x0 + x1 + x2) / 3;
+        const cy = (y0 + y1 + y2) / 3;
+        const expandX = (px: number, py: number) => {
+          const dx = px - cx;
+          const dy = py - cy;
+          const len = Math.hypot(dx, dy) || 1;
+          return px + (dx / len) * 0.9;
+        };
+        const expandY = (px: number, py: number) => {
+          const dx = px - cx;
+          const dy = py - cy;
+          const len = Math.hypot(dx, dy) || 1;
+          return py + (dy / len) * 0.9;
+        };
+        tx0 = expandX(x0, y0); ty0 = expandY(x0, y0);
+        tx1 = expandX(x1, y1); ty1 = expandY(x1, y1);
+        tx2 = expandX(x2, y2); ty2 = expandY(x2, y2);
+      }
 
       sCtx.save();
       sCtx.beginPath();
-      sCtx.moveTo(expandX(x0, y0), expandY(x0, y0));
-      sCtx.lineTo(expandX(x1, y1), expandY(x1, y1));
-      sCtx.lineTo(expandX(x2, y2), expandY(x2, y2));
+      sCtx.moveTo(tx0, ty0);
+      sCtx.lineTo(tx1, ty1);
+      sCtx.lineTo(tx2, ty2);
       sCtx.closePath();
       sCtx.clip();
 

@@ -170,7 +170,11 @@ export function buildContourArmMesh(
   if (pts.length < 40) return null;
 
   const allTris = delaunay(pts);
-  const maxEdge = step * 3.4;
+  // Only drop truly degenerate triangles. Aggressive max-edge / sliver filters
+  // punched holes in the arm silhouette (especially at elbows, cuffs and
+  // fingers) that became visible tears under deformation; relaxation and
+  // joint limits prevent flips instead of throwing geometry away.
+  const maxEdge = step * 4.2;
   const tris: Tri[] = [];
   for (const t of allTris) {
     const A = pts[t.a], B = pts[t.b], C = pts[t.c];
@@ -185,12 +189,10 @@ export function buildContourArmMesh(
       Math.hypot(A.x - B.x, A.y - B.y),
       Math.hypot(B.x - C.x, B.y - C.y),
       Math.hypot(C.x - A.x, C.y - A.y));
-    if (eMin < step * 0.16) continue; // sliver from contour sampling
-    const area2 = Math.abs((B.x - A.x) * (C.y - A.y) - (C.x - A.x) * (B.y - A.y));
-    if (area2 < step * step * 0.02) continue;
-    if (area2 / e < step * 0.14) continue; // near-collinear contour sliver
-    // orient CCW in screen coords (positive det) to match render convention
+    if (eMin < step * 0.12) continue; // extreme contour sliver only
     const det = (B.x - A.x) * (C.y - A.y) - (C.x - A.x) * (B.y - A.y);
+    if (Math.abs(det) < 1e-4) continue; // degenerate only
+    // orient CCW in screen coords (positive det) to match render convention
     tris.push(det >= 0 ? t : { a: t.a, b: t.c, c: t.b });
   }
   if (tris.length < 30) return null;
@@ -380,15 +382,16 @@ export function applyWeightOverrides(
 // ---------- dual-quaternion deformation ----------
 export interface BoneTransform { angle: number; oldPivot: Pt; newPivot: Pt }
 
-const wrapPi = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
-
 export function deformDualQuaternion(
   restCoords: Float32Array, weights: Float32Array, n: number,
   bones: BoneTransform[], out: Float32Array
 ) {
   // per-bone dual quaternions (2D): q=(qw,qz), qd=(dw,dz)
   const qs = bones.map((b) => {
-    const half = wrapPi(b.angle) / 2;
+    // Do NOT wrap cumulative bone angles to [-pi, pi]: the chain angle can
+    // legitimately exceed 180 degrees, and wrapping makes the skinning jump
+    // discontinuously by a large angle as a bone crosses the +/-pi boundary.
+    const half = b.angle / 2;
     const qw = Math.cos(half), qz = Math.sin(half);
     const c = Math.cos(b.angle), s = Math.sin(b.angle);
     const tx = b.newPivot.x - (b.oldPivot.x * c - b.oldPivot.y * s);
@@ -430,25 +433,41 @@ export function deformDualQuaternion(
   }
 }
 
+// Edge lists depend only on the static mesh topology; scratch buffers depend
+// only on vertex count. Reusing both removes per-frame allocations (string-keyed
+// Map + Float32Array copies) from the 60fps skinning hot path.
+const relaxEdgeCache = new WeakMap<object, Array<[number, number, number]>>();
+const relaxScratchCache = new Map<number, { anchor: Float32Array; before: Float32Array }>();
+
 /** ARAP-ish local relaxation: edge-length projection, stronger on flipped tris. Never drops triangles. */
 export function relaxDeformed(
-  restCoords: Float32Array, def: Float32Array, indices: Uint32Array,
+  restCoords: Float32Array, def: Float32Array, indices: ArrayLike<number>,
   triangles: number[], iterations = 4, weights?: Float32Array
 ): { flipped: number } {
-  const edges = new Map<string, [number, number, number]>();
-  for (const t of triangles) {
-    const tri = [indices[t * 3], indices[t * 3 + 1], indices[t * 3 + 2]];
-    for (const [u, v] of [[tri[0], tri[1]], [tri[1], tri[2]], [tri[2], tri[0]]] as const) {
-      const key = u < v ? `${u}_${v}` : `${v}_${u}`;
-      if (!edges.has(key)) {
-        edges.set(key, [u, v, Math.hypot(
-          restCoords[u * 2] - restCoords[v * 2], restCoords[u * 2 + 1] - restCoords[v * 2 + 1])]);
+  let edgeList = relaxEdgeCache.get(indices);
+  if (!edgeList) {
+    const edges = new Map<string, [number, number, number]>();
+    for (const t of triangles) {
+      const tri = [indices[t * 3], indices[t * 3 + 1], indices[t * 3 + 2]];
+      for (const [u, v] of [[tri[0], tri[1]], [tri[1], tri[2]], [tri[2], tri[0]]] as const) {
+        const key = u < v ? `${u}_${v}` : `${v}_${u}`;
+        if (!edges.has(key)) {
+          edges.set(key, [u, v, Math.hypot(
+            restCoords[u * 2] - restCoords[v * 2], restCoords[u * 2 + 1] - restCoords[v * 2 + 1])]);
+        }
       }
     }
+    edgeList = [...edges.values()];
+    relaxEdgeCache.set(indices, edgeList);
   }
-  const edgeList = [...edges.values()];
-  const anchor = new Float32Array(def);
-  const before = new Float32Array(def);
+  let scratch = relaxScratchCache.get(def.length);
+  if (!scratch) {
+    scratch = { anchor: new Float32Array(def.length), before: new Float32Array(def.length) };
+    relaxScratchCache.set(def.length, scratch);
+  }
+  scratch.anchor.set(def);
+  scratch.before.set(def);
+  const { anchor, before } = scratch;
   const flipsBefore = countFlipped(restCoords, def, indices, triangles);
   const movable = (i: number) => !weights || weights[i * 4] < 0.99;
   // Position-based dynamics: edge-length constraints (ARAP flavour) with a
@@ -476,7 +495,7 @@ export function relaxDeformed(
   }
   // Unfold pass: flipped triangles are pulled toward their rest shape
   // rigidly fitted to the deformed centroid/rotation. Never dropped.
-  for (let pass = 0; pass < 6; pass++) {
+  for (let pass = 0; pass < 10; pass++) {
     let any = false;
     for (const t of triangles) {
       const idx = [indices[t * 3], indices[t * 3 + 1], indices[t * 3 + 2]];
@@ -514,7 +533,7 @@ export function relaxDeformed(
 }
 
 export function countFlipped(
-  restCoords: Float32Array, def: Float32Array, indices: Uint32Array, triangles: number[]
+  restCoords: Float32Array, def: Float32Array, indices: ArrayLike<number>, triangles: number[]
 ): number {
   let flipped = 0;
   for (const t of triangles) {

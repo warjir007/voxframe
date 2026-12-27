@@ -251,6 +251,7 @@ export function inpaintBodyPatch(src: RgbaImage, mask: Uint8ClampedArray, dilate
     if (y < H - 1) visit(i + W);
   }
   const out: RgbaImage = { data: new Uint8ClampedArray(N * 4), width: W, height: H };
+  const filled = new Uint8Array(N);
   for (let i = 0; i < N; i++) {
     if (maskDist[i] > dilatePx || nearest[i] < 0) continue;
     const s = nearest[i] * 4, o = i * 4;
@@ -258,6 +259,33 @@ export function inpaintBodyPatch(src: RgbaImage, mask: Uint8ClampedArray, dilate
     out.data[o + 1] = src.data[s + 1];
     out.data[o + 2] = src.data[s + 2];
     out.data[o + 3] = 255;
+    filled[i] = 1;
+  }
+
+  // Nearest-exterior fill alone creates hard Voronoi streaks on gradients,
+  // shadows and textured backgrounds — the "torn scar" left behind where the
+  // rest arm was erased. Diffuse interior colours against their boundary
+  // (Gauss-Seidel) so gradients continue smoothly across the removed arm.
+  const iterations = 16;
+  for (let iter = 0; iter < iterations; iter++) {
+    for (let y = 1; y < H - 1; y++) {
+      const row = y * W;
+      for (let x = 1; x < W - 1; x++) {
+        const i = row + x;
+        if (!filled[i]) continue;
+        let sr = 0, sg = 0, sb = 0, cnt = 0;
+        for (const ni of [i - 1, i + 1, i - W, i + W]) {
+          if (!filled[ni]) continue;
+          const o = ni * 4;
+          sr += out.data[o]; sg += out.data[o + 1]; sb += out.data[o + 2]; cnt++;
+        }
+        if (cnt < 2) continue;
+        const o = i * 4;
+        out.data[o] = sr / cnt;
+        out.data[o + 1] = sg / cnt;
+        out.data[o + 2] = sb / cnt;
+      }
+    }
   }
   return out;
 }

@@ -1,11 +1,46 @@
 // Two-bone arm IK solver.
 // Split verbatim from ik.ts (behaviour-preserving modularization).
 import { ArmSkeletonState, BodyRigState, FingerCurls, GesturePoseState, HandJointAnglesDeg, HandKeypoints21, HandPoseClass, Point2D } from '../../../core/types';
-import { clamp, dist, hasActiveHandJointAngles, roundSub } from './core';
+import { clamp, dist, hasActiveHandJointAngles } from './core';
+
+// Round to sub-pixel precision without clamping into [0, 1000]: clamping an
+// IK chain coordinate shortens the bone near frame edges and breaks skinning.
+const roundCoord = (v: number) => Math.round(v * 100) / 100;
 import { detectThumbSideSign, getFingerCurlsForPose, getFingerJointAnglesForPose, getFingerJointAnglesFromCurls } from './fingers';
 import { applyHandJointAnglesToKeypoints } from './ikHandAngles';
 import { derivePoseHandKeypoints21 } from './ikHandKeypoints';
 import { SolvedArmPose } from './types';
+
+/** Anatomical safety limits for 2D photo rigs (radians), relative to rest pose. */
+export const ARM_JOINT_LIMITS = {
+  shoulder: 1.9, // ±109° from rest upper-arm direction
+  elbowFlex: 2.2, // ~126° natural flexion
+  elbowHyperextend: 0.16, // ~9° past straight
+  wristWave: 0.6, // ±34° wrist wave
+} as const;
+
+/**
+ * Clamp relative shoulder/elbow/wrist angles to anatomically plausible ranges.
+ * Rest pose (all zeros) is always identity; clamping is smooth and continuous so
+ * a gesture target cannot snap the arm to the opposite bend or hyperextend it.
+ */
+export function clampAnatomicalArmAngles(
+  shoulderDelta: number,
+  elbowRel: number,
+  flexSign: number,
+  wristWave: number,
+  limits = ARM_JOINT_LIMITS
+): { shoulderDelta: number; elbowRel: number; wristWave: number } {
+  return {
+    shoulderDelta: clamp(shoulderDelta, -limits.shoulder, limits.shoulder),
+    elbowRel: clamp(
+      elbowRel,
+      -limits.elbowHyperextend * flexSign,
+      limits.elbowFlex * flexSign
+    ),
+    wristWave: clamp(wristWave, -limits.wristWave, limits.wristWave),
+  };
+}
 
 export function solveTwoBoneArmIK(
   restArm: ArmSkeletonState,
@@ -31,9 +66,21 @@ export function solveTwoBoneArmIK(
   const v1y = restArm.elbow.y - restArm.shoulder.y;
   const v2x = restArm.wrist.x - restArm.elbow.x;
   const v2y = restArm.wrist.y - restArm.elbow.y;
+  // restCross = (shoulder->elbow) x (elbow->wrist). Its sign is the natural
+  // flexion direction; the law-of-cosines elbow offset goes to the *opposite*
+  // side of the shoulder->wrist line (cross(s->w, s->e) = -restCross). Using
+  // +restCross here mirrored the elbow on most portraits and made the arm
+  // snap to the wrong bend as soon as binding activated.
   const restCross = v1x * v2y - v1y * v2x;
-  const defaultBendSign = restArm.handedness === 'left' ? -1 : 1;
-  const bendSign = Math.abs(restCross) > 120 ? (restCross >= 0 ? 1 : -1) : defaultBendSign;
+  const flexSign =
+    Math.abs(restCross) > 120
+      ? restCross >= 0
+        ? 1
+        : -1
+      : restArm.handedness === 'left'
+        ? -1
+        : 1;
+  const bendSign = -flexSign;
 
   const dx = targetWrist.x - s.x;
   const dy = targetWrist.y - s.y;
@@ -42,9 +89,9 @@ export function solveTwoBoneArmIK(
   const maxReach = (l1 + l2) * 0.996;
   const reach = clamp(rawDist, minReach, maxReach);
 
-  const clampedWrist: Point2D = {
-    x: roundSub(s.x + (dx / rawDist) * reach),
-    y: roundSub(s.y + (dy / rawDist) * reach),
+  let clampedWrist: Point2D = {
+    x: roundCoord(s.x + (dx / rawDist) * reach),
+    y: roundCoord(s.y + (dy / rawDist) * reach),
   };
 
   const baseAngle = Math.atan2(clampedWrist.y - s.y, clampedWrist.x - s.x);
@@ -56,9 +103,9 @@ export function solveTwoBoneArmIK(
   const alpha = Math.acos(cosAlpha);
   const upperAngle = baseAngle + bendSign * alpha;
 
-  const elbow: Point2D = {
-    x: roundSub(s.x + Math.cos(upperAngle) * l1),
-    y: roundSub(s.y + Math.sin(upperAngle) * l1),
+  let elbow: Point2D = {
+    x: roundCoord(s.x + Math.cos(upperAngle) * l1),
+    y: roundCoord(s.y + Math.sin(upperAngle) * l1),
   };
 
   const restUpperAngle = Math.atan2(v1y, v1x);
@@ -71,17 +118,34 @@ export function solveTwoBoneArmIK(
     return a;
   };
 
-  const upperRotRad = normalizeAngle(upperAngle - restUpperAngle);
-  const forearmRotRad = normalizeAngle(newForearmAngle - restForearmAngle);
-  const wristRotRad = normalizeAngle(forearmRotRad + wristWaveRad);
+  // Anatomical limits: clamp relative joint angles before skinning so large
+  // gesture targets cannot hyperextend the elbow or flip the arm to the wrong side.
+  const restElbowRel = normalizeAngle(restForearmAngle - restUpperAngle);
+  const shoulderDelta = normalizeAngle(upperAngle - restUpperAngle);
+  const elbowRel = normalizeAngle(normalizeAngle(newForearmAngle - upperAngle) - restElbowRel);
+  const safe = clampAnatomicalArmAngles(shoulderDelta, elbowRel, flexSign, wristWaveRad);
+  const effUpperAngle = restUpperAngle + safe.shoulderDelta;
+  elbow = {
+    x: roundCoord(s.x + Math.cos(effUpperAngle) * l1),
+    y: roundCoord(s.y + Math.sin(effUpperAngle) * l1),
+  };
+  const effForearmAngle = effUpperAngle + restElbowRel + safe.elbowRel;
+  clampedWrist = {
+    x: roundCoord(elbow.x + Math.cos(effForearmAngle) * l2),
+    y: roundCoord(elbow.y + Math.sin(effForearmAngle) * l2),
+  };
+
+  const upperRotRad = safe.shoulderDelta;
+  const forearmRotRad = normalizeAngle(effForearmAngle - restForearmAngle);
+  const wristRotRad = normalizeAngle(forearmRotRad + safe.wristWave);
 
   const restHandOffsetX = (restArm.palmCenter?.x ?? restArm.wrist.x) - restArm.wrist.x;
   const restHandOffsetY = (restArm.palmCenter?.y ?? restArm.wrist.y) - restArm.wrist.y;
   const cosW = Math.cos(wristRotRad);
   const sinW = Math.sin(wristRotRad);
   const palmCenter: Point2D = {
-    x: roundSub(clampedWrist.x + restHandOffsetX * cosW - restHandOffsetY * sinW),
-    y: roundSub(clampedWrist.y + restHandOffsetX * sinW + restHandOffsetY * cosW),
+    x: roundCoord(clampedWrist.x + restHandOffsetX * cosW - restHandOffsetY * sinW),
+    y: roundCoord(clampedWrist.y + restHandOffsetX * sinW + restHandOffsetY * cosW),
   };
 
   const poseClass = poseOverride ?? restArm.poseClass;

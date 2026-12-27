@@ -11,6 +11,8 @@ import { buildHandSubMeshAndPalmCutout } from './meshHand';
 import { ArmLbsSegmentCache, BodySegRigCache } from './types';
 import { cutArmLayers, inpaintBodyPatch, LAYERED_ARM_LIMITS } from './layeredArm';
 import { applyPaintStrokes, cutForearmLayers, FOREARM_SAFE_RANGE } from './forearmRig';
+import { armForegroundGate, buildSemanticArmMaskRoi, fillEnclosedArmMaskHoles } from './armMaskGate';
+import { getArmRegionMaskRaster } from '../renderer/armRegionMask';
 
 // Uploaded body-patch fallback images, keyed by data URL (loaded async;
 // until ready the local inpaint patch is used).
@@ -204,6 +206,16 @@ export function buildBodySegRigCache(
     const roiW = Math.max(8, maxX - minX);
     const roiH = Math.max(8, maxY - minY);
 
+    // Semantic arm-region mask (user-painted / MediaPipe) replaces the fragile
+    // colour-distance matte when present. It is still clipped by the capsule
+    // envelope and torso-protection mask below so it can never grab the torso.
+    const armRegionRaster = getArmRegionMaskRaster(landmarks);
+    const semanticRoi = armRegionRaster
+      ? buildSemanticArmMaskRoi(
+          armRegionRaster.alpha, armRegionRaster.width, armRegionRaster.height,
+          size, minX, minY, roiW, roiH
+        )
+      : null;
     const bgPatchCanvas = document.createElement('canvas');
     bgPatchCanvas.width = roiW;
     bgPatchCanvas.height = roiH;
@@ -226,6 +238,24 @@ export function buildBodySegRigCache(
     let hasTransparentBg = false;
 
     const totalPx = roiW * roiH;
+    // v2 forearm wizard paint strokes must be able to add missing forearm/hand
+    // coverage even when the semantic mask (or colour matte) missed it.
+    const paintAddRoi = new Uint8ClampedArray(totalPx);
+    let paintAddActive = false;
+    if (
+      rig.bindingMode === 'layered-rigid' &&
+      (rig.armLayers?.side ?? 'right') === arm.handedness &&
+      rig.armLayers?.version === 2 &&
+      rig.armLayers.paintStrokes?.length
+    ) {
+      applyPaintStrokes(
+        paintAddRoi, roiW, roiH,
+        rig.armLayers.paintStrokes.filter((s) => s.mode === 'add'),
+        { x: minX, y: minY, scale: size / SCALE }
+      );
+      paintAddActive = true;
+    }
+    const semanticActive = Boolean(semanticRoi) || paintAddActive;
     const wUpper = new Float32Array(totalPx);
     const wForearm = new Float32Array(totalPx);
     const wHand = new Float32Array(totalPx);
@@ -829,9 +859,16 @@ export function buildBodySegRigCache(
             : smoothstep(12, 36, colDist);
         }
 
-        // Clean cutout alpha: strictly exclude exterior background pixels so moving arm carries ZERO white halo!
-        const limbAlpha = clamp(capsuleEnv * fgConfidence * srcAlphaNorm, 0, 1);
-        const rawEraseVal = clamp(eraseCapsuleEnv * eraseConfidence * srcAlphaNorm, 0, 1);
+        // Clean cutout alpha: semantic arm mask (when present) is authoritative so
+        // gradients / shadows / same-colour sleeves never punch holes or leak background.
+        const semantic01 = Math.max(
+          semanticRoi ? semanticRoi[pIdx] : 0,
+          paintAddRoi[pIdx] / 255
+        );
+        const fgGate = armForegroundGate(semantic01, fgConfidence, semanticActive);
+        const eraseGate = armForegroundGate(semantic01, eraseConfidence, semanticActive);
+        const limbAlpha = clamp(capsuleEnv * fgGate * srcAlphaNorm, 0, 1);
+        const rawEraseVal = clamp(eraseCapsuleEnv * eraseGate * srcAlphaNorm, 0, 1);
         rawEraseBase[pIdx] = rawEraseVal;
         rawEraseNorm[pIdx] = rawEraseVal;
         alphaMask[pIdx] = Math.round(limbAlpha * 255);
@@ -845,9 +882,9 @@ export function buildBodySegRigCache(
           er + eg + eb >= 90 &&
           isExteriorBg[pIdx] &&
           limbAlpha > 0.02 &&
-          (limbAlpha < 0.92 || fgConfidence < 0.94)
+          (limbAlpha < 0.92 || fgGate < 0.94)
         ) {
-          const effA = Math.max(0.32, Math.min(limbAlpha, fgConfidence));
+          const effA = Math.max(0.32, Math.min(limbAlpha, fgGate));
           outR = clamp(Math.round(er + (outR - er) / effA), 0, 255);
           outG = clamp(Math.round(eg + (outG - eg) / effA), 0, 255);
           outB = clamp(Math.round(eb + (outB - eb) / effA), 0, 255);
@@ -972,6 +1009,19 @@ export function buildBodySegRigCache(
     }
 
     prevProtectEmaMap.delete(arm.handedness);
+
+    // Fill enclosed pinholes left by colour-distance matting so the skin mesh
+    // has no missing triangles (which appear as tears once the arm moves).
+    alphaMask.set(fillEnclosedArmMaskHoles(alphaMask, roiW, roiH));
+    const eraseBin = new Uint8ClampedArray(totalPx);
+    for (let i = 0; i < totalPx; i++) eraseBin[i] = Math.round(rawEraseNorm[i] * 255);
+    const eraseRepaired = fillEnclosedArmMaskHoles(eraseBin, roiW, roiH, 5);
+    for (let i = 0; i < totalPx; i++) {
+      if (eraseRepaired[i] === 255 && eraseBin[i] <= 5) {
+        rawEraseNorm[i] = 1;
+        rawEraseBase[i] = 1;
+      }
+    }
 
     // Pass 2a: Tightly dilate rest-arm footprint (2px anti-ghost rim) while strictly respecting torso/chest protection mask
     const dilatedMask = new Float32Array(totalPx);

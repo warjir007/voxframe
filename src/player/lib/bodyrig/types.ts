@@ -34,6 +34,8 @@ export interface ArmMeshGrid {
   armpitFollowWeights: Float32Array; // Localized smooth armpit crease follow weights per vertex
   indices: Uint16Array;              // [i0, i1, i2, ...]
   activeTriangles: number[];         // Triangle indices to render (alpha > 5)
+  /** 1 for fully opaque interior triangles (safe to expand 0.9px to hide AA seams), 0 for feathered boundary triangles. */
+  triExpand?: Uint8Array;
   deformedCoords: Float32Array;      // Reusable deformed coordinates buffer [x0', y0', ...]
   rigV2?: boolean;
   limits?: { shoulder: [number, number]; elbow: [number, number]; wrist: [number, number] };

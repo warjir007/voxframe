@@ -123,6 +123,31 @@ check('body patch: dilated hole filled from exterior, body untouched outside', (
   assert.equal(patch.data[(midY * W + midX + half.fore + 12) * 4 + 3], 0);
 });
 
+check('body patch continues a background gradient smoothly (no Voronoi scar)', () => {
+  const gw = 40, gh = 20;
+  const grad: RgbaImage = { data: new Uint8ClampedArray(gw * gh * 4), width: gw, height: gh };
+  const gmask = new Uint8ClampedArray(gw * gh);
+  for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+    const o = (y * gw + x) * 4;
+    grad.data[o] = x * 6;
+    grad.data[o + 1] = x * 6;
+    grad.data[o + 2] = x * 6;
+    grad.data[o + 3] = 255;
+    if (x >= 15 && x <= 25 && y >= 4 && y <= 15) gmask[y * gw + x] = 255;
+  }
+  const patch = inpaintBodyPatch(grad, gmask, 3);
+  const centerX = 20, centerY = 10;
+  const centerVal = patch.data[(centerY * gw + centerX) * 4];
+  assert.ok(Math.abs(centerVal - centerX * 6) <= 4, `center ${centerVal} vs ${centerX * 6}`);
+  let maxStep = 0;
+  for (let x = 16; x <= 24; x++) {
+    const a = patch.data[(centerY * gw + x) * 4];
+    const b = patch.data[(centerY * gw + x + 1) * 4];
+    maxStep = Math.max(maxStep, Math.abs(a - b));
+  }
+  assert.ok(maxStep <= 8, `max gradient step ${maxStep}`);
+});
+
 check('raise envelope lags: fore 60ms, hand 120ms, min-jerk ends', () => {
   const start = layeredRaiseEnvelope(0);
   assert.deepEqual(start, { shoulder: 0, elbow: 0, wrist: 0 });
