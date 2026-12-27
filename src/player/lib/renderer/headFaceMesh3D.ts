@@ -28,6 +28,13 @@ export interface HeadFaceMeshRenderParams {
   headCanvas: HTMLCanvasElement;
   maskTexCanvas: HTMLCanvasElement;
   maskVersion?: number;
+  /**
+   * 1: sample the outline mask in projected (screen) space, so the silhouette stays on
+   * the portrait's contour and only the interior turns. 0: mask rides the mesh (old
+   * behaviour, exactly the previous path). Omitted: registry tuning
+   * `render.maskScreenLock` (advanced panel toggle, persisted) decides.
+   */
+  maskLock?: number;
   hairFieldCanvas?: HTMLCanvasElement | null;
   hairFieldVersion?: number;
   depthMapCanvas?: HTMLCanvasElement | null;
@@ -84,6 +91,7 @@ varying float vEdgeAlpha;
 varying float vOuterMix;
 varying float vShade;
 varying float vHairVol;
+varying vec2 vScreenUv;
 
 void main() {
   vec2 restUv = clamp(aRest.xy / uViewport, vec2(0.0), vec2(1.0));
@@ -164,6 +172,9 @@ void main() {
 
   gl_Position = vec4(ndcX, ndcY, ndcZ, 1.0);
   vUv = restUv;
+  // Where this vertex lands on screen (same 0..1 space as the mask). w == 1, so
+  // linear interpolation across the triangle is exact.
+  vScreenUv = vec2(projX / uViewport.x, projY / uViewport.y);
   vEdgeAlpha = aEdgeAlpha;
   vOuterMix = aOuterMix;
   vHairVol = hairVol;
@@ -187,8 +198,10 @@ uniform sampler2D uMaskTex;
 uniform sampler2D uNeckMask;
 uniform float uIsNeck;
 uniform float uIsWire;
+uniform float uMaskLock;
 
 varying vec2 vUv;
+varying vec2 vScreenUv;
 varying float vEdgeAlpha;
 varying float vOuterMix;
 varying float vShade;
@@ -203,7 +216,19 @@ void main() {
   vec4 col = texture2D(uHeadTex, uv);
   // Preserve soft wispy semi-transparent hair strand alpha (fringe RGB is already
   // background-decontaminated, eliminating both bright halos and mushy blur).
-  float maskAlpha = smoothstep(0.10, 0.74, texture2D(uMaskTex, uv).a); // tightened: refined AA edge, less jagged fringe
+  // Outline mask sampled in PROJECTED (screen) space when uMaskLock = 1: the boundary
+  // stays exactly on the portrait's contour whatever the pose does to the mesh, instead
+  // of riding the deformed surface (where rotated, stretched texels turn into saw teeth).
+  float restMask = smoothstep(0.10, 0.74, texture2D(uMaskTex, uv).a); // tightened: refined AA edge, less jagged fringe
+  vec2 suv = clamp(vScreenUv, vec2(0.0), vec2(1.0));
+  float screenMask = smoothstep(0.10, 0.74, texture2D(uMaskTex, suv).a);
+  float maskAlpha = mix(restMask, screenMask, uMaskLock);
+  // Inside the locked outline a rotated surface can point its texture at the wall behind
+  // the head. Only for texels that really are background, borrow the resting portrait
+  // pixel at that screen spot (inside the contour, so head-coloured). Fringe texels keep
+  // their own colour: they are already decontaminated. Identity at rest (suv == uv).
+  float outsideTexel = 1.0 - smoothstep(0.02, 0.5, texture2D(uMaskTex, uv).a);
+  col = mix(col, texture2D(uHeadTex, suv), uMaskLock * vOuterMix * outsideTexel);
   float alpha = col.a * mix(1.0, maskAlpha, vOuterMix) * vEdgeAlpha;
   if (uIsNeck > 0.5) alpha *= texture2D(uNeckMask, uv).a;
   if (alpha < 0.004) discard;
@@ -266,6 +291,7 @@ interface FaceMeshGlState {
   locJawHalfW: WebGLUniformLocation | null;
   locHeadTex: WebGLUniformLocation | null;
   locMaskTex: WebGLUniformLocation | null;
+  locMaskLock: WebGLUniformLocation | null;
   locNeckMask: WebGLUniformLocation | null;
   locIsNeck: WebGLUniformLocation | null;
   locIsWire: WebGLUniformLocation | null;
@@ -787,6 +813,7 @@ function initFaceMeshGl(width: number, height: number): FaceMeshGlState | null {
     locJawHalfW: gl.getUniformLocation(program, 'uJawHalfW'),
     locHeadTex: gl.getUniformLocation(program, 'uHeadTex'),
     locMaskTex: gl.getUniformLocation(program, 'uMaskTex'),
+    locMaskLock: gl.getUniformLocation(program, 'uMaskLock'),
     locNeckMask: gl.getUniformLocation(program, 'uNeckMask'),
     locIsNeck: gl.getUniformLocation(program, 'uIsNeck'),
     locIsWire: gl.getUniformLocation(program, 'uIsWire'),
@@ -1148,6 +1175,7 @@ export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
       state.lastMaskH = height;
     }
     gl.uniform1i(state.locMaskTex, 1);
+    gl.uniform1f(state.locMaskLock, Math.max(0, Math.min(1, params.maskLock ?? getParamValue('render.maskScreenLock'))));
 
     if (state.hasVertexTexSupport && hairFieldCanvas) {
       gl.activeTexture(gl.TEXTURE2);

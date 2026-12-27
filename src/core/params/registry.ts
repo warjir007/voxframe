@@ -199,6 +199,9 @@ export const PARAM_DEFS: readonly ParamDef[] = [
   // render.* — migrated renderer constants.
   tuning('render.lipReliefStrength', '唇部浮雕明暗强度', 0, 3, 1.28, 'ratio', 'tuning', 'render'),
   tuning('render.featherWidth', '边缘羽化宽度（脸高比）', 0, 0.2, 0.02, 'ratio', 'tuning', 'render', 0.001),
+  // Screen-space outline mask: boundary sampled in projected coordinates so
+  // it always fits the portrait contour; 0 = mask rides the mesh (old path).
+  tuning('render.maskScreenLock', '投影坐标遮罩·边界贴合轮廓（1开0关）', 0, 1, 1, 'ratio', 'tuning', 'render', 1),
   // mouth decay / anticipation taus (ms), previously literals in audioFeatures.
   tuning('mouth.decay.pauseMs', '停顿开口衰减', 1, 500, 46, 'ms', 'tuning', 'mouth', 1),
   tuning('mouth.decay.fastMs', '连读开口衰减', 1, 500, 24, 'ms', 'tuning', 'mouth', 1),

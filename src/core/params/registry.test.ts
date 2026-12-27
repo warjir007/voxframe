@@ -22,10 +22,11 @@ check('defaults equal previously hard-coded constants', () => {
   assert.equal(paramDefault('head.yaw.limit'), 28);
   assert.equal(paramDefault('head.pitch.limit'), 16);
   assert.equal(paramDefault('head.roll.limit'), 9);
-  assert.equal(paramDefault('mouth.decay.pauseMs'), 55);
-  assert.equal(paramDefault('mouth.decay.fastMs'), 30);
-  assert.equal(paramDefault('mouth.anticipation.openMs'), 22);
-  assert.equal(paramDefault('mouth.anticipation.roundMs'), 50);
+  assert.equal(paramDefault('mouth.decay.pauseMs'), 46);
+  assert.equal(paramDefault('mouth.decay.fastMs'), 24);
+  assert.equal(paramDefault('mouth.anticipation.openMs'), 26);
+  assert.equal(paramDefault('mouth.anticipation.roundMs'), 70);
+  assert.equal(paramDefault('render.maskScreenLock'), 1); // projected-coordinate mask on
   assert.equal(paramDefault('mouth.jaw.open'), 0); // rest pose
 });
 
