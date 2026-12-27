@@ -7,13 +7,17 @@ let _tfliteFilterDepth = 0;
 let _origConsoleError: typeof console.error | null = null;
 let _origConsoleWarn: typeof console.warn | null = null;
 
-function isBenignTfliteInfoLog(args: unknown[]): boolean {
-  if (args.length === 0 || args.length > 2) return false;
-  return args.some(
-    (arg) =>
-      typeof arg === 'string' &&
-      /^INFO:\s+Created TensorFlow Lite XNNPACK delegate\b/i.test(arg.trim())
-  );
+const BENIGN_TFLITE_RE = /(?:^|\n)\s*(?:INFO:\s*)?Created TensorFlow Lite XNNPACK delegate\b/i;
+
+export function isBenignTfliteInfoLog(args: unknown[]): boolean {
+  if (args.length === 0) return false;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (typeof arg === 'string' && BENIGN_TFLITE_RE.test(arg.trim())) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function enterBenignTfliteLogFilter(): void {
@@ -52,6 +56,15 @@ export function withFilteredTfliteInfoSync<T>(fn: () => T): T {
   enterBenignTfliteLogFilter();
   try {
     return fn();
+  } finally {
+    exitBenignTfliteLogFilter();
+  }
+}
+
+export async function withFilteredTfliteInfoAsync<T>(fn: () => Promise<T>): Promise<T> {
+  enterBenignTfliteLogFilter();
+  try {
+    return await fn();
   } finally {
     exitBenignTfliteLogFilter();
   }

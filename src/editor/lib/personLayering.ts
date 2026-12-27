@@ -19,6 +19,10 @@ import type {
   BodyRigState, FaceLandmarks, PersonLayer, PersonLayerId,
   PersonLayerPackage, Point2D,
 } from '../../core/types';
+import {
+  withFilteredTfliteInfoAsync,
+  withFilteredTfliteInfoSync,
+} from './tfliteLogFilter';
 
 export const PERSON_LAYER_DEFS: Array<{ id: PersonLayerId; label: string; color: string }> = [
   { id: 'background', label: '背景', color: '#94a3b8' },
@@ -215,7 +219,7 @@ export function sanitizeLayerPackage(raw: unknown): PersonLayerPackage | null {
     version: 1,
     createdAt: Number.isFinite(r.createdAt) ? r.createdAt! : Date.now(),
     updatedAt: Number.isFinite(r.updatedAt) ? r.updatedAt! : Date.now(),
-    source: (['mediapipe', 'geometric', 'import', 'manual'] as const).includes(r.source as never)
+    source: (['mediapipe', 'geometric', 'import', 'manual', 'grid'] as const).includes(r.source as never)
       ? r.source! : 'import',
     detectors: Array.isArray(r.detectors) ? r.detectors.filter((d) => typeof d === 'string') : [],
     joints, layers,
@@ -320,7 +324,7 @@ export function loadSquarePortrait(src: string, size = 512): Promise<HTMLCanvasE
   });
 }
 
-function maskDataUrl(alpha: Uint8Array, size: number): string {
+export function maskDataUrl(alpha: Uint8Array, size: number): string {
   const c = document.createElement('canvas');
   c.width = size; c.height = size;
   const ctx = c.getContext('2d')!;
@@ -424,79 +428,81 @@ export async function autoSegmentPersonLayers(
   let catW = 0, catH = 0;
 
   try {
-    onProgress?.('加载 MediaPipe 分割/姿态/人脸模型…');
-    const vision = await import('@mediapipe/tasks-vision');
-    const fileset = await vision.FilesetResolver.forVisionTasks(WASM_URL);
+    await withFilteredTfliteInfoAsync(async () => {
+      onProgress?.('加载 MediaPipe 分割/姿态/人脸模型…');
+      const vision = await import('@mediapipe/tasks-vision');
+      const fileset = await vision.FilesetResolver.forVisionTasks(WASM_URL);
 
-    try {
-      const seg = await vision.ImageSegmenter.createFromOptions(fileset, {
-        baseOptions: { modelAssetPath: SEG_URL },
-        runningMode: 'IMAGE', outputCategoryMask: true, outputConfidenceMasks: false,
-      });
-      const res = seg.segment(square);
-      const mask = res.categoryMask;
-      if (mask) {
-        categories = mask.getAsUint8Array().slice();
-        catW = mask.width; catH = mask.height;
-        detectors.push('segmentation');
-      }
-      res.close?.(); seg.close?.();
-    } catch { notes.push('分割模型未加载，已用几何胶囊分层'); }
+      try {
+        const seg = await vision.ImageSegmenter.createFromOptions(fileset, {
+          baseOptions: { modelAssetPath: SEG_URL },
+          runningMode: 'IMAGE', outputCategoryMask: true, outputConfidenceMasks: false,
+        });
+        const res = withFilteredTfliteInfoSync(() => seg.segment(square));
+        const mask = res.categoryMask;
+        if (mask) {
+          categories = mask.getAsUint8Array().slice();
+          catW = mask.width; catH = mask.height;
+          detectors.push('segmentation');
+        }
+        res.close?.(); seg.close?.();
+      } catch { notes.push('分割模型未加载，已用几何胶囊分层'); }
 
-    try {
-      const pose = await vision.PoseLandmarker.createFromOptions(fileset, {
-        baseOptions: { modelAssetPath: POSE_URL },
-        runningMode: 'IMAGE', numPoses: 1,
-        minPoseDetectionConfidence: 0.35, minPosePresenceConfidence: 0.35,
-      });
-      const res = pose.detect(square);
-      const lm = res.landmarks?.[0];
-      if (lm) {
-        detectors.push('pose');
-        const pt = (i: number): Point2D => ({ x: lm[i].x * 1000, y: lm[i].y * 1000 });
-        // MediaPipe left/right is the person's; rig left/right is calibrated
-        // already, so only blend a pose point into the nearer rig joint.
-        const blendNear = (key: string, p: Point2D) => {
-          if (joints[key] && dist(joints[key], p) < 180) {
-            joints = { ...joints, [key]: {
-              x: joints[key].x * 0.45 + p.x * 0.55,
-              y: joints[key].y * 0.45 + p.y * 0.55 } };
+      try {
+        const pose = await vision.PoseLandmarker.createFromOptions(fileset, {
+          baseOptions: { modelAssetPath: POSE_URL },
+          runningMode: 'IMAGE', numPoses: 1,
+          minPoseDetectionConfidence: 0.35, minPosePresenceConfidence: 0.35,
+        });
+        const res = withFilteredTfliteInfoSync(() => pose.detect(square));
+        const lm = res.landmarks?.[0];
+        if (lm) {
+          detectors.push('pose');
+          const pt = (i: number): Point2D => ({ x: lm[i].x * 1000, y: lm[i].y * 1000 });
+          // MediaPipe left/right is the person's; rig left/right is calibrated
+          // already, so only blend a pose point into the nearer rig joint.
+          const blendNear = (key: string, p: Point2D) => {
+            if (joints[key] && dist(joints[key], p) < 180) {
+              joints = { ...joints, [key]: {
+                x: joints[key].x * 0.45 + p.x * 0.55,
+                y: joints[key].y * 0.45 + p.y * 0.55 } };
+            }
+          };
+          const pairs: Array<[string, string, number, number]> = [
+            ['leftShoulder', 'rightShoulder', 11, 12], ['leftElbow', 'rightElbow', 13, 14],
+            ['leftWrist', 'rightWrist', 15, 16], ['leftHip', 'rightHip', 23, 24],
+            ['leftKnee', 'rightKnee', 25, 26], ['leftAnkle', 'rightAnkle', 27, 28],
+          ];
+          for (const [lk, rk, li, ri] of pairs) {
+            const lp = pt(li), rp = pt(ri);
+            if (dist(joints[lk], lp) + dist(joints[rk], rp) <= dist(joints[lk], rp) + dist(joints[rk], lp)) {
+              blendNear(lk, lp); blendNear(rk, rp);
+            } else { blendNear(lk, rp); blendNear(rk, lp); }
           }
-        };
-        const pairs: Array<[string, string, number, number]> = [
-          ['leftShoulder', 'rightShoulder', 11, 12], ['leftElbow', 'rightElbow', 13, 14],
-          ['leftWrist', 'rightWrist', 15, 16], ['leftHip', 'rightHip', 23, 24],
-          ['leftKnee', 'rightKnee', 25, 26], ['leftAnkle', 'rightAnkle', 27, 28],
-        ];
-        for (const [lk, rk, li, ri] of pairs) {
-          const lp = pt(li), rp = pt(ri);
-          if (dist(joints[lk], lp) + dist(joints[rk], rp) <= dist(joints[lk], rp) + dist(joints[rk], lp)) {
-            blendNear(lk, lp); blendNear(rk, rp);
-          } else { blendNear(lk, rp); blendNear(rk, lp); }
-        }
-      } else notes.push('未检出姿态，关节沿用现有骨骼锚点');
-      pose.close?.();
-    } catch { notes.push('姿态模型未加载，关节沿用现有骨骼锚点'); }
+        } else notes.push('未检出姿态，关节沿用现有骨骼锚点');
+        pose.close?.();
+      } catch { notes.push('姿态模型未加载，关节沿用现有骨骼锚点'); }
 
-    try {
-      const face = await vision.FaceLandmarker.createFromOptions(fileset, {
-        baseOptions: { modelAssetPath: FACE_URL },
-        runningMode: 'IMAGE', numFaces: 1,
-        minFaceDetectionConfidence: 0.28, minFacePresenceConfidence: 0.28,
-      });
-      const res = face.detect(square);
-      const lm = res.faceLandmarks?.[0];
-      if (lm?.[1]) {
-        detectors.push('face');
-        const nose = { x: lm[1].x * 1000, y: lm[1].y * 1000 };
-        if (dist(joints.headCenter, nose) < 220) {
-          joints = { ...joints, headCenter: {
-            x: joints.headCenter.x * 0.5 + nose.x * 0.5,
-            y: joints.headCenter.y * 0.65 + nose.y * 0.35 } };
+      try {
+        const face = await vision.FaceLandmarker.createFromOptions(fileset, {
+          baseOptions: { modelAssetPath: FACE_URL },
+          runningMode: 'IMAGE', numFaces: 1,
+          minFaceDetectionConfidence: 0.28, minFacePresenceConfidence: 0.28,
+        });
+        const res = withFilteredTfliteInfoSync(() => face.detect(square));
+        const lm = res.faceLandmarks?.[0];
+        if (lm?.[1]) {
+          detectors.push('face');
+          const nose = { x: lm[1].x * 1000, y: lm[1].y * 1000 };
+          if (dist(joints.headCenter, nose) < 220) {
+            joints = { ...joints, headCenter: {
+              x: joints.headCenter.x * 0.5 + nose.x * 0.5,
+              y: joints.headCenter.y * 0.65 + nose.y * 0.35 } };
+          }
         }
-      }
-      face.close?.();
-    } catch { notes.push('人脸模型未加载，头心沿用面部锚点'); }
+        face.close?.();
+      } catch { notes.push('人脸模型未加载，头心沿用面部锚点'); }
+    });
   } catch {
     notes.push('MediaPipe 未加载（离线/CDN），已用几何胶囊分层，可手动涂抹修正');
   }
@@ -534,3 +540,357 @@ export async function autoSegmentPersonLayers(
   if (empty.length) notes.push(`以下层几乎为空（照片可能未拍到）：${empty.map((l) => l.label).join('、')}`);
   return { pkg, notes };
 }
+
+// ---------------------------------------------------------------------------
+// Multi-scale coarse-to-fine grid layering (8x8 -> 16x16 -> 32x32 -> 64x64)
+// ---------------------------------------------------------------------------
+export const GRID_LAYER_SIZES = [8, 16, 32, 64] as const;
+export type GridLayerSize = (typeof GRID_LAYER_SIZES)[number];
+
+export interface GridStageMeta {
+  size: GridLayerSize;
+  label: string;
+  shortLabel: string;
+  hint: string;
+  cellMaskPx: number;
+}
+
+export const GRID_STAGE_META: Record<GridLayerSize, GridStageMeta> = {
+  8: {
+    size: 8,
+    label: '阶段1 · 大格 8×8',
+    shortLabel: '8×8 大格',
+    hint: '先用大格子快速铺出背景、躯干、头部与四肢大致区块',
+    cellMaskPx: LAYER_MASK_SIZE / 8,
+  },
+  16: {
+    size: 16,
+    label: '阶段2 · 中格 16×16',
+    shortLabel: '16×16 中格',
+    hint: '缩小格子细分肩颈、手臂、头发与衣服分界',
+    cellMaskPx: LAYER_MASK_SIZE / 16,
+  },
+  32: {
+    size: 32,
+    label: '阶段3 · 小格 32×32',
+    shortLabel: '32×32 小格',
+    hint: '用小格子精修手腕、手指、下颌线与袖口边缘',
+    cellMaskPx: LAYER_MASK_SIZE / 32,
+  },
+  64: {
+    size: 64,
+    label: '阶段4 · 微格 64×64',
+    shortLabel: '64×64 微格',
+    hint: '微格像素级收边，消除残留杂边与重叠区域',
+    cellMaskPx: LAYER_MASK_SIZE / 64,
+  },
+};
+
+export interface GridCellCoord {
+  gx: number;
+  gy: number;
+}
+
+/** Map normalized 0..1000 canvas point into discrete 0..(gridSize-1) cell index. */
+export function pointToGridCell(pt: Point2D, gridSize: number): GridCellCoord {
+  const n = Math.max(1, Math.round(gridSize));
+  return {
+    gx: clamp(Math.floor((pt.x / 1000) * n), 0, n - 1),
+    gy: clamp(Math.floor((pt.y / 1000) * n), 0, n - 1),
+  };
+}
+
+/** Supercover grid traversal between two 0..1000 points so fast drags never skip cells. */
+export function traceGridCellsBetween(a: Point2D, b: Point2D, gridSize: number): GridCellCoord[] {
+  const n = Math.max(1, Math.round(gridSize));
+  const c0 = pointToGridCell(a, n);
+  const c1 = pointToGridCell(b, n);
+  if (c0.gx === c1.gx && c0.gy === c1.gy) return [c0];
+
+  const x0 = clamp((a.x / 1000) * n, 0, n - 1e-6);
+  const y0 = clamp((a.y / 1000) * n, 0, n - 1e-6);
+  const x1 = clamp((b.x / 1000) * n, 0, n - 1e-6);
+  const y1 = clamp((b.y / 1000) * n, 0, n - 1e-6);
+  const steps = Math.max(
+    1,
+    Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) * 2),
+  );
+  const seen = new Set<number>();
+  const out: GridCellCoord[] = [];
+  for (let s = 0; s <= steps; s++) {
+    const t = s / steps;
+    const gx = clamp(Math.floor(x0 + (x1 - x0) * t), 0, n - 1);
+    const gy = clamp(Math.floor(y0 + (y1 - y0) * t), 0, n - 1);
+    const key = gy * n + gx;
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push({ gx, gy });
+    }
+  }
+  return out;
+}
+
+/** Exact integer pixel bounds [x0..x1) x [y0..y1) on a maskSize x maskSize canvas. */
+export function gridCellPixelBounds(
+  gx: number,
+  gy: number,
+  gridSize: number,
+  maskSize = LAYER_MASK_SIZE,
+): { x0: number; y0: number; x1: number; y1: number } {
+  const n = Math.max(1, Math.round(gridSize));
+  const cx = clamp(gx, 0, n - 1);
+  const cy = clamp(gy, 0, n - 1);
+  return {
+    x0: Math.floor((cx * maskSize) / n),
+    y0: Math.floor((cy * maskSize) / n),
+    x1: Math.floor(((cx + 1) * maskSize) / n),
+    y1: Math.floor(((cy + 1) * maskSize) / n),
+  };
+}
+
+export type LayerMaskMap = Map<PersonLayerId, Uint8Array>;
+
+export function createLayerMaskMap(
+  initialFillLayer?: PersonLayerId,
+  maskSize = LAYER_MASK_SIZE,
+): LayerMaskMap {
+  const map: LayerMaskMap = new Map();
+  for (const id of PERSON_LAYER_IDS) {
+    const buf = new Uint8Array(maskSize * maskSize);
+    if (initialFillLayer === id) buf.fill(255);
+    map.set(id, buf);
+  }
+  return map;
+}
+
+export function cloneLayerMaskMap(masks: LayerMaskMap): LayerMaskMap {
+  const out: LayerMaskMap = new Map();
+  for (const id of PERSON_LAYER_IDS) {
+    const src = masks.get(id);
+    out.set(id, src ? src.slice() : new Uint8Array(LAYER_MASK_SIZE * LAYER_MASK_SIZE));
+  }
+  return out;
+}
+
+/**
+ * Fill or erase grid cells at resolution `gridSize` in `masks`.
+ * - 'fill': assigns cells strictly to `targetLayer` (255) and clears other layers (0)
+ *   so finer sub-cells carve cleanly out of coarser parent cells.
+ * - 'erase': clears cells (0) only on `targetLayer`.
+ * Returns the set of layer IDs whose pixel buffers actually changed.
+ */
+export function applyGridCellsToMasks(
+  masks: LayerMaskMap,
+  maskSize: number,
+  gridSize: number,
+  cells: ReadonlyArray<GridCellCoord>,
+  targetLayer: PersonLayerId,
+  mode: 'fill' | 'erase',
+): Set<PersonLayerId> {
+  const changed = new Set<PersonLayerId>();
+  const targetBuf = masks.get(targetLayer);
+  if (!targetBuf || !cells.length) return changed;
+
+  const otherIds = mode === 'fill'
+    ? PERSON_LAYER_IDS.filter((id) => id !== targetLayer)
+    : [];
+
+  for (const cell of cells) {
+    const { x0, y0, x1, y1 } = gridCellPixelBounds(cell.gx, cell.gy, gridSize, maskSize);
+    for (let y = y0; y < y1; y++) {
+      const row = y * maskSize;
+      for (let x = x0; x < x1; x++) {
+        const idx = row + x;
+        if (mode === 'fill') {
+          if (targetBuf[idx] !== 255) {
+            targetBuf[idx] = 255;
+            changed.add(targetLayer);
+          }
+          for (const oid of otherIds) {
+            const ob = masks.get(oid);
+            if (ob && ob[idx] !== 0) {
+              ob[idx] = 0;
+              changed.add(oid);
+            }
+          }
+        } else if (targetBuf[idx] !== 0) {
+          targetBuf[idx] = 0;
+          changed.add(targetLayer);
+        }
+      }
+    }
+  }
+  return changed;
+}
+
+/** Fill any pixels currently unassigned across all 12 layers into `background`. */
+export function fillUnassignedAsBackground(
+  masks: LayerMaskMap,
+  maskSize = LAYER_MASK_SIZE,
+): { filledPixels: number; changed: boolean } {
+  const bg = masks.get('background');
+  if (!bg) return { filledPixels: 0, changed: false };
+  const total = maskSize * maskSize;
+  let filledPixels = 0;
+  for (let i = 0; i < total; i++) {
+    let covered = false;
+    for (const id of PERSON_LAYER_IDS) {
+      const buf = masks.get(id);
+      if (buf && buf[i] > 0) {
+        covered = true;
+        break;
+      }
+    }
+    if (!covered) {
+      bg[i] = 255;
+      filledPixels++;
+    }
+  }
+  return { filledPixels, changed: filledPixels > 0 };
+}
+
+/** Combine all non-background layer masks into a binary person alpha buffer. */
+export function computePersonAlphaFromMasks(
+  masks: LayerMaskMap,
+  maskSize = LAYER_MASK_SIZE,
+): Uint8Array {
+  const out = new Uint8Array(maskSize * maskSize);
+  for (const id of PERSON_LAYER_IDS) {
+    if (id === 'background') continue;
+    const buf = masks.get(id);
+    if (!buf) continue;
+    for (let i = 0; i < out.length; i++) {
+      if (buf[i] > out[i]) out[i] = buf[i];
+    }
+  }
+  return out;
+}
+
+export function computeGridCoverageSummary(
+  masks: LayerMaskMap,
+  maskSize = LAYER_MASK_SIZE,
+): { assignedPixels: number; unassignedPixels: number; assignedRatio: number } {
+  const total = maskSize * maskSize;
+  let assignedPixels = 0;
+  for (let i = 0; i < total; i++) {
+    for (const id of PERSON_LAYER_IDS) {
+      const buf = masks.get(id);
+      if (buf && buf[i] > 0) {
+        assignedPixels++;
+        break;
+      }
+    }
+  }
+  const unassignedPixels = total - assignedPixels;
+  return {
+    assignedPixels,
+    unassignedPixels,
+    assignedRatio: total > 0 ? assignedPixels / total : 0,
+  };
+}
+
+function loadImgSrc(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
+/** Decode all 12 layer masks from an existing PersonLayerPackage into Uint8Arrays. */
+export async function decodeLayerMasksFromPackage(
+  pkg: PersonLayerPackage,
+  maskSize = LAYER_MASK_SIZE,
+): Promise<LayerMaskMap> {
+  const masks = createLayerMaskMap(undefined, maskSize);
+  const canvas = document.createElement('canvas');
+  canvas.width = maskSize;
+  canvas.height = maskSize;
+  const ctx = canvas.getContext('2d')!;
+  for (const layer of pkg.layers) {
+    const buf = masks.get(layer.id);
+    if (!buf) continue;
+    if (!layer.maskDataUrl) {
+      // Legacy unmasked manual layer: only background starts filled; empty layers stay 0.
+      if (pkg.source === 'manual' && layer.id === 'background') buf.fill(255);
+      continue;
+    }
+    try {
+      const img = await loadImgSrc(layer.maskDataUrl);
+      ctx.clearRect(0, 0, maskSize, maskSize);
+      ctx.drawImage(img, 0, 0, maskSize, maskSize);
+      const data = ctx.getImageData(0, 0, maskSize, maskSize).data;
+      for (let i = 0; i < maskSize * maskSize; i++) {
+        buf[i] = data[i * 4 + 3];
+      }
+    } catch {
+      // Keep zero buffer if decode fails
+    }
+  }
+  return masks;
+}
+
+/** Bake working mask map back into PersonLayerPackage (re-encoding only changed layers). */
+export function commitLayerMasksToPackage(
+  pkg: PersonLayerPackage,
+  masks: LayerMaskMap,
+  changedIds: ReadonlySet<PersonLayerId> | 'all',
+  gridSizeUsed?: GridLayerSize,
+  squarePortrait?: HTMLCanvasElement | null,
+  maskSize = LAYER_MASK_SIZE,
+): PersonLayerPackage {
+  const total = maskSize * maskSize;
+  const nextDetectors = [...(pkg.detectors ?? [])];
+  if (gridSizeUsed) {
+    const tag = `grid-${gridSizeUsed}x${gridSizeUsed}`;
+    if (!nextDetectors.includes(tag)) nextDetectors.push(tag);
+  }
+  const layers = pkg.layers.map((layer) => {
+    const buf = masks.get(layer.id);
+    if (!buf) return layer;
+    let sum = 0;
+    for (let i = 0; i < total; i++) {
+      if (buf[i] > 0) sum++;
+    }
+    const shouldEncode =
+      changedIds === 'all' || changedIds.has(layer.id) || !layer.maskDataUrl;
+    return {
+      ...layer,
+      maskDataUrl: shouldEncode ? maskDataUrl(buf, maskSize) : layer.maskDataUrl,
+      coverage: sum / total,
+    };
+  });
+  let backgroundFillDataUrl = pkg.backgroundFillDataUrl;
+  if (squarePortrait) {
+    const personAlpha = computePersonAlphaFromMasks(masks, maskSize);
+    backgroundFillDataUrl = makeBackgroundFill(squarePortrait, personAlpha, maskSize);
+  }
+  return touch({
+    ...pkg,
+    source: pkg.source === 'manual' ? 'grid' : pkg.source,
+    detectors: nextDetectors,
+    layers,
+    backgroundFillDataUrl,
+  });
+}
+
+/** Initialize a fresh package ready for coarse-to-fine grid layering (all masks explicit blank). */
+export function createBlankGridLayerPackage(
+  joints: LayerJoints,
+  initialGridSize: GridLayerSize = 8,
+  maskSize = LAYER_MASK_SIZE,
+): PersonLayerPackage {
+  const base = emptyLayerPackage(joints, 'grid');
+  base.detectors = [`grid-${initialGridSize}x${initialGridSize}`];
+  const emptyPng = maskDataUrl(new Uint8Array(maskSize * maskSize), maskSize);
+  return {
+    ...base,
+    layers: base.layers.map((l) => ({
+      ...l,
+      maskDataUrl: emptyPng,
+      coverage: 0,
+    })),
+  };
+}
+

@@ -1022,7 +1022,7 @@ export interface PersonLayerPackage {
   version: 1;
   createdAt: number;
   updatedAt: number;
-  source: 'mediapipe' | 'geometric' | 'import' | 'manual';
+  source: 'mediapipe' | 'geometric' | 'import' | 'manual' | 'grid';
   /** Which detectors actually contributed, e.g. ['segmentation','pose','face']. */
   detectors?: string[];
   joints: Record<string, Point2D>;

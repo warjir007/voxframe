@@ -3,6 +3,9 @@ import assert from 'node:assert';
 import {
   assignPixelToLayer, emptyLayerPackage, moveLayer, sanitizeLayerPackage,
   applyLayerPackageToRig, SEG_HAIR, SEG_FACE, SEG_BG, SEG_CLOTHES,
+  GRID_LAYER_SIZES, pointToGridCell, traceGridCellsBetween, gridCellPixelBounds,
+  createLayerMaskMap, applyGridCellsToMasks, fillUnassignedAsBackground,
+  computePersonAlphaFromMasks, computeGridCoverageSummary,
 } from './personLayering';
 import type { BodyRigState } from '../../core/types';
 
@@ -62,7 +65,7 @@ check('moveLayer reorders and renormalizes, clamps at ends', () => {
   assert.equal(moveLayer(pkg, 'hair', 1), pkg);
 });
 
-check('sanitize fills missing layers, clamps, rejects junk', () => {
+check('sanitize fills missing layers, clamps, rejects junk, accepts grid source', () => {
   assert.equal(sanitizeLayerPackage(null), null);
   assert.equal(sanitizeLayerPackage({ layers: [], joints: {} }), null);
   const pkg = sanitizeLayerPackage({
@@ -78,6 +81,9 @@ check('sanitize fills missing layers, clamps, rejects junk', () => {
   assert.equal(torso.opacity, 1);
   assert.equal(torso.paintStrokes!.length, 1);
   assert.deepEqual(torso.paintStrokes![0], { x: 0, y: 1000, r: 220, mode: 'erase' });
+  const gridPkg = sanitizeLayerPackage({ ...emptyLayerPackage(joints, 'grid'), detectors: ['grid-8x8', 'grid-16x16'] })!;
+  assert.equal(gridPkg.source, 'grid');
+  assert.deepEqual(gridPkg.detectors, ['grid-8x8', 'grid-16x16']);
 });
 
 check('hand-off writes joints, rig-v2 prep and background patch', () => {
@@ -99,6 +105,70 @@ check('hand-off writes joints, rig-v2 prep and background patch', () => {
   assert.equal(out.armLayers!.bodyPatch, 'data:image/jpeg;base64,bg');
   assert.deepEqual(out.armLayers!.joints.e, joints.rightElbow);
   assert.equal(out.layerPackage!.readyForRigging, true);
+});
+
+check('grid tiling covers 256x256 seamlessly across all progressive grid sizes', () => {
+  for (const n of GRID_LAYER_SIZES) {
+    let covered = 0;
+    for (let gy = 0; gy < n; gy++) {
+      for (let gx = 0; gx < n; gx++) {
+        const b = gridCellPixelBounds(gx, gy, n, 256);
+        assert.equal(b.x1 - b.x0, 256 / n);
+        assert.equal(b.y1 - b.y0, 256 / n);
+        covered += (b.x1 - b.x0) * (b.y1 - b.y0);
+      }
+    }
+    assert.equal(covered, 256 * 256);
+  }
+});
+
+check('traceGridCellsBetween captures connected drag cells without skipping', () => {
+  const c0 = pointToGridCell({ x: 50, y: 50 }, 8);
+  assert.deepEqual(c0, { gx: 0, gy: 0 });
+  const traced = traceGridCellsBetween({ x: 20, y: 20 }, { x: 980, y: 20 }, 8);
+  assert.deepEqual(traced.map((c) => c.gx), [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.ok(traced.every((c) => c.gy === 0));
+});
+
+check('coarse-to-fine grid fill refines sub-cells cleanly without corrupting parent region', () => {
+  const S = 256;
+  const masks = createLayerMaskMap(undefined, S);
+
+  // Pass 1: 8x8 coarse cell (2, 2) -> torso (32x32 px = 1024 px)
+  const changed1 = applyGridCellsToMasks(masks, S, 8, [{ gx: 2, gy: 2 }], 'torso', 'fill');
+  assert.ok(changed1.has('torso'));
+  const torso = masks.get('torso')!;
+  const head = masks.get('head')!;
+  const hair = masks.get('hair')!;
+  assert.equal(torso.reduce((a, v) => a + (v === 255 ? 1 : 0), 0), 1024);
+
+  // Pass 2: 16x16 medium sub-cell (4, 4) -> head (top-left quadrant of 8x8 (2,2): 16x16 px = 256 px)
+  const changed2 = applyGridCellsToMasks(masks, S, 16, [{ gx: 4, gy: 4 }], 'head', 'fill');
+  assert.ok(changed2.has('head') && changed2.has('torso'));
+  assert.equal(head.reduce((a, v) => a + (v === 255 ? 1 : 0), 0), 256);
+  assert.equal(torso.reduce((a, v) => a + (v === 255 ? 1 : 0), 0), 1024 - 256);
+
+  // Pass 3: 32x32 small sub-cell (8, 8) -> hair (64 px carved out of head)
+  applyGridCellsToMasks(masks, S, 32, [{ gx: 8, gy: 8 }], 'hair', 'fill');
+  assert.equal(hair.reduce((a, v) => a + (v === 255 ? 1 : 0), 0), 64);
+  assert.equal(head.reduce((a, v) => a + (v === 255 ? 1 : 0), 0), 256 - 64);
+  assert.equal(torso.reduce((a, v) => a + (v === 255 ? 1 : 0), 0), 1024 - 256);
+
+  // Pass 4: 64x64 micro erase on (16, 16) clears 16 px of hair only
+  applyGridCellsToMasks(masks, S, 64, [{ gx: 16, gy: 16 }], 'hair', 'erase');
+  assert.equal(hair.reduce((a, v) => a + (v === 255 ? 1 : 0), 0), 64 - 16);
+
+  // Remaining unassigned fill to background completes 100% canvas coverage
+  const before = computeGridCoverageSummary(masks, S);
+  assert.equal(before.assignedPixels, 1024 - 16);
+  const bgRes = fillUnassignedAsBackground(masks, S);
+  assert.equal(bgRes.changed, true);
+  const after = computeGridCoverageSummary(masks, S);
+  assert.equal(after.assignedPixels, S * S);
+  assert.equal(after.unassignedPixels, 0);
+
+  const personAlpha = computePersonAlphaFromMasks(masks, S);
+  assert.equal(personAlpha.reduce((a, v) => a + (v > 0 ? 1 : 0), 0), 1024 - 16);
 });
 
 console.log(`personLayering: ${passed} passed`);
