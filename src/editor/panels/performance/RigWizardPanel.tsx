@@ -154,6 +154,11 @@ export function RigWizardPanel({ bodyRig, setBodyRig }: {
           : <button type="button" className={btn} onClick={rollback}>回退旧绑定</button>}
         {isV2 && <button type="button" className={btn} onClick={rollback}>回退旧绑定</button>}
         <span className="text-slate-400">{isLayered ? '刚性图层 · 只旋转平移 · 身体不动' : isV2 ? '轮廓网格 · 测地权重 · 不丢三角形' : '旧角色保留旧路径'}</span>
+        {bodyRig.layerPackage?.readyForRigging && (
+          <span className="text-emerald-600 font-medium">
+            人物分层包已就绪（{bodyRig.layerPackage.layers.length} 层 · 关节/补背景已写入）
+          </span>
+        )}
       </div>
       <div className="flex gap-1 overflow-x-auto">
         {STEPS.map((label, i) => (

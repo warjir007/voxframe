@@ -995,6 +995,44 @@ export interface ArmLayersData {
   limits: { shoulder: [number, number]; elbow: [number, number]; wrist: [number, number] };
 }
 
+/** Dedicated person-layering module data (pre-rigging preparation).
+ * Coordinates are 0..1000 square-portrait space. Masks are small square
+ * PNG alpha data URLs (white = inside layer); paint strokes refine them
+ * without rebaking, so undo/redo and export stay cheap. */
+export type PersonLayerId =
+  | 'background' | 'leftLeg' | 'rightLeg'
+  | 'leftUpperArm' | 'rightUpperArm' | 'torso'
+  | 'leftForearm' | 'rightForearm' | 'leftHand' | 'rightHand'
+  | 'head' | 'hair';
+
+export interface PersonLayer {
+  id: PersonLayerId;
+  label: string;
+  visible: boolean;
+  opacity: number; // 0..1
+  /** Back-to-front stacking order; lower draws first. */
+  order: number;
+  maskDataUrl?: string;
+  /** Fraction of the frame covered by the mask, 0..1 (diagnostic). */
+  coverage?: number;
+  paintStrokes?: Array<{ x: number; y: number; r: number; mode: 'add' | 'erase' }>;
+}
+
+export interface PersonLayerPackage {
+  version: 1;
+  createdAt: number;
+  updatedAt: number;
+  source: 'mediapipe' | 'geometric' | 'import' | 'manual';
+  /** Which detectors actually contributed, e.g. ['segmentation','pose','face']. */
+  detectors?: string[];
+  joints: Record<string, Point2D>;
+  layers: PersonLayer[];
+  /** Person-removed background fill (JPEG data URL); empty = not generated. */
+  backgroundFillDataUrl?: string;
+  /** True after the user handed the package to the rigging wizard. */
+  readyForRigging?: boolean;
+}
+
 export interface BodyRigState {
   detected: boolean;
   hasVisibleArms: boolean;
@@ -1032,6 +1070,8 @@ export interface BodyRigState {
   };
   /** Layered rigid prototype config; active when bindingMode='layered-rigid'. */
   armLayers?: ArmLayersData;
+  /** Person layer package from the dedicated layering module (pre-rigging). */
+  layerPackage?: PersonLayerPackage;
 }
 
 export interface RigAnimationArmKeyframe {

@@ -128,6 +128,7 @@ export interface PerformanceTabProps {
   targetEmotionIntensityRef: { current: number };
   vfxMode: AvatarVfxMode;
   mouthExpressiveConfig?: MouthExpressiveConfig;
+  portraitSrc?: string;
   onChangeMouthExpressiveConfig?: (next: MouthExpressiveConfig) => void;
   onOpenEmotionMouthAnchorEditor?: (emotionId: AvatarExpression) => void;
 }

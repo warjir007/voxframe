@@ -6,6 +6,7 @@ import { MAX_BROW_ANCHORS_PER_BROW, MAX_EYE_CONTOUR_ANCHORS_PER_EYE, MAX_LIP_CON
 import { normalizeDetectedBodyRig, remapBodyRigFromFullImage } from '../../../player/api/bodyRigEngine';
 import { clampDentalArchConfig } from '../../../core/dentalConfig';
 import { parseEmotionOcularImportJson } from '../../../player/api/ocularExpression';
+import { sanitizeLayerPackage } from '../personLayering';
 
 export function buildAvatarProfileJson(
   input: AvatarProfileBuildInput,
@@ -44,6 +45,13 @@ export function buildAvatarProfileJson(
           handKeypoints: undefined,
         },
       },
+      ...(input.bodyRig.layerPackage ? {
+        layerPackage: {
+          ...input.bodyRig.layerPackage,
+          backgroundFillDataUrl: undefined,
+          layers: input.bodyRig.layerPackage.layers.map((l) => ({ ...l, maskDataUrl: undefined })),
+        },
+      } : {}),
     };
   }
 
@@ -820,6 +828,8 @@ export function parseAvatarProfileJson(
         ? { bindingMode: rigObj.bindingMode }
         : {}),
       ...(rigObj.armLayers ? { armLayers: rigObj.armLayers } : {}),
+      ...(sanitizeLayerPackage(rigObj.layerPackage)
+        ? { layerPackage: sanitizeLayerPackage(rigObj.layerPackage)! } : {}),
       ...(rigObj.rigV2 ? { rigV2: rigObj.rigV2 } : {}),
       ...(typeof rigObj.childOfSpineWeight === 'number' && Number.isFinite(rigObj.childOfSpineWeight)
         ? { childOfSpineWeight: Math.max(0, Math.min(1, rigObj.childOfSpineWeight)) }

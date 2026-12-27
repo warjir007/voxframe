@@ -15,6 +15,7 @@ import { EmotionDebugPanel } from './EmotionDebugPanel';
 import { MicroExpressionPanel } from './MicroExpressionPanel';
 import { BehaviorDebugPanel } from './BehaviorDebugPanel';
 import { RigWizardPanel } from './RigWizardPanel';
+import { PersonLayeringPanel } from './PersonLayeringPanel';
 import type { PerformanceTabProps } from './types';
 
 type Props = Pick<PerformanceTabProps,
@@ -30,7 +31,7 @@ type Props = Pick<PerformanceTabProps,
   'setEmotionTransitionMs' | 'setPreviewEmotionMappingOnStage' | 'setShowEmotionJsonAiPanel' |
   'setShowEmotionRealismAdvanced' | 'setShowPromptPreview' | 'showEmotionJsonAiPanel' |
   'showEmotionRealismAdvanced' | 'showPromptPreview' | 'standbyOcularVersionRef' |
-  'bodyRig' | 'setBodyRig' | 'showBodySkeleton' | 'setShowBodySkeleton' |
+  'bodyRig' | 'setBodyRig' | 'showBodySkeleton' | 'setShowBodySkeleton' | 'portraitSrc' |
   'handleExportBodyRigJson' | 'showExternalDrivePanel' | 'setShowExternalDrivePanel' |
   'externalDriveFrame' | 'setExternalDriveFrame' | 'externalDriveJson' | 'setExternalDriveJson' |
   'externalDriveError' | 'handleApplyExternalDriveJson' | 'setManualGestureOverride'>;
@@ -48,7 +49,7 @@ export function AdvancedSection(props: Props) {
     setEmotionTransitionMs, setPreviewEmotionMappingOnStage, setShowEmotionJsonAiPanel,
     setShowEmotionRealismAdvanced, setShowPromptPreview, showEmotionJsonAiPanel,
     showEmotionRealismAdvanced, showPromptPreview, standbyOcularVersionRef,
-    bodyRig, setBodyRig, showBodySkeleton, setShowBodySkeleton,
+    bodyRig, setBodyRig, showBodySkeleton, setShowBodySkeleton, portraitSrc,
     handleExportBodyRigJson, showExternalDrivePanel, setShowExternalDrivePanel,
     externalDriveFrame, setExternalDriveFrame, externalDriveJson, setExternalDriveJson,
     externalDriveError, handleApplyExternalDriveJson, setManualGestureOverride } = props;
@@ -115,6 +116,11 @@ export function AdvancedSection(props: Props) {
     showPromptPreview={showPromptPreview}
     standbyOcularVersionRef={standbyOcularVersionRef}
     />
+      </CollapsibleSection>
+
+      <CollapsibleSection title="人物分层（背景/四肢/躯干/头/发 · rigging 前置准备）">
+        <PersonLayeringPanel bodyRig={bodyRig} setBodyRig={setBodyRig}
+          landmarks={landmarks} portraitSrc={portraitSrc} />
       </CollapsibleSection>
 
       <CollapsibleSection title="身体骨骼高级（部位/深度/蒙皮权重/外部驱动）"

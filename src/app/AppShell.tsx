@@ -1831,6 +1831,7 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
                 bodyMotionIntensity={bodyMotionIntensity}
                 bodyMotionMode={bodyMotionMode}
                 bodyRig={bodyRig}
+                portraitSrc={portraitSrc}
                 bodyRigNotice={bodyRigNotice}
                 browLidCoupling={browLidCoupling}
                 characterAnimations={characterAnimations}
