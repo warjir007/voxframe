@@ -5,6 +5,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { BodyRigState, FaceLandmarks, MouthStyle } from '../core/types';
 import { preparePortraitBuffer, renderLipSyncFrame } from '../player/api/lipSyncRenderer';
 import { buildFace, DEFAULT_FIT, findHead, headBox, type FaceFit } from './faceOnModel';
+import { testSpeechMouth } from './mouthDrive';
 import {
   ANIM_SECONDS, buildProceduralBody, DEFAULT_COLORS, deriveProportions,
   poseGenerated, samplePhotoColors, type TestAnim,
@@ -33,6 +34,7 @@ export interface Avatar3DApi {
 
 const SIZE = 720;
 
+
 export function TalkingHead3D(props: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const live = useRef(props);
@@ -43,6 +45,14 @@ export function TalkingHead3D(props: Props) {
   const [flip, setFlip] = useState(false);
   const [regen, setRegen] = useState(0);
   const [anim, setAnim] = useState<TestAnim>('idle');
+  // The panel is full-screen on phones, so the main stage's TTS/Live controls
+  // are unreachable while it is open and the shared mouth refs sit at 0 —
+  // the face looked frozen. A local test drive + manual slider prove and
+  // preview the talking path without leaving the panel.
+  const [talking, setTalking] = useState(false);
+  const [manualMouth, setManualMouth] = useState(0);
+  const mouthDrive = useRef({ testUntil: 0, manual: 0 });
+  const mouthStatusRef = useRef<HTMLSpanElement>(null);
   const animRef = useRef<{ name: TestAnim; start: number }>({ name: 'idle', start: 0 });
   const [msg, setMsg] = useState('正在按照片比例生成 3D 模型…');
   const verts = props.landmarks.headSphere?.meshData?.verts;
@@ -194,12 +204,31 @@ export function TalkingHead3D(props: Props) {
       const p = live.current;
       const now = performance.now() / 1000;
       if (source && verts) {
+        // Mouth drive priority: in-panel test speech > manual slider > main
+        // stage refs (TTS/Live running behind the panel).
+        let openness = p.openRef.current;
+        let spread = p.spreadRef.current;
+        let roundness = p.roundRef.current;
+        let driveLabel = openness > 0.02 ? '主舞台语音驱动中' : '等待主舞台说话（或点测试说话）';
+        if (mouthDrive.current.manual > 0.01) {
+          openness = mouthDrive.current.manual;
+          spread = 0.15; roundness = 0;
+          driveLabel = '手动张嘴';
+        }
+        if (now < mouthDrive.current.testUntil) {
+          ({ openness, spread, roundness } = testSpeechMouth(now));
+          driveLabel = '测试说话中';
+        }
+        if (mouthStatusRef.current && Math.floor(now * 6) !== Math.floor((now - 0.016) * 6)) {
+          mouthStatusRef.current.textContent =
+            `口型 ${Math.round(openness * 100)}% · ${driveLabel}`;
+        }
         ctx.clearRect(0, 0, SIZE, SIZE);
         renderLipSyncFrame({
           ctx, sourceCanvas: source, width: SIZE, height: SIZE,
           landmarks: { ...p.landmarks, headSphere: undefined },
           mouthStyle: p.mouthStyle,
-          openness: p.openRef.current, spread: p.spreadRef.current, roundness: p.roundRef.current,
+          openness, spread, roundness,
           timeSec: now, isLive: false,
           eyelidColorLeft: '#e8b48f', eyelidColorRight: '#e8b48f',
         });
@@ -330,6 +359,34 @@ export function TalkingHead3D(props: Props) {
                 {animBtn('nod', '点头')}
               </div>
             )}
+            <div className="mb-1 flex items-center gap-2">
+              <button type="button" aria-pressed={talking}
+                onClick={() => {
+                  const on = !talking;
+                  setTalking(on);
+                  mouthDrive.current.testUntil = on ? performance.now() / 1000 + 6 : 0;
+                  if (on) setTimeout(() => setTalking(false), 6100);
+                }}
+                className={`min-h-11 flex-1 rounded-lg px-2 text-sm font-semibold ${talking ? 'bg-rose-600 text-white' : 'bg-blue-600 text-white active:bg-blue-700'}`}>
+                {talking ? '⏹ 停止测试' : '🗣 测试说话'}
+              </button>
+              <span ref={mouthStatusRef} className="min-w-0 flex-1 truncate text-xs text-slate-400">
+                口型 0% · 等待主舞台说话（或点测试说话）
+              </span>
+            </div>
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              <span className="w-10 shrink-0">张嘴</span>
+              <input type="range" className="h-11 min-w-0 flex-1 accent-rose-500" min={0} max={1} step={0.01}
+                value={manualMouth} aria-label="手动张嘴"
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setManualMouth(v);
+                  mouthDrive.current.manual = v;
+                }} />
+              <span className="w-10 shrink-0 text-right text-xs tabular-nums text-slate-400">
+                {Math.round(manualMouth * 100)}%
+              </span>
+            </label>
             {slider('scale', '大小', 0.6, 1.6)}
             {slider('x', '左右', -0.3, 0.3)}
             {slider('y', '上下', -0.5, 0.5)}

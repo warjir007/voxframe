@@ -2138,7 +2138,7 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
             landmarks={landmarks}
             bodyRig={bodyRig}
             mouthStyle={analysis.mouthStyle}
-            openRef={ctx.smoothOpenRef}
+            openRef={ctx.smoothOpenOutRef}
             spreadRef={ctx.smoothSpreadRef}
             roundRef={ctx.smoothRoundRef}
             onClose={() => setShow3D(false)}
