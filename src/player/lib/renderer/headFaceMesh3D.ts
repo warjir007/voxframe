@@ -53,6 +53,8 @@ export interface HeadFaceMeshRenderParams {
   effScale: number;
   showWireframe: boolean;
   wireOnly?: boolean;
+  /** Mouth openness 0..1 of the current frame; recesses the 3D jaw so relief follows speech. */
+  jawOpen?: number;
   /** Rest-pose portrait + neck bounds: when given, a neck is welded to the jaw line. */
   neck?: { source: HTMLCanvasElement; edgeL: number; edgeR: number; collarY: number; faceH: number } | null;
 }
@@ -85,6 +87,8 @@ uniform float uCrownCutY;
 uniform float uJawHangY;
 uniform float uNeckCenterX;
 uniform float uJawHalfW;
+uniform float uJawOpen;
+uniform vec4 uJaw; // mouth x, mouth y, chin y, half mouth width (px)
 
 varying vec2 vUv;
 varying float vEdgeAlpha;
@@ -123,7 +127,15 @@ void main() {
   // Layer 3 — Volumetric hair thickness + real depth map offset (rest-pose-relative so pose=0 has zero distortion).
   float volOffset = hairVol * smoothstep(0.18, 0.90, aOuterMix) * uHairVolDepth + depthOffset;
   vec3 worldRest = vec3(aRest.xy, aRest.z * uReliefScale + volOffset);
-  vec3 rel = worldRest - uPivot;
+  // Speech jaw depth: the 2D mouth stage already moves the texture, so only Z changes here.
+  // worldRest stays untouched, hence pose = 0 is still pixel-identical to the portrait.
+  float jawH = max(1.0, uJaw.z - uJaw.y);
+  float jawBand = smoothstep(uJaw.y, uJaw.y + jawH * 0.35, aRest.y) *
+    (1.0 - smoothstep(uJaw.z, uJaw.z + jawH * 0.45, aRest.y));
+  float jawSide = 1.0 - smoothstep(uJaw.w, uJaw.w * 2.2, abs(aRest.x - uJaw.x));
+  vec3 posed = worldRest;
+  posed.z -= uJawOpen * jawH * 0.22 * jawBand * jawSide * (1.0 - smoothstep(0.0, 0.55, aOuterMix));
+  vec3 rel = posed - uPivot;
   vec3 rigidRel = uRot * rel;
 
   // Unified hair micro-motion: the ENTIRE hair region follows the rotating 3D head
@@ -295,6 +307,8 @@ interface FaceMeshGlState {
   locNeckMask: WebGLUniformLocation | null;
   locIsNeck: WebGLUniformLocation | null;
   locIsWire: WebGLUniformLocation | null;
+  locJawOpen: WebGLUniformLocation | null;
+  locJaw: WebGLUniformLocation | null;
 }
 
 let _glState: FaceMeshGlState | null = null;
@@ -817,6 +831,8 @@ function initFaceMeshGl(width: number, height: number): FaceMeshGlState | null {
     locNeckMask: gl.getUniformLocation(program, 'uNeckMask'),
     locIsNeck: gl.getUniformLocation(program, 'uIsNeck'),
     locIsWire: gl.getUniformLocation(program, 'uIsWire'),
+    locJawOpen: gl.getUniformLocation(program, 'uJawOpen'),
+    locJaw: gl.getUniformLocation(program, 'uJaw'),
   };
   return _glState;
 }
@@ -1102,6 +1118,7 @@ export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
     effScale,
     showWireframe,
     wireOnly = false,
+    jawOpen = 0,
     neck = null,
     depthMapCanvas = null,
     depthMapVersion = 0,
@@ -1147,6 +1164,14 @@ export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
 
   const { gl } = state;
   gl.useProgram(state.program);
+
+  // MediaPipe ids: 13 upper inner lip, 152 chin, 61 / 291 mouth corners.
+  const v = meshData.verts;
+  const kx = width / 1000;
+  const ky = height / 1000;
+  gl.uniform4f(state.locJaw, v[13 * 3] * kx, v[13 * 3 + 1] * ky, v[152 * 3 + 1] * ky,
+    Math.abs(v[291 * 3] - v[61 * 3]) * 0.5 * kx);
+  gl.uniform1f(state.locJawOpen, wireOnly ? 0 : Math.max(0, Math.min(1, jawOpen)));
 
   if (!wireOnly) {
     gl.activeTexture(gl.TEXTURE0);

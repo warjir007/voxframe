@@ -294,6 +294,7 @@ export function renderLipSyncFrame({
         sphere: headPose.sphere,
         headSphere: hs,
         meshData: hs.meshData,
+        jawOpen: openness,
         yaw: headPose.yaw,
         pitch: headPose.pitch,
         roll: headPose.roll,
