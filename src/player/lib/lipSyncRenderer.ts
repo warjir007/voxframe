@@ -40,7 +40,7 @@ import { resolveMouthGeometry } from './renderer/mouthGeometry';
 import { compositeBackdropBehind, prepareBackdrop } from './renderer/backdrop';
 import { renderBodyComposite } from './renderer/bodyComposite';
 import { resolveHeadPose, resolveRestingHeadSphereGeometry, renderThroatMicroLayer } from './renderer/headPose';
-import { getHeadTextureCanvas, renderHeadSphere3D } from './renderer/headSphere3D';
+import { getHeadTextureCanvas, renderHeadSphere3D, type HeadDirtyRect } from './renderer/headSphere3D';
 import { renderHeadFaceMesh3D } from './renderer/headFaceMesh3D';
 import { renderJawContactShadow } from './renderer/neckContinuity3D';
 import { getChinProtectMaskRaster } from './renderer/chinProtectMask';
@@ -58,6 +58,20 @@ import { _liveMouthEdgeContour, type LiveMouthEdgeContour } from './renderer/mou
 export { computeSquareCoverCrop, getSubjectCutoutCanvas, getSubjectCutoutData, preparePortraitBuffer, sampleCleanEyelidColors, sampleColorAt, sampleLuminanceAt } from './renderer/portrait';
 export type { ArmGestureRig, PreparedPortrait, RenderFrameParams, SideArmPart } from './renderer/types';
 export type { LiveMouthEdgeContour };
+
+const _headTexSyncMeta = {
+  canvas: null as HTMLCanvasElement | null,
+  sourceCanvas: null as HTMLCanvasElement | null,
+  fringeCanvas: null as HTMLCanvasElement | null,
+  width: 0,
+  height: 0,
+  x: 0,
+  y: 0,
+  w: 0,
+  h: 0,
+  hasFullOverlay: false,
+};
+const _headDirtyRectScratch: HeadDirtyRect = { x: 0, y: 0, w: 0, h: 0 };
 
 export function getLiveMouthEdgeContour(): LiveMouthEdgeContour {
   return _liveMouthEdgeContour;
@@ -212,16 +226,94 @@ export function renderLipSyncFrame({
       : null;
   const use3DSphere = Boolean(headTexBuf && headPose.sphere && headPose.layerCache);
   const faceCtx = use3DSphere ? headTexBuf!.ctx : ctx;
+  const paintedHairMask = getHairRegionMaskRaster(landmarks);
+  const hairWindCfg = paintedHairMask ? getHairWindConfig(landmarks) : null;
+  const windActive = Boolean(paintedHairMask && hairWindCfg && hairWindCfg.enabled && hairWindCfg.strength > 0.004);
+  const hasFullFaceOverlay =
+    windActive ||
+    vfxMode !== 'none' ||
+    showMeshDeformOverlay ||
+    (mouthStyle === 'lips' && blush > 0.01);
 
+  let activeHeadDirtyRect: HeadDirtyRect | null = null;
   if (use3DSphere && headTexBuf) {
-    headTexBuf.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    headTexBuf.ctx.clearRect(0, 0, width, height);
-    headTexBuf.ctx.drawImage(sourceCanvas, 0, 0, width, height);
-    // Strip background colour bleed on semi-transparent wispy hair fringes
-    // (0 alpha on face/eyes/mouth/neck so lip-sync stays 100% untouched).
-    if (headPose.layerCache?.decontamFringeCanvas) {
-      headTexBuf.ctx.drawImage(headPose.layerCache.decontamFringeCanvas, 0, 0, width, height);
+    const hCtx = headTexBuf.ctx;
+    hCtx.setTransform(1, 0, 0, 1, 0, 0);
+    const eyeSpanPre = cg.eyeSpan;
+    const foreheadPad = browCfg.foreheadWrinkles ? eyeSpanPre * 1.15 : eyeSpanPre * 0.78;
+    const fdx0 = Math.max(
+      0,
+      Math.floor(Math.min(mouthCenterX - cg.cheekLatCheekW - 28, le.x - eyeSpanPre * 0.72, lb.x - eyeSpanPre * 0.62))
+    );
+    const fdx1 = Math.min(
+      width,
+      Math.ceil(Math.max(mouthCenterX + cg.cheekLatCheekW + 28, re.x + eyeSpanPre * 0.72, rb.x + eyeSpanPre * 0.62))
+    );
+    const fdy0 = Math.max(
+      0,
+      Math.floor(Math.min(leTop.y, reTop.y, lb.y, rb.y) - foreheadPad)
+    );
+    const fdy1 = Math.min(
+      height,
+      Math.ceil(
+        Math.max(
+          chin.y + cg.maxJawDrop + cg.submentalTaperSpan + 26,
+          mouthCenterY + cg.chinMaxRestV + cg.maxJawDrop + cg.submentalTaperSpan + 18,
+          leBot.y + eyeSpanPre * 0.45,
+          reBot.y + eyeSpanPre * 0.45
+        )
+      )
+    );
+    const fdw = Math.max(0, fdx1 - fdx0);
+    const fdh = Math.max(0, fdy1 - fdy0);
+    const fringeCanvas = headPose.layerCache?.decontamFringeCanvas ?? null;
+    const sync = _headTexSyncMeta;
+    const canSubRefresh =
+      !hasFullFaceOverlay &&
+      !sync.hasFullOverlay &&
+      fdw > 0 &&
+      fdh > 0 &&
+      fdw * fdh < width * height * 0.68 &&
+      sync.canvas === headTexBuf.canvas &&
+      sync.sourceCanvas === sourceCanvas &&
+      sync.fringeCanvas === fringeCanvas &&
+      sync.width === width &&
+      sync.height === height &&
+      sync.x === fdx0 &&
+      sync.y === fdy0 &&
+      sync.w === fdw &&
+      sync.h === fdh;
+
+    if (canSubRefresh) {
+      hCtx.clearRect(fdx0, fdy0, fdw, fdh);
+      hCtx.drawImage(sourceCanvas, fdx0, fdy0, fdw, fdh, fdx0, fdy0, fdw, fdh);
+      if (fringeCanvas) {
+        hCtx.drawImage(fringeCanvas, fdx0, fdy0, fdw, fdh, fdx0, fdy0, fdw, fdh);
+      }
+      _headDirtyRectScratch.x = fdx0;
+      _headDirtyRectScratch.y = fdy0;
+      _headDirtyRectScratch.w = fdw;
+      _headDirtyRectScratch.h = fdh;
+      activeHeadDirtyRect = _headDirtyRectScratch;
+    } else {
+      hCtx.clearRect(0, 0, width, height);
+      hCtx.drawImage(sourceCanvas, 0, 0, width, height);
+      // Strip background colour bleed on semi-transparent wispy hair fringes
+      // (0 alpha on face/eyes/mouth/neck so lip-sync stays 100% untouched).
+      if (fringeCanvas) {
+        hCtx.drawImage(fringeCanvas, 0, 0, width, height);
+      }
+      sync.canvas = headTexBuf.canvas;
+      sync.sourceCanvas = sourceCanvas;
+      sync.fringeCanvas = fringeCanvas;
+      sync.width = width;
+      sync.height = height;
+      sync.x = fdx0;
+      sync.y = fdy0;
+      sync.w = fdw;
+      sync.h = fdh;
     }
+    sync.hasFullOverlay = hasFullFaceOverlay;
   }
 
   // 2. Mouth mesh warp + oral cavity + cheek flush
@@ -241,12 +333,9 @@ export function renderLipSyncFrame({
   //     - In 3D mode: lays clean under-fill inside headTexBuf BEFORE the 3D head mesh,
   //       then renders the independent unified hair layer AFTER the 3D head mesh with
   //       exact matching 3D head rotation so fluttering tips NEVER clip or split!
-  const paintedHairMask = getHairRegionMaskRaster(landmarks);
-  const hairWindCfg = paintedHairMask ? getHairWindConfig(landmarks) : null;
   const windEyeMidX = (le.x + re.x) * 0.5;
   const windEyeMidY = (le.y + re.y) * 0.5;
   const windFaceH = Math.max(36, chin.y - windEyeMidY, cg.eyeSpan * 0.85);
-  const windActive = Boolean(paintedHairMask && hairWindCfg && hairWindCfg.enabled && hairWindCfg.strength > 0.004);
   if (windActive && paintedHairMask && hairWindCfg) {
     renderHairWindLayer({
       outCtx: use3DSphere ? faceCtx : ctx,
@@ -282,6 +371,7 @@ export function renderLipSyncFrame({
       renderHeadFaceMesh3D({
         outCtx,
         headCanvas: headTexBuf.canvas,
+        dirtyRect: activeHeadDirtyRect,
         maskTexCanvas: headPose.layerCache.maskCanvas,
         maskVersion: headPose.layerCache.maskVersion,
         hairFieldCanvas: headPose.layerCache.hairFieldCanvas,
@@ -308,6 +398,7 @@ export function renderLipSyncFrame({
       renderHeadSphere3D({
         outCtx,
         headCanvas: headTexBuf.canvas,
+        dirtyRect: activeHeadDirtyRect,
         width,
         height,
         sphere: headPose.sphere,

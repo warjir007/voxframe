@@ -146,7 +146,7 @@ export function useAudioLiveRefs(appCtx: AfterBodyStageState) {
 
   const liveMicSubtitleTimerRef = useRef<number | null>(null);
 
-  const ttsClientCacheRef = useRef<Map<string, AudioBuffer>>(new Map());
+  const ttsClientCacheRef = useRef<Map<string, { audioBuffer: AudioBuffer; audioBase64: string; mimeType: string }>>(new Map());
 
   const latestAudioSourceRef = useRef<{
     base64: string;

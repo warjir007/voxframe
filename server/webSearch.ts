@@ -1,6 +1,6 @@
 // Grounded web search, direct search fallback and live weather.
 // Split verbatim from server.ts (behaviour-preserving modularization).
-import { sanitizeSpokenSentenceText } from './spokenText';
+import { sanitizeSpokenSentenceText } from './spokenText.ts';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 
 export interface SearchSource {

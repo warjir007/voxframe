@@ -1,8 +1,8 @@
 // POST /api/analyze-face route.
 // Split verbatim from server.ts (behaviour-preserving modularization).
-import type { ServerContext } from './context';
-import { formatGeminiError, withRetry } from './gemini';
-import { sanitizeLandmarks } from './landmarks';
+import type { ServerContext } from './context.ts';
+import { formatGeminiError, withRetry } from './gemini.ts';
+import { sanitizeLandmarks } from './landmarks.ts';
 import { ThinkingLevel, Type } from '@google/genai';
 import type { Express, Request, Response } from 'express';
 

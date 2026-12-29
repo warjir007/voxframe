@@ -225,6 +225,44 @@ function slidingWindowMax(arr: Float32Array, halfWin: number, out: Float32Array)
   }
 }
 
+const _pitchScratch = { maxCorr: 0, bestLag: 0 };
+
+function computePitchAutocorrLag(
+  channel: Float32Array,
+  pStart: number,
+  pEnd: number,
+  lagFrom: number,
+  lagTo: number,
+  step: number,
+  pitchStride: number
+): void {
+  let maxCorr = 0;
+  let bestLag = 0;
+  for (let lag = lagFrom; lag <= lagTo; lag += step) {
+    let dot = 0;
+    let e0 = 0;
+    let e1 = 0;
+    const limit = pEnd - lag;
+    for (let j = pStart; j < limit; j += pitchStride) {
+      const a = channel[j];
+      const b = channel[j + lag];
+      dot += a * b;
+      e0 += a * a;
+      e1 += b * b;
+    }
+    const denom = Math.sqrt(e0 * e1);
+    if (denom > 1e-7) {
+      const corr = dot / denom;
+      if (corr > maxCorr) {
+        maxCorr = corr;
+        bestLag = lag;
+      }
+    }
+  }
+  _pitchScratch.maxCorr = maxCorr;
+  _pitchScratch.bestLag = bestLag;
+}
+
 export function buildAudioTimelineFromSamples(
   channel: Float32Array,
   sampleRate: number,
@@ -278,9 +316,11 @@ export function buildAudioTimelineFromSamples(
   // Precompute human vocal pitch autocorrelation lags (85Hz..340Hz)
   const minLag = Math.max(4, Math.floor(sampleRate / 340));
   const maxLag = Math.max(minLag + 4, Math.floor(sampleRate / 85));
-  const lagStep = Math.max(1, Math.floor((maxLag - minLag) / 48));
+  const lagStep = Math.max(1, Math.floor((maxLag - minLag) / 30));
   const pitchWin = Math.max(maxLag + 16, Math.floor(sampleRate * 0.022));
   const pitchHalfWin = Math.floor(pitchWin / 2);
+  // 10-12kHz effective sampling stride (>30x Nyquist for 340Hz F0) keeps correlation exact at 2x speed
+  const pitchStride = sampleRate >= 40000 ? 4 : sampleRate >= 20000 ? 2 : 1;
 
   // Single-pass continuous LTI filter bank with constant-memory sliding ring buffer (winSize + 4)
   const ringCap = winSize + 4;
@@ -321,6 +361,10 @@ export function buildAudioTimelineFromSamples(
 
   let curStart = 0;
   let curEnd = 0;
+  let startSlot = 0;
+  let endSlot = 0;
+  let prevBestLag = 0;
+  let prevVoicedScore = 0;
 
   for (let f = 0; f < frameCount; f++) {
     const center = f * hop;
@@ -329,7 +373,7 @@ export function buildAudioTimelineFromSamples(
     const len = Math.max(1, end - start);
 
     while (curStart < start) {
-      const slot = curStart % ringCap;
+      const slot = startSlot;
       sumSq -= rSq[slot];
       zcrSum -= rZcr[slot];
       subSumSq -= rSub[slot];
@@ -341,12 +385,14 @@ export function buildAudioTimelineFromSamples(
       f2fSumSq -= rF2f[slot];
       hpSumSq -= rHp[slot];
       curStart++;
+      startSlot++;
+      if (startSlot === ringCap) startSlot = 0;
     }
 
     while (curEnd < end) {
       const i = curEnd;
       const s = channel[i];
-      const slot = i % ringCap;
+      const slot = endSlot;
 
       const s2 = s * s;
       const cross = i > 0 && ((s >= 0 && prev < 0) || (s < 0 && prev >= 0)) ? 1 : 0;
@@ -409,9 +455,11 @@ export function buildAudioTimelineFromSamples(
 
       prev = s;
       curEnd++;
+      endSlot++;
+      if (endSlot === ringCap) endSlot = 0;
     }
 
-    const startCross = start > 0 ? rZcr[start % ringCap] : 0;
+    const startCross = start > 0 ? rZcr[startSlot] : 0;
     const zcr = Math.max(0, zcrSum - startCross);
 
     const rms = Math.sqrt(Math.max(0, sumSq) / len);
@@ -452,32 +500,29 @@ export function buildAudioTimelineFromSamples(
         clamp(1 - Math.max(0, uhpRatio - 0.28) * 2.2, 0, 1);
 
       if (bandPurity > 0.12) {
-        // Normalized pitch autocorrelation over a 22ms window for human vocal fold periodicity
+        // Normalized pitch autocorrelation over a 22ms window for human vocal fold periodicity.
+        // Uses decimated sample stride and continuity-guided narrow tracking on odd 120Hz sub-frames.
         const pStart = Math.max(0, center - pitchHalfWin);
         const pEnd = Math.min(totalSamples, pStart + pitchWin);
         const pLen = pEnd - pStart;
         let maxCorr = 0;
         if (pLen > maxLag + 8) {
-          for (let lag = minLag; lag <= maxLag; lag += lagStep) {
-            let dot = 0;
-            let e0 = 0;
-            let e1 = 0;
-            const limit = pEnd - lag;
-            for (let j = pStart; j < limit; j += 2) {
-              const a = channel[j];
-              const b = channel[j + lag];
-              dot += a * b;
-              e0 += a * a;
-              e1 += b * b;
+          let trackedOk = false;
+          if ((f & 1) === 1 && prevBestLag > 0 && prevVoicedScore > 0.28) {
+            const trackLo = Math.max(minLag, prevBestLag - lagStep);
+            const trackHi = Math.min(maxLag, prevBestLag + lagStep);
+            const trackStep = Math.max(1, lagStep >> 1);
+            computePitchAutocorrLag(channel, pStart, pEnd, trackLo, trackHi, trackStep, pitchStride);
+            if (_pitchScratch.maxCorr >= 0.42) {
+              maxCorr = _pitchScratch.maxCorr;
+              bestLag = _pitchScratch.bestLag;
+              trackedOk = true;
             }
-            const denom = Math.sqrt(e0 * e1);
-            if (denom > 1e-7) {
-              const corr = dot / denom;
-              if (corr > maxCorr) {
-                maxCorr = corr;
-                bestLag = lag;
-              }
-            }
+          }
+          if (!trackedOk) {
+            computePitchAutocorrLag(channel, pStart, pEnd, minLag, maxLag, lagStep, pitchStride);
+            maxCorr = _pitchScratch.maxCorr;
+            bestLag = _pitchScratch.bestLag;
           }
         }
         const pitchEvidence = clamp((maxCorr - 0.28) / 0.28, 0, 1);
@@ -490,6 +535,8 @@ export function buildAudioTimelineFromSamples(
       }
     }
     rawVoiced[f] = voicedScore;
+    prevBestLag = bestLag;
+    prevVoicedScore = voicedScore;
     // Retain the lag that produced the periodicity peak: this is the real F0,
     // unlike peakHz (ZCR brightness) which cannot express intonation direction.
     rawF0Hz[f] = voicedScore > 0.24 && bestLag > 0 ? sampleRate / bestLag : 0;
@@ -967,6 +1014,7 @@ export function sampleTimelineAtInto(
   const safeSens = Math.max(0, sensitivity);
   const safeVert = Math.max(0, verticalSensitivity);
   const safeHoriz = Math.max(0, horizontalSensitivity);
+  const tDst = out.tongue ?? (out.tongue = { tipUp: 0.04, tipFront: 0.45, bladeUp: 0, bodyUp: 0.25, bodyFront: 0.5, curl: 0, groove: 0, lateral: 0 });
   if (
     safeSens <= 0.001 ||
     timeSec < 0 ||
@@ -984,7 +1032,14 @@ export function sampleTimelineAtInto(
     out.labiodental = 0;
     out.teethGap = 0;
     out.tongueBack = 0;
-    out.tongue = { tipUp: 0.04, tipFront: 0.45, bladeUp: 0, bodyUp: 0.25, bodyFront: 0.5, curl: 0, groove: 0, lateral: 0 };
+    tDst.tipUp = 0.04;
+    tDst.tipFront = 0.45;
+    tDst.bladeUp = 0;
+    tDst.bodyUp = 0.25;
+    tDst.bodyFront = 0.5;
+    tDst.curl = 0;
+    tDst.groove = 0;
+    tDst.lateral = 0;
     out.speechRate = 1.0;
     out.stress = 0;
     out.soundSensitivity = 1.0;
@@ -1048,17 +1103,28 @@ export function sampleTimelineAtInto(
     catmullRomClamped(p0.tongueBack ?? 0, a.tongueBack ?? 0, b.tongueBack ?? 0, p3.tongueBack ?? 0, t) * shapeScale,
     0, 1
   );
-  {
-    const tg = (f: VisemeState) => f.tongue;
-    const rest = { tipUp: 0.04, tipFront: 0.45, bladeUp: 0, bodyUp: 0.25, bodyFront: 0.5, curl: 0, groove: 0, lateral: 0 };
-    const pick = (f: VisemeState, k: keyof TongueArticulation) => tg(f)?.[k] ?? rest[k];
-    const interpK = (k: keyof TongueArticulation) =>
-      rest[k] + (catmullRomClamped(pick(p0, k), pick(a, k), pick(b, k), pick(p3, k), t) - rest[k]) * shapeScale;
-    out.tongue = {
-      tipUp: interpK('tipUp'), tipFront: interpK('tipFront'), bladeUp: interpK('bladeUp'),
-      bodyUp: interpK('bodyUp'), bodyFront: interpK('bodyFront'), curl: interpK('curl'),
-      groove: interpK('groove'), lateral: interpK('lateral'),
-    };
+  const t0 = p0.tongue;
+  const t1 = a.tongue;
+  const t2 = b.tongue;
+  const t3 = p3.tongue;
+  if (t0 || t1 || t2 || t3) {
+    tDst.tipUp = 0.04 + (catmullRomClamped(t0?.tipUp ?? 0.04, t1?.tipUp ?? 0.04, t2?.tipUp ?? 0.04, t3?.tipUp ?? 0.04, t) - 0.04) * shapeScale;
+    tDst.tipFront = 0.45 + (catmullRomClamped(t0?.tipFront ?? 0.45, t1?.tipFront ?? 0.45, t2?.tipFront ?? 0.45, t3?.tipFront ?? 0.45, t) - 0.45) * shapeScale;
+    tDst.bladeUp = catmullRomClamped(t0?.bladeUp ?? 0, t1?.bladeUp ?? 0, t2?.bladeUp ?? 0, t3?.bladeUp ?? 0, t) * shapeScale;
+    tDst.bodyUp = 0.25 + (catmullRomClamped(t0?.bodyUp ?? 0.25, t1?.bodyUp ?? 0.25, t2?.bodyUp ?? 0.25, t3?.bodyUp ?? 0.25, t) - 0.25) * shapeScale;
+    tDst.bodyFront = 0.5 + (catmullRomClamped(t0?.bodyFront ?? 0.5, t1?.bodyFront ?? 0.5, t2?.bodyFront ?? 0.5, t3?.bodyFront ?? 0.5, t) - 0.5) * shapeScale;
+    tDst.curl = catmullRomClamped(t0?.curl ?? 0, t1?.curl ?? 0, t2?.curl ?? 0, t3?.curl ?? 0, t) * shapeScale;
+    tDst.groove = catmullRomClamped(t0?.groove ?? 0, t1?.groove ?? 0, t2?.groove ?? 0, t3?.groove ?? 0, t) * shapeScale;
+    tDst.lateral = catmullRomClamped(t0?.lateral ?? 0, t1?.lateral ?? 0, t2?.lateral ?? 0, t3?.lateral ?? 0, t) * shapeScale;
+  } else {
+    tDst.tipUp = 0.04;
+    tDst.tipFront = 0.45;
+    tDst.bladeUp = 0;
+    tDst.bodyUp = 0.25;
+    tDst.bodyFront = 0.5;
+    tDst.curl = 0;
+    tDst.groove = 0;
+    tDst.lateral = 0;
   }
   out.lipPress = catmullRomClamped(p0.lipPress, a.lipPress, b.lipPress, p3.lipPress, t) * shapeScale;
   out.labiodental = catmullRomClamped(p0.labiodental, a.labiodental, b.labiodental, p3.labiodental, t) * shapeScale;

@@ -224,6 +224,24 @@ function recordCanvasNormPt(
 /** Strength of the dynamic lip relief shading (0 disables). Registry: render.lipReliefStrength. */
 const lip3dStrength = () => getParamValue('render.lipReliefStrength');
 
+const _cheekRefL: [number, number, number] = [0, 0, 0];
+const _cheekRefR: [number, number, number] = [0, 0, 0];
+const _chinSkinRef: [number, number, number] = [0, 0, 0];
+
+const _nasoFoldCache = {
+  sourcePixels: undefined as Uint8ClampedArray | undefined,
+  width: 0,
+  height: 0,
+  mouthCenterX: 0,
+  mouthCenterY: 0,
+  mouthWidth: 0,
+  theta: 0,
+  left: 0,
+  right: 0,
+};
+
+const _evalUVScratch = { u: 0, v: 0 };
+
 /** Deform the mouth/jaw ROI and composite the oral cavity. */
 export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
   const { sourcePixels, width, height, landmarks, mouthStyle, timeSec, isLive, skinLuminance, teethBalance, teethGap, dentalConfig, editingAnchors, showMeshDeformOverlay, activeOcular, cg, chin, chinSpan, cosT, ctx, dentalHash, effIsLive, expressiveCfg, halfW, hasHeadPose, hbLub, hfCrispness, labiodental, le, lipPress, ll, ml, mouthCenterX, mouthCenterY, mouthWidth, mr, openness, perspCfg, perspEnabled, perspFarDampen, perspPitchDeg, perspYawDeg, re, roundness, widthScale = 1.0, sinT, size, spread, theta, tongueBlade, tongueCurl, tongueLift, tongueProtrusion, jawTeethGap = 0, tongueBack = 0, tongue, ul, edgeOffsets, hasEdgeAnchors = false, activeEdgeVisemes, activeEdgeVisemeCount = 0, hasExtraEdgeAnchors = false, emotionCorner = 0, micro = null } = frame;
@@ -328,17 +346,13 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
     const {
       roiCanvas,
       cavityCanvas: _cavityCanvas,
-      tongueCanvas,
-      teethCanvas,
       roiCtx,
       cavCtx,
-      tongueCtx,
-      teethCtx,
       outImageData,
       outImageU32,
     } = getReusableRoiBuffers(roiW, roiH);
 
-    if (roiCtx && cavCtx && tongueCtx && teethCtx && outImageData && outImageU32) {
+    if (roiCtx && cavCtx && outImageData && outImageU32) {
       const oRingBoost = roundness * 0.048 * Math.min(1.5, expressiveCfg.oPucker.ringRoundness);
       const laughUpperBoost = laughStrength * 0.025 * Math.min(1.5, expressiveCfg.bigLaugh.upperTeethReveal);
       const baseMaxUpLift = mouthWidth * 0.132;
@@ -631,7 +645,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         const qCavLum = Math.round(lumScale * 50);
         const qCavBal = Math.round(teethBalance * 100);
         const qCavGap = Math.round(teethGap * 100);
-        const qCavTime4 = effIsLive && effectiveOpenness > 0.08 ? Math.floor(timeSec * 5) : 0;
+        const qCavTime4 = effIsLive && effectiveOpenness > 0.08 ? Math.floor(timeSec * 2) : 0;
         const qCavTeethSpread = Math.round(teethSpreadScale * 50);
         const qCavSpread = Math.round(spread * 24);
         const qCavPuckerHide = Math.round(puckerTeethHide * 40);
@@ -1078,71 +1092,71 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             targetCtx.restore();
           };
 
-          // Render tongue onto its clean layer
-          tongueCtx.clearRect(0, 0, cavSubW, cavSubH);
-          tongueCtx.save();
-          tongueCtx.translate(localOriginX + cavAnchorShiftU * cosT - cavSubX, localOriginY + cavAnchorShiftU * sinT - cavSubY);
-          tongueCtx.rotate(theta);
-          drawTongueLocal(
-            tongueCtx,
-            palateContactY,
-            upperTeethEdgeY,
-            tongueFloorY,
-            lowerTeethCrownY,
-            mouthWidth * oralWidthScale,
-            effectiveOpenness,
-            tongueLift,
-            tongueCurl,
-            tongueBlade,
-            tongueProtrusion,
-            roundness,
-            mouthStyle,
-            lumScale,
-            timeSec,
-            perspTeethYaw,
-            perspTeethPitch,
-            dentalConfig,
-            spread,
-            tongueBack,
-            tongue
-          );
-          tongueCtx.restore();
+          const drawTongueOnCav = () => {
+            cavCtx.save();
+            cavCtx.translate(localOriginX + cavAnchorShiftU * cosT - cavSubX, localOriginY + cavAnchorShiftU * sinT - cavSubY);
+            cavCtx.rotate(theta);
+            drawTongueLocal(
+              cavCtx,
+              palateContactY,
+              upperTeethEdgeY,
+              tongueFloorY,
+              lowerTeethCrownY,
+              mouthWidth * oralWidthScale,
+              effectiveOpenness,
+              tongueLift,
+              tongueCurl,
+              tongueBlade,
+              tongueProtrusion,
+              roundness,
+              mouthStyle,
+              lumScale,
+              timeSec,
+              perspTeethYaw,
+              perspTeethPitch,
+              dentalConfig,
+              spread,
+              tongueBack,
+              tongue
+            );
+            cavCtx.restore();
+          };
 
-          // Render upper teeth (skull-fixed, revealed by spread & laugh)
-          teethCtx.clearRect(0, 0, cavSubW, cavSubH);
-          teethCtx.save();
-          teethCtx.translate(localOriginX + cavAnchorShiftU * cosT - cavSubX, localOriginY + cavAnchorShiftU * sinT - cavSubY);
-          teethCtx.rotate(theta);
-          drawUpperTeethLocal(
-            teethCtx,
-            upperTeethAnchorY,
-            mouthWidth,
-            Math.max(effectiveOpenness, labioTuck * 0.24, laughStrength * 0.28),
-            mouthStyle,
-            lumScale,
-            teethBalance,
-            teethGap,
-            timeSec,
-            dentalConfig,
-            dentalHash,
-            teethSpreadScale,
-            puckerTeethHide,
-            perspTeethYaw,
-            perspTeethPitch
-          );
-          teethCtx.restore();
+          const drawUpperTeethOnCav = () => {
+            cavCtx.save();
+            cavCtx.translate(localOriginX + cavAnchorShiftU * cosT - cavSubX, localOriginY + cavAnchorShiftU * sinT - cavSubY);
+            cavCtx.rotate(theta);
+            drawUpperTeethLocal(
+              cavCtx,
+              upperTeethAnchorY,
+              mouthWidth,
+              Math.max(effectiveOpenness, labioTuck * 0.24, laughStrength * 0.28),
+              mouthStyle,
+              lumScale,
+              teethBalance,
+              teethGap,
+              timeSec,
+              dentalConfig,
+              dentalHash,
+              teethSpreadScale,
+              puckerTeethHide,
+              perspTeethYaw,
+              perspTeethPitch
+            );
+            cavCtx.restore();
+          };
 
-          // Anatomically true depth order (back -> front):
+          // Anatomically true depth order (back -> front) drawn directly into cavCtx:
           //   Normal speech:     口腔 -> 舌头 (behind both arches) -> 下牙 -> 上牙 (Class I overbite on top)
           //   Interdental (TH):  口腔 -> 下牙 (below tip) -> 舌尖 (between teeth) -> 上牙 (on top casting bite shadow)
           if (isInterdentalLayer) {
             drawLowerArchOn(cavCtx);
-            cavCtx.drawImage(tongueCanvas, 0, 0);
-            cavCtx.drawImage(teethCanvas, 0, 0);
+            drawTongueOnCav();
+            drawUpperTeethOnCav();
           } else {
-            cavCtx.drawImage(tongueCanvas, 0, 0);
+            drawTongueOnCav();
             drawLowerArchOn(cavCtx);
-            cavCtx.drawImage(teethCanvas, 0, 0);
+            drawUpperTeethOnCav();
           }
 
           cavData = cavCtx.getImageData(0, 0, cavSubW, cavSubH).data;
@@ -1186,7 +1200,6 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       const cavMaxX = cavSubW - 1;
       const cavMaxY = cavSubH - 1;
       const out = outImageData.data;
-      outImageU32.fill(0);
 
       // Step B: Crisp bicubic inverse warp using cached rest lip LUTs & arch LUTs
       const featherPx = Math.max(
@@ -1195,23 +1208,29 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       );
       const mouthAntiRingTol = 5 - 1.8 * hfCrispness;
 
-      const sampleRefCheek = (cx: number, cy: number): [number, number, number] => {
+      const sampleRefCheekInto = (cx: number, cy: number, dst: [number, number, number]): [number, number, number] => {
         const sx = Math.max(0, Math.min(width - 1, Math.round(cx)));
         const sy = Math.max(0, Math.min(height - 1, Math.round(cy)));
         const sIdx = (sy * width + sx) * 4;
-        return [sourcePixels[sIdx], sourcePixels[sIdx + 1], sourcePixels[sIdx + 2]];
+        dst[0] = sourcePixels[sIdx];
+        dst[1] = sourcePixels[sIdx + 1];
+        dst[2] = sourcePixels[sIdx + 2];
+        return dst;
       };
-      const cheekRefL = sampleRefCheek(
+      const cheekRefL = sampleRefCheekInto(
         (le.x + ml.x) * 0.5 - eyeSpan * 0.08,
-        (le.y + ml.y) * 0.55
+        (le.y + ml.y) * 0.55,
+        _cheekRefL
       );
-      const cheekRefR = sampleRefCheek(
+      const cheekRefR = sampleRefCheekInto(
         (re.x + mr.x) * 0.5 + eyeSpan * 0.08,
-        (re.y + mr.y) * 0.55
+        (re.y + mr.y) * 0.55,
+        _cheekRefR
       );
-      const chinSkinRef = sampleRefCheek(
+      const chinSkinRef = sampleRefCheekInto(
         mouthCenterX,
-        ll.y + (chin.y - ll.y) * 0.48
+        ll.y + (chin.y - ll.y) * 0.48,
+        _chinSkinRef
       );
 
       const cheekStyleGain =
@@ -1738,34 +1757,67 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             cPosSpread * 0.75 * (0.3 + 0.7 * cSmileGate) +
             ocularCheekSmile * 0.50
         );
-      // Existing-fold detection (plan §2): sample source luminance along
-      // the fold path vs just outside it; a photo that already has the
-      // fold only gets depth modulation, never a second line.
-      const existingFold = (side: number): number => {
-        if (!sourcePixels) return 0;
-        let dark = 0, n = 0;
-        for (let i = 0; i <= 8; i++) {
-          const t = i / 8;
-          const pu = side * (0.36 + 0.24 * t) * mouthWidth;
-          const pv = (-0.5 + 0.52 * t) * mouthWidth;
-          const lumAt = (u: number, v: number) => {
-            const x = Math.round(mouthCenterX + u * cosT - v * sinT);
-            const y = Math.round(mouthCenterY + u * sinT + v * cosT);
-            if (x < 0 || y < 0 || x >= width || y >= height) return -1;
-            const idx = (y * width + x) * 4;
-            return (sourcePixels[idx] + sourcePixels[idx + 1] + sourcePixels[idx + 2]) / 765;
+      // Existing-fold detection (plan §2): cached per portrait geometry and skipped when naso is inactive.
+      let existFoldL = 0;
+      let existFoldR = 0;
+      if (sourcePixels && (microNasoL > 0.001 || microNasoR > 0.001)) {
+        const fc = _nasoFoldCache;
+        if (
+          fc.sourcePixels !== sourcePixels ||
+          fc.width !== width ||
+          fc.height !== height ||
+          fc.mouthCenterX !== mouthCenterX ||
+          fc.mouthCenterY !== mouthCenterY ||
+          fc.mouthWidth !== mouthWidth ||
+          fc.theta !== theta
+        ) {
+          const measureSide = (side: number): number => {
+            let dark = 0;
+            let n = 0;
+            const dxOff = side * mouthWidth * 0.09;
+            for (let i = 0; i <= 8; i++) {
+              const t = i / 8;
+              const pu = side * (0.36 + 0.24 * t) * mouthWidth;
+              const pv = (-0.5 + 0.52 * t) * mouthWidth;
+              const xOn = Math.round(mouthCenterX + pu * cosT - pv * sinT);
+              const yOn = Math.round(mouthCenterY + pu * sinT + pv * cosT);
+              const puOff = pu + dxOff;
+              const xOff = Math.round(mouthCenterX + puOff * cosT - pv * sinT);
+              const yOff = Math.round(mouthCenterY + puOff * sinT + pv * cosT);
+              if (
+                xOn >= 0 && yOn >= 0 && xOn < width && yOn < height &&
+                xOff >= 0 && yOff >= 0 && xOff < width && yOff < height
+              ) {
+                const iOn = (yOn * width + xOn) * 4;
+                const iOff = (yOff * width + xOff) * 4;
+                const lumDiff =
+                  (sourcePixels[iOff] + sourcePixels[iOff + 1] + sourcePixels[iOff + 2] -
+                    (sourcePixels[iOn] + sourcePixels[iOn + 1] + sourcePixels[iOn + 2])) /
+                  765;
+                if (lumDiff > 0) dark += lumDiff;
+                n++;
+              }
+            }
+            return n ? Math.min(1, (dark / n) * 6) : 0;
           };
-          const on = lumAt(pu, pv);
-          const off = lumAt(pu + side * mouthWidth * 0.09, pv);
-          if (on >= 0 && off >= 0) { dark += Math.max(0, off - on); n++; }
+          fc.left = measureSide(-1);
+          fc.right = measureSide(1);
+          fc.sourcePixels = sourcePixels;
+          fc.width = width;
+          fc.height = height;
+          fc.mouthCenterX = mouthCenterX;
+          fc.mouthCenterY = mouthCenterY;
+          fc.mouthWidth = mouthWidth;
+          fc.theta = theta;
         }
-        return n ? Math.min(1, (dark / n) * 6) : 0;
-      };
+        existFoldL = fc.left;
+        existFoldR = fc.right;
+      }
       const farNasoGain = perspEnabled ? Math.max(0.25, 1 - Math.abs(Math.sin((perspYawDeg * Math.PI) / 180)) * 0.55) : 1; // far side weaker in yaw
       const microNasoDriveL = microNasoL * (farSideSign < 0 ? farNasoGain : 1)
-        * (1 - 0.55 * existingFold(-1));
+        * (1 - 0.55 * existFoldL);
       const microNasoDriveR = microNasoR * (farSideSign > 0 ? farNasoGain : 1)
-        * (1 - 0.55 * existingFold(1));
+        * (1 - 0.55 * existFoldR);
       const hasSpeechCreases =
         creaseNasoDrive > 0.001 ||
         creaseCornerDrive > 0.001 ||
@@ -2176,9 +2228,11 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         _meshMouthLive.mouthWidth = mouthWidth;
       }
 
+      const lip3dVal = lip3dStrength();
       for (let py = pyMin; py <= pyMax; py++) {
         const dy = py - localOriginY;
         const rowOffset = py * roiW;
+        outImageU32.fill(0, rowOffset + pxMin, rowOffset + pxMax + 1);
         const gy = roiY + py;
         const rowGlassesOff = gLut !== null && gy >= gMinY && gy <= gMaxY ? gy * width : -1;
 
@@ -2974,7 +3028,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
 
           // Dynamic lip relief: seam shade, darker upper lip, soft lower-lip
           // highlight and under-lip shadow. Fades to zero at rest and corners.
-          const lip3d = lip3dStrength();
+          const lip3d = lip3dVal;
           if (lip3d > 0 && hx < 1) {
             const active = Math.min(1, Math.max(effectiveOpenness * 3, roundness * 1.8));
             const k3d = lip3d * active * (1 - hx * hx) * (1 - chinProt01);
@@ -3146,7 +3200,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         live.canvasWidth = cnv.width;
         live.canvasHeight = cnv.height;
 
-        const evalTopUV = (u01: number): [number, number] => {
+        const evalTopUV = (u01: number): void => {
           const isR = u01 >= piv01;
           const hxv = isR
             ? (u01 - piv01) / Math.max(1e-5, omPiv01)
@@ -3187,10 +3241,11 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             const botV = rM + (rB - rM) * restRimBlend + jawDropCenter * lA - labioTuck * mouthWidth * 0.062 * lbW - smL + eBDv;
             if (botV < topV) topV = 0.5 * (topV + botV);
           }
-          return [u, topV];
+          _evalUVScratch.u = u;
+          _evalUVScratch.v = topV;
         };
 
-        const evalBotUV = (u01: number): [number, number] => {
+        const evalBotUV = (u01: number): void => {
           const isR = u01 >= piv01;
           const hxv = isR
             ? (u01 - piv01) / Math.max(1e-5, omPiv01)
@@ -3232,43 +3287,46 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             const topV = rM - (rM - rT) * restRimBlend - upLiftCenter * uA - labioTuck * mouthWidth * 0.026 * lbW - smU + eDv;
             if (botV < topV) botV = 0.5 * (topV + botV);
           }
-          return [u, botV];
+          _evalUVScratch.u = u;
+          _evalUVScratch.v = botV;
         };
 
         for (let k = 0; k < MOUTH_EDGE_CURVE_SAMPLES; k++) {
           const t01 = k / (MOUTH_EDGE_CURVE_SAMPLES - 1);
-          const [tu, tv] = evalTopUV(t01);
-          recordCanvasNormPt(tu, tv, m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.upperCurveNormX, live.upperCurveNormY, k);
-          const [bu, bv] = evalBotUV(t01);
-          recordCanvasNormPt(bu, bv, m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.lowerCurveNormX, live.lowerCurveNormY, k);
+          evalTopUV(t01);
+          recordCanvasNormPt(_evalUVScratch.u, _evalUVScratch.v, m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.upperCurveNormX, live.upperCurveNormY, k);
+          evalBotUV(t01);
+          recordCanvasNormPt(_evalUVScratch.u, _evalUVScratch.v, m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.lowerCurveNormX, live.lowerCurveNormY, k);
         }
 
         // 8 canonical handles: 0:ml, 1:ulL, 2:ul, 3:ulR, 4:mr, 5:llR, 6:ll, 7:llL
-        const [mlTu, mlTv] = evalTopUV(0);
-        const [mlBu, mlBv] = evalBotUV(0);
-        recordCanvasNormPt(0.5 * (mlTu + mlBu), 0.5 * (mlTv + mlBv), m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 0);
+        evalTopUV(0);
+        const mlTu = _evalUVScratch.u, mlTv = _evalUVScratch.v;
+        evalBotUV(0);
+        recordCanvasNormPt(0.5 * (mlTu + _evalUVScratch.u), 0.5 * (mlTv + _evalUVScratch.v), m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 0);
 
-        const [ulLu, ulLv] = evalTopUV(edgeTopX1);
-        recordCanvasNormPt(ulLu, ulLv, m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 1);
+        evalTopUV(edgeTopX1);
+        recordCanvasNormPt(_evalUVScratch.u, _evalUVScratch.v, m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 1);
 
-        const [ulCu, ulCv] = evalTopUV(edgeTopX2);
-        recordCanvasNormPt(ulCu, ulCv, m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 2);
+        evalTopUV(edgeTopX2);
+        recordCanvasNormPt(_evalUVScratch.u, _evalUVScratch.v, m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 2);
 
-        const [ulRu, ulRv] = evalTopUV(edgeTopX3);
-        recordCanvasNormPt(ulRu, ulRv, m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 3);
+        evalTopUV(edgeTopX3);
+        recordCanvasNormPt(_evalUVScratch.u, _evalUVScratch.v, m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 3);
 
-        const [mrTu, mrTv] = evalTopUV(1);
-        const [mrBu, mrBv] = evalBotUV(1);
-        recordCanvasNormPt(0.5 * (mrTu + mrBu), 0.5 * (mrTv + mrBv), m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 4);
+        evalTopUV(1);
+        const mrTu = _evalUVScratch.u, mrTv = _evalUVScratch.v;
+        evalBotUV(1);
+        recordCanvasNormPt(0.5 * (mrTu + _evalUVScratch.u), 0.5 * (mrTv + _evalUVScratch.v), m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 4);
 
-        const [llRu, llRv] = evalBotUV(edgeBotX3);
-        recordCanvasNormPt(llRu, llRv, m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 5);
+        evalBotUV(edgeBotX3);
+        recordCanvasNormPt(_evalUVScratch.u, _evalUVScratch.v, m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 5);
 
-        const [llCu, llCv] = evalBotUV(edgeBotX2);
-        recordCanvasNormPt(llCu, llCv, m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 6);
+        evalBotUV(edgeBotX2);
+        recordCanvasNormPt(_evalUVScratch.u, _evalUVScratch.v, m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 6);
 
-        const [llLu, llLv] = evalBotUV(edgeBotX1);
-        recordCanvasNormPt(llLu, llLv, m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 7);
+        evalBotUV(edgeBotX1);
+        recordCanvasNormPt(_evalUVScratch.u, _evalUVScratch.v, m.a, m.b, m.c, m.d, m.e, m.f, invCw, invCh, cosT, sinT, mouthCenterX, mouthCenterY, live.anchorNormX, live.anchorNormY, 7);
       }
     }
   }

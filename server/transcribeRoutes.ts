@@ -3,9 +3,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { ServerContext } from './context';
-import { formatGeminiError, withRetry } from './gemini';
-import { sanitizeSpokenSentenceText } from './spokenText';
+import type { ServerContext } from './context.ts';
+import { formatGeminiError, withRetry } from './gemini.ts';
+import { sanitizeSpokenSentenceText } from './spokenText.ts';
 import { Type } from '@google/genai';
 import type { Express, Request, Response } from 'express';
 

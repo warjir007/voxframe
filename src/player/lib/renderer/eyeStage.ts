@@ -19,6 +19,22 @@ import type { OcularFrameState } from '../ocularExpression';
 // Zero-allocation RGB scratch for per-eye real sclera color sampling
 const _sclRgbScratch: [number, number, number] = [232, 224, 220];
 
+const _eyeAutoColorCache = {
+  sourcePixels: undefined as Uint8ClampedArray | undefined,
+  width: 0,
+  height: 0,
+  lcx: 0,
+  lcy: 0,
+  lr: 0,
+  rcx: 0,
+  rcy: 0,
+  rr: 0,
+  lidL: '',
+  lidR: '',
+  unifiedLidCss: '',
+  unifiedIrisRgb: [0, 0, 0] as [number, number, number],
+};
+
 export interface EyeStageContext {
   sourcePixels: Uint8ClampedArray | undefined;
   width: number;
@@ -123,70 +139,91 @@ export function renderEyeStage(frame: EyeStageContext): void {
 
     const keepEyesConsistent = landmarks.syncBothEyes !== false;
 
-    // Harmonize auto eyelid color between left & right eyes when syncBothEyes is active
-    // so mismatched periocular shading never turns one eyelid dark while the other stays light.
     let resolvedAutoLeftLid = eyelidColorLeft;
     let resolvedAutoRightLid = eyelidColorRight;
-    if (keepEyesConsistent) {
-      const [lr, lg, lb] = parseCachedCssRgb(eyelidColorLeft);
-      const [rr, rg, rb] = parseCachedCssRgb(eyelidColorRight);
-      const lumL = 0.299 * lr + 0.587 * lg + 0.114 * lb;
-      const lumR = 0.299 * rr + 0.587 * rg + 0.114 * rb;
-      let ur: number;
-      let ug: number;
-      let ub: number;
-      if (Math.abs(lumL - lumR) > 16) {
-        const wL = lumL > lumR ? 0.8 : 0.2;
-        const wR = 1 - wL;
-        ur = Math.round(lr * wL + rr * wR);
-        ug = Math.round(lg * wL + rg * wR);
-        ub = Math.round(lb * wL + rb * wR);
-      } else {
-        ur = Math.round((lr + rr) * 0.5);
-        ug = Math.round((lg + rg) * 0.5);
-        ub = Math.round((lb + rb) * 0.5);
-      }
-      const unifiedCss = `rgb(${ur}, ${ug}, ${ub})`;
-      resolvedAutoLeftLid = unifiedCss;
-      resolvedAutoRightLid = unifiedCss;
-    }
-
-    // Also compute unified auto iris tone when both eyes stay consistent
     let unifiedAutoIrisRgb: [number, number, number] | null = null;
     if (keepEyesConsistent) {
-      const lAutoIris = sampleIrisTone(
-        sourcePixels,
-        width,
-        height,
-        _leftEyeGeomScratch.cx,
-        _leftEyeGeomScratch.cy,
-        _leftEyeGeomScratch.r
-      );
-      const rAutoIris = sampleIrisTone(
-        sourcePixels,
-        width,
-        height,
-        _rightEyeGeomScratch.cx,
-        _rightEyeGeomScratch.cy,
-        _rightEyeGeomScratch.r
-      );
-      const lumIL = 0.299 * lAutoIris[0] + 0.587 * lAutoIris[1] + 0.114 * lAutoIris[2];
-      const lumIR = 0.299 * rAutoIris[0] + 0.587 * rAutoIris[1] + 0.114 * rAutoIris[2];
-      if (Math.abs(lumIL - lumIR) > 18) {
-        const wL = lumIL > lumIR ? 0.72 : 0.28;
-        const wR = 1 - wL;
-        unifiedAutoIrisRgb = [
-          Math.round(lAutoIris[0] * wL + rAutoIris[0] * wR),
-          Math.round(lAutoIris[1] * wL + rAutoIris[1] * wR),
-          Math.round(lAutoIris[2] * wL + rAutoIris[2] * wR),
-        ];
-      } else {
-        unifiedAutoIrisRgb = [
-          Math.round((lAutoIris[0] + rAutoIris[0]) * 0.5),
-          Math.round((lAutoIris[1] + rAutoIris[1]) * 0.5),
-          Math.round((lAutoIris[2] + rAutoIris[2]) * 0.5),
-        ];
+      const cache = _eyeAutoColorCache;
+      const cacheHit =
+        cache.sourcePixels === sourcePixels &&
+        cache.width === width &&
+        cache.height === height &&
+        cache.lcx === _leftEyeGeomScratch.cx &&
+        cache.lcy === _leftEyeGeomScratch.cy &&
+        cache.lr === _leftEyeGeomScratch.r &&
+        cache.rcx === _rightEyeGeomScratch.cx &&
+        cache.rcy === _rightEyeGeomScratch.cy &&
+        cache.rr === _rightEyeGeomScratch.r &&
+        cache.lidL === eyelidColorLeft &&
+        cache.lidR === eyelidColorRight;
+
+      if (!cacheHit) {
+        const [lr, lg, lb] = parseCachedCssRgb(eyelidColorLeft);
+        const [rr, rg, rb] = parseCachedCssRgb(eyelidColorRight);
+        const lumL = 0.299 * lr + 0.587 * lg + 0.114 * lb;
+        const lumR = 0.299 * rr + 0.587 * rg + 0.114 * rb;
+        let ur: number;
+        let ug: number;
+        let ub: number;
+        if (Math.abs(lumL - lumR) > 16) {
+          const wL = lumL > lumR ? 0.8 : 0.2;
+          const wR = 1 - wL;
+          ur = Math.round(lr * wL + rr * wR);
+          ug = Math.round(lg * wL + rg * wR);
+          ub = Math.round(lb * wL + rb * wR);
+        } else {
+          ur = Math.round((lr + rr) * 0.5);
+          ug = Math.round((lg + rg) * 0.5);
+          ub = Math.round((lb + rb) * 0.5);
+        }
+        cache.unifiedLidCss = `rgb(${ur}, ${ug}, ${ub})`;
+
+        const lAutoIris = sampleIrisTone(
+          sourcePixels,
+          width,
+          height,
+          _leftEyeGeomScratch.cx,
+          _leftEyeGeomScratch.cy,
+          _leftEyeGeomScratch.r
+        );
+        const rAutoIris = sampleIrisTone(
+          sourcePixels,
+          width,
+          height,
+          _rightEyeGeomScratch.cx,
+          _rightEyeGeomScratch.cy,
+          _rightEyeGeomScratch.r
+        );
+        const lumIL = 0.299 * lAutoIris[0] + 0.587 * lAutoIris[1] + 0.114 * lAutoIris[2];
+        const lumIR = 0.299 * rAutoIris[0] + 0.587 * rAutoIris[1] + 0.114 * rAutoIris[2];
+        if (Math.abs(lumIL - lumIR) > 18) {
+          const wL = lumIL > lumIR ? 0.72 : 0.28;
+          const wR = 1 - wL;
+          cache.unifiedIrisRgb[0] = Math.round(lAutoIris[0] * wL + rAutoIris[0] * wR);
+          cache.unifiedIrisRgb[1] = Math.round(lAutoIris[1] * wL + rAutoIris[1] * wR);
+          cache.unifiedIrisRgb[2] = Math.round(lAutoIris[2] * wL + rAutoIris[2] * wR);
+        } else {
+          cache.unifiedIrisRgb[0] = Math.round((lAutoIris[0] + rAutoIris[0]) * 0.5);
+          cache.unifiedIrisRgb[1] = Math.round((lAutoIris[1] + rAutoIris[1]) * 0.5);
+          cache.unifiedIrisRgb[2] = Math.round((lAutoIris[2] + rAutoIris[2]) * 0.5);
+        }
+
+        cache.sourcePixels = sourcePixels;
+        cache.width = width;
+        cache.height = height;
+        cache.lcx = _leftEyeGeomScratch.cx;
+        cache.lcy = _leftEyeGeomScratch.cy;
+        cache.lr = _leftEyeGeomScratch.r;
+        cache.rcx = _rightEyeGeomScratch.cx;
+        cache.rcy = _rightEyeGeomScratch.cy;
+        cache.rr = _rightEyeGeomScratch.r;
+        cache.lidL = eyelidColorLeft;
+        cache.lidR = eyelidColorRight;
       }
+
+      resolvedAutoLeftLid = cache.unifiedLidCss;
+      resolvedAutoRightLid = cache.unifiedLidCss;
+      unifiedAutoIrisRgb = cache.unifiedIrisRgb;
     }
 
     const perspYawAbsEye = perspEnabled ? Math.abs(perspYawDeg) : 0;

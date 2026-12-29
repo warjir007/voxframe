@@ -1,10 +1,10 @@
 // POST /api/tts route.
 // Split verbatim from server.ts (behaviour-preserving modularization).
-import type { ServerContext } from './context';
-import { formatGeminiError, withRetry } from './gemini';
+import type { ServerContext } from './context.ts';
+import { formatGeminiError, withRetry } from './gemini.ts';
 import type { Express, Request, Response } from 'express';
 
-import { resolveEmotionSpeechProfile } from '../src/core/emotionSpeechProfiles';
+import { resolveEmotionSpeechProfile } from '../src/core/emotionSpeechProfiles.ts';
 
 export function registerTtsRoutes(app: Express, ctx: ServerContext): void {
   const { ai, tts } = ctx;

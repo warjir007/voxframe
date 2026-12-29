@@ -1,12 +1,12 @@
 // POST /api/avatar-chat route.
 // Split verbatim from server.ts (behaviour-preserving modularization).
 import crypto from 'node:crypto';
-import type { ServerContext } from './context';
-import { formatGeminiError, withRetry } from './gemini';
-import { detectFastLiveExpression } from './liveExpression';
-import { sanitizeSpokenSentenceText } from './spokenText';
-import { extractGroundingSources, fetchDirectWebSearch, looksLikeSearchRefusal, tryFetchLiveWeather } from './webSearch';
-import type { SearchSource } from './webSearch';
+import type { ServerContext } from './context.ts';
+import { formatGeminiError, withRetry } from './gemini.ts';
+import { detectFastLiveExpression } from './liveExpression.ts';
+import { sanitizeSpokenSentenceText } from './spokenText.ts';
+import { extractGroundingSources, fetchDirectWebSearch, looksLikeSearchRefusal, tryFetchLiveWeather } from './webSearch.ts';
+import type { SearchSource } from './webSearch.ts';
 import { ThinkingLevel, Type } from '@google/genai';
 import type { Express, Request, Response } from 'express';
 

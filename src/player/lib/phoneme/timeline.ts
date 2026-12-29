@@ -1,9 +1,9 @@
 import { applyLipDynamics } from './lipDynamics';
 // Split from phonemeVisemes.ts (behaviour-preserving modularization): timeline responsibility.
-import { PhonemeViseme, SpeechPlaybackTracker, SpeechVisemeSchedule, WordVisemeEntry } from './types';
+import { PhonemeViseme, SpeechPlaybackTracker, SpeechVisemeSchedule, TongueArticulation, WordVisemeEntry } from './types';
 import { ALVEOLAR_TAIL_N, MANDARIN_INITIAL_RULES, MEDIAL_I, MEDIAL_U, MEDIAL_V, NEUTRAL_CJK_PARTICLES, VELAR_TAIL_NG, buildCjkPinyinOverrides, isCjkChar } from './mandarin';
 import { UNSTRESSED_EN_FUNCTION_WORDS, wordToVisemes } from './english';
-import { _emptyPhVis, _visScratch, _visScratchA, _visScratchB, _visScratchCorner, _visScratchJaw, _visScratchLip, _visScratchRound, _visScratchTongue, _visScratchTongueBlade, _visScratchTongueBody, computePhonemeSoundSensitivity, computeWordSoundGain, interpArticulationInto, quintic01, resolveTeethGap, resolveTongueBack } from './core';
+import { _emptyPhVis, _visScratch, _visScratchA, _visScratchB, _visScratchCorner, _visScratchJaw, _visScratchLip, _visScratchRound, _visScratchTongue, _visScratchTongueBlade, _visScratchTongueBody, computePhonemeSoundSensitivity, computeWordSoundGain, interpArticulationInto, quintic01, resolveTeethGap, resolveTongueBack, smooth01 } from './core';
 import { clearActiveSpeechPhonemeEdgeAnchors, getCustomMandarinPhoneme, resolveMandarinPhoneme, setActiveSpeechPhonemeEdgeAnchors } from './customLibrary';
 import { PrecomputedAudioTimeline, VISUAL_AUDIO_LEAD_SEC, VisemeState, applyDynamicSensitivityCurve, createEmptyVisemeState } from '../audioFeatures';
 import { REST_TONGUE, cloneTongue, copyTongueInto, deriveTongue, writeDerivedTongueInto } from './tongueModel';
@@ -719,6 +719,22 @@ export function copyPhonemeVisemeInto(src: PhonemeViseme, out: PhonemeViseme): P
   return out;
 }
 
+const _visemeCumWeightCache = new WeakMap<PhonemeViseme[], Float64Array>();
+
+function getVisemeCumWeights(visemes: PhonemeViseme[]): Float64Array {
+  let cum = _visemeCumWeightCache.get(visemes);
+  if (!cum || cum.length !== visemes.length) {
+    cum = new Float64Array(visemes.length);
+    let sum = 0;
+    for (let i = 0; i < visemes.length; i++) {
+      sum += visemes[i].weight;
+      cum[i] = sum;
+    }
+    _visemeCumWeightCache.set(visemes, cum);
+  }
+  return cum;
+}
+
 export function sampleVisemesAtProgressInto(
   visemes: PhonemeViseme[],
   progress01: number,
@@ -728,31 +744,41 @@ export function sampleVisemesAtProgressInto(
   if (visemes.length === 0) return copyPhonemeVisemeInto(_emptyPhVis, out);
   if (visemes.length === 1) return copyPhonemeVisemeInto(visemes[0], out);
 
-  // Fast speech (>1.32x): omit minor secondary codas/glides while preserving vowels, M/B/P/F, and user-customized codas
+  // Fast speech: preserve final viseme for smooth continuity across rate changes (no sudden pop across 1.34x),
+  // only omitting tiny weak trailing glides at very high rates (>1.48x).
   let effLen = visemes.length;
   const lastVis = visemes[visemes.length - 1];
-  if (speechRate > 1.34 && visemes.length >= 3 && !isKeyViseme(lastVis) && !lastVis.isCustom) {
+  if (speechRate > 1.48 && visemes.length >= 3 && lastVis.weight <= 0.30 && !isKeyViseme(lastVis) && !lastVis.isCustom) {
     effLen = visemes.length - 1;
   }
 
-  let totalW = 0;
-  for (let i = 0; i < effLen; i++) totalW += visemes[i].weight;
+  const cum = getVisemeCumWeights(visemes);
+  const totalW = cum[effLen - 1];
   const targetW = Math.max(0, Math.min(totalW - 0.0001, progress01 * totalW));
 
-  let acc = 0;
-  for (let i = 0; i < effLen; i++) {
-    const v = visemes[i];
-    const nextAcc = acc + v.weight;
-    if (targetW <= nextAcc || i === effLen - 1) {
-      const localT = (targetW - acc) / Math.max(0.001, v.weight);
-      const next = visemes[Math.min(effLen - 1, i + 1)];
-      // Articulatory hold/release timing by phonetic class, gently scaled by speech rate:
-      // - Bilabial M/B/P holds a firm seal plateau before releasing sharply
-      // - Labiodental F/V holds a legible tuck
-      // - Medial glides (ia/ua/uo/ie/üe) blend early so compound syllables stay fluid
-      // - Fricatives/sibilants maintain smooth continuous airflow
-      // - Plosive/affricate releases sharply; diphthongs/vowels start gliding earlier for fluid coarticulation
-      const rateShift = Math.max(-0.08, Math.min(0.08, (speechRate - 1.0) * 0.10));
+  let lo = 0;
+  let hi = effLen - 1;
+  let i = hi;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (targetW <= cum[mid]) {
+      i = mid;
+      hi = mid - 1;
+    } else {
+      lo = mid + 1;
+    }
+  }
+  const v = visemes[i];
+  const prevAcc = i > 0 ? cum[i - 1] : 0;
+  const localT = (targetW - prevAcc) / Math.max(0.001, v.weight);
+  const next = visemes[Math.min(effLen - 1, i + 1)];
+  // Articulatory hold/release timing by phonetic class, gently scaled by speech rate:
+  // - Bilabial M/B/P holds a firm seal plateau before releasing sharply
+  // - Labiodental F/V holds a legible tuck
+  // - Medial glides (ia/ua/uo/ie/üe) blend early so compound syllables stay fluid
+  // - Fricatives/sibilants maintain smooth continuous airflow
+  // - Plosive/affricate releases sharply; diphthongs/vowels start gliding earlier for fluid coarticulation
+  const rateShift = Math.max(-0.08, Math.min(0.08, (speechRate - 1.0) * 0.10));
       const isBilabialHold = v.lipPress >= 0.72 && i < effLen - 1;
       const isNextBilabial = next.lipPress >= 0.72 && i < effLen - 1;
       const isLabioHold = (v.labiodental ?? 0) >= 0.65 && i < effLen - 1;
@@ -791,22 +817,22 @@ export function sampleVisemesAtProgressInto(
         (next.labiodental ?? 0) < 0.3;
 
       const defaultBlendStart = isBilabialHold
-        ? Math.max(0.32, Math.min(0.48, 0.40 - rateShift * 0.7))
+        ? Math.max(0.30, Math.min(0.46, 0.38 - rateShift * 0.7))
         : isNextBilabial
-          ? Math.max(0.52, Math.min(0.66, 0.60 - rateShift * 0.7))
+          ? Math.max(0.50, Math.min(0.64, 0.58 - rateShift * 0.7))
           : isLabioHold
-            ? Math.max(0.38, Math.min(0.54, 0.46 - rateShift * 0.8))
+            ? Math.max(0.36, Math.min(0.52, 0.44 - rateShift * 0.8))
             : isNextLabio
-              ? Math.max(0.52, Math.min(0.66, 0.60 - rateShift * 0.6))
+              ? Math.max(0.50, Math.min(0.64, 0.58 - rateShift * 0.6))
               : isStopConsonant
-                ? Math.max(0.43, Math.min(0.58, 0.51 - rateShift * 0.7))
+                ? Math.max(0.41, Math.min(0.56, 0.49 - rateShift * 0.7))
                 : isMedialGlide
-                  ? Math.max(0.20, Math.min(0.32, 0.25 - rateShift * 0.5))
+                  ? Math.max(0.18, Math.min(0.30, 0.23 - rateShift * 0.5))
                   : isFricativeOrSibilant
-                    ? Math.max(0.38, Math.min(0.50, 0.44 - rateShift * 0.5))
+                    ? Math.max(0.34, Math.min(0.46, 0.40 - rateShift * 0.5))
                     : isVowelToVowel
-                      ? Math.max(0.27, Math.min(0.42, 0.34 - rateShift * 0.6))
-                      : Math.max(0.32, Math.min(0.54, 0.43 - rateShift * 0.5));
+                      ? Math.max(0.24, Math.min(0.38, 0.30 - rateShift * 0.6))
+                      : Math.max(0.28, Math.min(0.48, 0.38 - rateShift * 0.5));
       // Mandarin vowels hold their target a little longer; English moves on sooner.
       const langHold = v.openness >= 0.22 && v.lipPress < 0.3 ? (v.zh ? 0.07 : -0.04) : 0;
       const blendStart =
@@ -817,14 +843,9 @@ export function sampleVisemesAtProgressInto(
         v.transitionRatio !== undefined
           ? Math.max(0.10, Math.min(0.90, v.transitionRatio))
           : Math.max(0.14, 1 - blendStart);
-      const blendDenom = Math.max(0.08, transRatio);
-      const rawBlend = localT > blendStart ? Math.min(1, (localT - blendStart) / blendDenom) : 0;
-      return interpArticulationInto(v, next, rawBlend, out);
-    }
-    acc = nextAcc;
-  }
-
-  return copyPhonemeVisemeInto(visemes[effLen - 1], out);
+  const blendDenom = Math.max(0.08, transRatio);
+  const rawBlend = localT > blendStart ? Math.min(1, (localT - blendStart) / blendDenom) : 0;
+  return interpArticulationInto(v, next, rawBlend, out);
 }
 
 export function sampleScheduleScalarAtSec(
@@ -859,35 +880,29 @@ export function sampleScheduleScalarAtSec(
   const fastAmpScale =
     speed > 1.28 ? Math.max(0.88, 1 - ((speed - 1.28) / 0.57) * 0.12) : 1.0;
 
-  // Connected-syllable bridge ratio adapts to speech rate and phonetic boundary class
+  // Continuous connected-syllable bridge ratio adapting smoothly to speech rate and phonetic boundary class
   const nextFirst = nextEntry && nextEntry.visemes.length > 0 ? nextEntry.visemes[0] : null;
   const prevLast = entry.visemes.length > 0 ? entry.visemes[entry.visemes.length - 1] : null;
-  const nextStartsBilabial = nextFirst !== null && nextFirst.lipPress >= 0.68;
-  const prevEndsBilabial = prevLast !== null && prevLast.lipPress >= 0.68;
-  const nextStartsLabio = nextFirst !== null && (nextFirst.labiodental ?? 0) >= 0.58;
-  const nextStartsRounded = nextFirst !== null && nextFirst.roundness >= 0.62;
-  const isHiatusV2V =
-    prevLast !== null &&
-    nextFirst !== null &&
-    prevLast.openness >= 0.22 &&
-    nextFirst.openness >= 0.22 &&
-    prevLast.lipPress < 0.3 &&
-    nextFirst.lipPress < 0.3 &&
-    (prevLast.labiodental ?? 0) < 0.3 &&
-    (nextFirst.labiodental ?? 0) < 0.3;
+  const nextBilabW = nextFirst ? smooth01(0.48, 0.72, nextFirst.lipPress) : 0;
+  const prevBilabW = prevLast ? smooth01(0.48, 0.72, prevLast.lipPress) : 0;
+  const nextLabioW = nextFirst ? smooth01(0.38, 0.64, nextFirst.labiodental ?? 0) : 0;
+  const nextRoundW = nextFirst ? smooth01(0.42, 0.68, nextFirst.roundness) : 0;
+  const hiatusW =
+    prevLast && nextFirst
+      ? smooth01(0.14, 0.30, prevLast.openness) *
+        smooth01(0.14, 0.30, nextFirst.openness) *
+        (1 - smooth01(0.18, 0.42, Math.max(prevLast.lipPress, nextFirst.lipPress))) *
+        (1 - smooth01(0.18, 0.42, Math.max(prevLast.labiodental ?? 0, nextFirst.labiodental ?? 0)))
+      : 0;
 
   const rateBridgeBoost = Math.max(-0.02, Math.min(0.06, (speed - 1.0) * 0.065));
-  const bridgeFrac = nextStartsBilabial
-    ? Math.max(0.12, Math.min(0.18, 0.15 + rateBridgeBoost * 0.5))
-    : prevEndsBilabial
-      ? Math.max(0.11, Math.min(0.16, 0.13 + rateBridgeBoost * 0.5))
-      : nextStartsLabio
-        ? Math.max(0.15, Math.min(0.22, 0.18 + rateBridgeBoost * 0.6))
-        : nextStartsRounded
-          ? Math.max(0.23, Math.min(0.32, 0.27 + rateBridgeBoost * 0.7))
-          : isHiatusV2V
-            ? Math.max(0.26, Math.min(0.35, 0.29 + rateBridgeBoost * 0.75))
-            : Math.max(0.19, Math.min(0.27, 0.21 + rateBridgeBoost * 0.85));
+  let bridgeFrac = 0.24 + rateBridgeBoost * 0.85;
+  bridgeFrac += (0.31 + rateBridgeBoost * 0.75 - bridgeFrac) * hiatusW;
+  bridgeFrac += (0.28 + rateBridgeBoost * 0.70 - bridgeFrac) * nextRoundW;
+  bridgeFrac += (0.18 + rateBridgeBoost * 0.60 - bridgeFrac) * nextLabioW;
+  bridgeFrac += (0.13 + rateBridgeBoost * 0.50 - bridgeFrac) * prevBilabW;
+  bridgeFrac += (0.15 + rateBridgeBoost * 0.50 - bridgeFrac) * nextBilabW;
+  bridgeFrac = Math.max(0.11, Math.min(0.36, bridgeFrac));
   const bridgeStartP = 1 - bridgeFrac;
 
   if (localSec <= entry.estDurationSec) {
@@ -1457,7 +1472,9 @@ export function applyPhonemesToAudioTimeline(
   let syllableAnchored = false;
   const words = schedule.words.filter((w) => w.visemes.length > 0);
   if (words.every((w) => w.visemes[0].zh)) {
-    const segments = findSyllableSegments(frames.map((f) => f.openness), timeline.fps, words.length);
+    const openEnv = new Float32Array(frameCount);
+    for (let i = 0; i < frameCount; i++) openEnv[i] = frames[i].openness;
+    const segments = findSyllableSegments(openEnv, timeline.fps, words.length);
     if (segments) {
       let group = 0;
       let before = 0;
@@ -1485,14 +1502,12 @@ export function applyPhonemesToAudioTimeline(
     }
   }
 
-
   const valleyRadius = Math.max(2, Math.round(timeline.fps * 0.05));
   const invRunning = 1 / running;
   const _tlPhScratch: PhonemeViseme = { ..._emptyPhVis };
-  const _tlPhNeighbor: PhonemeViseme = { ..._emptyPhVis };
 
   const samplePhonemeAtIdx = (frameIdx: number, out: PhonemeViseme = _tlPhScratch): PhonemeViseme => {
-    if ((canAnchorClauses || syllableAnchored)) {
+    if (canAnchorClauses || syllableAnchored) {
       const gIdx = frameClauseIndex[frameIdx];
       if (gIdx >= 0 && gIdx < clauseGroups.length) {
         return sampleVisemesAtProgressInto(
@@ -1507,44 +1522,99 @@ export function applyPhonemesToAudioTimeline(
     return sampleVisemesAtProgressInto(allVisemes, p, frames[frameIdx].speechRate, out);
   };
 
-  const rawFused: VisemeState[] = new Array(frameCount);
-
   // Separate "how loud is this syllable" from "where are we inside it". The
   // phoneme sets the aperture height; audio only shapes rise/fall around it.
   const peakRadius = Math.max(2, Math.round(timeline.fps * 0.11));
   const localPeak = new Float32Array(frameCount);
+  const peakDq = new Int32Array(frameCount);
+  let pHead = 0;
+  let pTail = 0;
+  let pR = 0;
+  let voicedCount = 0;
   for (let i = 0; i < frameCount; i++) {
-    let m = 0;
-    const hi = Math.min(frameCount - 1, i + peakRadius);
-    for (let k = Math.max(0, i - peakRadius); k <= hi; k++) m = Math.max(m, frames[k].openness);
-    localPeak[i] = m;
+    const wEnd = Math.min(frameCount - 1, i + peakRadius);
+    while (pR <= wEnd) {
+      const val = frames[pR].openness;
+      while (pTail > pHead && frames[peakDq[pTail - 1]].openness <= val) pTail--;
+      peakDq[pTail++] = pR++;
+    }
+    const wStart = i - peakRadius;
+    while (pHead < pTail && peakDq[pHead] < wStart) pHead++;
+    const pk = frames[peakDq[pHead]].openness;
+    localPeak[i] = pk;
+    if (pk > 0.08) voicedCount++;
   }
-  const voicedPeaks = Array.from(localPeak).filter((v) => v > 0.08).sort((x, y) => x - y);
-  const refPeak = voicedPeaks.length ? voicedPeaks[Math.floor(voicedPeaks.length * 0.75)] : 0.6;
+  let refPeak = 0.6;
+  if (voicedCount > 0) {
+    const voicedPeaks = new Float32Array(voicedCount);
+    let vp = 0;
+    for (let i = 0; i < frameCount; i++) {
+      if (localPeak[i] > 0.08) voicedPeaks[vp++] = localPeak[i];
+    }
+    voicedPeaks.sort();
+    refPeak = voicedPeaks[Math.floor(voicedCount * 0.75)];
+  }
+
+  // Pre-cache per-frame phoneme lipPress/labiodental lazily so +/-50ms valley scans never re-sample
+  const cachedPhonPress = new Float32Array(frameCount);
+  const cachedPhonLabio = new Float32Array(frameCount);
+  const hasCachedNeighbor = new Uint8Array(frameCount);
+  const getNeighborClosure = (k: number): number => {
+    if (!hasCachedNeighbor[k]) {
+      const ph = samplePhonemeAtIdx(k, _tlPhScratch);
+      cachedPhonPress[k] = ph.lipPress;
+      cachedPhonLabio[k] = ph.labiodental ?? 0;
+      hasCachedNeighbor[k] = 1;
+    }
+    return cachedPhonPress[k];
+  };
+
+  // Build fused scalar channels in typed arrays + auxiliary visual channels, avoiding double object clones & IIFEs
+  const fOpen = new Float32Array(frameCount);
+  const fSpread = new Float32Array(frameCount);
+  const fRound = new Float32Array(frameCount);
+  const fLift = new Float32Array(frameCount);
+  const fCurl = new Float32Array(frameCount);
+  const fBlade = new Float32Array(frameCount);
+  const fProt = new Float32Array(frameCount);
+  const fPress = new Float32Array(frameCount);
+  const fLabio = new Float32Array(frameCount);
+  const fSens = new Float32Array(frameCount);
+  const fTeethGap = new Float32Array(frameCount);
+  const fTongueBack = new Float32Array(frameCount);
+  const fTongueArr: Array<TongueArticulation | undefined> = new Array(frameCount);
+  const fEdgeA: Array<VisemeState['phonemeEdgeA']> = new Array(frameCount);
+  const fEdgeB: Array<VisemeState['phonemeEdgeB']> = new Array(frameCount);
+  const fEdgeWA = new Float32Array(frameCount);
+  const fEdgeWB = new Float32Array(frameCount);
 
   for (let idx = 0; idx < frameCount; idx++) {
     const frame = frames[idx];
-    // Allow phoneme alignment both on voiced openings AND stop-closure valleys adjacent to voiced bursts
     const openFade = Math.min(1, Math.max(0, (frame.openness - 0.015) / 0.055));
     const isStopValley = frame.lipPress > 0.22 && cumTempo[idx] > 0 && cumTempo[idx] < running;
     if (openFade <= 0 && !isStopValley) {
-      rawFused[idx] = {
-        ...frame,
-        tongueLift: 0.04,
-        tongueCurl: 0,
-        tongueBlade: 0,
-        tongueProtrusion: 0,
-        teethGap: frame.openness * 0.8,
-        tongueBack: 0,
-        tongue: { ...REST_TONGUE },
-        lipPress: frame.lipPress * 0.45,
-        labiodental: 0,
-        soundSensitivity: frame.soundSensitivity ?? 1.0,
-      };
+      fOpen[idx] = frame.openness;
+      fSpread[idx] = frame.spread;
+      fRound[idx] = frame.roundness;
+      fLift[idx] = 0.04;
+      fCurl[idx] = 0;
+      fBlade[idx] = 0;
+      fProt[idx] = 0;
+      fPress[idx] = frame.lipPress * 0.45;
+      fLabio[idx] = 0;
+      fSens[idx] = frame.soundSensitivity ?? 1.0;
+      fTeethGap[idx] = frame.openness * 0.8;
+      fTongueBack[idx] = 0;
+      fTongueArr[idx] = { tipUp: 0.04, tipFront: 0.45, bladeUp: 0, bodyUp: 0.25, bodyFront: 0.5, curl: 0, groove: 0, lateral: 0 };
       continue;
     }
 
     const phon = samplePhonemeAtIdx(idx, _tlPhScratch);
+    if (!hasCachedNeighbor[idx]) {
+      cachedPhonPress[idx] = phon.lipPress;
+      cachedPhonLabio[idx] = phon.labiodental ?? 0;
+      hasCachedNeighbor[idx] = 1;
+    }
 
     // Local +/-50ms acoustic stop-valley snapping for bilabial M/B/P and labiodental F/V closures
     let phonLipPress = phon.lipPress;
@@ -1553,25 +1623,14 @@ export function applyPhonemesToAudioTimeline(
     if (frame.openness < 0.20 && (phonLipPress < 0.5 || phonLabio < 0.45)) {
       let bestPress = 0;
       let bestLabio = 0;
-      for (let d = 1; d <= valleyRadius; d++) {
-        if (idx - d >= 0) {
-          const candPrev = samplePhonemeAtIdx(idx - d, _tlPhNeighbor);
-          if (candPrev.lipPress >= 0.70 && candPrev.lipPress > bestPress) {
-            bestPress = candPrev.lipPress;
-          }
-          if ((candPrev.labiodental ?? 0) >= 0.62 && (candPrev.labiodental ?? 0) > bestLabio) {
-            bestLabio = candPrev.labiodental ?? 0;
-          }
-        }
-        if (idx + d < frameCount) {
-          const candNext = samplePhonemeAtIdx(idx + d, _tlPhNeighbor);
-          if (candNext.lipPress >= 0.70 && candNext.lipPress > bestPress) {
-            bestPress = candNext.lipPress;
-          }
-          if ((candNext.labiodental ?? 0) >= 0.62 && (candNext.labiodental ?? 0) > bestLabio) {
-            bestLabio = candNext.labiodental ?? 0;
-          }
-        }
+      const dStart = Math.max(0, idx - valleyRadius);
+      const dEnd = Math.min(frameCount - 1, idx + valleyRadius);
+      for (let k = dStart; k <= dEnd; k++) {
+        if (k === idx) continue;
+        const kPress = getNeighborClosure(k);
+        const kLabio = cachedPhonLabio[k];
+        if (kPress >= 0.70 && kPress > bestPress) bestPress = kPress;
+        if (kLabio >= 0.62 && kLabio > bestLabio) bestLabio = kLabio;
       }
       if (bestPress > 0 && frame.lipPress > 0.28) {
         phonLipPress = Math.max(phonLipPress, bestPress * 0.92);
@@ -1584,44 +1643,40 @@ export function applyPhonemesToAudioTimeline(
     const phonSoundSens = phon.soundSensitivity ?? computePhonemeSoundSensitivity(phon);
     const customMix = phon.customMix ?? (phon.isCustom ? 1 : 0);
 
-    // Bilabial M/B/P must close lips cleanly even when adjacent vowel energy bleeds into RMS window
+    // Continuous dipStrength across acoustic openness (no jump at 0.46 / 0.68)
     const dipStrength =
-      frame.openness < 0.46 ? 0.96 : frame.openness < 0.68 ? 0.76 : 0.36;
+      0.96 -
+      smooth01(0.36, 0.56, frame.openness) * 0.20 -
+      smooth01(0.58, 0.78, frame.openness) * 0.40;
     const bilabialDip = 1 - phonLipPress * dipStrength;
     let blendedOpen = Math.min(1, frame.openness * bilabialDip);
 
-    // Keep REAL acoustic waveform openness (syllable peaks & inter-syllable dips) as primary rhythm (~68%),
-    // while phoneme aperture sculpts vowel width/closeness (~32%) without drifting off the audio beat.
-    // When the user explicitly customized a phoneme (customMix > 0), boost its influence smoothly up to 85%
-    // so edited mouth shapes remain unmistakably visible during TTS playback.
-    if (phonLabio > 0.42 && frame.openness < 0.68 && customMix < 0.5) {
+    const openBlendBase = blendedOpen;
+    const peak = Math.max(0.08, localPeak[idx]);
+    const contour = Math.pow(Math.min(1, frame.openness / peak), 0.75);
+    const loud = Math.max(0.82, Math.min(1.1, 0.4 + 0.6 * (peak / Math.max(0.08, refPeak))));
+    const stressGain = 0.96 + frame.stress * 0.08;
+    const phonTarget = Math.min(1.05, phonOpenness * contour * loud * stressGain) * bilabialDip;
+    const phonWeight = 0.85 + 0.1 * customMix;
+    blendedOpen = openBlendBase * (1 - phonWeight) + phonTarget * phonWeight;
+    const labioW =
+      phonLabio > 0.28 && frame.openness < 0.78 && customMix < 0.65
+        ? smooth01(0.28, 0.56, phonLabio) *
+          (1 - smooth01(0.56, 0.78, frame.openness)) *
+          (1 - smooth01(0.30, 0.65, customMix))
+        : 0;
+    if (labioW > 0.001) {
       const targetLabioOpen = 0.11;
-      const labioPull = Math.min(0.88, phonLabio * 0.9);
+      const labioPull = Math.min(0.88, phonLabio * 0.9) * labioW;
       blendedOpen = blendedOpen * (1 - labioPull) + targetLabioOpen * labioPull;
-    } else if (phonLipPress < 0.25 && phonLabio < 0.25) {
-      const peak = Math.max(0.08, localPeak[idx]);
-      // Position inside the syllable (0..1); eased so vowels hold their shape.
-      const contour = Math.pow(Math.min(1, frame.openness / peak), 0.75);
-      // Quiet vs. loud syllables change the height only mildly.
-      const loud = Math.max(0.82, Math.min(1.1, 0.4 + 0.6 * (peak / Math.max(0.08, refPeak))));
-      const stressGain = 0.96 + frame.stress * 0.08;
-      const phonTarget = Math.min(1.05, phonOpenness * contour * loud * stressGain) * bilabialDip;
-      const phonWeight = 0.85 + 0.1 * customMix;
-      blendedOpen = blendedOpen * (1 - phonWeight) + phonTarget * phonWeight;
-    } else if (customMix > 0.001) {
-      // Allow customized bilabial/labiodental phonemes to reflect user openness edits directly
-      const customTarget = phonOpenness * (0.4 + 0.6 * Math.min(1.1, frame.openness / 0.45));
-      blendedOpen = blendedOpen + (customTarget - blendedOpen) * (customMix * 0.82);
     }
 
-    // Strong key-viseme shape dominance (O/W rounded, wide vowels spread, vs acoustic heuristics)
     const basePhonShapeW = Math.max(
       0.78,
       Math.min(0.92, 0.82 + (frame.speechRate - 1.0) * 0.12)
     );
     const phonShapeW = basePhonShapeW + (0.97 - basePhonShapeW) * customMix;
     const audioShapeW = 1 - phonShapeW;
-
     const effFade = Math.max(openFade, isStopValley ? 0.24 : 0);
 
     const hasHighTipTarget = phon.tongueLift >= 0.62 || (phon.tongueCurl ?? 0) >= 0.55;
@@ -1640,18 +1695,19 @@ export function applyPhonemesToAudioTimeline(
     const protGate = blendedOpen > 0.18 && blendedOpen < 0.56 ? 1 : customMix;
     const targetProt = (phon.tongueProtrusion ?? 0) * protGate;
 
+    const lpOpenGate = 1 - smooth01(0.46, 0.74, frame.openness);
     const defaultLipPress = Math.max(
       frame.lipPress * 0.85,
-      frame.openness < 0.6 ? phonLipPress : phonLipPress * 0.35
+      phonLipPress * (0.35 + 0.65 * lpOpenGate)
     );
     const fusedLipPress =
       customMix > 0.001
         ? defaultLipPress + (phonLipPress - defaultLipPress) * customMix
         : defaultLipPress;
-    const defaultLabio =
-      blendedOpen < 0.52
-        ? Math.max(frame.labiodental * 0.65, phonLabio)
-        : Math.max(frame.labiodental * 0.3, phonLabio * 0.35);
+    const labioOpenGate = 1 - smooth01(0.38, 0.64, blendedOpen);
+    const defaultLabioLow = Math.max(frame.labiodental * 0.65, phonLabio);
+    const defaultLabioHigh = Math.max(frame.labiodental * 0.3, phonLabio * 0.35);
+    const defaultLabio = defaultLabioHigh + (defaultLabioLow - defaultLabioHigh) * labioOpenGate;
     const fusedLabio =
       customMix > 0.001
         ? defaultLabio + (phonLabio - defaultLabio) * customMix
@@ -1671,63 +1727,62 @@ export function applyPhonemesToAudioTimeline(
       (0.84 + Math.min(1, frame.stress) * 0.16);
     const flowRoundScale = baseFlowRoundScale + (1.0 - baseFlowRoundScale) * customMix;
 
-    // Prevent residual acoustic roundness from muddying unrounded sibilants, bilabials, or spread vowels
-    const suppressRoundBleed =
-      phon.roundness <= 0.02 &&
-      (phon.spread >= 0.14 || phonLipPress >= 0.5 || phonLabio >= 0.5 || customMix > 0.5);
-    const rawAcousticRoundWeight = suppressRoundBleed ? audioShapeW * 0.2 : audioShapeW;
+    const suppressDriver = Math.max(
+      smooth01(0.08, 0.24, phon.spread),
+      smooth01(0.34, 0.58, phonLipPress),
+      smooth01(0.34, 0.58, phonLabio),
+      smooth01(0.35, 0.65, customMix)
+    );
+    const suppressRoundW = (1 - smooth01(0.01, 0.10, phon.roundness)) * suppressDriver;
+    const rawAcousticRoundWeight = audioShapeW * (1 - 0.8 * suppressRoundW);
 
-    rawFused[idx] = {
-      ...frame,
-      openness: blendedOpen,
-      spread: frame.spread * audioShapeW + phon.spread * phonShapeW,
-      roundness: Math.max(
-        frame.roundness * rawAcousticRoundWeight + phon.roundness * phonShapeW * flowRoundScale,
-        phon.roundness >= 0.8 ? phon.roundness * (0.78 + 0.16 * customMix) * effFade * flowRoundScale : 0
-      ),
-      tongueLift: (targetTongue * 0.97 + frame.tongueLift * 0.03) * effFade,
-      tongueCurl: (targetCurl * 0.97 + frame.tongueCurl * 0.03) * effFade,
-      tongueBlade: (targetBlade * 0.94 + frame.tongueBlade * 0.06) * effFade,
-      tongueProtrusion: targetProt * effFade,
-      teethGap: Math.max(0, Math.min(1, resolveTeethGap(phon) * (0.35 + 0.65 * effFade) * (phonLipPress >= 0.5 ? 1 : Math.min(1.15, blendedOpen / Math.max(0.2, phonOpenness))))),
-      tongueBack: resolveTongueBack(phon) * effFade,
-      tongue: (() => {
-        const t = deriveTongue(phon);
-        const r = REST_TONGUE;
-        const dev = (v: number, rv: number) => rv + (v - rv) * effFade;
-        return {
-          tipUp: dev(t.tipUp, r.tipUp), tipFront: dev(t.tipFront, r.tipFront),
-          bladeUp: t.bladeUp * effFade, bodyUp: dev(t.bodyUp, r.bodyUp),
-          bodyFront: dev(t.bodyFront, r.bodyFront), curl: t.curl * effFade,
-          groove: t.groove * effFade, lateral: t.lateral * effFade,
-        };
-      })(),
-      lipPress: fusedLipPress,
-      labiodental: fusedLabio,
-      soundSensitivity: fusedSoundSens,
-      ...(phon.edgeA || phon.edgeB || phon.edgeAnchors
-        ? {
-            phonemeEdgeA: phon.edgeA ?? phon.edgeAnchors,
-            phonemeEdgeWA: phon.edgeA ? (phon.edgeWA ?? 0) * effFade : phon.edgeAnchors ? effFade : 0,
-            phonemeEdgeB: phon.edgeB,
-            phonemeEdgeWB: (phon.edgeWB ?? 0) * effFade,
-          }
-        : {}),
+    const highRoundFloorW = smooth01(0.70, 0.88, phon.roundness);
+    fOpen[idx] = blendedOpen;
+    fSpread[idx] = frame.spread * audioShapeW + phon.spread * phonShapeW;
+    fRound[idx] = Math.max(
+      frame.roundness * rawAcousticRoundWeight + phon.roundness * phonShapeW * flowRoundScale,
+      highRoundFloorW * phon.roundness * (0.78 + 0.16 * customMix) * effFade * flowRoundScale
+    );
+    fLift[idx] = (targetTongue * 0.97 + frame.tongueLift * 0.03) * effFade;
+    fCurl[idx] = (targetCurl * 0.97 + frame.tongueCurl * 0.03) * effFade;
+    fBlade[idx] = (targetBlade * 0.94 + frame.tongueBlade * 0.06) * effFade;
+    fProt[idx] = targetProt * effFade;
+    fPress[idx] = fusedLipPress;
+    fLabio[idx] = fusedLabio;
+    fSens[idx] = fusedSoundSens;
+    fTeethGap[idx] = Math.max(0, Math.min(1, resolveTeethGap(phon) * (0.35 + 0.65 * effFade) * (phonLipPress >= 0.5 ? 1 : Math.min(1.15, blendedOpen / Math.max(0.2, phonOpenness)))));
+    fTongueBack[idx] = resolveTongueBack(phon) * effFade;
+
+    const t = deriveTongue(phon);
+    fTongueArr[idx] = {
+      tipUp: 0.04 + (t.tipUp - 0.04) * effFade,
+      tipFront: 0.45 + (t.tipFront - 0.45) * effFade,
+      bladeUp: t.bladeUp * effFade,
+      bodyUp: 0.25 + (t.bodyUp - 0.25) * effFade,
+      bodyFront: 0.5 + (t.bodyFront - 0.5) * effFade,
+      curl: t.curl * effFade,
+      groove: t.groove * effFade,
+      lateral: t.lateral * effFade,
     };
+
+    if (phon.edgeA || phon.edgeB || phon.edgeAnchors) {
+      fEdgeA[idx] = phon.edgeA ?? phon.edgeAnchors;
+      fEdgeWA[idx] = phon.edgeA ? (phon.edgeWA ?? 0) * effFade : phon.edgeAnchors ? effFade : 0;
+      fEdgeB[idx] = phon.edgeB;
+      fEdgeWB[idx] = (phon.edgeWB ?? 0) * effFade;
+    }
   }
 
-  // Post-fusion zero-phase speech-rate-adaptive temporal smoothing:
-  // keeps consonant tongue placements AND bilabial/labiodental stops AND syllable valleys crisp.
-  const n = rawFused.length;
-  const lastN = n - 1;
-  const updatedFrames: VisemeState[] = new Array(n);
+  // Post-fusion zero-phase speech-rate-adaptive temporal smoothing (single output object allocation per frame)
+  const lastN = frameCount - 1;
+  const updatedFrames: VisemeState[] = new Array(frameCount);
 
-  for (let i = 0; i < n; i++) {
-    const frame = rawFused[i];
-    const fM2 = rawFused[i >= 2 ? i - 2 : 0];
-    const fM1 = rawFused[i >= 1 ? i - 1 : 0];
-    const fP1 = rawFused[i + 1 <= lastN ? i + 1 : lastN];
-    const fP2 = rawFused[i + 2 <= lastN ? i + 2 : lastN];
+  for (let i = 0; i < frameCount; i++) {
+    const frame = frames[i];
+    const iM2 = i >= 2 ? i - 2 : 0;
+    const iM1 = i >= 1 ? i - 1 : 0;
+    const iP1 = i + 1 <= lastN ? i + 1 : lastN;
+    const iP2 = i + 2 <= lastN ? i + 2 : lastN;
 
     const isFast = frame.speechRate > 1.18;
     const isSlow = frame.speechRate < 0.85;
@@ -1735,115 +1790,141 @@ export function applyPhonemesToAudioTimeline(
     const w1 = isFast ? 0.20 : isSlow ? 0.22 : 0.20;
     const w2 = isFast ? 0.05 : isSlow ? 0.09 : 0.08;
 
-    const isTrough = frame.openness < Math.min(fM1.openness, fP1.openness) - 0.025;
-    const isPeak = frame.openness > Math.max(fM1.openness, fP1.openness) + 0.025;
-    const stopPreserve = frame.lipPress > 0.55 || frame.labiodental > 0.55 || isTrough || isPeak;
-    const openSmoothed = stopPreserve
-      ? frame.openness
-      : fM1.openness * (isFast ? 0.14 : 0.19) +
-        frame.openness * (isFast ? 0.72 : 0.62) +
-        fP1.openness * (isFast ? 0.14 : 0.19);
+    const oC = fOpen[i];
+    const oM1 = fOpen[iM1];
+    const oP1 = fOpen[iP1];
+    const pC = fPress[i];
+    const pM1 = fPress[iM1];
+    const pP1 = fPress[iP1];
+    const lC = fLabio[i];
+    const lM1 = fLabio[iM1];
+    const lP1 = fLabio[iP1];
 
+    const stopW = Math.max(
+      smooth01(0.38, 0.62, pC),
+      smooth01(0.38, 0.62, lC)
+    );
+    const troughProm = (oM1 < oP1 ? oM1 : oP1) - oC;
+    const peakProm = oC - (oM1 > oP1 ? oM1 : oP1);
+    const extremumW = Math.max(
+      smooth01(0.015, 0.065, troughProm),
+      smooth01(0.015, 0.065, peakProm)
+    );
+    const openPreserveW = Math.max(stopW, extremumW);
+    const openAvg =
+      oM1 * (isFast ? 0.14 : 0.20) +
+      oC * (isFast ? 0.72 : 0.60) +
+      oP1 * (isFast ? 0.14 : 0.20);
+    const openSmoothed = openAvg + (oC - openAvg) * openPreserveW;
+
+    const tlC = fLift[i];
+    const tlM1 = fLift[iM1];
+    const tlP1 = fLift[iP1];
     const avgLift =
-      fM2.tongueLift * w2 +
-      fM1.tongueLift * w1 +
-      frame.tongueLift * w0 +
-      fP1.tongueLift * w1 +
-      fP2.tongueLift * w2;
-    const isLiftPeak = frame.tongueLift >= 0.68 && frame.tongueLift >= fM1.tongueLift && frame.tongueLift >= fP1.tongueLift;
-    const isLiftTrough = frame.tongueLift <= 0.10 && frame.openness >= 0.40;
-    const liftSmoothed = isLiftPeak
-      ? Math.max(avgLift, frame.tongueLift * 0.96)
-      : isLiftTrough
-        ? Math.min(avgLift, frame.tongueLift * 1.15)
-        : avgLift;
+      fLift[iM2] * w2 + tlM1 * w1 + tlC * w0 + tlP1 * w1 + fLift[iP2] * w2;
+    const liftPeakW = smooth01(0.56, 0.74, tlC) * smooth01(-0.01, 0.03, tlC - Math.max(tlM1, tlP1));
+    const liftTroughW = (1 - smooth01(0.06, 0.16, tlC)) * smooth01(0.30, 0.48, oC);
+    let liftSmoothed = avgLift;
+    if (liftPeakW > 0.001) liftSmoothed += (Math.max(avgLift, tlC * 0.96) - liftSmoothed) * liftPeakW;
+    if (liftTroughW > 0.001) liftSmoothed += (Math.min(avgLift, tlC * 1.15) - liftSmoothed) * liftTroughW;
 
+    const crC = fCurl[i];
+    const crM1 = fCurl[iM1];
+    const crP1 = fCurl[iP1];
     const avgCurl =
-      fM2.tongueCurl * w2 +
-      fM1.tongueCurl * w1 +
-      frame.tongueCurl * w0 +
-      fP1.tongueCurl * w1 +
-      fP2.tongueCurl * w2;
-    const isCurlPeak = frame.tongueCurl >= 0.68 && frame.tongueCurl >= fM1.tongueCurl && frame.tongueCurl >= fP1.tongueCurl;
-    const curlSmoothed = isCurlPeak ? Math.max(avgCurl, frame.tongueCurl * 0.96) : avgCurl;
+      fCurl[iM2] * w2 + crM1 * w1 + crC * w0 + crP1 * w1 + fCurl[iP2] * w2;
+    const curlPeakW = smooth01(0.56, 0.74, crC) * smooth01(-0.01, 0.03, crC - Math.max(crM1, crP1));
+    const curlSmoothed = avgCurl + (Math.max(avgCurl, crC * 0.96) - avgCurl) * curlPeakW;
 
+    const blC = fBlade[i];
+    const blM1 = fBlade[iM1];
+    const blP1 = fBlade[iP1];
     const avgBlade =
-      fM2.tongueBlade * w2 +
-      fM1.tongueBlade * w1 +
-      frame.tongueBlade * w0 +
-      fP1.tongueBlade * w1 +
-      fP2.tongueBlade * w2;
-    const isBladePeak = frame.tongueBlade >= 0.70 && frame.tongueBlade >= fM1.tongueBlade && frame.tongueBlade >= fP1.tongueBlade;
-    const bladeSmoothed = isBladePeak ? Math.max(avgBlade, frame.tongueBlade * 0.95) : avgBlade;
+      fBlade[iM2] * w2 + blM1 * w1 + blC * w0 + blP1 * w1 + fBlade[iP2] * w2;
+    const bladePeakW = smooth01(0.58, 0.76, blC) * smooth01(-0.01, 0.03, blC - Math.max(blM1, blP1));
+    const bladeSmoothed = avgBlade + (Math.max(avgBlade, blC * 0.95) - avgBlade) * bladePeakW;
 
-    const isSpreadExtreme =
-      Math.abs(frame.spread) >= 0.72 ||
-      (frame.spread > Math.max(fM1.spread, fP1.spread) + 0.04) ||
-      (frame.spread < Math.min(fM1.spread, fP1.spread) - 0.04);
-    const spreadSmoothed =
-      stopPreserve || isSpreadExtreme
-        ? frame.spread
-        : fM1.spread * (isFast ? 0.14 : 0.18) +
-          frame.spread * (isFast ? 0.72 : 0.64) +
-          fP1.spread * (isFast ? 0.14 : 0.18);
+    const spC = fSpread[i];
+    const spM1 = fSpread[iM1];
+    const spP1 = fSpread[iP1];
+    const spExtW = Math.max(
+      stopW,
+      smooth01(0.60, 0.78, Math.abs(spC)),
+      smooth01(0.025, 0.08, spC - Math.max(spM1, spP1)),
+      smooth01(0.025, 0.08, Math.min(spM1, spP1) - spC)
+    );
+    const spreadAvg =
+      spM1 * (isFast ? 0.14 : 0.19) +
+      spC * (isFast ? 0.72 : 0.62) +
+      spP1 * (isFast ? 0.14 : 0.19);
+    const spreadSmoothed = spreadAvg + (spC - spreadAvg) * spExtW;
 
-    const isRoundPeak =
-      frame.roundness >= 0.74 &&
-      frame.roundness >= fM1.roundness &&
-      frame.roundness >= fP1.roundness;
-    const roundSmoothed =
-      stopPreserve || isRoundPeak
-        ? frame.roundness
-        : fM1.roundness * (isFast ? 0.13 : 0.17) +
-          frame.roundness * (isFast ? 0.74 : 0.66) +
-          fP1.roundness * (isFast ? 0.13 : 0.17);
+    const rdC = fRound[i];
+    const rdM1 = fRound[iM1];
+    const rdP1 = fRound[iP1];
+    const rdExtW = Math.max(
+      stopW,
+      smooth01(0.62, 0.80, rdC) * smooth01(-0.01, 0.03, rdC - Math.max(rdM1, rdP1))
+    );
+    const roundAvg =
+      rdM1 * (isFast ? 0.13 : 0.18) +
+      rdC * (isFast ? 0.74 : 0.64) +
+      rdP1 * (isFast ? 0.13 : 0.18);
+    const roundSmoothed = roundAvg + (rdC - roundAvg) * rdExtW;
 
-    const isLipPressPeak =
-      frame.lipPress >= 0.58 &&
-      frame.lipPress >= fM1.lipPress &&
-      frame.lipPress >= fP1.lipPress;
-    const lipPressSmoothed = isLipPressPeak
-      ? frame.lipPress
-      : fM1.lipPress * (isFast ? 0.12 : 0.16) +
-        frame.lipPress * (isFast ? 0.76 : 0.68) +
-        fP1.lipPress * (isFast ? 0.12 : 0.16);
+    const pressPeakW = smooth01(0.46, 0.68, pC) * smooth01(-0.01, 0.03, pC - Math.max(pM1, pP1));
+    const pressAvg =
+      pM1 * (isFast ? 0.12 : 0.16) + pC * (isFast ? 0.76 : 0.68) + pP1 * (isFast ? 0.12 : 0.16);
+    const lipPressSmoothed = pressAvg + (pC - pressAvg) * pressPeakW;
 
-    const isLabioPeak =
-      frame.labiodental >= 0.62 &&
-      frame.labiodental >= fM1.labiodental &&
-      frame.labiodental >= fP1.labiodental;
-    const labioSmoothed = isLabioPeak
-      ? Math.max(frame.labiodental, frame.labiodental * 0.98)
-      : fM1.labiodental * 0.2 + frame.labiodental * 0.6 + fP1.labiodental * 0.2;
+    const labioPeakW = smooth01(0.50, 0.70, lC) * smooth01(-0.01, 0.03, lC - Math.max(lM1, lP1));
+    const labioAvg = lM1 * 0.2 + lC * 0.6 + lP1 * 0.2;
+    const labioSmoothed = labioAvg + (lC - labioAvg) * labioPeakW;
 
-    const soundSensSmoothed = stopPreserve
-      ? frame.soundSensitivity ?? 1.0
-      : (fM1.soundSensitivity ?? 1.0) * 0.16 +
-        (frame.soundSensitivity ?? 1.0) * 0.68 +
-        (fP1.soundSensitivity ?? 1.0) * 0.16;
+    const sensAvg = fSens[iM1] * 0.16 + fSens[i] * 0.68 + fSens[iP1] * 0.16;
+    const soundSensSmoothed = sensAvg + (fSens[i] - sensAvg) * stopW;
 
+    const protSmoothed =
+      fProt[iM2] * 0.06 +
+      fProt[iM1] * 0.2 +
+      fProt[i] * 0.48 +
+      fProt[iP1] * 0.2 +
+      fProt[iP2] * 0.06;
+
+    const eA = fEdgeA[i];
+    const eB = fEdgeB[i];
     updatedFrames[i] = {
-      ...frame,
       openness: openSmoothed,
       spread: spreadSmoothed,
       roundness: roundSmoothed,
-      lipPress: lipPressSmoothed,
-      soundSensitivity: soundSensSmoothed,
-      labiodental: labioSmoothed,
       tongueLift: liftSmoothed,
       tongueCurl: curlSmoothed,
       tongueBlade: bladeSmoothed,
-      tongueProtrusion:
-        fM2.tongueProtrusion * 0.06 +
-        fM1.tongueProtrusion * 0.2 +
-        frame.tongueProtrusion * 0.48 +
-        fP1.tongueProtrusion * 0.2 +
-        fP2.tongueProtrusion * 0.06,
+      tongueProtrusion: protSmoothed,
+      lipPress: lipPressSmoothed,
+      labiodental: labioSmoothed,
+      speechRate: frame.speechRate,
+      stress: frame.stress,
+      soundSensitivity: soundSensSmoothed,
+      volumeDb: frame.volumeDb,
+      peakHz: frame.peakHz,
+      f0Hz: frame.f0Hz,
+      teethGap: fTeethGap[i],
+      tongueBack: fTongueBack[i],
+      tongue: fTongueArr[i],
+      ...(eA || eB
+        ? {
+            phonemeEdgeA: eA,
+            phonemeEdgeWA: fEdgeWA[i],
+            phonemeEdgeB: eB,
+            phonemeEdgeWB: fEdgeWB[i],
+          }
+        : {}),
     };
   }
 
   return {
     ...timeline,
-    frames: applyLipDynamics(updatedFrames, timeline.fps),
+    frames: applyLipDynamics(updatedFrames, timeline.fps, true),
   };
 }

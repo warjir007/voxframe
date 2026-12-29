@@ -5,15 +5,21 @@
 // call time, matching the original closure over later declarations.
 
 import { CANVAS_SIZE } from '../../core/options';
+import { cloneLandmarks } from '../../core/anchorStorage';
+import { applyImageCorsPolicy } from '../../core/helpers/portraitImage';
+import { AVATAR_PRESETS } from '../../core/presets';
 import { type FaceLandmarks } from '../../core/types';
 import { createVoiceTimbreChain } from '../../core/voiceTimbre';
 import { buildBodySegRigCache } from '../api/bodyRigEngine';
 import { type PreparedPortrait, sampleCleanEyelidColors, sampleLuminanceAt, renderLipSyncFrame, preparePortraitBuffer } from '../api/lipSyncRenderer';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { AfterRefSyncLogic } from '../../app/logic/useRefSyncLogic';
 
 export function usePortraitBufferAudioLogic(appCtx: AfterRefSyncLogic) {
-  const { canvasRenderSeqRef, portraitSrc, landmarks, editingAnchors, anchorEditTarget, anchorEditTargetRef, showBodyMuscleOverlay, showBodyMuscleOverlayRef, selectedBodyAnchorId, hoveredBodyAnchorId, activeBodyJointIdRef, faceRigWireRef, placingEyeStep, previewEyeInEditor, previewMaxClosure, previewSpeakingDeform, previewSpeakingDeformRef, showAnchorMeshOverlay, showAnchorMeshOverlayRef, setPortraitGeometry, setMicActive, setMicError, avatarScale, avatarOffsetY, backdropMode, isolateSubjectCutout, customBgVersion, customStageBgUrl, customBgImgRef, stageMicMeterBarRef, stageMicDbRef, liveUiCacheRef, bodyRig, buildStandbyHeadTurnDebug, showBodySkeleton, evaluatedAnimationRef, isDraggingAnchorOverlayRef, standbyDrawRafRef, deferredBodySegTimerRef, wheelCommitTimerRef, canvasRef, pipVideoTrackRef, pipMirrorCtxRef, isPipActiveRef, bufferRef, loadedPortraitSrcRef, portraitLoadTokenRef, audioCtxRef, analyserRef, micAnalysisInputRef, recordDestRef, pipKeepaliveDestRef, micRecordGainRef, recordKeepaliveRef, timbreChainRef, voiceTimbreRef, micStreamRef, micSourceRef, micActiveRef, micNoiseFloorRef, micVoicedHoldUntilRef, micVocalGateRef, liveCallStatusRef, isLiveRef, editingAnchorsRef, freezeAnchorSwayRef, placingEyeStepRef, previewEyeInEditorRef, previewMaxClosureRef, previewBlinkHoldRef, landmarksRef, mouthStyleRef, teethBalanceRef, teethGapRef, mouthResponseRef, mouthDampingRef, vfxModeRef, bodyRigRef, bodySegCacheRef, showBodySkeletonRef, externalDriveFrameRef, avatarExpressionRef, avatarEmotionIntensityRef, eyebrowRaiseRef, browLidCouplingRef, dentalConfigRef, mouthExpressiveConfigRef, oralDebugActiveRef, oralDebugAutoCycleRef, oralDebugParamsRef, avatarScaleRef, avatarOffsetYRef, backdropModeRef, isolateSubjectCutoutRef, cachedCanvasCtxRef, liveOcularSmootherRef } = appCtx;
+  const { canvasRenderSeqRef, portraitSrc, setPortraitSrc, setSelectedPresetId, setAnalysis, setLandmarks, landmarks, editingAnchors, anchorEditTarget, anchorEditTargetRef, showBodyMuscleOverlay, showBodyMuscleOverlayRef, selectedBodyAnchorId, hoveredBodyAnchorId, activeBodyJointIdRef, faceRigWireRef, placingEyeStep, previewEyeInEditor, previewMaxClosure, previewSpeakingDeform, previewSpeakingDeformRef, showAnchorMeshOverlay, showAnchorMeshOverlayRef, setPortraitGeometry, setMicActive, setMicError, avatarScale, avatarOffsetY, backdropMode, isolateSubjectCutout, customBgVersion, customStageBgUrl, customBgImgRef, stageMicMeterBarRef, stageMicDbRef, liveUiCacheRef, bodyRig, buildStandbyHeadTurnDebug, showBodySkeleton, evaluatedAnimationRef, isDraggingAnchorOverlayRef, standbyDrawRafRef, deferredBodySegTimerRef, wheelCommitTimerRef, canvasRef, pipVideoTrackRef, pipMirrorCtxRef, isPipActiveRef, bufferRef, loadedPortraitSrcRef, portraitLoadTokenRef, audioCtxRef, analyserRef, micAnalysisInputRef, recordDestRef, pipKeepaliveDestRef, micRecordGainRef, recordKeepaliveRef, timbreChainRef, voiceTimbreRef, micStreamRef, micSourceRef, micActiveRef, micNoiseFloorRef, micVoicedHoldUntilRef, micVocalGateRef, liveCallStatusRef, isLiveRef, editingAnchorsRef, freezeAnchorSwayRef, placingEyeStepRef, previewEyeInEditorRef, previewMaxClosureRef, previewBlinkHoldRef, landmarksRef, mouthStyleRef, teethBalanceRef, teethGapRef, mouthResponseRef, mouthDampingRef, vfxModeRef, bodyRigRef, bodySegCacheRef, showBodySkeletonRef, externalDriveFrameRef, avatarExpressionRef, avatarEmotionIntensityRef, eyebrowRaiseRef, browLidCouplingRef, dentalConfigRef, mouthExpressiveConfigRef, oralDebugActiveRef, oralDebugAutoCycleRef, oralDebugParamsRef, avatarScaleRef, avatarOffsetYRef, backdropModeRef, isolateSubjectCutoutRef, cachedCanvasCtxRef, liveOcularSmootherRef } = appCtx;
+  const [portraitLoadStatus, setPortraitLoadStatus] = useState<'loading' | 'ready' | 'error'>(() =>
+    bufferRef.current ? 'ready' : 'loading'
+  );
 
   // Load portrait into offscreen square buffer when portraitSrc changes, and resample eyelid/skin colors when anchors move
   const refreshPortraitBuffer = useCallback(
@@ -137,6 +143,7 @@ export function usePortraitBufferAudioLogic(appCtx: AfterRefSyncLogic) {
       };
 
       if (loadedPortraitSrcRef.current === src && bufferRef.current) {
+        setPortraitLoadStatus('ready');
         if (standbyDrawRafRef.current) {
           window.cancelAnimationFrame(standbyDrawRafRef.current);
         }
@@ -152,14 +159,24 @@ export function usePortraitBufferAudioLogic(appCtx: AfterRefSyncLogic) {
       }
 
       const loadToken = ++portraitLoadTokenRef.current;
+      if (!bufferRef.current) {
+        setPortraitLoadStatus('loading');
+      }
       const img = new Image();
-      img.crossOrigin = 'anonymous';
+      const usedCors = applyImageCorsPolicy(img, src);
+      let retriedWithoutCors = false;
+      let retriedSameOrigin = false;
       img.decoding = 'async';
       img.onload = () => {
         if (portraitLoadTokenRef.current !== loadToken) return;
+        if (img.naturalWidth <= 0 || img.naturalHeight <= 0) {
+          setPortraitLoadStatus('error');
+          return;
+        }
         const prepared = preparePortraitBuffer(img, CANVAS_SIZE);
         loadedPortraitSrcRef.current = src;
         bufferRef.current = prepared;
+        setPortraitLoadStatus('ready');
         setPortraitGeometry({
           naturalWidth: prepared.sourceWidth,
           naturalHeight: prepared.sourceHeight,
@@ -193,10 +210,46 @@ export function usePortraitBufferAudioLogic(appCtx: AfterRefSyncLogic) {
           }, 0);
         }
       };
+      img.onerror = () => {
+        if (portraitLoadTokenRef.current !== loadToken) return;
+        if (usedCors && !retriedWithoutCors) {
+          retriedWithoutCors = true;
+          img.removeAttribute('crossorigin');
+          img.src = src;
+          return;
+        }
+        const fallbackPreset = AVATAR_PRESETS[0];
+        if (fallbackPreset && src !== fallbackPreset.imageUrl) {
+          const fallbackLm = cloneLandmarks(fallbackPreset.analysis.landmarks);
+          landmarksRef.current = fallbackLm;
+          setSelectedPresetId(fallbackPreset.id);
+          setAnalysis(fallbackPreset.analysis);
+          setLandmarks(fallbackLm);
+          setPortraitSrc(fallbackPreset.imageUrl);
+          return;
+        }
+        if (!retriedSameOrigin && !src.startsWith('data:') && !src.startsWith('blob:')) {
+          retriedSameOrigin = true;
+          const sep = src.includes('?') ? '&' : '?';
+          window.setTimeout(() => {
+            if (portraitLoadTokenRef.current !== loadToken) return;
+            img.src = `${src}${sep}_retry=${Date.now()}`;
+          }, 350);
+          return;
+        }
+        setPortraitLoadStatus('error');
+      };
       img.src = src;
     },
     []
   );
+
+  const retryPortraitLoad = useCallback(() => {
+    loadedPortraitSrcRef.current = null;
+    bufferRef.current = null;
+    setPortraitLoadStatus('loading');
+    refreshPortraitBuffer(portraitSrc, landmarksRef.current);
+  }, [portraitSrc, refreshPortraitBuffer]);
 
   useEffect(() => {
     return () => {
@@ -409,7 +462,7 @@ export function usePortraitBufferAudioLogic(appCtx: AfterRefSyncLogic) {
       return false;
     }
   }, [ensureAudioGraph]);
-  return { refreshPortraitBuffer, ensureAudioGraph, stopMicrophone, requestMicrophoneStream, startMicrophone };
+  return { portraitLoadStatus, retryPortraitLoad, refreshPortraitBuffer, ensureAudioGraph, stopMicrophone, requestMicrophoneStream, startMicrophone };
 }
 
 export type AfterPortraitBufferAudioLogic = AfterRefSyncLogic & ReturnType<typeof usePortraitBufferAudioLogic>;

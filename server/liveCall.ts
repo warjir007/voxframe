@@ -1,12 +1,12 @@
 // Live-call WebSocket bridge to Gemini Live.
 // Split verbatim from server.ts (behaviour-preserving modularization).
 import http from 'node:http';
-import type { ServerContext } from './context';
-import { formatGeminiError } from './gemini';
-import { classifyLiveContextExpression, detectFastLiveExpression } from './liveExpression';
-import type { LiveExpression } from './liveExpression';
-import { sanitizeSpokenSentenceText } from './spokenText';
-import { runGroundedWebSearch } from './webSearch';
+import type { ServerContext } from './context.ts';
+import { formatGeminiError } from './gemini.ts';
+import { classifyLiveContextExpression, detectFastLiveExpression } from './liveExpression.ts';
+import type { LiveExpression } from './liveExpression.ts';
+import { sanitizeSpokenSentenceText } from './spokenText.ts';
+import { runGroundedWebSearch } from './webSearch.ts';
 import { Behavior, FunctionResponseScheduling, Modality, Type } from '@google/genai';
 import type { FunctionDeclaration, LiveServerMessage } from '@google/genai';
 import { WebSocket, WebSocketServer } from 'ws';

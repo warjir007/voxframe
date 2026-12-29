@@ -5,9 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import type { ServerContext } from './context';
-import { cleanupOldSyncJobs, getSafeJobDir, getWavPcm16DataByteCount, runPostMuxSyncCheck } from './syncCheck';
-import type { MouthRoiNorm } from './syncCheck';
+import type { ServerContext } from './context.ts';
+import { cleanupOldSyncJobs, getSafeJobDir, getWavPcm16DataByteCount, runPostMuxSyncCheck } from './syncCheck.ts';
+import type { MouthRoiNorm } from './syncCheck.ts';
 import { Type } from '@google/genai';
 import type { Express, Request, Response } from 'express';
 

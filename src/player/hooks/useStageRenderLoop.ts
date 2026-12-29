@@ -142,6 +142,8 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
     let bF1Lo = 0, bF1Hi = -1, cF1 = 0;
     let bF2bLo = 0, bF2bHi = -1, cF2b = 0;
     let bF2fLo = 0, bF2fHi = -1, cF2f = 0;
+    let bMaxBinNeeded = -1;
+    let micFreqPrefix = new Int32Array(0);
     let cachedBinHz = 0;
 
     const runTick = (nowMs: number, _fromBackground = false) => {
@@ -513,12 +515,42 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               [bF1Lo, bF1Hi, cF1] = range(520, 1020);
               [bF2bLo, bF2bHi, cF2b] = range(620, 1320);
               [bF2fLo, bF2fHi, cF2f] = range(1650, 2850);
+              bMaxBinNeeded = Math.max(
+                bSpeechHi,
+                bNonHiA,
+                bNonHiB,
+                bLowHi,
+                bMidHi,
+                bHighHi,
+                bF1Hi,
+                bF2bHi,
+                bF2fHi
+              );
+              if (micFreqPrefix.length < bMaxBinNeeded + 2) {
+                micFreqPrefix = new Int32Array(bMaxBinNeeded + 2);
+              }
             }
 
             const binHz = cachedBinHz;
             let maxVal = 0;
             let maxIdx = 0;
-            for (let i = 0; i < freqData.length; i++) {
+            let speechMaxVal = 0;
+            let prefAcc = 0;
+            micFreqPrefix[0] = 0;
+            const prefixLim = Math.min(freqData.length - 1, bMaxBinNeeded);
+            for (let i = 0; i <= prefixLim; i++) {
+              const val = freqData[i];
+              prefAcc += val;
+              micFreqPrefix[i + 1] = prefAcc;
+              if (val > maxVal) {
+                maxVal = val;
+                maxIdx = i;
+              }
+              if (i >= bSpeechLo && i <= bSpeechHi && val > speechMaxVal) {
+                speechMaxVal = val;
+              }
+            }
+            for (let i = prefixLim + 1; i < freqData.length; i++) {
               const val = freqData[i];
               if (val > maxVal) {
                 maxVal = val;
@@ -526,42 +558,26 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               }
             }
 
-            let speechBandSum = 0;
-            let speechMaxVal = 0;
-            for (let i = bSpeechLo; i <= bSpeechHi; i++) {
-              const val = freqData[i];
-              speechBandSum += val;
-              if (val > speechMaxVal) speechMaxVal = val;
-            }
+            const sumBand = (lo: number, hi: number): number =>
+              hi >= lo && lo >= 0 && hi + 1 < micFreqPrefix.length
+                ? micFreqPrefix[hi + 1] - micFreqPrefix[lo]
+                : 0;
+
+            const speechBandSum = sumBand(bSpeechLo, bSpeechHi);
             const speechBandCount = cSpeech;
-
-            let nonSpeechSum = 0;
-            for (let i = bNonLoA; i <= bNonHiA; i++) nonSpeechSum += freqData[i];
-            for (let i = bNonLoB; i <= bNonHiB; i++) nonSpeechSum += freqData[i];
+            const nonSpeechSum = sumBand(bNonLoA, bNonHiA) + sumBand(bNonLoB, bNonHiB);
             const nonSpeechCount = cNon;
-
-            let lowSum = 0;
-            for (let i = bLowLo; i <= bLowHi; i++) lowSum += freqData[i];
+            const lowSum = sumBand(bLowLo, bLowHi);
             const lowCount = cLow;
-
-            let midSum = 0;
-            for (let i = bMidLo; i <= bMidHi; i++) midSum += freqData[i];
+            const midSum = sumBand(bMidLo, bMidHi);
             const midCount = cMid;
-
-            let highSum = 0;
-            for (let i = bHighLo; i <= bHighHi; i++) highSum += freqData[i];
+            const highSum = sumBand(bHighLo, bHighHi);
             const highCount = cHigh;
-
-            let f1OpenSum = 0;
-            for (let i = bF1Lo; i <= bF1Hi; i++) f1OpenSum += freqData[i];
+            const f1OpenSum = sumBand(bF1Lo, bF1Hi);
             const f1OpenCount = cF1;
-
-            let f2BackSum = 0;
-            for (let i = bF2bLo; i <= bF2bHi; i++) f2BackSum += freqData[i];
+            const f2BackSum = sumBand(bF2bLo, bF2bHi);
             const f2BackCount = cF2b;
-
-            let f2FrontSum = 0;
-            for (let i = bF2fLo; i <= bF2fHi; i++) f2FrontSum += freqData[i];
+            const f2FrontSum = sumBand(bF2fLo, bF2fHi);
             const f2FrontCount = cF2f;
 
             const lowNorm = lowCount > 0 ? lowSum / lowCount / 255 : 0;
@@ -578,13 +594,15 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             if (rms > 0.0022) {
               const minLag = Math.max(4, Math.floor(audioCtx.sampleRate / 340));
               const maxLag = Math.min(timeData.length - 16, Math.floor(audioCtx.sampleRate / 85));
-              const lagStep = Math.max(1, Math.floor((maxLag - minLag) / 48));
+              const lagStep = Math.max(1, Math.floor((maxLag - minLag) / 30));
+              const stride = audioCtx.sampleRate >= 40000 ? 4 : 3;
+              let bestLag = minLag;
               for (let lag = minLag; lag <= maxLag; lag += lagStep) {
                 let dot = 0;
                 let e0 = 0;
                 let e1 = 0;
                 const lim = timeData.length - lag;
-                for (let j = 0; j < lim; j += 3) {
+                for (let j = 0; j < lim; j += stride) {
                   const a = timeData[j];
                   const b = timeData[j + lag];
                   dot += a * b;
@@ -594,7 +612,33 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
                 const denom = Math.sqrt(e0 * e1);
                 if (denom > 1e-7) {
                   const c = dot / denom;
-                  if (c > pitchCorr) pitchCorr = c;
+                  if (c > pitchCorr) {
+                    pitchCorr = c;
+                    bestLag = lag;
+                  }
+                }
+              }
+              if (lagStep > 1 && pitchCorr > 0.16) {
+                const refStep = Math.max(1, lagStep >> 1);
+                const refLo = Math.max(minLag, bestLag - lagStep);
+                const refHi = Math.min(maxLag, bestLag + lagStep);
+                for (let lag = refLo; lag <= refHi; lag += refStep) {
+                  let dot = 0;
+                  let e0 = 0;
+                  let e1 = 0;
+                  const lim = timeData.length - lag;
+                  for (let j = 0; j < lim; j += stride) {
+                    const a = timeData[j];
+                    const b = timeData[j + lag];
+                    dot += a * b;
+                    e0 += a * a;
+                    e1 += b * b;
+                  }
+                  const denom = Math.sqrt(e0 * e1);
+                  if (denom > 1e-7) {
+                    const c = dot / denom;
+                    if (c > pitchCorr) pitchCorr = c;
+                  }
                 }
               }
             }
@@ -849,21 +893,30 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             0.52,
             (1.10 + (resp - 1.0) * 0.62) * (1 - effS * 0.58) * (1 - damp * 0.16)
           );
-          const precompCutoffBoost = isPrecomputedSource ? 1.0 : 1.0;
-          const isBilabialClose = targetLipPress > 0.45 && targetOpen < smoothOpenRef.current;
-          const isBilabialRelease =
-            smoothLipPressRef.current > 0.34 &&
-            targetLipPress < 0.32 &&
-            targetOpen > smoothOpenRef.current;
-          const isSoftClosing =
-            !isBilabialClose && targetOpen < smoothOpenRef.current && targetLipPress < 0.38;
+          const precompCutoffBoost = 1.0;
+          const smooth01 = (e0: number, e1: number, x: number) => {
+            const t = (x - e0) / (e1 - e0);
+            const c = t <= 0 ? 0 : t >= 1 ? 1 : t;
+            return c * c * (3 - 2 * c);
+          };
+          const openDiffClose = smoothOpenRef.current - targetOpen;
+          const bilabCloseW =
+            smooth01(0.28, 0.56, targetLipPress) * smooth01(0.0, 0.08, openDiffClose);
+          const bilabReleaseW =
+            smooth01(0.22, 0.46, smoothLipPressRef.current) *
+            (1 - smooth01(0.22, 0.44, targetLipPress)) *
+            smooth01(0.0, 0.08, -openDiffClose);
+          const softCloseW =
+            (1 - bilabCloseW) *
+            smooth01(0.0, 0.08, openDiffClose) *
+            (1 - smooth01(0.24, 0.48, targetLipPress));
           // Preserve velvety closing into real pauses, while keeping rapid connected-speech dips crisp
           const valleyCrispMix = Math.max(0, Math.min(1, (targetOpen - 0.04) / 0.13));
           const rateCrispMix = Math.max(0, Math.min(1, (rateGain - 0.95) / 0.30));
-          const openClosingCutoffScale = isSoftClosing
-            ? (0.76 + 0.18 * Math.max(valleyCrispMix * 0.72, rateCrispMix * 0.85)) *
-              (1 - fastJitterMix * 0.12)
-            : 1.0;
+          const softCloseCut =
+            (0.76 + 0.18 * Math.max(valleyCrispMix * 0.72, rateCrispMix * 0.85)) *
+            (1 - fastJitterMix * 0.12);
+          const openClosingCutoffScale = 1.0 + (softCloseCut - 1.0) * softCloseW;
           // Gently raise min cutoff up to ~1.20x for crispness and plateau smoothly above it (never subtract below baseline)
           const minCutRateBump =
             Math.min(0.24, Math.max(0, rateGain - 1.0)) * 4.2;
@@ -871,31 +924,31 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             ((isPrecomputedSource ? 16.5 : 15.5) + minCutRateBump) *
             smoothGain *
             precompCutoffBoost;
-          const openBeta =
-            (isBilabialClose
-              ? 4.9
-              : isBilabialRelease
-                ? 4.3
-                : (isSoftClosing ? 2.9 : 3.5) * fastVelDamp) * resp;
+          const neutralOpenBeta = 3.5 * fastVelDamp;
+          const softCloseBeta = 2.9 * fastVelDamp;
+          const blendedOpenBetaBase =
+            neutralOpenBeta +
+            (softCloseBeta - neutralOpenBeta) * softCloseW +
+            (4.3 - neutralOpenBeta) * bilabReleaseW +
+            (4.9 - neutralOpenBeta) * bilabCloseW;
+          const openBeta = blendedOpenBetaBase * resp;
           const cappedStepRate = Math.min(1.32, rateGain);
+          const baseOpenStep = isPrecomputedSource ? 0.26 : 0.27;
+          const softCloseStep = 0.19 + 0.045 * valleyCrispMix;
+          const blendedOpenStepBase =
+            baseOpenStep +
+            (softCloseStep - baseOpenStep) * softCloseW +
+            (0.32 - baseOpenStep) * bilabReleaseW +
+            (0.34 - baseOpenStep) * bilabCloseW;
           const openMaxStep =
-            ((isBilabialClose
-              ? 0.34
-              : isBilabialRelease
-                ? 0.32
-                : isSoftClosing
-                  ? 0.19 + 0.045 * valleyCrispMix
-                  : isPrecomputedSource
-                    ? 0.26
-                    : 0.27) +
-              0.055 * cappedStepRate) *
+            (blendedOpenStepBase + 0.055 * cappedStepRate) *
             (0.68 + 0.44 * resp) *
             (1.06 - 0.16 * damp);
           const shapeMinCut =
             ((isPrecomputedSource ? 13.0 : 12.0) + minCutRateBump * 0.75) *
             smoothGain *
             precompCutoffBoost *
-            (isSoftClosing ? 0.85 : 1.0);
+            (1.0 - 0.15 * softCloseW);
           const shapeMaxStep =
             ((isPrecomputedSource ? 0.20 : 0.19) + 0.055 * cappedStepRate) *
             (0.68 + 0.40 * resp) *
@@ -906,11 +959,10 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             (1 - fastJitterMix * 0.09);
 
           // Anatomically staggered tongue responsiveness: tip (lift/protrusion) > curl > blade/dorsum
-          const tongueAlpha = dtAlpha(
-            targetTongueLift > smoothTongueLiftRef.current
-              ? Math.max(0.48, Math.min(0.94, (0.82 - effS * 0.22) * (0.88 + 0.12 * resp)))
-              : Math.max(0.38, Math.min(0.88, (0.72 - effS * 0.22) * (0.88 + 0.12 * resp)))
-          );
+          const tongueUpW = smooth01(-0.04, 0.04, targetTongueLift - smoothTongueLiftRef.current);
+          const tAlphaUp = Math.max(0.48, Math.min(0.94, (0.82 - effS * 0.22) * (0.88 + 0.12 * resp)));
+          const tAlphaDn = Math.max(0.38, Math.min(0.88, (0.72 - effS * 0.22) * (0.88 + 0.12 * resp)));
+          const tongueAlpha = dtAlpha(tAlphaDn + (tAlphaUp - tAlphaDn) * tongueUpW);
           const tongueProtAlpha = dtAlpha(
             Math.max(0.44, Math.min(0.90, (0.78 - effS * 0.20) * (0.88 + 0.12 * resp)))
           );
@@ -977,26 +1029,23 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
                 openMinCut * openClosingCutoffScale,
                 openBeta,
                 openMaxStep,
-                isBilabialClose ? 1.35 : reversalBoost
+                reversalBoost + (1.35 - reversalBoost) * bilabCloseW
               );
               smoothOpenRef.current = _oneEuroOut.next;
               velState.open = _oneEuroOut.vel;
               prevTgt.open = targetOpen;
-              // Minimal stage-2 polish without double phase lag (instant bilabial seal, crisp fast connected speech)
-              const openStage2Alpha = dtAlpha(
-                Math.max(
-                  0.76,
-                  Math.min(
-                    1.0,
-                    isBilabialClose
-                      ? 1.0
-                      : isSoftClosing
-                        ? (0.91 + 0.05 * valleyCrispMix - damp * 0.08) * (1 - fastJitterMix * 0.06)
-                        : ((isPrecomputedSource ? 0.99 : 0.96) - damp * 0.06) *
-                          (1 - fastJitterMix * 0.06)
-                  )
-                )
-              );
+              // Minimal stage-2 polish without double phase lag (smoothly blended into bilabial seal)
+              const baseStage2 =
+                ((isPrecomputedSource ? 0.99 : 0.96) - damp * 0.06) *
+                (1 - fastJitterMix * 0.06);
+              const softCloseStage2 =
+                (0.91 + 0.05 * valleyCrispMix - damp * 0.08) *
+                (1 - fastJitterMix * 0.06);
+              const rawStage2 =
+                baseStage2 +
+                (softCloseStage2 - baseStage2) * softCloseW +
+                (1.0 - baseStage2) * bilabCloseW;
+              const openStage2Alpha = dtAlpha(Math.max(0.76, Math.min(1.0, rawStage2)));
               smoothOpenOutRef.current +=
                 (smoothOpenRef.current - smoothOpenOutRef.current) * openStage2Alpha;
 
@@ -1012,7 +1061,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
                 dtFrames,
                 dAlpha,
                 reversalVelScale,
-                shapeMinCut * (isBilabialClose ? 1.18 : 0.95) * cornerCutoffMul,
+                shapeMinCut * (0.95 + 0.23 * bilabCloseW) * cornerCutoffMul,
                 cornerBeta,
                 spreadMaxStep,
                 reversalBoost
@@ -1021,7 +1070,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               velState.spread = _oneEuroOut.vel;
               prevTgt.spread = adjTargetSpread;
 
-              const isUnrounding = adjTargetRound < smoothRoundRef.current - 0.04;
+              const unroundW = smooth01(0.01, 0.09, smoothRoundRef.current - adjTargetRound);
               stepOneEuroInto(
                 smoothRoundRef.current,
                 adjTargetRound,
@@ -1032,9 +1081,9 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
                 dtFrames,
                 dAlpha,
                 reversalVelScale,
-                shapeMinCut * cornerCutoffMul * (isUnrounding ? 1.16 : 1.0),
-                isUnrounding ? cornerBeta * 1.2 : cornerBeta,
-                shapeMaxStep * (isUnrounding ? 1.14 : 1.0),
+                shapeMinCut * cornerCutoffMul * (1 + 0.16 * unroundW),
+                cornerBeta * (1 + 0.2 * unroundW),
+                shapeMaxStep * (1 + 0.14 * unroundW),
                 reversalBoost
               );
               smoothRoundRef.current = _oneEuroOut.next;

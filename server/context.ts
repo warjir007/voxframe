@@ -6,7 +6,7 @@ import type {
   ExecFileOptions,
   ExecFileOptionsWithBufferEncoding,
 } from 'node:child_process';
-import type { TtsCacheState } from './ttsCache';
+import type { TtsCacheState } from './ttsCache.ts';
 
 /** promisify(execFile) as used by this server: string or Buffer stdout. */
 export interface ExecFileAsync {

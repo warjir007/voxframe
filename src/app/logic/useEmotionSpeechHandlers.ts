@@ -4,13 +4,11 @@
 // AppContext (ctx). Forward references to later logic modules read ctx.* at
 // call time, matching the original closure over later declarations.
 
-import { arrayBufferToBase64 } from '../../core/audioCodec';
 import { synthesizeElevenLabs, isElevenLabsReady } from '../../core/elevenlabs';
 import { resolveEmotionSpeechProfile } from '../../core/emotionSpeechProfiles';
 import { type EmotionOcularConfigMap, type AvatarExpression } from '../../core/types';
 import { isProbablyLipSyncShapeJson, parseLipSyncShapeJson, parseAvatarProfileJson } from '../../editor/lib/avatarProfile';
 import { sanitizeEmotionOcularMap } from '../../editor/lib/defaults';
-import { encodeAudioBufferToWav } from '../../editor/lib/segmentedExport';
 import { buildAudioTimeline } from '../../player/api/audioFeatures';
 import { type ExpressionSchedule, stripEmotionTags, buildExpressionSchedule } from '../../player/api/expressionDetector';
 import { type GestureSchedule, buildGestureSchedule } from '../../player/api/gestureEngine';
@@ -18,6 +16,16 @@ import { parseEmotionOcularImportJson, setCustomEmotionOcularMap, serializeEmoti
 import { applyPhonemesToAudioTimeline, buildSpeechVisemeSchedule } from '../../player/api/phonemeVisemes';
 import { type SubtitleSchedule, buildSubtitleScheduleFromText, formatLiveSubtitleWindow } from '../../player/api/subtitleEngine';
 import type { AfterProfileShapeHandlers } from '../../editor/hooks/useProfileShapeHandlers';
+
+function decodeBase64ToArrayBuffer(base64: string): ArrayBuffer {
+  const binary = atob(base64);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
 
 export function useEmotionSpeechHandlers(appCtx: AfterProfileShapeHandlers) {
   const { analysis, landmarks, setAnalyzeError, portraitGeometry, setIsLive, defaultLanguage, ttsText, ttsVoice, ttsStyle, voiceProviderRef, elevenLabsSettingsRef, useElevenLabsVoice, setIsGeneratingTts, setTtsError, setIsPlayingGeneratedAudio, browserVoices, selectedBrowserVoiceUri, browserPitch, browserRate, speechPlaybackSpeedRef, setAvatarExpression, setAutoExpression, emotionOcularMap, setEmotionOcularMap, emotionTransitionMs, setEmotionTransitionMs, configEmotionId, setConfigEmotionId, previewEmotionMappingOnStage, setShowEmotionJsonAiPanel, setEmotionJsonText, setEmotionJsonError, setEmotionJsonNotice, emotionAiContext, emotionAiRule, emotionAiScope, setEmotionAiSummary, setIsGeneratingEmotionJson, setCopiedRules, setShowPromptPreview, setActiveSubtitle, subtitleClearTimerRef, setHasExportableAudio, bufferRef, voiceTimbreRef, activeBufferSourceRef, playbackTimelineRef, loopAudioRef, browserLoopTimerRef, speechLoopAllowedRef, speechSynthRef, speechGestureScheduleRef, speechExpressionScheduleRef, speechSubtitleScheduleRef, activeSubtitleRef, ttsClientCacheRef, latestAudioSourceRef, isLiveRef, avatarExpressionRef, autoExpressionRef, standbyOcularVersionRef, ensureAudioGraph, stopSpeechSynthesis, analyzeSquarePortraitCanvas, applyParsedAvatarProfile, applyParsedLipSyncShape } = appCtx;
@@ -572,13 +580,13 @@ export function useEmotionSpeechHandlers(appCtx: AfterProfileShapeHandlers) {
       const cachedEleven = ttsClientCacheRef.current.get(elevenCacheKey);
       if (cachedEleven) {
         latestAudioSourceRef.current = {
-          base64: arrayBufferToBase64(encodeAudioBufferToWav(cachedEleven)),
-          mimeType: 'audio/wav',
+          base64: cachedEleven.audioBase64,
+          mimeType: cachedEleven.mimeType,
           scriptText: cleanText,
           label,
         };
         setHasExportableAudio(true);
-        await playAudioBufferWithLipSync(cachedEleven, cleanText, expressionFallback);
+        await playAudioBufferWithLipSync(cachedEleven.audioBuffer, cleanText, expressionFallback);
         return;
       }
       try {
@@ -590,18 +598,17 @@ export function useEmotionSpeechHandlers(appCtx: AfterProfileShapeHandlers) {
           label,
         };
         setHasExportableAudio(true);
-        const binary = atob(data.audioBase64);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i++) {
-          bytes[i] = binary.charCodeAt(i);
-        }
         const { ctx } = await ensureAudioGraph();
-        const decoded = await ctx.decodeAudioData(bytes.buffer.slice(0));
+        const decoded = await ctx.decodeAudioData(decodeBase64ToArrayBuffer(data.audioBase64));
         if (ttsClientCacheRef.current.size >= 12) {
           const oldestKey = ttsClientCacheRef.current.keys().next().value;
           if (oldestKey) ttsClientCacheRef.current.delete(oldestKey);
         }
-        ttsClientCacheRef.current.set(elevenCacheKey, decoded);
+        ttsClientCacheRef.current.set(elevenCacheKey, {
+          audioBuffer: decoded,
+          audioBase64: data.audioBase64,
+          mimeType: data.mimeType,
+        });
         await playAudioBufferWithLipSync(decoded, cleanText, expressionFallback);
       } catch (err) {
         const message =
@@ -617,17 +624,16 @@ export function useEmotionSpeechHandlers(appCtx: AfterProfileShapeHandlers) {
     }
 
     const cacheKey = `${defaultLanguage}|${ttsVoice}|${ttsEmotion}|${ttsStyle.trim()}|${spokenCleanText}`;
-    const cachedBuffer = ttsClientCacheRef.current.get(cacheKey);
-    if (cachedBuffer) {
-      const wavBuf = encodeAudioBufferToWav(cachedBuffer);
+    const cachedTts = ttsClientCacheRef.current.get(cacheKey);
+    if (cachedTts) {
       latestAudioSourceRef.current = {
-        base64: arrayBufferToBase64(wavBuf),
-        mimeType: 'audio/wav',
+        base64: cachedTts.audioBase64,
+        mimeType: cachedTts.mimeType,
         scriptText: cleanText,
         label,
       };
       setHasExportableAudio(true);
-      await playAudioBufferWithLipSync(cachedBuffer, cleanText, expressionFallback);
+      await playAudioBufferWithLipSync(cachedTts.audioBuffer, cleanText, expressionFallback);
       return;
     }
 
@@ -660,27 +666,26 @@ export function useEmotionSpeechHandlers(appCtx: AfterProfileShapeHandlers) {
       throw new Error(data.error || 'Failed to synthesize voice.');
     }
 
+    const mimeType = data.mimeType || 'audio/wav';
     latestAudioSourceRef.current = {
       base64: data.audioBase64,
-      mimeType: data.mimeType || 'audio/wav',
+      mimeType,
       scriptText: cleanText,
       label,
     };
     setHasExportableAudio(true);
 
-    const binary = atob(data.audioBase64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-
     const { ctx } = await ensureAudioGraph();
-    const decoded = await ctx.decodeAudioData(bytes.buffer.slice(0));
+    const decoded = await ctx.decodeAudioData(decodeBase64ToArrayBuffer(data.audioBase64));
     if (ttsClientCacheRef.current.size >= 12) {
       const oldestKey = ttsClientCacheRef.current.keys().next().value;
       if (oldestKey) ttsClientCacheRef.current.delete(oldestKey);
     }
-    ttsClientCacheRef.current.set(cacheKey, decoded);
+    ttsClientCacheRef.current.set(cacheKey, {
+      audioBuffer: decoded,
+      audioBase64: data.audioBase64,
+      mimeType,
+    });
     await playAudioBufferWithLipSync(decoded, cleanText, expressionFallback);
   };
 
@@ -716,13 +721,8 @@ export function useEmotionSpeechHandlers(appCtx: AfterProfileShapeHandlers) {
         ? '你好，我是你的数字人，很高兴认识你。'
         : 'Hello, I am your digital avatar. Nice to meet you.';
     const data = await synthesizeElevenLabs(settings, sample);
-    const binary = atob(data.audioBase64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
-    }
     const { ctx } = await ensureAudioGraph();
-    const decoded = await ctx.decodeAudioData(bytes.buffer.slice(0));
+    const decoded = await ctx.decodeAudioData(decodeBase64ToArrayBuffer(data.audioBase64));
     await playAudioBufferWithLipSync(decoded, sample, 'happy');
   };
   return { handleImportAnchorJson, handleReanalyzeCurrent, applyEmotionOcularJsonText, handleEmotionOcularJsonFile, handleExportEmotionOcularJson, handleGenerateEmotionOcularWithAi, handleCopyPromptRules, playAudioBufferWithLipSync, speakWithBrowserFallback, speakTextWithAvatar, handleSpeakTts, handleTestElevenLabsVoice };

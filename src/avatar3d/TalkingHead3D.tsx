@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { BodyRigState, FaceLandmarks, MouthStyle } from '../core/types';
+import { applyImageCorsPolicy } from '../core/helpers/portraitImage';
 import { preparePortraitBuffer, renderLipSyncFrame } from '../player/api/lipSyncRenderer';
 import { buildFace, DEFAULT_FIT, findHead, headBox, type FaceFit } from './faceOnModel';
 import {
@@ -162,7 +163,7 @@ export function TalkingHead3D(props: Props) {
     };
 
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    applyImageCorsPolicy(img, live.current.portraitSrc);
     img.onload = () => {
       if (dead) return;
       source = preparePortraitBuffer(img, SIZE).buffer;

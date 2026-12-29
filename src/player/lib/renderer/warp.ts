@@ -15,34 +15,17 @@ export function getReusableRoiBuffers(w: number, h: number) {
   if (!R.cachedCavityCanvas) {
     R.cachedCavityCanvas = document.createElement('canvas');
   }
-  if (!R.cachedTongueCanvas) {
-    R.cachedTongueCanvas = document.createElement('canvas');
-  }
-  if (!R.cachedTeethCanvas) {
-    R.cachedTeethCanvas = document.createElement('canvas');
-  }
   if (R.cachedRoiCanvas.width !== w || R.cachedRoiCanvas.height !== h) {
     R.cachedRoiCanvas.width = w;
     R.cachedRoiCanvas.height = h;
     R.cachedCavityCanvas.width = w;
     R.cachedCavityCanvas.height = h;
-    R.cachedTongueCanvas.width = w;
-    R.cachedTongueCanvas.height = h;
-    R.cachedTeethCanvas.width = w;
-    R.cachedTeethCanvas.height = h;
     R.cachedOutImageData = null;
     R.cachedOutImageU32 = null;
     R.cachedCavValid = false;
   }
   const roiCtx = R.cachedRoiCanvas.getContext('2d');
   const cavCtx = R.cachedCavityCanvas.getContext('2d', {
-    willReadFrequently: true,
-  });
-  // Match CPU backing with cavCtx so drawImage compositing never stalls on GPU->CPU texture readbacks
-  const tongueCtx = R.cachedTongueCanvas.getContext('2d', {
-    willReadFrequently: true,
-  });
-  const teethCtx = R.cachedTeethCanvas.getContext('2d', {
     willReadFrequently: true,
   });
   if (roiCtx && (!R.cachedOutImageData || R.cachedOutImageData.width !== w || R.cachedOutImageData.height !== h)) {
@@ -56,12 +39,8 @@ export function getReusableRoiBuffers(w: number, h: number) {
   return {
     roiCanvas: R.cachedRoiCanvas,
     cavityCanvas: R.cachedCavityCanvas,
-    tongueCanvas: R.cachedTongueCanvas,
-    teethCanvas: R.cachedTeethCanvas,
     roiCtx,
     cavCtx,
-    tongueCtx,
-    teethCtx,
     outImageData: R.cachedOutImageData,
     outImageU32: R.cachedOutImageU32,
   };

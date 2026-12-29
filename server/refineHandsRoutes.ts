@@ -1,7 +1,7 @@
 // POST /api/refine-hands route.
 // Split verbatim from server.ts (behaviour-preserving modularization).
-import type { ServerContext } from './context';
-import { formatGeminiError, withRetry } from './gemini';
+import type { ServerContext } from './context.ts';
+import { formatGeminiError, withRetry } from './gemini.ts';
 import { ThinkingLevel, Type } from '@google/genai';
 import type { Express, Request, Response } from 'express';
 

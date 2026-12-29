@@ -1,4 +1,4 @@
-import type { AvatarExpression } from './types';
+import type { AvatarExpression } from './types.ts';
 
 /**
  * Real-world prosody, speech rate, volume, pause rhythm, and voice delivery

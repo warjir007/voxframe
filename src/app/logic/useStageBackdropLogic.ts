@@ -5,6 +5,7 @@
 // call time, matching the original closure over later declarations.
 
 import { useEffect } from 'react';
+import { applyImageCorsPolicy } from '../../core/helpers/portraitImage';
 import type { AfterVoiceProviderLogic } from './useVoiceProviderLogic';
 
 export function useStageBackdropLogic(appCtx: AfterVoiceProviderLogic) {
@@ -14,7 +15,7 @@ export function useStageBackdropLogic(appCtx: AfterVoiceProviderLogic) {
     let cancelled = false;
     if (customStageBgUrl) {
       const img = new Image();
-      img.crossOrigin = 'anonymous';
+      applyImageCorsPolicy(img, customStageBgUrl);
       img.onload = () => {
         if (cancelled) return;
         customBgImgRef.current = img;

@@ -35,9 +35,17 @@ export interface HeadSphereGeometry {
   jawStrength: number;     // Chin/jaw depth relief 0..1 (0 = plain ellipsoid/capsule)
 }
 
+export interface HeadDirtyRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface HeadSphereRenderParams {
   outCtx: CanvasRenderingContext2D;
   headCanvas: HTMLCanvasElement;
+  dirtyRect?: HeadDirtyRect | null;
   width: number;
   height: number;
   sphere: HeadSphereGeometry;
@@ -382,6 +390,49 @@ function getDecodedHairMaskImage(url?: string): {
 
 // Zero-allocation mat3 uniform (column-major for WebGL).
 const _rotMat3 = new Float32Array(9);
+let _dirtySubCanvas: HTMLCanvasElement | null = null;
+let _dirtySubCtx: CanvasRenderingContext2D | null = null;
+
+export function uploadHeadTexToGl(
+  gl: WebGLRenderingContext,
+  state: { lastHeadW: number; lastHeadH: number },
+  width: number,
+  height: number,
+  headCanvas: HTMLCanvasElement,
+  dirtyRect?: HeadDirtyRect | null
+): void {
+  if (state.lastHeadW !== width || state.lastHeadH !== height) {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, headCanvas);
+    state.lastHeadW = width;
+    state.lastHeadH = height;
+    return;
+  }
+  if (dirtyRect && dirtyRect.w > 0 && dirtyRect.h > 0 && !(dirtyRect.x === 0 && dirtyRect.y === 0 && dirtyRect.w === width && dirtyRect.h === height)) {
+    const dx = Math.max(0, dirtyRect.x | 0);
+    const dy = Math.max(0, dirtyRect.y | 0);
+    const dw = Math.min(width - dx, dirtyRect.w | 0);
+    const dh = Math.min(height - dy, dirtyRect.h | 0);
+    if (dw > 0 && dh > 0) {
+      if (!_dirtySubCanvas) {
+        _dirtySubCanvas = document.createElement('canvas');
+      }
+      if (_dirtySubCanvas.width !== dw || _dirtySubCanvas.height !== dh) {
+        _dirtySubCanvas.width = dw;
+        _dirtySubCanvas.height = dh;
+        _dirtySubCtx = _dirtySubCanvas.getContext('2d');
+      } else if (!_dirtySubCtx) {
+        _dirtySubCtx = _dirtySubCanvas.getContext('2d');
+      }
+      if (_dirtySubCtx) {
+        _dirtySubCtx.clearRect(0, 0, dw, dh);
+        _dirtySubCtx.drawImage(headCanvas, dx, dy, dw, dh, 0, 0, dw, dh);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, dx, dy, gl.RGBA, gl.UNSIGNED_BYTE, _dirtySubCanvas);
+        return;
+      }
+    }
+  }
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, headCanvas);
+}
 
 export function getHeadTextureCanvas(width: number, height: number): {
   canvas: HTMLCanvasElement;
@@ -2665,16 +2716,10 @@ export function renderHeadSphere3D(params: HeadSphereRenderParams): void {
   gl.useProgram(state.program);
 
   if (!wireOnly) {
-    // Upload animated head texture (fast sub-image update after first frame).
+    // Upload animated head texture (dirty sub-rect update when face-only changes).
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, state.headTex);
-    if (state.lastHeadW !== width || state.lastHeadH !== height) {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, headCanvas);
-      state.lastHeadW = width;
-      state.lastHeadH = height;
-    } else {
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, headCanvas);
-    }
+    uploadHeadTexToGl(gl, state, width, height, headCanvas, params.dirtyRect);
     gl.uniform1i(state.locHeadTex, 0);
 
     // Upload cached head mask texture whenever mask canvas or version changes.

@@ -15,6 +15,7 @@
 // Masks are baked at 256x256 as white-alpha PNG data URLs and stored in
 // bodyRig.layerPackage (saved with the avatar profile). Paint strokes are
 // stored separately and applied at preview/export time.
+import { applyImageCorsPolicy } from '../../core/helpers/portraitImage';
 import type {
   BodyRigState, FaceLandmarks, PersonLayer, PersonLayerId,
   PersonLayerPackage, Point2D,
@@ -337,7 +338,7 @@ export const LAYER_MASK_SIZE = 256;
 export function loadSquarePortrait(src: string, size = 512): Promise<HTMLCanvasElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    applyImageCorsPolicy(img, src);
     img.onload = () => {
       const c = document.createElement('canvas');
       c.width = size; c.height = size;

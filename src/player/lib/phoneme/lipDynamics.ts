@@ -13,32 +13,58 @@ interface LipFrame {
 
 // halfLife (s), max speed (units/s), max acceleration (units/s^2)
 const CHANNELS = {
-  openness: { halfLife: 0.012, vMax: 12, aMax: 320 },
-  spread: { halfLife: 0.018, vMax: 10, aMax: 240 },
-  roundness: { halfLife: 0.022, vMax: 9, aMax: 200 },
+  openness: { halfLife: 0.015, vMax: 9.8, aMax: 225 },
+  spread: { halfLife: 0.021, vMax: 7.8, aMax: 175 },
+  roundness: { halfLife: 0.025, vMax: 7.2, aMax: 155 },
 } as const;
 
-/** Critically damped spring with bounded acceleration and velocity. */
-function follow(target: Float32Array, pin: Uint8Array, dt: number, c: { halfLife: number; vMax: number; aMax: number }): Float32Array {
-  const out = new Float32Array(target.length);
-  const omega = 1.6783 / c.halfLife;
-  const sub = Math.max(1, Math.ceil((dt * omega) / 0.25));
-  const h = dt / sub;
-  let x = target[0];
-  let v = 0;
-  for (let i = 0; i < target.length; i++) {
-    for (let k = 0; k < sub; k++) {
-      const a = Math.max(-c.aMax, Math.min(c.aMax, omega * omega * (target[i] - x) - 2 * omega * v));
-      v = Math.max(-c.vMax, Math.min(c.vMax, v + a * h));
-      x += v * h;
+function followInPlace(
+  target: Float32Array,
+  dt: number,
+  omega: number,
+  vMax: number,
+  aMax: number,
+  sub: number,
+  h: number,
+  out: Float32Array,
+  reverse: boolean
+): void {
+  const n = target.length;
+  const omegaSq = omega * omega;
+  const twoOmega = 2 * omega;
+  if (!reverse) {
+    let x = target[0];
+    let v = 0;
+    for (let i = 0; i < n; i++) {
+      const ti = target[i];
+      for (let k = 0; k < sub; k++) {
+        let a = omegaSq * (ti - x) - twoOmega * v;
+        if (a > aMax) a = aMax;
+        else if (a < -aMax) a = -aMax;
+        v += a * h;
+        if (v > vMax) v = vMax;
+        else if (v < -vMax) v = -vMax;
+        x += v * h;
+      }
+      out[i] = x;
     }
-    if (pin[i]) {
-      v = 0;
-      x = target[i];
+  } else {
+    let x = target[n - 1];
+    let v = 0;
+    for (let i = n - 1; i >= 0; i--) {
+      const ti = target[i];
+      for (let k = 0; k < sub; k++) {
+        let a = omegaSq * (ti - x) - twoOmega * v;
+        if (a > aMax) a = aMax;
+        else if (a < -aMax) a = -aMax;
+        v += a * h;
+        if (v > vMax) v = vMax;
+        else if (v < -vMax) v = -vMax;
+        x += v * h;
+      }
+      out[i] = x;
     }
-    out[i] = x;
   }
-  return out;
 }
 
 /** Smoothly compresses values above `knee` so they approach `max` without a flat top. */
@@ -46,33 +72,66 @@ export function softClamp(x: number, knee = 0.9, max = 1.05): number {
   return x <= knee ? x : knee + (max - knee) * Math.tanh((x - knee) / (max - knee));
 }
 
-export function applyLipDynamics<T extends LipFrame>(frames: T[], fps: number): T[] {
+export function applyLipDynamics<T extends LipFrame>(
+  frames: T[],
+  fps: number,
+  inPlace = false
+): T[] {
   const n = frames.length;
   if (n < 3 || !(fps > 0)) return frames;
-  const pin = new Uint8Array(n);
-  for (let i = 0; i < n; i++) pin[i] = frames[i].lipPress >= 0.42 || frames[i].labiodental >= 0.42 ? 1 : 0;
-  // Ramp into and out of each closure (~40 ms) instead of snapping to it.
-  const ramp = Math.max(1, Math.round(fps * 0.04));
+  const ramp = Math.max(1, Math.round(fps * 0.025));
   const hold = new Float32Array(n);
+  const rampInv = 1 / (ramp + 1);
   for (let i = 0; i < n; i++) {
-    if (!pin[i]) continue;
-    for (let d = -ramp; d <= ramp; d++) {
-      const j = i + d;
-      if (j >= 0 && j < n) hold[j] = Math.max(hold[j], 0.5 + 0.5 * Math.cos((Math.PI * d) / (ramp + 1)));
+    const f = frames[i];
+    if (f.lipPress < 0.48 && f.labiodental < 0.48) continue;
+    const dStart = Math.max(0, i - ramp);
+    const dEnd = Math.min(n - 1, i + ramp);
+    for (let j = dStart; j <= dEnd; j++) {
+      const w = 0.5 + 0.5 * Math.cos(Math.PI * (j - i) * rampInv);
+      if (w > hold[j]) hold[j] = w;
     }
   }
-  const free = new Uint8Array(n);
-  const out = frames.map((f) => ({ ...f }));
-  for (const key of Object.keys(CHANNELS) as (keyof typeof CHANNELS)[]) {
-    const src = Float32Array.from(frames, (f) => f[key]);
+
+  let out: T[];
+  if (inPlace) {
+    out = frames;
+  } else {
+    out = new Array(n);
+    for (let i = 0; i < n; i++) out[i] = { ...frames[i] };
+  }
+
+  const dt = 1 / fps;
+  const src = new Float32Array(n);
+  const fwd = new Float32Array(n);
+  const bwd = new Float32Array(n);
+  const keys = Object.keys(CHANNELS) as (keyof typeof CHANNELS)[];
+  for (let ki = 0; ki < keys.length; ki++) {
+    const key = keys[ki];
+    const c = CHANNELS[key];
+    const omega = 1.6783 / c.halfLife;
+    const sub = Math.max(1, Math.ceil((dt * omega) / 0.25));
+    const h = dt / sub;
+    for (let i = 0; i < n; i++) src[i] = frames[i][key];
     // Forward and backward passes averaged: their lags cancel.
-    const fwd = follow(src, free, 1 / fps, CHANNELS[key]);
-    const bwd = follow(src.slice().reverse(), free, 1 / fps, CHANNELS[key]).reverse();
-    // Only the aperture is tied to closures; spread and rounding flow through.
-    const w = (i: number) => (key === 'openness' ? hold[i] : 0);
-    for (let i = 0; i < n; i++) {
-      const y = w(i) * src[i] + (1 - w(i)) * ((fwd[i] + bwd[i]) / 2);
-      out[i][key] = key === 'spread' ? Math.max(-1, Math.min(1, y)) : softClamp(Math.max(0, y));
+    followInPlace(src, dt, omega, c.vMax, c.aMax, sub, h, fwd, false);
+    followInPlace(src, dt, omega, c.vMax, c.aMax, sub, h, bwd, true);
+    if (key === 'openness') {
+      for (let i = 0; i < n; i++) {
+        const wi = hold[i];
+        const y = wi * src[i] + (1 - wi) * ((fwd[i] + bwd[i]) * 0.5);
+        out[i].openness = softClamp(y > 0 ? y : 0);
+      }
+    } else if (key === 'spread') {
+      for (let i = 0; i < n; i++) {
+        const y = (fwd[i] + bwd[i]) * 0.5;
+        out[i].spread = y < -1 ? -1 : y > 1 ? 1 : y;
+      }
+    } else {
+      for (let i = 0; i < n; i++) {
+        const y = (fwd[i] + bwd[i]) * 0.5;
+        out[i].roundness = softClamp(y > 0 ? y : 0);
+      }
     }
   }
   return out;

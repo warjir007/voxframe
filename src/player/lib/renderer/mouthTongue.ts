@@ -46,8 +46,8 @@ export function drawTongueLocal(
     return t * t * (3 - 2 * t);
   };
 
-  // Subtle slow organic tongue posture drift quantized at 5Hz to align cleanly with mouthStage cavity cache
-  const qTimeSec = Math.floor(timeSec * 5) * 0.2;
+  // Subtle slow organic tongue posture drift quantized at 2Hz to align cleanly with mouthStage cavity cache
+  const qTimeSec = Math.floor(timeSec * 2) * 0.5;
   const openIntensity = smooth01(0.08, 0.5, openness);
   const rawNoiseX =
     Math.sin(qTimeSec * 1.95 + 0.7) * 0.65 +

@@ -440,6 +440,23 @@ function wrapCanvasLines(
   return [clean.slice(0, bestIdx).trim(), clean.slice(bestIdx).trim()].filter(Boolean);
 }
 
+interface SubtitleRenderCache {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  rawText: string;
+  width: number;
+  height: number;
+  style: SubtitleStyle;
+  bottomMarginPx: number;
+  drawX: number;
+  drawY: number;
+  drawW: number;
+  drawH: number;
+  empty: boolean;
+}
+
+let _subtitleCache: SubtitleRenderCache | null = null;
+
 /**
  * Renders crisp, broadcast-grade subtitles directly onto the output canvas so
  * Live Preview, Pop-Out PiP, Record Clip, and 25fps MP4 Export all include captions.
@@ -452,30 +469,83 @@ export function drawCanvasSubtitles(
   style: SubtitleStyle = 'classic',
   bottomMarginPx = 46
 ): void {
+  if (!text) return;
+
+  const cache = _subtitleCache;
+  if (
+    cache &&
+    cache.rawText === text &&
+    cache.width === width &&
+    cache.height === height &&
+    cache.style === style &&
+    cache.bottomMarginPx === bottomMarginPx
+  ) {
+    if (!cache.empty && cache.drawW > 0 && cache.drawH > 0) {
+      ctx.drawImage(cache.canvas, cache.drawX, cache.drawY);
+    }
+    return;
+  }
+
   const clean = text.replace(/\s+/g, ' ').trim();
-  if (!clean) return;
+  if (!clean) {
+    if (_subtitleCache) {
+      _subtitleCache.rawText = text;
+      _subtitleCache.width = width;
+      _subtitleCache.height = height;
+      _subtitleCache.style = style;
+      _subtitleCache.bottomMarginPx = bottomMarginPx;
+      _subtitleCache.empty = true;
+    }
+    return;
+  }
+
+  // Fallback direct render if Offscreen / DOM document isn't available (e.g. non-DOM unit tests)
+  const canCache = typeof document !== 'undefined';
+  let sprite = _subtitleCache;
+  if (canCache && !sprite) {
+    const canvas = document.createElement('canvas');
+    const cctx = canvas.getContext('2d');
+    if (cctx) {
+      sprite = {
+        canvas,
+        ctx: cctx,
+        rawText: '',
+        width: 0,
+        height: 0,
+        style: 'classic',
+        bottomMarginPx: 0,
+        drawX: 0,
+        drawY: 0,
+        drawW: 0,
+        drawH: 0,
+        empty: false,
+      };
+      _subtitleCache = sprite;
+    }
+  }
 
   ctx.save();
 
   const baseFontPx = Math.max(18, Math.round(height * 0.032));
   const maxBoxWidth = width * 0.86;
   let fontPx = baseFontPx;
-  ctx.font = `600 ${fontPx}px "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Inter", system-ui, -apple-system, sans-serif`;
+  const measureCtx = sprite ? sprite.ctx : ctx;
+  measureCtx.font = `600 ${fontPx}px "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Inter", system-ui, -apple-system, sans-serif`;
 
-  let lines = wrapCanvasLines(ctx, clean, maxBoxWidth - 36);
+  let lines = wrapCanvasLines(measureCtx, clean, maxBoxWidth - 36);
   // Shrink slightly if even 2 lines remain wider than maxBoxWidth
   while (
     fontPx > 14 &&
-    lines.some((l) => ctx.measureText(l).width > maxBoxWidth - 28)
+    lines.some((l) => measureCtx.measureText(l).width > maxBoxWidth - 28)
   ) {
     fontPx -= 1;
-    ctx.font = `600 ${fontPx}px "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Inter", system-ui, -apple-system, sans-serif`;
-    lines = wrapCanvasLines(ctx, clean, maxBoxWidth - 28);
+    measureCtx.font = `600 ${fontPx}px "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Inter", system-ui, -apple-system, sans-serif`;
+    lines = wrapCanvasLines(measureCtx, clean, maxBoxWidth - 28);
   }
 
   const lineHeight = Math.round(fontPx * 1.38);
   const maxLineW = lines.reduce(
-    (acc, l) => Math.max(acc, ctx.measureText(l).width),
+    (acc, l) => Math.max(acc, measureCtx.measureText(l).width),
     0
   );
   const padX = style === 'cinema' ? 12 : 18;
@@ -486,6 +556,91 @@ export function drawCanvasSubtitles(
   const boxY = height - bottomMarginPx - boxH;
   const centerX = width * 0.5;
 
+  if (sprite) {
+    // Pad enough around box to fit stroke outline and drop-shadow blur cleanly
+    const shadowPad = style === 'cinema' ? 20 : 12;
+    const spriteW = Math.ceil(boxW + shadowPad * 2);
+    const spriteH = Math.ceil(boxH + shadowPad * 2);
+    const drawX = Math.floor(boxX - shadowPad);
+    const drawY = Math.floor(boxY - shadowPad);
+    if (sprite.canvas.width < spriteW || sprite.canvas.height < spriteH) {
+      sprite.canvas.width = Math.max(sprite.canvas.width, spriteW);
+      sprite.canvas.height = Math.max(sprite.canvas.height, spriteH);
+    }
+    const sctx = sprite.ctx;
+    sctx.clearRect(0, 0, spriteW, spriteH);
+    sctx.save();
+    sctx.translate(-drawX, -drawY);
+    sctx.font = `600 ${fontPx}px "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Inter", system-ui, -apple-system, sans-serif`;
+
+    if (style === 'classic') {
+      const r = Math.min(12, boxH * 0.32);
+      sctx.fillStyle = 'rgba(10, 14, 24, 0.78)';
+      sctx.beginPath();
+      sctx.roundRect(boxX, boxY, boxW, boxH, r);
+      sctx.fill();
+
+      sctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+      sctx.lineWidth = 1;
+      sctx.stroke();
+    } else if (style === 'minimal') {
+      const r = Math.min(10, boxH * 0.28);
+      sctx.fillStyle = 'rgba(0, 0, 0, 0.56)';
+      sctx.beginPath();
+      sctx.roundRect(boxX, boxY, boxW, boxH, r);
+      sctx.fill();
+    }
+
+    sctx.textAlign = 'center';
+    sctx.textBaseline = 'middle';
+
+    for (let i = 0; i < lines.length; i++) {
+      const lineY = boxY + padY + lineHeight * (i + 0.5) - (lineHeight - fontPx) * 0.16;
+
+      if (style === 'cinema') {
+        sctx.lineJoin = 'round';
+        sctx.lineWidth = Math.max(3, Math.round(fontPx * 0.17));
+        sctx.strokeStyle = 'rgba(8, 10, 18, 0.85)';
+        sctx.strokeText(lines[i], centerX, lineY);
+
+        sctx.shadowColor = 'rgba(0, 0, 0, 0.88)';
+        sctx.shadowBlur = 8;
+        sctx.shadowOffsetY = 2;
+        sctx.fillStyle = '#fffdf5';
+        sctx.fillText(lines[i], centerX, lineY);
+      } else if (style === 'minimal') {
+        sctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+        sctx.shadowBlur = 4;
+        sctx.shadowOffsetY = 1;
+        sctx.fillStyle = '#fde047';
+        sctx.fillText(lines[i], centerX, lineY);
+      } else {
+        sctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+        sctx.shadowBlur = 4;
+        sctx.shadowOffsetY = 1;
+        sctx.fillStyle = '#ffffff';
+        sctx.fillText(lines[i], centerX, lineY);
+      }
+    }
+    sctx.restore();
+
+    sprite.rawText = text;
+    sprite.width = width;
+    sprite.height = height;
+    sprite.style = style;
+    sprite.bottomMarginPx = bottomMarginPx;
+    sprite.drawX = drawX;
+    sprite.drawY = drawY;
+    sprite.drawW = spriteW;
+    sprite.drawH = spriteH;
+    sprite.empty = false;
+
+    ctx.restore();
+    ctx.drawImage(sprite.canvas, 0, 0, spriteW, spriteH, drawX, drawY, spriteW, spriteH);
+    return;
+  }
+
+  ctx.font = `600 ${fontPx}px "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Inter", system-ui, -apple-system, sans-serif`;
   if (style === 'classic') {
     const r = Math.min(12, boxH * 0.32);
     ctx.fillStyle = 'rgba(10, 14, 24, 0.78)';
@@ -511,7 +666,6 @@ export function drawCanvasSubtitles(
     const lineY = boxY + padY + lineHeight * (i + 0.5) - (lineHeight - fontPx) * 0.16;
 
     if (style === 'cinema') {
-      // Soft dark outline + deep shadow for film-style legibility without background box
       ctx.lineJoin = 'round';
       ctx.lineWidth = Math.max(3, Math.round(fontPx * 0.17));
       ctx.strokeStyle = 'rgba(8, 10, 18, 0.85)';

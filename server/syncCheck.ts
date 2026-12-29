@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { ExecFileAsync } from './context';
+import type { ExecFileAsync } from './context.ts';
 
 // ============================================================================
 // Deterministic 25fps CFR + 16kHz Mono FFmpeg Export & Post-Mux Sync Checker

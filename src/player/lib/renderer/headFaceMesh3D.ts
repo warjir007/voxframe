@@ -19,13 +19,14 @@ import {
   FACE_MESH_TRIANGLES,
   FACE_MESH_VERTEX_COUNT,
 } from './faceMeshTopology';
-import { drawHeadPivotCrosshair, type HeadSphereGeometry } from './headSphere3D';
+import { drawHeadPivotCrosshair, uploadHeadTexToGl, type HeadDirtyRect, type HeadSphereGeometry } from './headSphere3D';
 import { stepHairSpring, type HairSpringState } from './hairSystem3D';
 import { computeFaceOuterRings, OUTER_RING_FRACS } from './faceOuterRing';
 
 export interface HeadFaceMeshRenderParams {
   outCtx: CanvasRenderingContext2D;
   headCanvas: HTMLCanvasElement;
+  dirtyRect?: HeadDirtyRect | null;
   maskTexCanvas: HTMLCanvasElement;
   maskVersion?: number;
   /**
@@ -1176,13 +1177,7 @@ export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
   if (!wireOnly) {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, state.headTex);
-    if (state.lastHeadW !== width || state.lastHeadH !== height) {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, headCanvas);
-      state.lastHeadW = width;
-      state.lastHeadH = height;
-    } else {
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, headCanvas);
-    }
+    uploadHeadTexToGl(gl, state, width, height, headCanvas, params.dirtyRect);
     gl.uniform1i(state.locHeadTex, 0);
 
     gl.activeTexture(gl.TEXTURE1);

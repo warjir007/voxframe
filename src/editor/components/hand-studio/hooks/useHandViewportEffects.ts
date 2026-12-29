@@ -2,6 +2,7 @@
 import React, { useEffect, useCallback, useRef } from 'react';
 import { getEnabledFingersMap } from '../../../../player/api/bodyRigEngine';
 import { computeSquareCoverCrop } from '../../../../player/api/lipSyncRenderer';
+import { applyImageCorsPolicy } from '../../../../core/helpers/portraitImage';
 import type { BodyRigState, Point2D } from '../../../../core/types';
 import { CANVAS_SIZE, FINGER_META } from '../constants';
 import { clampCoord, clampRange, resolvePalmCenter, resolveArmHandKeypoints } from '../helpers';
@@ -172,7 +173,7 @@ export function useHandViewportEffects(input: Pick<
 
     if (portraitSrc) {
       const img = new Image();
-      img.crossOrigin = 'anonymous';
+      applyImageCorsPolicy(img, portraitSrc);
       img.onload = () => {
         if (cancelled || img.naturalWidth <= 0 || img.naturalHeight <= 0) return;
         nativeImgRef.current = img;
