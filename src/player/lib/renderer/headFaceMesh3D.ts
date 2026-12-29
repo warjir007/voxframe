@@ -22,6 +22,8 @@ import {
 import { drawHeadPivotCrosshair, uploadHeadTexToGl, type HeadDirtyRect, type HeadSphereGeometry } from './headSphere3D';
 import { stepHairSpring, type HairSpringState } from './hairSystem3D';
 import { computeFaceOuterRings, OUTER_RING_FRACS } from './faceOuterRing';
+import { pickSideViews, type SideView } from '../../../core/sideViews';
+import { bindSideTextures, buildSideAttributes, sideColorGain } from './sideTextures';
 
 export interface HeadFaceMeshRenderParams {
   outCtx: CanvasRenderingContext2D;
@@ -41,6 +43,7 @@ export interface HeadFaceMeshRenderParams {
   depthMapCanvas?: HTMLCanvasElement | null;
   depthMapVersion?: number;
   depthMapStrength?: number;
+  sideViews?: SideView[];
   width: number;
   height: number;
   sphere: HeadSphereGeometry;
@@ -64,6 +67,8 @@ const VERT_SRC = `
 attribute vec3 aRest;
 attribute float aEdgeAlpha;
 attribute float aOuterMix;
+attribute vec3 aSide; // side-photo u, v, signed weight
+varying vec3 vSide;
 attribute float aFollow; // 1 = rigid with head, 0 = locked to the photo (neck only)
 
 uniform vec3 uPivot;
@@ -82,6 +87,7 @@ uniform float uDepthVolScale;
 uniform float uInvCamDist;
 uniform float uMaxDepth;
 uniform float uReliefScale;
+uniform float uSideRef;
 uniform float uPoseMag;
 uniform float uHairSwayWeight;
 uniform float uCrownCutY;
@@ -185,6 +191,9 @@ void main() {
 
   gl_Position = vec4(ndcX, ndcY, ndcZ, 1.0);
   vUv = restUv;
+  // Only the half turning toward the viewer borrows from its side photo; zero at rest.
+  float nearer = smoothstep(0.04, 0.24, (world.z - worldRest.z) / max(1.0, uSideRef));
+  vSide = vec3(aSide.xy, aSide.z * nearer);
   // Where this vertex lands on screen (same 0..1 space as the mask). w == 1, so
   // linear interpolation across the triangle is exact.
   vScreenUv = vec2(projX / uViewport.x, projY / uViewport.y);
@@ -207,6 +216,13 @@ const FRAG_SRC = `
 precision mediump float;
 
 uniform sampler2D uHeadTex;
+uniform sampler2D uSideL;
+uniform sampler2D uSideR;
+uniform float uHasSideL;
+uniform float uHasSideR;
+uniform vec3 uSideGainL;
+uniform vec3 uSideGainR;
+varying vec3 vSide;
 uniform sampler2D uMaskTex;
 uniform sampler2D uNeckMask;
 uniform float uIsNeck;
@@ -242,6 +258,10 @@ void main() {
   // their own colour: they are already decontaminated. Identity at rest (suv == uv).
   float outsideTexel = 1.0 - smoothstep(0.02, 0.5, texture2D(uMaskTex, uv).a);
   col = mix(col, texture2D(uHeadTex, suv), uMaskLock * vOuterMix * outsideTexel);
+  float wl = max(vSide.z, 0.0) * uHasSideL;
+  float wr = max(-vSide.z, 0.0) * uHasSideR;
+  if (wl > 0.004) col.rgb = mix(col.rgb, texture2D(uSideL, vSide.xy).rgb * uSideGainL, wl);
+  if (wr > 0.004) col.rgb = mix(col.rgb, texture2D(uSideR, vSide.xy).rgb * uSideGainR, wr);
   float alpha = col.a * mix(1.0, maskAlpha, vOuterMix) * vEdgeAlpha;
   if (uIsNeck > 0.5) alpha *= texture2D(uNeckMask, uv).a;
   if (alpha < 0.004) discard;
@@ -325,6 +345,7 @@ const _vertScratch = new Float32Array(MAX_REFINED_VERTS * FLOATS_PER_VERT);
 const _triScratch = new Uint16Array((FACE_MESH_TRIANGLE_COUNT * 4 + 450) * 3);
 const _wireScratch = new Uint16Array(16384);
 const _baseZ = new Float32Array(FACE_MESH_VERTEX_COUNT);
+const _sideBuffers = new WeakMap<WebGLRenderingContext, WebGLBuffer>();
 
 const NECK_ROWS = 10;
 /** Height of the flexible strip under the jaw, as a fraction of face height. */
@@ -888,7 +909,8 @@ function uploadMeshGeometry(
   width: number,
   height: number,
   sphereKey: string,
-  hasWeldedNeck: boolean
+  hasWeldedNeck: boolean,
+  sideViews?: SideView[]
 ): void {
   const { gl } = state;
   const src = meshData.verts;
@@ -1092,6 +1114,15 @@ function uploadMeshGeometry(
   state.lastMeshW = width;
   state.lastMeshH = height;
   state.lastSphereKey = sphereKey;
+  let sideBuf = _sideBuffers.get(gl);
+  if (!sideBuf) _sideBuffers.set(gl, (sideBuf = gl.createBuffer()!));
+  gl.bindBuffer(gl.ARRAY_BUFFER, sideBuf);
+  const total = _vertScratch.length / FLOATS_PER_VERT;
+  gl.bufferData(
+    gl.ARRAY_BUFFER,
+    buildSideAttributes(_vertScratch, FLOATS_PER_VERT, total, _refinedMidpoints!, sideViews),
+    gl.STATIC_DRAW
+  );
 }
 
 /**
@@ -1151,6 +1182,7 @@ export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
     headSphere.meshData?.hairMaskDataUrl ? 1 : 0,
     headSphere.meshData?.manualMaskEdited ? 1 : 0,
     headSphere.chinDrop ?? 0,
+    (params.sideViews ?? []).map((v) => `${v.slot}${v.dataUrl.length}${v.yawDeg.toFixed(1)}`).join(','),
     hasWeldedNeck ? 1 : 0,
   ].join(':');
 
@@ -1160,7 +1192,7 @@ export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
     state.lastMeshH !== height ||
     state.lastSphereKey !== sphereKey
   ) {
-    uploadMeshGeometry(state, meshData, sphere, headSphere, width, height, sphereKey, hasWeldedNeck);
+    uploadMeshGeometry(state, meshData, sphere, headSphere, width, height, sphereKey, hasWeldedNeck, params.sideViews);
   }
 
   const { gl } = state;
@@ -1311,6 +1343,22 @@ export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
+  // Side photos: default to zero weight (neck draw), then feed the head mesh.
+  bindSideTextures(gl, state.program, params.sideViews);
+  gl.uniform1f(gl.getUniformLocation(state.program, 'uSideRef'), sphere.rx);
+  const picked = pickSideViews(params.sideViews);
+  for (const [name, view] of [['uSideGainL', picked.left], ['uSideGainR', picked.right]] as const) {
+    const g = view ? sideColorGain(view, params.meshData.verts, headCanvas, width, height) : [1, 1, 1];
+    gl.uniform3f(gl.getUniformLocation(state.program, name), g[0], g[1], g[2]);
+  }
+  const sideLoc = gl.getAttribLocation(state.program, 'aSide');
+  const sideBuf = _sideBuffers.get(gl);
+  if (sideLoc >= 0) {
+    gl.disableVertexAttribArray(sideLoc);
+    gl.vertexAttrib3f(sideLoc, 0, 0, 0);
+  }
+  gl.activeTexture(gl.TEXTURE0);
+
   const followLoc = gl.getAttribLocation(state.program, 'aFollow');
   if (followLoc >= 0) {
     gl.disableVertexAttribArray(followLoc);
@@ -1327,6 +1375,11 @@ export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
 
   if (!wireOnly) {
     gl.uniform1f(state.locIsWire, 0.0);
+    if (sideLoc >= 0 && sideBuf) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, sideBuf);
+      gl.enableVertexAttribArray(sideLoc);
+      gl.vertexAttribPointer(sideLoc, 3, gl.FLOAT, false, 0, 0);
+    }
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, state.ibo);
     gl.drawElements(gl.TRIANGLES, state.triIndexCount, gl.UNSIGNED_SHORT, 0);
   }

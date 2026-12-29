@@ -100,6 +100,7 @@ import {
   LID_SWATCHES,
   IRIS_SWATCHES,
 } from './shared';
+import { SideViewsPanel } from './SideViewsPanel';
 
 /** Head-turn debug studio (available across tabs).
  *  Owns only this region's controls; state is lifted via AnchorEditorRegionProps. */
@@ -695,6 +696,9 @@ export const HeadTurnRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                           <p className="text-[10px] leading-snug text-indigo-200/90">
                             {depthAnythingStatus}
                           </p>
+                        )}
+                        {onLandmarksChange && hsShape === 'facemesh' && (
+                          <SideViewsPanel landmarks={landmarks} onChange={onLandmarksChange} />
                         )}
                         {hasDepthMap && onLandmarksChange && (
                           <div className={depthEnabled ? 'pt-0.5' : 'pt-0.5 opacity-50 pointer-events-none'}>

@@ -53,6 +53,7 @@ export type LandmarkKey = Exclude<
   | 'neckRegionMaskEnabled'
   | 'armRegionMaskDataUrl'
   | 'armRegionMaskEnabled'
+  | 'sideViews'
   | 'depthMapDataUrl'
   | 'depthMapEnabled'
   | 'depthMapStrength'

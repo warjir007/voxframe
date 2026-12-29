@@ -131,7 +131,7 @@ async function getOrCreateVisionAndFileset(onProgress?: (msg: string) => void) {
   return { vision, fileset };
 }
 
-async function getOrCreateFaceLandmarker(
+export async function getOrCreateFaceLandmarker(
   onProgress?: (msg: string) => void
 ): Promise<FaceLandmarker> {
   if (_faceLandmarkerPromise) return _faceLandmarkerPromise;
