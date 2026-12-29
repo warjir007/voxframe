@@ -7,13 +7,12 @@
 import { synthesizeElevenLabs, isElevenLabsReady } from '../../core/elevenlabs';
 import { resolveEmotionSpeechProfile } from '../../core/emotionSpeechProfiles';
 import { type EmotionOcularConfigMap, type AvatarExpression } from '../../core/types';
-import { isProbablyLipSyncShapeJson, parseLipSyncShapeJson, parseAvatarProfileJson } from '../../editor/lib/avatarProfile';
 import { sanitizeEmotionOcularMap } from '../../editor/lib/defaults';
 import { buildAudioTimeline } from '../../player/api/audioFeatures';
 import { type ExpressionSchedule, stripEmotionTags, buildExpressionSchedule } from '../../player/api/expressionDetector';
 import { type GestureSchedule, buildGestureSchedule } from '../../player/api/gestureEngine';
 import { parseEmotionOcularImportJson, setCustomEmotionOcularMap, serializeEmotionOcularConfigJson, buildEmotionOcularPromptRules } from '../../player/api/ocularExpression';
-import { applyPhonemesToAudioTimeline, buildSpeechVisemeSchedule } from '../../player/api/phonemeVisemes';
+import { applyPhonemesToAudioTimeline, buildSpeechVisemeSchedule, ensureCmudictLoaded } from '../../player/api/phonemeVisemes';
 import { type SubtitleSchedule, buildSubtitleScheduleFromText, formatLiveSubtitleWindow } from '../../player/api/subtitleEngine';
 import type { AfterProfileShapeHandlers } from '../../editor/hooks/useProfileShapeHandlers';
 
@@ -33,6 +32,8 @@ export function useEmotionSpeechHandlers(appCtx: AfterProfileShapeHandlers) {
   const handleImportAnchorJson = async (file: File) => {
     try {
       const text = await file.text();
+      const { isProbablyLipSyncShapeJson, parseLipSyncShapeJson, parseAvatarProfileJson } =
+        await import('../../editor/lib/avatarProfile');
       if (isProbablyLipSyncShapeJson(text)) {
         const parsed = parseLipSyncShapeJson(text, {
           portraitGeometry,
@@ -397,6 +398,9 @@ export function useEmotionSpeechHandlers(appCtx: AfterProfileShapeHandlers) {
       spokenClean,
       schedule.totalDurationSec
     );
+    if (/[a-zA-Z]{2,}/.test(spokenClean)) {
+      void ensureCmudictLoaded();
+    }
     const utterance = new SpeechSynthesisUtterance(spokenClean);
     utterance.lang =
       defaultLanguage === 'auto'

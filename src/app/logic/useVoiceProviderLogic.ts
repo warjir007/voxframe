@@ -10,7 +10,7 @@ import { DEFAULT_SAMPLE_SCRIPTS } from '../../core/options';
 import { loadPhonemeLibraryStore } from '../../core/phoneme';
 import { type DefaultLanguage } from '../../core/types';
 import { VOICE_TIMBRE_PRESETS } from '../../core/voiceTimbre';
-import { ensureCmudictLoaded, setRuntimePhonemeLibraryStore } from '../../player/api/phonemeVisemes';
+import { setRuntimePhonemeLibraryStore } from '../../player/api/phonemeVisemes';
 import { useEffect, useCallback } from 'react';
 import type { AfterEditorPreviewLogic } from './useEditorPreviewLogic';
 
@@ -19,12 +19,26 @@ export function useVoiceProviderLogic(appCtx: AfterEditorPreviewLogic) {
 
   useEffect(() => {
     setRuntimePhonemeLibraryStore(loadPhonemeLibraryStore());
-    void ensureCmudictLoaded();
-    void fetchElevenLabsStatus().then((status) => {
-      if (status.hasServerKey) {
-        elevenHasServerKeyRef.current = true;
-      }
-    });
+    const probeEleven = () => {
+      void fetchElevenLabsStatus().then((status) => {
+        if (status.hasServerKey) {
+          elevenHasServerKeyRef.current = true;
+        }
+      });
+    };
+    const ric = (window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    }).requestIdleCallback;
+    const cic = (window as unknown as {
+      cancelIdleCallback?: (id: number) => void;
+    }).cancelIdleCallback;
+    if (ric) {
+      const id = ric(probeEleven, { timeout: 2000 });
+      return () => cic?.(id);
+    }
+    const timer = window.setTimeout(probeEleven, 1200);
+    return () => window.clearTimeout(timer);
   }, []);
 
   const handleVoiceProviderChange = (provider: VoiceProvider) => {

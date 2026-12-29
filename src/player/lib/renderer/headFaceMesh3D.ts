@@ -97,7 +97,6 @@ varying float vOuterMix;
 varying float vShade;
 varying float vHairVol;
 varying vec2 vScreenUv;
-varying vec2 vTexel;
 
 void main() {
   vec2 restUv = clamp(aRest.xy / uViewport, vec2(0.0), vec2(1.0));
@@ -189,7 +188,6 @@ void main() {
   // Where this vertex lands on screen (same 0..1 space as the mask). w == 1, so
   // linear interpolation across the triangle is exact.
   vScreenUv = vec2(projX / uViewport.x, projY / uViewport.y);
-  vTexel = 1.0 / max(vec2(1.0), uViewport);
   vEdgeAlpha = aEdgeAlpha;
   vOuterMix = aOuterMix;
   vHairVol = hairVol;
@@ -206,11 +204,7 @@ void main() {
 `;
 
 const FRAG_SRC = `
-#ifdef GL_FRAGMENT_PRECISION_HIGH
-precision highp float;
-#else
 precision mediump float;
-#endif
 
 uniform sampler2D uHeadTex;
 uniform sampler2D uMaskTex;
@@ -218,11 +212,9 @@ uniform sampler2D uNeckMask;
 uniform float uIsNeck;
 uniform float uIsWire;
 uniform float uMaskLock;
-uniform float uPoseMag;
 
 varying vec2 vUv;
 varying vec2 vScreenUv;
-varying vec2 vTexel;
 varying float vEdgeAlpha;
 varying float vOuterMix;
 varying float vShade;
@@ -240,9 +232,9 @@ void main() {
   // Outline mask sampled in PROJECTED (screen) space when uMaskLock = 1: the boundary
   // stays exactly on the portrait's contour whatever the pose does to the mesh, instead
   // of riding the deformed surface (where rotated, stretched texels turn into saw teeth).
-  float restMask = smoothstep(0.14, 0.68, texture2D(uMaskTex, uv).a); // crisp refined AA edge
+  float restMask = smoothstep(0.10, 0.74, texture2D(uMaskTex, uv).a); // tightened: refined AA edge, less jagged fringe
   vec2 suv = clamp(vScreenUv, vec2(0.0), vec2(1.0));
-  float screenMask = smoothstep(0.14, 0.68, texture2D(uMaskTex, suv).a);
+  float screenMask = smoothstep(0.10, 0.74, texture2D(uMaskTex, suv).a);
   float maskAlpha = mix(restMask, screenMask, uMaskLock);
   // Inside the locked outline a rotated surface can point its texture at the wall behind
   // the head. Only for texels that really are background, borrow the resting portrait
@@ -253,20 +245,6 @@ void main() {
   float alpha = col.a * mix(1.0, maskAlpha, vOuterMix) * vEdgeAlpha;
   if (uIsNeck > 0.5) alpha *= texture2D(uNeckMask, uv).a;
   if (alpha < 0.004) discard;
-
-  // Subtle adaptive CAS clarity sharpening when turning the head (strictly gated away
-  // from fringe/semi-transparent pixels so edges stay razor-clean with zero halos).
-  float sharpW = 0.24 * smoothstep(0.0, 0.14, uPoseMag) * smoothstep(0.75, 0.98, alpha);
-  if (sharpW > 0.005) {
-    vec3 n = texture2D(uHeadTex, clamp(uv + vec2(0.0, -vTexel.y), vec2(0.0), vec2(1.0))).rgb;
-    vec3 s = texture2D(uHeadTex, clamp(uv + vec2(0.0,  vTexel.y), vec2(0.0), vec2(1.0))).rgb;
-    vec3 e = texture2D(uHeadTex, clamp(uv + vec2( vTexel.x, 0.0), vec2(0.0), vec2(1.0))).rgb;
-    vec3 w = texture2D(uHeadTex, clamp(uv + vec2(-vTexel.x, 0.0), vec2(0.0), vec2(1.0))).rgb;
-    vec3 minC = min(col.rgb, min(min(n, s), min(e, w)));
-    vec3 maxC = max(col.rgb, max(max(n, s), max(e, w)));
-    vec3 avg = (n + s + e + w) * 0.25;
-    col.rgb = clamp(col.rgb + (col.rgb - avg) * sharpW, minC, maxC);
-  }
   gl_FragColor = vec4(col.rgb * vShade * alpha, alpha);
 }
 `;
