@@ -244,6 +244,7 @@ export function TalkingHead3D(props: Props) {
     texture.generateMipmaps = false;
     texture.minFilter = THREE.LinearFilter;
     texture.magFilter = THREE.LinearFilter;
+    texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
     texture.colorSpace = THREE.NoColorSpace;
     let source: HTMLCanvasElement | null = null;
     let texAllocated = false;
