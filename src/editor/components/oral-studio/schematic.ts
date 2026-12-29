@@ -1,6 +1,6 @@
 /** Pure oral schematic geometry (no React, no DOM). */
 import React, { useMemo } from 'react';
-import { getBaseToothWeights, getTongueShapeConfigFast, resolveOralPaletteFast } from '../../../core/dentalConfig';
+import { getBaseToothWeights, getGumShapeConfigFast, getTongueShapeConfigFast, resolveOralPaletteFast } from '../../../core/dentalConfig';
 import type { OralDebugPoseParams } from '../../../core/oralPresets';
 import type { DentalArchConfig, MouthExpressiveConfig, MouthStyle, ToothSpec } from '../../../core/types';
 
@@ -239,6 +239,9 @@ export function buildOralSchematic(input: BuildOralSchematicInput) {
   const upperGumY = upperLipY - 2 - laughRatio * (laughCfg.upperTeethReveal - 1) * 2.0;
   const lowerGumY = lowerLipY + 2;
 
+  const archOffsetZ = Math.max(-0.2, Math.min(1.2, dentalConfig.teethOffsetZ ?? 0));
+  const gumCfg = getGumShapeConfigFast(dentalConfig);
+
   const layoutRow = (arch: 'upper' | 'lower', row: ToothSpec[]) => {
     const baseW = getBaseToothWeights(arch, mouthStyle);
     const weights: number[] = [];
@@ -254,12 +257,14 @@ export function buildOralSchematic(input: BuildOralSchematicInput) {
     const archRx = archHalfW * 1.46;
     const archRz = archRx * 1.14;
     const camDist = archRx * 1.86;
-    const projectPt = (phi: number) => {
-      const z = archRz * (1 - Math.cos(phi));
+    const projectPt = (phi: number, extraZNorm = 0) => {
+      const baseZ = archRz * (1 - Math.cos(phi));
+      const z = Math.max(0.1, baseZ + (archOffsetZ + extraZNorm) * archRz);
       const persp = camDist / (camDist + z);
       return {
         x: cx + archRx * Math.sin(phi) * persp,
-        zNorm: z / Math.max(1, archRz),
+        zNorm: baseZ / Math.max(1, archRz),
+        recessShade: 1 / (1 + Math.max(0, archOffsetZ + extraZNorm) * 0.52),
         persp,
       };
     };
@@ -281,6 +286,7 @@ export function buildOralSchematic(input: BuildOralSchematicInput) {
 
     for (let i = 0; i < row.length; i++) {
       const t = row[i];
+      const toothZ = t.offsetZ ?? 0;
       const s0 = acc / Math.max(0.01, totalW);
       const s1 = (acc + weights[i]) / Math.max(0.01, totalW);
       const sMid = 0.5 * (s0 + s1);
@@ -288,9 +294,9 @@ export function buildOralSchematic(input: BuildOralSchematicInput) {
       const phi0 = (s0 * 2 - 1) * maxPhi;
       const phi1 = (s1 * 2 - 1) * maxPhi;
       const phiMid = (sMid * 2 - 1) * maxPhi;
-      const p0 = projectPt(phi0);
-      const p1 = projectPt(phi1);
-      const pMid = projectPt(phiMid);
+      const p0 = projectPt(phi0, toothZ);
+      const p1 = projectPt(phi1, toothZ);
+      const pMid = projectPt(phiMid, toothZ);
 
       const slotW = Math.max(4.5, p1.x - p0.x);
       const phiFrac = phiMid / maxPhi;
@@ -309,12 +315,14 @@ export function buildOralSchematic(input: BuildOralSchematicInput) {
       const gumY =
         (arch === 'upper' ? upperGumY : lowerGumY) +
         archCurve +
-        dir * (t.offsetY * baseToothH * 0.48);
+        dir * (t.offsetY * baseToothH * 0.48 + gumCfg.offsetY * 14);
       const tx = pMid.x + t.offsetX * slotW;
       const archTiltDeg = arch === 'upper' ? -phiMid * 9.5 : phiMid * 8.5;
       const depthShade = Math.max(
-        0.44,
-        (0.28 + 0.72 * Math.pow(Math.max(0.1, Math.cos(phiMid)), 1.2)) * (0.4 + 0.6 * pMid.persp)
+        0.32,
+        (0.28 + 0.72 * Math.pow(Math.max(0.1, Math.cos(phiMid)), 1.2)) *
+          (0.4 + 0.6 * pMid.persp) *
+          pMid.recessShade
       );
       items.push({
         index: i,
@@ -335,10 +343,8 @@ export function buildOralSchematic(input: BuildOralSchematicInput) {
   const lowerTeeth = layoutRow('lower', dentalConfig.lower);
   const gumLeftX = cx - mouthHalfW - 10;
   const gumRightX = cx + mouthHalfW + 10;
-  const upperGumDrop =
-    oralPal.gumStyle === 'plump' ? 10 : oralPal.gumStyle === 'minimal' ? 3 : 6;
-  const lowerGumRise =
-    oralPal.gumStyle === 'plump' ? 10 : oralPal.gumStyle === 'minimal' ? 3 : 6;
+  const upperGumDrop = 6 * gumCfg.heightScale + gumCfg.offsetY * 14;
+  const lowerGumRise = 6 * gumCfg.heightScale + gumCfg.offsetY * 14;
   const upperGumPath = [
     `M ${gumLeftX.toFixed(1)} 0`,
     `L ${gumRightX.toFixed(1)} 0`,
@@ -590,6 +596,8 @@ export function buildOralSchematic(input: BuildOralSchematicInput) {
     lowerTeeth,
     upperGumPath,
     lowerGumPath,
+    gumShow: gumCfg.show && gumCfg.opacity > 0.01,
+    gumOpacity: gumCfg.opacity,
     teethRecessOpacity,
     enamelBright: dentalConfig.enamelBright ?? 1.0,
   };

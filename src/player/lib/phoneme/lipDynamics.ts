@@ -13,14 +13,21 @@ interface LipFrame {
 
 // halfLife (s), max speed (units/s), max acceleration (units/s^2)
 const CHANNELS = {
-  openness: { halfLife: 0.015, vMax: 9.8, aMax: 225 },
-  spread: { halfLife: 0.021, vMax: 7.8, aMax: 175 },
-  roundness: { halfLife: 0.025, vMax: 7.2, aMax: 155 },
+  openness: { halfLife: 0.0135, vMax: 10.6, aMax: 255 },
+  spread: { halfLife: 0.019, vMax: 8.4, aMax: 195 },
+  roundness: { halfLife: 0.022, vMax: 7.8, aMax: 175 },
+  lipPress: { halfLife: 0.008, vMax: 24, aMax: 750 },
+  labiodental: { halfLife: 0.009, vMax: 22, aMax: 680 },
 } as const;
+
+function smooth01(edge0: number, edge1: number, x: number): number {
+  const t = (x - edge0) / (edge1 - edge0);
+  const c = t <= 0 ? 0 : t >= 1 ? 1 : t;
+  return c * c * (3 - 2 * c);
+}
 
 function followInPlace(
   target: Float32Array,
-  dt: number,
   omega: number,
   vMax: number,
   aMax: number,
@@ -72,6 +79,14 @@ export function softClamp(x: number, knee = 0.9, max = 1.05): number {
   return x <= knee ? x : knee + (max - knee) * Math.tanh((x - knee) / (max - knee));
 }
 
+const CHANNEL_KEYS: readonly (keyof typeof CHANNELS)[] = [
+  'openness',
+  'spread',
+  'roundness',
+  'lipPress',
+  'labiodental',
+];
+
 export function applyLipDynamics<T extends LipFrame>(
   frames: T[],
   fps: number,
@@ -84,11 +99,14 @@ export function applyLipDynamics<T extends LipFrame>(
   const rampInv = 1 / (ramp + 1);
   for (let i = 0; i < n; i++) {
     const f = frames[i];
-    if (f.lipPress < 0.48 && f.labiodental < 0.48) continue;
+    const sealPeak = f.lipPress > f.labiodental ? f.lipPress : f.labiodental;
+    if (sealPeak <= 0.28) continue;
+    // Continuous seal strength (exact 0 below 0.28, exact 1 above 0.60) prevents abrupt hold pops
+    const sealStrength = smooth01(0.28, 0.60, sealPeak);
     const dStart = Math.max(0, i - ramp);
     const dEnd = Math.min(n - 1, i + ramp);
     for (let j = dStart; j <= dEnd; j++) {
-      const w = 0.5 + 0.5 * Math.cos(Math.PI * (j - i) * rampInv);
+      const w = (0.5 + 0.5 * Math.cos(Math.PI * (j - i) * rampInv)) * sealStrength;
       if (w > hold[j]) hold[j] = w;
     }
   }
@@ -105,17 +123,16 @@ export function applyLipDynamics<T extends LipFrame>(
   const src = new Float32Array(n);
   const fwd = new Float32Array(n);
   const bwd = new Float32Array(n);
-  const keys = Object.keys(CHANNELS) as (keyof typeof CHANNELS)[];
-  for (let ki = 0; ki < keys.length; ki++) {
-    const key = keys[ki];
+  for (let ki = 0; ki < CHANNEL_KEYS.length; ki++) {
+    const key = CHANNEL_KEYS[ki];
     const c = CHANNELS[key];
     const omega = 1.6783 / c.halfLife;
     const sub = Math.max(1, Math.ceil((dt * omega) / 0.25));
     const h = dt / sub;
     for (let i = 0; i < n; i++) src[i] = frames[i][key];
     // Forward and backward passes averaged: their lags cancel.
-    followInPlace(src, dt, omega, c.vMax, c.aMax, sub, h, fwd, false);
-    followInPlace(src, dt, omega, c.vMax, c.aMax, sub, h, bwd, true);
+    followInPlace(src, omega, c.vMax, c.aMax, sub, h, fwd, false);
+    followInPlace(src, omega, c.vMax, c.aMax, sub, h, bwd, true);
     if (key === 'openness') {
       for (let i = 0; i < n; i++) {
         const wi = hold[i];
@@ -127,10 +144,27 @@ export function applyLipDynamics<T extends LipFrame>(
         const y = (fwd[i] + bwd[i]) * 0.5;
         out[i].spread = y < -1 ? -1 : y > 1 ? 1 : y;
       }
-    } else {
+    } else if (key === 'roundness') {
       for (let i = 0; i < n; i++) {
         const y = (fwd[i] + bwd[i]) * 0.5;
         out[i].roundness = softClamp(y > 0 ? y : 0);
+      }
+    } else if (key === 'lipPress') {
+      for (let i = 0; i < n; i++) {
+        const y = (fwd[i] + bwd[i]) * 0.5;
+        const s = src[i];
+        // Keep firm bilabial peaks pinned while spring-smoothing entry/release flanks
+        const keep = smooth01(0.42, 0.72, s);
+        const blended = y + (s - y) * keep;
+        out[i].lipPress = blended < 0 ? 0 : blended > 1 ? 1 : blended;
+      }
+    } else {
+      for (let i = 0; i < n; i++) {
+        const y = (fwd[i] + bwd[i]) * 0.5;
+        const s = src[i];
+        const keep = smooth01(0.40, 0.70, s);
+        const blended = y + (s - y) * keep;
+        out[i].labiodental = blended < 0 ? 0 : blended > 1 ? 1 : blended;
       }
     }
   }

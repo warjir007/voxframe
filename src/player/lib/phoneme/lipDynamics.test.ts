@@ -87,3 +87,34 @@ test('bilabial release stays C1/C2 continuous without abrupt takeoff pop', () =>
   assert.ok(out.openness > 0.52, `expected crisp mid-release at u=0.5, got ${out.openness}`);
 });
 
+test('lipPress and labiodental spring-smooth flanks while preserving firm seal peaks', () => {
+  const src = Array.from({ length: 60 }, (_, i) => ({
+    openness: i >= 24 && i <= 28 ? 0 : 0.65,
+    spread: 0,
+    roundness: 0,
+    lipPress: i >= 24 && i <= 28 ? 0.96 : 0,
+    labiodental: i >= 40 && i <= 44 ? 0.92 : 0,
+  }));
+  const out = applyLipDynamics(src, 125);
+  assert.equal(out[26].openness, 0);
+  assert.ok(out[23].lipPress > 0.05 && out[23].lipPress < 0.9, `expected smoothed lipPress entry, got ${out[23].lipPress}`);
+  assert.ok(out[26].lipPress > 0.85, `expected firm bilabial peak, got ${out[26].lipPress}`);
+  assert.ok(out[39].labiodental > 0.05 && out[39].labiodental < 0.9, `expected smoothed labiodental entry, got ${out[39].labiodental}`);
+  assert.ok(out[42].labiodental > 0.8, `expected firm labiodental peak, got ${out[42].labiodental}`);
+});
+
+test('closure hold weight transitions continuously around light consonants (0.28..0.60)', () => {
+  const runAt = (press: number) => {
+    const src = Array.from({ length: 20 }, (_, i) => frame(i === 10 ? 0.12 : 0.6, i === 10 ? press : 0));
+    return applyLipDynamics(src, 125)[10].openness;
+  };
+  let prev = runAt(0.26);
+  let maxJump = 0;
+  for (let p = 0.265; p <= 0.62; p += 0.005) {
+    const cur = runAt(p);
+    maxJump = Math.max(maxJump, Math.abs(cur - prev));
+    prev = cur;
+  }
+  assert.ok(maxJump < 0.015, `expected continuous closure-hold ramp, got max jump ${maxJump}`);
+});
+

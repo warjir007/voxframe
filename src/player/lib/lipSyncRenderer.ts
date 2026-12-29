@@ -72,6 +72,28 @@ const _headTexSyncMeta = {
   hasFullOverlay: false,
 };
 const _headDirtyRectScratch: HeadDirtyRect = { x: 0, y: 0, w: 0, h: 0 };
+const _lastHeadTexSnapshot: {
+  canvas: HTMLCanvasElement | null;
+  sourceCanvas: HTMLCanvasElement | null;
+  width: number;
+  height: number;
+  rect: HeadDirtyRect | null;
+  seq: number;
+  timeSec: number;
+} = {
+  canvas: null,
+  sourceCanvas: null,
+  width: 0,
+  height: 0,
+  rect: null,
+  seq: 0,
+  timeSec: -1,
+};
+
+/** Latest neutral-space head texture rendered by the main stage (valid when 3D head pose was active). */
+export function getLastRenderedHeadTexture() {
+  return _lastHeadTexSnapshot;
+}
 
 export function getLiveMouthEdgeContour(): LiveMouthEdgeContour {
   return _liveMouthEdgeContour;
@@ -155,6 +177,8 @@ export function renderLipSyncFrame({
   closedEyeCanvas = null,
   photoBlinkLeft,
   photoBlinkRight,
+  faceOnly = false,
+  faceOnlyRect = null,
 }: RenderFrameParams): void {
   const effIsLive = isLive;
   const effEmotionIntensity = typeof emotionIntensity === 'number' ? emotionIntensity : 0.6;
@@ -181,25 +205,54 @@ export function renderLipSyncFrame({
   const { scale, offY, isMiniature, isMacroCloseUp, isBounceMode, footPivotY, animSpineY, totalSwayX, totalTilt, groundedShearX, effScale } = resolveBodyTransformScalars({ height, landmarks, isLive, bodyMotion, evaluatedAnimation, avatarScale, avatarOffsetY, editingAnchors, ambientSwayX, bodyFloatTilt, bodyFloatX, microTilt, perspEnabled, perspYawDeg, poseLeanX, poseScale, poseTilt });
 
   // Cached miniature backdrop (composited at end of frame)
-  prepareBackdrop({ width, height, backdropMode, hasCustomBg, isMiniature, rawSourceCanvas });
+  if (!faceOnly) {
+    prepareBackdrop({ width, height, backdropMode, hasCustomBg, isMiniature, rawSourceCanvas });
+  }
 
   // 1. Base portrait + body/arms (pushes global body transform)
-  const { solvedBody, hasManualIkOrExternal, renderLbsSideRef, pendingFallbackLeftPart, pendingFallbackLeftAngle, pendingFallbackLeftLift, pendingFallbackLeftWave, pendingFallbackRightPart, pendingFallbackRightAngle, pendingFallbackRightLift, pendingFallbackRightWave } = renderBodyComposite({ outCtx, sourceCanvas, sourcePixels, width, height, timeSec, isLive, gesture, armRig, bodyMotion, bodyRig, bodySegCache, externalMotionDrive, evaluatedAnimation, editingAnchors, animSpineY, bodyFloatY, bodyScaleX, bodyScaleY, breatheY, chin, chinSpan, ctx, effScale, footPivotY, groundedShearX, hbActive, hbPulse, heartbeat, isBounceMode, isMacroCloseUp, isMiniature, le, mouthCenterX, mouthWidth, offY, openness, poseLeanY, re, speechBob, totalSwayX, totalTilt });
+  const bodyOut = faceOnly
+    ? {
+        solvedBody: null,
+        hasManualIkOrExternal: false,
+        renderLbsSideRef: null,
+        pendingFallbackLeftPart: null,
+        pendingFallbackLeftAngle: 0,
+        pendingFallbackLeftLift: 0,
+        pendingFallbackLeftWave: 0,
+        pendingFallbackRightPart: null,
+        pendingFallbackRightAngle: 0,
+        pendingFallbackRightLift: 0,
+        pendingFallbackRightWave: 0,
+      }
+    : renderBodyComposite({ outCtx, sourceCanvas, sourcePixels, width, height, timeSec, isLive, gesture, armRig, bodyMotion, bodyRig, bodySegCache, externalMotionDrive, evaluatedAnimation, editingAnchors, animSpineY, bodyFloatY, bodyScaleX, bodyScaleY, breatheY, chin, chinSpan, ctx, effScale, footPivotY, groundedShearX, hbActive, hbPulse, heartbeat, isBounceMode, isMacroCloseUp, isMiniature, le, mouthCenterX, mouthWidth, offY, openness, poseLeanY, re, speechBob, totalSwayX, totalTilt });
+  const { solvedBody, hasManualIkOrExternal, renderLbsSideRef, pendingFallbackLeftPart, pendingFallbackLeftAngle, pendingFallbackLeftLift, pendingFallbackLeftWave, pendingFallbackRightPart, pendingFallbackRightAngle, pendingFallbackRightLift, pendingFallbackRightWave } = bodyOut;
 
   // 1d. True 3D head-sphere pose resolution (clears/inpaints rest head on base layer when rotated)
   const headPoseFrameCtx = { sourceCanvas, sourcePixels, width, height, landmarks, peakHz, timeSec, isLive, heartbeat, bodyRig, externalMotionDrive, evaluatedAnimation, editingAnchors, headTurnDebug, activeOcular, allowEyeOverlay, cg, chin, ctx, effIsLive, hasManualOralPose, labiodental, le, lipPress, mouthCenterX, mouthWidth, openness, perspEnabled, perspYawDeg, re, throat };
-  const headPose = resolveHeadPose(headPoseFrameCtx);
+  const headPose = faceOnly
+    ? {
+        hasHeadPose: false,
+        yaw: 0,
+        pitch: 0,
+        roll: 0,
+        sphere: null,
+        layerCache: null,
+        applyHeadAffineToCtx: () => {},
+      }
+    : resolveHeadPose(headPoseFrameCtx);
 
   // 1d-2. Stationary neck & collar lock: do not warp or rotate the neck/collar
   // mesh during head turns so neck skin and surrounding collars remain 100% still.
-  const depthMap = getDepthMapRaster(landmarks);
+  const depthMap = faceOnly ? null : getDepthMapRaster(landmarks);
   const depthStrength = depthMap ? getDepthMapStrength(landmarks) : 0;
 
   // 1e. Subtle larynx / throat micro-movement in stationary neck space below the 3D head sphere
-  renderThroatMicroLayer(headPoseFrameCtx, headPose);
+  if (!faceOnly) {
+    renderThroatMicroLayer(headPoseFrameCtx, headPose);
+  }
 
   // 1f. Dynamic jaw-neck ambient occlusion contact shadow beneath the rotating 3D head
-  if (headPose.hasHeadPose && headPose.sphere && headPose.layerCache) {
+  if (!faceOnly && headPose.hasHeadPose && headPose.sphere && headPose.layerCache) {
     renderJawContactShadow({
       outCtx: ctx,
       sourceCanvas,
@@ -221,12 +274,12 @@ export function renderLipSyncFrame({
   // brows, eyes, photo blink, face VFX) into an offscreen head texture canvas
   // and map the entire animated head onto the true 3D rigid sphere.
   const headTexBuf =
-    headPose.hasHeadPose && headPose.sphere && headPose.layerCache
+    !faceOnly && headPose.hasHeadPose && headPose.sphere && headPose.layerCache
       ? getHeadTextureCanvas(width, height)
       : null;
   const use3DSphere = Boolean(headTexBuf && headPose.sphere && headPose.layerCache);
   const faceCtx = use3DSphere ? headTexBuf!.ctx : ctx;
-  const paintedHairMask = getHairRegionMaskRaster(landmarks);
+  const paintedHairMask = faceOnly ? null : getHairRegionMaskRaster(landmarks);
   const hairWindCfg = paintedHairMask ? getHairWindConfig(landmarks) : null;
   const windActive = Boolean(paintedHairMask && hairWindCfg && hairWindCfg.enabled && hairWindCfg.strength > 0.004);
   const hasFullFaceOverlay =
@@ -236,8 +289,8 @@ export function renderLipSyncFrame({
     (mouthStyle === 'lips' && blush > 0.01);
 
   let activeHeadDirtyRect: HeadDirtyRect | null = null;
-  if (use3DSphere && headTexBuf) {
-    const hCtx = headTexBuf.ctx;
+  if ((use3DSphere && headTexBuf) || faceOnly) {
+    const hCtx = use3DSphere && headTexBuf ? headTexBuf.ctx : ctx;
     hCtx.setTransform(1, 0, 0, 1, 0, 0);
     const eyeSpanPre = cg.eyeSpan;
     const foreheadPad = browCfg.foreheadWrinkles ? eyeSpanPre * 1.15 : eyeSpanPre * 0.78;
@@ -266,54 +319,70 @@ export function renderLipSyncFrame({
     );
     const fdw = Math.max(0, fdx1 - fdx0);
     const fdh = Math.max(0, fdy1 - fdy0);
-    const fringeCanvas = headPose.layerCache?.decontamFringeCanvas ?? null;
-    const sync = _headTexSyncMeta;
-    const canSubRefresh =
-      !hasFullFaceOverlay &&
-      !sync.hasFullOverlay &&
-      fdw > 0 &&
-      fdh > 0 &&
-      fdw * fdh < width * height * 0.68 &&
-      sync.canvas === headTexBuf.canvas &&
-      sync.sourceCanvas === sourceCanvas &&
-      sync.fringeCanvas === fringeCanvas &&
-      sync.width === width &&
-      sync.height === height &&
-      sync.x === fdx0 &&
-      sync.y === fdy0 &&
-      sync.w === fdw &&
-      sync.h === fdh;
+    if (faceOnly) {
+      if (faceOnlyRect) {
+        faceOnlyRect.x = fdx0;
+        faceOnlyRect.y = fdy0;
+        faceOnlyRect.w = fdw;
+        faceOnlyRect.h = fdh;
+      }
+      if (fdw > 0 && fdh > 0) {
+        hCtx.clearRect(fdx0, fdy0, fdw, fdh);
+        hCtx.drawImage(sourceCanvas, fdx0, fdy0, fdw, fdh, fdx0, fdy0, fdw, fdh);
+      } else {
+        hCtx.clearRect(0, 0, width, height);
+        hCtx.drawImage(sourceCanvas, 0, 0, width, height);
+      }
+    } else if (headTexBuf) {
+      const fringeCanvas = headPose.layerCache?.decontamFringeCanvas ?? null;
+      const sync = _headTexSyncMeta;
+      const canSubRefresh =
+        !hasFullFaceOverlay &&
+        !sync.hasFullOverlay &&
+        fdw > 0 &&
+        fdh > 0 &&
+        fdw * fdh < width * height * 0.68 &&
+        sync.canvas === headTexBuf.canvas &&
+        sync.sourceCanvas === sourceCanvas &&
+        sync.fringeCanvas === fringeCanvas &&
+        sync.width === width &&
+        sync.height === height &&
+        sync.x === fdx0 &&
+        sync.y === fdy0 &&
+        sync.w === fdw &&
+        sync.h === fdh;
 
-    if (canSubRefresh) {
-      hCtx.clearRect(fdx0, fdy0, fdw, fdh);
-      hCtx.drawImage(sourceCanvas, fdx0, fdy0, fdw, fdh, fdx0, fdy0, fdw, fdh);
-      if (fringeCanvas) {
-        hCtx.drawImage(fringeCanvas, fdx0, fdy0, fdw, fdh, fdx0, fdy0, fdw, fdh);
+      if (canSubRefresh) {
+        hCtx.clearRect(fdx0, fdy0, fdw, fdh);
+        hCtx.drawImage(sourceCanvas, fdx0, fdy0, fdw, fdh, fdx0, fdy0, fdw, fdh);
+        if (fringeCanvas) {
+          hCtx.drawImage(fringeCanvas, fdx0, fdy0, fdw, fdh, fdx0, fdy0, fdw, fdh);
+        }
+        _headDirtyRectScratch.x = fdx0;
+        _headDirtyRectScratch.y = fdy0;
+        _headDirtyRectScratch.w = fdw;
+        _headDirtyRectScratch.h = fdh;
+        activeHeadDirtyRect = _headDirtyRectScratch;
+      } else {
+        hCtx.clearRect(0, 0, width, height);
+        hCtx.drawImage(sourceCanvas, 0, 0, width, height);
+        // Strip background colour bleed on semi-transparent wispy hair fringes
+        // (0 alpha on face/eyes/mouth/neck so lip-sync stays 100% untouched).
+        if (fringeCanvas) {
+          hCtx.drawImage(fringeCanvas, 0, 0, width, height);
+        }
+        sync.canvas = headTexBuf.canvas;
+        sync.sourceCanvas = sourceCanvas;
+        sync.fringeCanvas = fringeCanvas;
+        sync.width = width;
+        sync.height = height;
+        sync.x = fdx0;
+        sync.y = fdy0;
+        sync.w = fdw;
+        sync.h = fdh;
       }
-      _headDirtyRectScratch.x = fdx0;
-      _headDirtyRectScratch.y = fdy0;
-      _headDirtyRectScratch.w = fdw;
-      _headDirtyRectScratch.h = fdh;
-      activeHeadDirtyRect = _headDirtyRectScratch;
-    } else {
-      hCtx.clearRect(0, 0, width, height);
-      hCtx.drawImage(sourceCanvas, 0, 0, width, height);
-      // Strip background colour bleed on semi-transparent wispy hair fringes
-      // (0 alpha on face/eyes/mouth/neck so lip-sync stays 100% untouched).
-      if (fringeCanvas) {
-        hCtx.drawImage(fringeCanvas, 0, 0, width, height);
-      }
-      sync.canvas = headTexBuf.canvas;
-      sync.sourceCanvas = sourceCanvas;
-      sync.fringeCanvas = fringeCanvas;
-      sync.width = width;
-      sync.height = height;
-      sync.x = fdx0;
-      sync.y = fdy0;
-      sync.w = fdw;
-      sync.h = fdh;
+      sync.hasFullOverlay = hasFullFaceOverlay;
     }
-    sync.hasFullOverlay = hasFullFaceOverlay;
   }
 
   // 2. Mouth mesh warp + oral cavity + cheek flush
@@ -361,6 +430,23 @@ export function renderLipSyncFrame({
   // 5. Face-attached wireframe debug + face VFX (also baked onto the 3D head sphere when rotated)
   const overlayCtx = { outCtx, faceCtx, width, height, landmarks, timeSec, isLive, skinLuminance, expression, browLidCoupling, vfxMode, blush: mouthStyle === 'lips' ? blush : 0, blushAnimeLines, bodyRig, bodySegCache, showBodySkeletonOverlay, editingAnchors, previewMaxEyelidClosure, showMeshDeformOverlay, showBodyMuscleOverlay: !effIsLive && editingAnchors && showBodyMuscleOverlay, activeBodyJointId: !effIsLive && editingAnchors ? activeBodyJointId : null, faceRigWire, activeOcular, browCfg, cg, chin, effExpression, effEyebrowRaise, effIsLive, effOcularInput, hasManualIkOrExternal, le, leBot, leInner, leOuter, leTop, mouthCenterX, mouthCenterY, openness, pendingFallbackLeftAngle, pendingFallbackLeftLift, pendingFallbackLeftPart, pendingFallbackLeftWave, pendingFallbackRightAngle, pendingFallbackRightLift, pendingFallbackRightPart, pendingFallbackRightWave, re, reBot, reInner, reOuter, reTop, renderLbsSideRef, size, solvedBody };
   renderFaceDebugAndVfx(overlayCtx);
+
+  if (faceOnly) {
+    return;
+  }
+
+  // Record the latest neutral-space head texture for zero-copy reuse by the 3D avatar panel.
+  if (use3DSphere && headTexBuf) {
+    _lastHeadTexSnapshot.canvas = headTexBuf.canvas;
+    _lastHeadTexSnapshot.sourceCanvas = sourceCanvas;
+    _lastHeadTexSnapshot.width = width;
+    _lastHeadTexSnapshot.height = height;
+    _lastHeadTexSnapshot.rect = activeHeadDirtyRect
+      ? { x: activeHeadDirtyRect.x, y: activeHeadDirtyRect.y, w: activeHeadDirtyRect.w, h: activeHeadDirtyRect.h }
+      : null;
+    _lastHeadTexSnapshot.timeSec = timeSec;
+    _lastHeadTexSnapshot.seq += 1;
+  }
 
   // 6. Composite the true 3D head layer onto outCtx:
   //    - 'facemesh' + saved 468-pt vertices => real anatomical 3D relief mesh + spring-damped hair parallax

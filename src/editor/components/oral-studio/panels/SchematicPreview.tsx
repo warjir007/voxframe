@@ -213,18 +213,18 @@ export const SchematicPreview: React.FC<Pick<
                 )}
 
                 {/* Layer 3: Gums + Upper & Lower Teeth (above tongue, below lips) */}
-                {dentalConfig.upperShow && (
+                {dentalConfig.upperShow && schematic.gumShow && (
                   <path
                     d={schematic.upperGumPath}
                     fill={`rgb(${oralPal.gumUpperMid[0]}, ${oralPal.gumUpperMid[1]}, ${oralPal.gumUpperMid[2]})`}
-                    opacity={oralPal.gumStyle === 'minimal' ? 0.6 : 0.92}
+                    opacity={Math.min(0.95, schematic.gumOpacity * 0.92)}
                   />
                 )}
-                {dentalConfig.lowerShow && (
+                {dentalConfig.lowerShow && schematic.gumShow && (
                   <path
                     d={schematic.lowerGumPath}
                     fill={`rgb(${oralPal.gumLowerMid[0]}, ${oralPal.gumLowerMid[1]}, ${oralPal.gumLowerMid[2]})`}
-                    opacity={oralPal.gumStyle === 'minimal' ? 0.6 : 0.92}
+                    opacity={Math.min(0.95, schematic.gumOpacity * 0.92)}
                   />
                 )}
 

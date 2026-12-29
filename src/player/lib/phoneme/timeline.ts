@@ -1784,11 +1784,11 @@ export function applyPhonemesToAudioTimeline(
     const iP1 = i + 1 <= lastN ? i + 1 : lastN;
     const iP2 = i + 2 <= lastN ? i + 2 : lastN;
 
-    const isFast = frame.speechRate > 1.18;
-    const isSlow = frame.speechRate < 0.85;
-    const w0 = isFast ? 0.50 : isSlow ? 0.38 : 0.44;
-    const w1 = isFast ? 0.20 : isSlow ? 0.22 : 0.20;
-    const w2 = isFast ? 0.05 : isSlow ? 0.09 : 0.08;
+    const fastW = smooth01(1.06, 1.28, frame.speechRate);
+    const slowW = 1 - smooth01(0.76, 0.96, frame.speechRate);
+    const w0 = 0.46 + 0.06 * fastW - 0.06 * slowW;
+    const w1 = 0.20 + 0.02 * slowW;
+    const w2 = 0.07 - 0.03 * fastW + 0.01 * slowW;
 
     const oC = fOpen[i];
     const oM1 = fOpen[iM1];
@@ -1811,10 +1811,8 @@ export function applyPhonemesToAudioTimeline(
       smooth01(0.015, 0.065, peakProm)
     );
     const openPreserveW = Math.max(stopW, extremumW);
-    const openAvg =
-      oM1 * (isFast ? 0.14 : 0.20) +
-      oC * (isFast ? 0.72 : 0.60) +
-      oP1 * (isFast ? 0.14 : 0.20);
+    const openSideW = 0.16 - 0.03 * fastW + 0.03 * slowW;
+    const openAvg = oM1 * openSideW + oC * (1 - 2 * openSideW) + oP1 * openSideW;
     const openSmoothed = openAvg + (oC - openAvg) * openPreserveW;
 
     const tlC = fLift[i];
@@ -1853,10 +1851,8 @@ export function applyPhonemesToAudioTimeline(
       smooth01(0.025, 0.08, spC - Math.max(spM1, spP1)),
       smooth01(0.025, 0.08, Math.min(spM1, spP1) - spC)
     );
-    const spreadAvg =
-      spM1 * (isFast ? 0.14 : 0.19) +
-      spC * (isFast ? 0.72 : 0.62) +
-      spP1 * (isFast ? 0.14 : 0.19);
+    const spSideW = 0.16 - 0.03 * fastW + 0.03 * slowW;
+    const spreadAvg = spM1 * spSideW + spC * (1 - 2 * spSideW) + spP1 * spSideW;
     const spreadSmoothed = spreadAvg + (spC - spreadAvg) * spExtW;
 
     const rdC = fRound[i];
@@ -1866,19 +1862,17 @@ export function applyPhonemesToAudioTimeline(
       stopW,
       smooth01(0.62, 0.80, rdC) * smooth01(-0.01, 0.03, rdC - Math.max(rdM1, rdP1))
     );
-    const roundAvg =
-      rdM1 * (isFast ? 0.13 : 0.18) +
-      rdC * (isFast ? 0.74 : 0.64) +
-      rdP1 * (isFast ? 0.13 : 0.18);
+    const rdSideW = 0.15 - 0.025 * fastW + 0.03 * slowW;
+    const roundAvg = rdM1 * rdSideW + rdC * (1 - 2 * rdSideW) + rdP1 * rdSideW;
     const roundSmoothed = roundAvg + (rdC - roundAvg) * rdExtW;
 
     const pressPeakW = smooth01(0.46, 0.68, pC) * smooth01(-0.01, 0.03, pC - Math.max(pM1, pP1));
-    const pressAvg =
-      pM1 * (isFast ? 0.12 : 0.16) + pC * (isFast ? 0.76 : 0.68) + pP1 * (isFast ? 0.12 : 0.16);
+    const pressSideW = 0.14 - 0.025 * fastW + 0.02 * slowW;
+    const pressAvg = pM1 * pressSideW + pC * (1 - 2 * pressSideW) + pP1 * pressSideW;
     const lipPressSmoothed = pressAvg + (pC - pressAvg) * pressPeakW;
 
     const labioPeakW = smooth01(0.50, 0.70, lC) * smooth01(-0.01, 0.03, lC - Math.max(lM1, lP1));
-    const labioAvg = lM1 * 0.2 + lC * 0.6 + lP1 * 0.2;
+    const labioAvg = lM1 * 0.18 + lC * 0.64 + lP1 * 0.18;
     const labioSmoothed = labioAvg + (lC - labioAvg) * labioPeakW;
 
     const sensAvg = fSens[iM1] * 0.16 + fSens[i] * 0.68 + fSens[iP1] * 0.16;

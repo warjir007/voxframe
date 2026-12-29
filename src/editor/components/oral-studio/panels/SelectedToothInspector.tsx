@@ -239,6 +239,33 @@ export const SelectedToothInspector: React.FC<Pick<
 
               <div>
                 <div className="flex items-center justify-between text-xs">
+                  <label htmlFor="tooth-offset-z" className="font-medium text-slate-700">
+                    单颗内缩 Offset Z
+                  </label>
+                  <span className="font-mono tabular-nums text-slate-900">
+                    {(selectedTooth.offsetZ ?? 0) >= 0 ? '+' : ''}
+                    {(selectedTooth.offsetZ ?? 0).toFixed(2)}
+                  </span>
+                </div>
+                <input
+                  id="tooth-offset-z"
+                  type="range"
+                  min={-0.3}
+                  max={0.85}
+                  step={0.02}
+                  value={selectedTooth.offsetZ ?? 0}
+                  onChange={(e) =>
+                    updateSelectedTooth((t) => ({
+                      ...t,
+                      offsetZ: Number(e.target.value),
+                    }))
+                  }
+                  className="mt-1.5 h-1.5 w-full cursor-pointer"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between text-xs">
                   <label htmlFor="tooth-tilt" className="font-medium text-slate-700">
                     倾斜角 Tilt
                   </label>

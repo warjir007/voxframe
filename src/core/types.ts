@@ -571,11 +571,28 @@ export interface ToothSpec {
   heightScale: number; // 0.45..2.30 vertical crown length (fangs 1.4..2.2)
   offsetX: number;     // -0.45..0.45 horizontal shift in tooth-width units
   offsetY: number;     // -0.45..0.55 vertical protrusion toward bite plane (+ sticks out further)
+  offsetZ?: number;    // -0.30..0.85 inward oral depth shift (+ recesses deeper into mouth cavity)
   tiltDeg: number;     // -28..28 axis tilt in degrees
   pointiness: number;  // 0..1 cusp sharpness (0 smooth, 1 razor fang)
 }
 
 export type GumStyle = 'natural' | 'plump' | 'minimal' | 'dark-anime' | 'cartoon';
+
+export interface GumShapeConfig {
+  show: boolean;              // Toggle gingiva rendering (default true)
+  heightScale: number;        // 0.20..2.00 attached gingiva vertical height coverage (default 1.0)
+  papillaLength: number;      // 0.00..2.00 interdental papilla triangle length (default 1.0)
+  scallopDepth: number;       // 0.00..2.00 gingival margin scallop arch depth (default 1.0)
+  opacity: number;            // 0.00..1.00 overall gum opacity (default 1.0)
+  sheenIntensity: number;     // 0.00..2.00 wet mucosal specular highlight (default 1.0)
+  rootGlow: number;           // 0.00..2.00 alveolar root eminence sculpting brightness (default 1.0)
+  frenulumStrength: number;   // 0.00..2.00 midline labial frenulum ridge strength (default 1.0)
+  marginShadow: number;       // 0.00..2.00 scalloped tooth-gum contact AO shadow (default 1.0)
+  vestibuleShadow: number;    // 0.00..2.00 mucosal vestibule depth shadow (default 1.0)
+  stippleTexture: number;     // 0.00..1.50 organic orange-peel gingival stippling micro-texture (default 0.5)
+  offsetY: number;            // -0.50..0.50 gumline vertical shift (+ toward bite plane, - toward root)
+}
+
 export type OralCavityStyle = 'natural-depth' | 'anime-cel' | 'shadowed' | 'warm-glow';
 export type TongueStyle =
   | 'anatomical'
@@ -620,10 +637,12 @@ export interface DentalArchConfig {
   lower: ToothSpec[];
   upperShow: boolean;
   lowerShow: boolean;
+  teethOffsetZ?: number;  // -0.20..1.20 arch-wide inward depth recession (+ recesses deeper into oral cavity)
   gumHueShift?: number;   // -0.25..0.25 subtle gum tint tweak
   enamelBright?: number;  // 0.65..1.25 overall enamel brightness
   gumColor?: string;      // 'auto' or '#rrggbb' custom gingiva/gum color
   gumStyle?: GumStyle;    // Gingiva silhouette & shading style
+  gumConfig?: GumShapeConfig; // Fine-grained anatomical gingiva parameterization
   cavityColor?: string;   // 'auto' or '#rrggbb' custom oral cavity backdrop color
   cavityStyle?: OralCavityStyle; // Oral cavity depth/cel shading style
   tongueColor?: string;   // 'auto' or '#rrggbb' custom tongue color

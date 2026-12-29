@@ -434,16 +434,16 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       const llLocalV = -(ll.x - mouthCenterX) * sinT + (ll.y - mouthCenterY) * cosT;
       const restRimBlend = Math.min(1, Math.max(effectiveOpenness, labioTuck * 0.35, laughStrength * 0.35, roundness * 0.3) * 6.5);
 
-      // Balanced vertical-oval drop when mouth pronounces a sustained/clear O
+      // Smooth C1 vertical-oval drop when mouth pronounces a sustained/clear O
       if (oShapeWeight > 0.04 && effectiveOpenness > 0.14) {
         const oFloorBlend =
           smoothstep(0.04, 0.18, oShapeWeight) *
           oShapeWeight *
           smoothstep(0.14, 0.42, effectiveOpenness);
         const oneFingerFloor = mouthWidth * 0.265 * oFloorBlend;
-        if (jawDropCenter < oneFingerFloor) {
-          jawDropCenter = oneFingerFloor;
-        }
+        const diff = oneFingerFloor - jawDropCenter;
+        const kSoft = Math.max(2, mouthWidth * 0.032);
+        jawDropCenter = 0.5 * (jawDropCenter + oneFingerFloor + Math.hypot(diff, kSoft)) - 0.5 * kSoft;
       }
 
       // Expressive width modulation with vertical-oval O aspect ratio & constant-perimeter narrowing
@@ -486,16 +486,16 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         0.145 *
         (1 - laughStrength * 0.82) *
         (1 - bilabialSeal * 0.9);
-      const baseCornerLift =
-        spread > 0
-          ? Math.min(
-              mouthWidth * 0.22,
-              spread *
-                mouthWidth *
-                (0.135 * Math.min(1.6, expressiveCfg.bigLaugh.cornerLift) * animMouthMult) *
-                (0.22 + 0.78 * smileOpenGate)
-            )
-          : Math.max(-mouthWidth * oCornerCap, spread * mouthWidth * 0.065);
+      const posCornerLift = Math.min(
+        mouthWidth * 0.22,
+        Math.max(0, spread) *
+          mouthWidth *
+          (0.135 * Math.min(1.6, expressiveCfg.bigLaugh.cornerLift) * animMouthMult) *
+          (0.22 + 0.78 * smileOpenGate)
+      );
+      const negCornerLift = Math.max(-mouthWidth * oCornerCap, Math.min(0, spread) * mouthWidth * 0.065);
+      const spreadSignMix = smoothstep(-0.08, 0.08, spread);
+      const baseCornerLift = negCornerLift + (posCornerLift - negCornerLift) * spreadSignMix;
       // Speech corner linkage: while speaking, wide/open vowels give both
       // corners a small coordinated lift so they move with the cheek lift
       // instead of sitting still while the cheeks rise. Off at rest (gate 0).

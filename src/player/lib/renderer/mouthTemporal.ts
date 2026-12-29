@@ -82,13 +82,13 @@ export function stepCheekSoftTissueInto(
       const k = Math.abs(tgt) >= Math.abs(cur) ? kAttack : kRelease;
       return cur + (tgt - cur) * (1 - Math.exp(-k * dt));
     };
-    // Viscoelastic soft-tissue inertia (~60-130ms) prevents cheek vibration while keeping cheeks & lateral jaw coupled to mandible motion
-    buf.cheekOpen = dampAsym(buf.cheekOpen, rawOpenness, 16.5, 10.0);
-    buf.cheekSpread = dampAsym(buf.cheekSpread, rawSpread, 10.5, 7.8);
-    buf.cheekRound = dampAsym(buf.cheekRound, rawRoundness, 11.8, 8.4);
-    buf.cheekCornerLift = dampAsym(buf.cheekCornerLift, rawCornerLift, 10.2, 7.6);
-    buf.cheekLabioPress = dampAsym(buf.cheekLabioPress, rawLabioPress, 14.0, 9.2);
-    buf.cheekSmileGate = dampAsym(buf.cheekSmileGate, rawSmileGate, 8.5, 6.2);
+    // Viscoelastic soft-tissue inertia (~55-120ms) prevents cheek vibration while keeping cheeks & lateral jaw coupled to mandible motion
+    buf.cheekOpen = dampAsym(buf.cheekOpen, rawOpenness, 18.5, 11.5);
+    buf.cheekSpread = dampAsym(buf.cheekSpread, rawSpread, 11.8, 8.6);
+    buf.cheekRound = dampAsym(buf.cheekRound, rawRoundness, 12.8, 9.0);
+    buf.cheekCornerLift = dampAsym(buf.cheekCornerLift, rawCornerLift, 11.2, 8.2);
+    buf.cheekLabioPress = dampAsym(buf.cheekLabioPress, rawLabioPress, 16.0, 10.5);
+    buf.cheekSmileGate = dampAsym(buf.cheekSmileGate, rawSmileGate, 9.2, 6.8);
   }
   _cheekSoftOut.openness = buf.cheekOpen;
   _cheekSoftOut.spread = buf.cheekSpread;
@@ -393,12 +393,16 @@ export function stepMouthTemporalPredictor(
     const tongueChannelMult =
       c === 5 ? 1.14 : c === 8 ? 1.04 : c === 6 ? 0.92 : c === 7 ? 0.78 : 1.0;
     const tongueCutScale = c >= 5 ? (1 - safeTongueSmooth * 0.56) * tongueChannelMult : 1;
+    // Biomechanical asymmetry: active syllable onset/shaping attacks crisply while trailing releases settle smoothly
+    const isAttacking = Math.abs(predTarget) > Math.abs(buf.filtered[c]);
+    const asymScale = isAttacking ? 1.0 + 0.14 * cohLeadGate : 0.90 + 0.10 * cohLeadGate;
     const baseCutoff =
       (isShapeChannel
         ? 18 + 26 * coherence + (1 - hfCrispness) * 8
         : 24 + 30 * coherence + (1 - hfCrispness) * 10) *
       cutMult *
-      tongueCutScale;
+      tongueCutScale *
+      asymScale;
     let alpha = 1 - Math.exp(-dt * baseCutoff);
     // Preserve crisp bilabial M/B/P closure & labiodental F/V tuck with dt-independent alpha ramp
     const rawLipPress = buf.samples[newOff + 3];
@@ -477,7 +481,7 @@ export function stepJawSilhouette(
   if (!isLive || dt < 0 || dt > 0.25) { st.t = timeSec; st.v = jawDropCenter; return jawDropCenter; }
   if (dt >= 0.0005) {
     st.t = timeSec;
-    const tau = jawDropCenter > st.v ? 0.045 : 0.07;
+    const tau = jawDropCenter > st.v ? 0.036 : 0.062;
     st.v += (jawDropCenter - st.v) * (1 - Math.exp(-dt / tau));
   }
   return st.v;

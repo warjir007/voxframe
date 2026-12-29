@@ -1,7 +1,7 @@
 // Upper teeth rendering.
 // Split verbatim from mouth.ts (behaviour-preserving modularization).
 import { DentalArchConfig, MouthStyle } from '../../../core/types';
-import { resolveOralPaletteFast } from '../../../core/dentalConfig';
+import { getGumShapeConfigFast, resolveOralPaletteFast } from '../../../core/dentalConfig';
 import { UPPER_LIPS_TEETH, UPPER_MUZZLE_TEETH, _customToothCumS, _customToothOrder, _gumEnabled, _gumLeftX, _gumLeftY, _gumMidX, _gumMidY, _gumPapApexY, _gumRightX, _gumRightY, _perspToothOrder, _perspToothZ, populateCustomToothLayout, upperTeethSprite } from './mouthTeethLayout';
 import { getToothRole, traceAndFillSingleTooth } from './mouthTooth';
 
@@ -95,10 +95,13 @@ export function drawUpperTeethLocal(
           : mouthStyle === 'cat'
             ? mouthWidth * 0.38
             : mouthWidth * 0.36;
+  const archOffsetZ = Math.max(-0.2, Math.min(1.2, dentalConfig?.teethOffsetZ ?? 0));
+  const gumCfg = getGumShapeConfigFast(dentalConfig);
+  const gumTopPadScale = Math.max(1.28, 0.85 + gumCfg.heightScale * 0.95 + Math.max(0, -gumCfg.offsetY));
   const archRx = baseArchRx * safeSpreadScale;
   const extraPerspW = qYaw !== 0 ? archRx * 0.72 : 0;
   const spriteW = Math.max(32, Math.ceil(archRx * 2.45 + extraPerspW + 28));
-  const originY = Math.ceil(toothH * 1.28 + 22);
+  const originY = Math.ceil(toothH * gumTopPadScale + 22);
   const spriteH = Math.max(24, Math.ceil(originY + toothH * Math.max(1.45, maxUpperExtScale + 0.35) + 18));
   const originX = spriteW * 0.5;
 
@@ -163,9 +166,18 @@ export function drawUpperTeethLocal(
     const hasYaw = qYaw !== 0;
     const pivotZ = archRz * 0.28;
 
-    // Maxillary dental arch is rigidly fused to the cranium (zero vertical jaw wobble when opening)
-    const projectUpperPt = (phi: number) => {
-      const z0 = Math.max(0.1, archRz * (1 - Math.cos(phi)));
+    const hasAnyToothOffsetZ =
+      customRow !== null && customRow.some((t) => Math.abs(t.offsetZ ?? 0) > 0.005);
+    const archRecessPos = Math.max(0, archOffsetZ);
+    const archRecessShade = 1 / (1 + archRecessPos * 0.52);
+
+    // Maxillary dental arch is rigidly fused to the cranium (zero vertical jaw wobble when opening).
+    // offsetZ recesses teeth strictly inward along +Z into the oral cavity with natural perspective scaling.
+    const projectUpperPt = (phi: number, extraZNorm: number = 0) => {
+      const baseZ = Math.max(0.1, archRz * (1 - Math.cos(phi)));
+      const relZ = archOffsetZ + extraZNorm;
+      const zShift = relZ * archRz;
+      const z0 = Math.max(0.1, baseZ + zShift);
       let xProj: number;
       let zEff: number;
       if (hasYaw) {
@@ -182,16 +194,19 @@ export function drawUpperTeethLocal(
         zEff = z0;
       }
       const persp = camDist / (camDist + zEff);
+      const curveZNorm = baseZ / Math.max(1, archRz);
       const zNorm = zEff / Math.max(1, archRz);
       const phiFrac = phi / maxPhi;
-      const depthLift = zNorm * toothH * (mouthStyle === 'lips' ? 0.56 : isAnimStyle ? 0.42 : 0.28);
+      const depthLift = curveZNorm * toothH * (mouthStyle === 'lips' ? 0.56 : isAnimStyle ? 0.42 : 0.28);
+      const recessLift = Math.max(-0.2, Math.min(1.2, relZ)) * toothH * 0.14;
       const anatSmileLift = phiFrac * phiFrac * toothH * (mouthStyle === 'lips' ? 0.20 : 0.10);
-      const pitchShiftY = sinP * zNorm * toothH * 0.42;
+      const pitchShiftY = sinP * curveZNorm * toothH * 0.42;
       return {
         x: xProj,
         zNorm,
+        curveZNorm,
         persp,
-        gumY: -depthLift - anatSmileLift + pitchShiftY,
+        gumY: -depthLift - recessLift - anatSmileLift + pitchShiftY,
       };
     };
 
@@ -206,15 +221,30 @@ export function drawUpperTeethLocal(
     const rightOuter = projectUpperPt(maxPhi * 1.05);
     const minOuterX = Math.min(leftOuter.x, rightOuter.x);
     const maxOuterX = Math.max(leftOuter.x, rightOuter.x);
-    const gumAlpha = gumStyle === 'minimal' ? 0.62 : 1.0;
 
-    // Sort teeth back-to-front by rotated depth when off-axis so nearer teeth overlap farther teeth cleanly
+    const effGumShow = gumCfg.show && gumCfg.opacity > 0.01;
+    const gumHeightMul = Math.max(0.2, Math.min(2.0, gumCfg.heightScale));
+    const gumPapMul = Math.max(0.0, Math.min(2.0, gumCfg.papillaLength));
+    const gumScallopMul = Math.max(0.0, Math.min(2.0, gumCfg.scallopDepth));
+    const gumOpacityMul = Math.max(0.0, Math.min(1.0, gumCfg.opacity));
+    const gumSheenMul = Math.max(0.0, Math.min(2.0, gumCfg.sheenIntensity));
+    const gumRootGlowMul = Math.max(0.0, Math.min(2.0, gumCfg.rootGlow));
+    const gumFrenMul = Math.max(0.0, Math.min(2.0, gumCfg.frenulumStrength));
+    const gumMarginShadowMul = Math.max(0.0, Math.min(2.0, gumCfg.marginShadow));
+    const gumVestibuleMul = Math.max(0.0, Math.min(2.0, gumCfg.vestibuleShadow));
+    const gumStippleMul = Math.max(0.0, Math.min(1.5, gumCfg.stippleTexture));
+    const gumOffsetYPx = Math.max(-0.5, Math.min(0.5, gumCfg.offsetY)) * toothH;
+    const gumShadeFade = gumFade * archRecessShade;
+    const gumAlpha = gumOpacityMul;
+
+    // Sort teeth back-to-front by depth when off-axis or when individual teeth have offsetZ
     let drawOrder: ArrayLike<number> = order;
-    if (hasYaw && teethCount <= 24) {
+    if ((hasYaw || hasAnyToothOffsetZ) && teethCount <= 24) {
       for (let oi = 0; oi < teethCount; oi++) {
         _perspToothOrder[oi] = oi;
         const sMid = cumS[oi] + cumS[oi + 1] - 1;
-        const pMidDepth = projectUpperPt(sMid * maxPhi);
+        const tZ = customRow ? customRow[oi]?.offsetZ ?? 0 : 0;
+        const pMidDepth = projectUpperPt(sMid * maxPhi, tZ);
         _perspToothZ[oi] = pMidDepth.zNorm;
       }
       for (let a = 1; a < teethCount; a++) {
@@ -232,17 +262,17 @@ export function drawUpperTeethLocal(
 
     // Pass 1: Compute exact per-tooth cervical margin and interdental papilla coordinates (zero alloc)
     const gapScale = Math.max(-2.0, Math.min(3.0, teethGap));
-    const papillaDropBase =
-      gumStyle === 'plump' ? toothH * 0.34 : gumStyle === 'minimal' ? toothH * 0.14 : toothH * 0.25;
+    const papillaDropBase = toothH * 0.25 * gumPapMul;
     for (let i = 0; i < teethCount && i < 24; i++) {
       const spec = customRow ? customRow[i] : null;
+      const toothZ = spec ? spec.offsetZ ?? 0 : 0;
       const role = getToothRole(i, teethCount);
       const s0 = cumS[i] * 2 - 1;
       const s1 = cumS[i + 1] * 2 - 1;
       const sMid = 0.5 * (s0 + s1);
-      const p0 = projectUpperPt(s0 * maxPhi);
-      const p1 = projectUpperPt(s1 * maxPhi);
-      const pMid = projectUpperPt(sMid * maxPhi);
+      const p0 = projectUpperPt(s0 * maxPhi, toothZ);
+      const p1 = projectUpperPt(s1 * maxPhi, toothZ);
+      const pMid = projectUpperPt(sMid * maxPhi, toothZ);
       const rawChordW = p1.x - p0.x;
       const rawW = Math.max(1.4, rawChordW);
       const gap = Math.min(rawW * 0.42, rawW * 0.068 * gapScale);
@@ -253,190 +283,294 @@ export function drawUpperTeethLocal(
       const xMid = 0.5 * (xL + xR);
       const gapFrac = rawW > 0.01 ? (gap * 0.5) / rawW : 0;
       const dGumY = p1.gumY - p0.gumY;
-      const topYL = p0.gumY + dGumY * gapFrac + Math.min(0, shiftY);
-      const topYR = p1.gumY - dGumY * gapFrac + Math.min(0, shiftY);
+      const topYL = p0.gumY + dGumY * gapFrac + Math.min(0, shiftY) + gumOffsetYPx;
+      const topYR = p1.gumY - dGumY * gapFrac + Math.min(0, shiftY) + gumOffsetYPx;
       const roleZenithBoost =
-        role === 'lateral' ? 0.03 : role === 'canine' ? -0.10 : -0.06;
-      const localH = Math.max(2.6, toothH * pMid.persp * (1 - pMid.zNorm * 0.16));
+        (role === 'lateral' ? 0.03 : role === 'canine' ? -0.10 : -0.06) * gumScallopMul;
+      const localH = Math.max(2.6, toothH * pMid.persp * (1 - pMid.curveZNorm * 0.16));
       _gumLeftX[i] = xL;
-      _gumLeftY[i] = topYL + localH * 0.07;
-      _gumMidX[i] = xMid + (sMid >= 0 ? 1 : -1) * Math.max(0, xR - xL) * 0.06;
+      _gumLeftY[i] = topYL + localH * 0.07 * Math.max(0.3, gumScallopMul);
+      _gumMidX[i] = xMid + (sMid >= 0 ? 1 : -1) * Math.max(0, xR - xL) * 0.06 * Math.min(1.4, gumScallopMul);
       _gumMidY[i] = 0.5 * (topYL + topYR) + localH * roleZenithBoost;
       _gumRightX[i] = xR;
-      _gumRightY[i] = topYR + localH * 0.07;
+      _gumRightY[i] = topYR + localH * 0.07 * Math.max(0.3, gumScallopMul);
       _gumPapApexY[i] =
         0.5 * (topYL + topYR) +
-        papillaDropBase * pMid.persp * (1 - pMid.zNorm * 0.18) +
-        localH * 0.04;
+        papillaDropBase * pMid.persp * (1 - pMid.curveZNorm * 0.18) +
+        localH * 0.04 * Math.min(1.4, gumPapMul);
       _gumEnabled[i] = !spec || (spec.enabled && spec.type !== 'missing') ? 1 : 0;
     }
 
     // Soft palatal shadow behind maxillary dental arch so teeth sit clearly forward of the palate
     if (mouthStyle === 'lips' && gumStyle !== 'minimal') {
-      const palGrad = sCtx.createLinearGradient(0, -toothH * 0.4, 0, toothH * 1.15);
-      palGrad.addColorStop(0, `rgba(${pal.cavityTop[0]}, ${pal.cavityTop[1]}, ${pal.cavityTop[2]}, 0.55)`);
+      const palTop = leftOuter.gumY + gumOffsetYPx - Math.max(6, toothH * 0.9 * gumHeightMul);
+      const palGrad = sCtx.createLinearGradient(0, palTop, 0, toothH * 1.15 + gumOffsetYPx);
+      palGrad.addColorStop(0, `rgba(${pal.cavityTop[0]}, ${pal.cavityTop[1]}, ${pal.cavityTop[2]}, 0.58)`);
       palGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
       sCtx.fillStyle = palGrad;
       sCtx.beginPath();
-      sCtx.moveTo(leftOuter.x - 2, leftOuter.gumY - 6);
-      sCtx.lineTo(rightOuter.x + 2, rightOuter.gumY - 6);
-      sCtx.lineTo(rightOuter.x + 2, rightOuter.gumY + toothH * 1.05);
-      sCtx.lineTo(leftOuter.x - 2, leftOuter.gumY + toothH * 1.05);
+      sCtx.moveTo(leftOuter.x - 2, palTop);
+      sCtx.lineTo(rightOuter.x + 2, palTop);
+      sCtx.lineTo(rightOuter.x + 2, rightOuter.gumY + gumOffsetYPx + toothH * 1.05);
+      sCtx.lineTo(leftOuter.x - 2, leftOuter.gumY + gumOffsetYPx + toothH * 1.05);
       sCtx.closePath();
       sCtx.fill();
     }
 
-    // Attached gingiva + exact per-tooth scalloped free gingival margin & interdental papillae
-    if (gumStyle === 'cartoon') {
-      sCtx.fillStyle = `rgb(${Math.round(gMid[0] * gumFade)}, ${Math.round(gMid[1] * gumFade)}, ${Math.round(gMid[2] * gumFade)})`;
-    } else {
-      const gumGrad = sCtx.createLinearGradient(0, -toothH * 1.2 - 12, 0, toothH * 0.58);
-      gumGrad.addColorStop(
-        0,
-        `rgba(${Math.round(gTop[0] * gumFade)}, ${Math.round(gTop[1] * gumFade)}, ${Math.round(gTop[2] * gumFade)}, ${gumAlpha})`
-      );
-      gumGrad.addColorStop(
-        0.56,
-        `rgba(${Math.round(gMid[0] * gumFade)}, ${Math.round(gMid[1] * gumFade)}, ${Math.round(gMid[2] * gumFade)}, ${gumAlpha})`
-      );
-      gumGrad.addColorStop(
-        1,
-        `rgba(${Math.round(gBot[0] * gumFade)}, ${Math.round(gBot[1] * gumFade)}, ${Math.round(gBot[2] * gumFade)}, ${gumAlpha})`
-      );
-      sCtx.fillStyle = gumGrad;
-    }
-
-    const gumDropOffset =
-      gumStyle === 'plump' ? 1.9 : gumStyle === 'minimal' ? 0.35 : 1.15;
-    sCtx.beginPath();
-    sCtx.moveTo(leftOuter.x - 5, leftOuter.gumY - 12);
-    sCtx.lineTo(_gumLeftX[0] - 2, _gumLeftY[0] + gumDropOffset + 0.5);
     const gumLim = Math.min(teethCount, 24);
-    for (let i = 0; i < gumLim; i++) {
-      if (_gumEnabled[i]) {
-        sCtx.quadraticCurveTo(
-          _gumMidX[i],
-          _gumMidY[i] + gumDropOffset * 0.65,
-          _gumRightX[i],
-          _gumRightY[i] + gumDropOffset
-        );
-      } else {
-        sCtx.lineTo(_gumRightX[i], _gumRightY[i] + gumDropOffset + 0.6);
-      }
-      if (i < gumLim - 1) {
-        const papMidX = 0.5 * (_gumRightX[i] + _gumLeftX[i + 1]);
-        const papY =
-          (_gumEnabled[i] || _gumEnabled[i + 1]) && gumStyle !== 'minimal'
-            ? 0.5 * (_gumPapApexY[i] + _gumPapApexY[i + 1]) + gumDropOffset * 0.5
-            : 0.5 * (_gumRightY[i] + _gumLeftY[i + 1]) + gumDropOffset;
-        const papHalfSpan = Math.max(0.25, (_gumLeftX[i + 1] - _gumRightX[i]) * 0.34);
-        sCtx.quadraticCurveTo(
-          papMidX - papHalfSpan * 0.55,
-          papY + 0.35,
-          papMidX,
-          papY
-        );
-        sCtx.quadraticCurveTo(
-          papMidX + papHalfSpan * 0.55,
-          papY + 0.35,
-          _gumLeftX[i + 1],
-          _gumLeftY[i + 1] + gumDropOffset
-        );
-      }
-    }
-    sCtx.lineTo(_gumRightX[gumLim - 1] + 2, _gumRightY[gumLim - 1] + gumDropOffset + 0.5);
-    sCtx.lineTo(rightOuter.x + 5, rightOuter.gumY - 12);
-    sCtx.closePath();
-    sCtx.fill();
+    const gumUpperExtend = Math.max(6, toothH * 0.95 * gumHeightMul + 8);
+    const gumDropOffset =
+      (gumStyle === 'plump' ? 1.85 : gumStyle === 'minimal' ? 0.38 : 1.12) * Math.min(1.5, Math.max(0.35, gumHeightMul));
 
-    // Anatomical gingival modeling: root eminences, moist alveolar sheen & mucogingival vestibule shadow
-    if (gumStyle === 'natural' || gumStyle === 'plump') {
-      sCtx.save();
-      sCtx.clip();
-      const rootGlowAlpha = (gumStyle === 'plump' ? 0.24 : 0.16) * gumFade;
-      const gumSheenAlpha = (gumStyle === 'plump' ? 0.18 : 0.11) * gumFade;
-      for (let i = 0; i < gumLim; i++) {
-        if (!_gumEnabled[i]) continue;
-        const role = getToothRole(i, teethCount);
-        if (role === 'central' || role === 'canine') {
-          const rx = Math.max(1.2, (_gumRightX[i] - _gumLeftX[i]) * (role === 'canine' ? 0.36 : 0.32));
-          const ry = Math.max(1.8, toothH * 0.52);
-          sCtx.fillStyle = `rgba(255, 198, 206, ${rootGlowAlpha})`;
-          sCtx.beginPath();
-          sCtx.ellipse(_gumMidX[i], _gumMidY[i] - ry * 0.55, rx, ry, 0, 0, Math.PI * 2);
-          sCtx.fill();
-          if (Math.abs(_gumMidX[i]) < archRx * 0.72) {
-            sCtx.fillStyle = `rgba(255, 240, 242, ${gumSheenAlpha.toFixed(3)})`;
-            sCtx.beginPath();
-            sCtx.ellipse(_gumMidX[i], _gumMidY[i] - ry * 0.24, Math.max(0.7, rx * 0.55), Math.max(0.45, toothH * 0.055), 0, 0, Math.PI * 2);
-            sCtx.fill();
+    // Attached gingiva + exact per-tooth scalloped free gingival margin & interdental papillae
+    if (effGumShow) {
+      const gradTopY = -gumUpperExtend + gumOffsetYPx;
+      const gradBotY = toothH * 0.58 + gumOffsetYPx;
+      if (gumStyle === 'cartoon') {
+        sCtx.fillStyle = `rgba(${Math.round(gMid[0] * gumShadeFade)}, ${Math.round(gMid[1] * gumShadeFade)}, ${Math.round(gMid[2] * gumShadeFade)}, ${gumAlpha.toFixed(3)})`;
+      } else {
+        // 4-stop anatomical mucosal gradient: darker alveolar mucosa -> firm coral attached gingiva -> vascular cervical collar
+        const collarR = Math.round((gMid[0] * 0.45 + gBot[0] * 0.55) * gumShadeFade);
+        const collarG = Math.round((gMid[1] * 0.45 + gBot[1] * 0.55) * gumShadeFade);
+        const collarB = Math.round((gMid[2] * 0.45 + gBot[2] * 0.55) * gumShadeFade);
+        const gumGrad = sCtx.createLinearGradient(0, gradTopY, 0, gradBotY);
+        gumGrad.addColorStop(
+          0,
+          `rgba(${Math.round(gTop[0] * gumShadeFade)}, ${Math.round(gTop[1] * gumShadeFade)}, ${Math.round(gTop[2] * gumShadeFade)}, ${gumAlpha.toFixed(3)})`
+        );
+        gumGrad.addColorStop(
+          0.36,
+          `rgba(${Math.round(gMid[0] * gumShadeFade)}, ${Math.round(gMid[1] * gumShadeFade)}, ${Math.round(gMid[2] * gumShadeFade)}, ${gumAlpha.toFixed(3)})`
+        );
+        gumGrad.addColorStop(
+          0.74,
+          `rgba(${collarR}, ${collarG}, ${collarB}, ${gumAlpha.toFixed(3)})`
+        );
+        gumGrad.addColorStop(
+          1,
+          `rgba(${Math.round(gBot[0] * gumShadeFade)}, ${Math.round(gBot[1] * gumShadeFade)}, ${Math.round(gBot[2] * gumShadeFade)}, ${gumAlpha.toFixed(3)})`
+        );
+        sCtx.fillStyle = gumGrad;
+      }
+
+      const traceUpperGumMargin = (dropScale: number) => {
+        sCtx.moveTo(_gumLeftX[0] - 1.5, _gumLeftY[0] + gumDropOffset * dropScale);
+        for (let i = 0; i < gumLim; i++) {
+          if (_gumEnabled[i]) {
+            sCtx.quadraticCurveTo(
+              _gumMidX[i],
+              _gumMidY[i] + gumDropOffset * dropScale * 0.62,
+              _gumRightX[i],
+              _gumRightY[i] + gumDropOffset * dropScale
+            );
+          } else {
+            sCtx.lineTo(_gumRightX[i], _gumRightY[i] + gumDropOffset * dropScale + 0.45);
+          }
+          if (i < gumLim - 1) {
+            const papMidX = 0.5 * (_gumRightX[i] + _gumLeftX[i + 1]);
+            const showPap = (_gumEnabled[i] || _gumEnabled[i + 1]) && gumPapMul > 0.05;
+            const papY = showPap
+              ? 0.5 * (_gumPapApexY[i] + _gumPapApexY[i + 1]) + gumDropOffset * dropScale * 0.45
+              : 0.5 * (_gumRightY[i] + _gumLeftY[i + 1]) + gumDropOffset * dropScale;
+            const papHalfSpan = Math.max(0.25, (_gumLeftX[i + 1] - _gumRightX[i]) * 0.34);
+            sCtx.quadraticCurveTo(
+              papMidX - papHalfSpan * 0.55,
+              papY + 0.32,
+              papMidX,
+              papY
+            );
+            sCtx.quadraticCurveTo(
+              papMidX + papHalfSpan * 0.55,
+              papY + 0.32,
+              _gumLeftX[i + 1],
+              _gumLeftY[i + 1] + gumDropOffset * dropScale
+            );
           }
         }
+      };
+
+      sCtx.beginPath();
+      sCtx.moveTo(leftOuter.x - 5, leftOuter.gumY + gumOffsetYPx - gumUpperExtend);
+      sCtx.lineTo(_gumLeftX[0] - 2, _gumLeftY[0] + gumDropOffset + 0.5);
+      traceUpperGumMargin(1.0);
+      sCtx.lineTo(_gumRightX[gumLim - 1] + 2, _gumRightY[gumLim - 1] + gumDropOffset + 0.5);
+      sCtx.lineTo(rightOuter.x + 5, rightOuter.gumY + gumOffsetYPx - gumUpperExtend);
+      sCtx.closePath();
+      sCtx.fill();
+
+      // Anatomical gingival modeling clipped strictly inside gingiva silhouette
+      const hasDetail =
+        gumRootGlowMul > 0.02 ||
+        gumSheenMul > 0.02 ||
+        gumFrenMul > 0.02 ||
+        gumVestibuleMul > 0.02 ||
+        gumStippleMul > 0.02;
+      if (hasDetail) {
+        sCtx.save();
+        sCtx.clip();
+
+        // Subtle inter-radicular valleys + soft radial alveolar root eminences (juga)
+        if (gumRootGlowMul > 0.02 || gumSheenMul > 0.02) {
+          for (let i = 0; i < gumLim; i++) {
+            if (!_gumEnabled[i]) continue;
+            const role = getToothRole(i, teethCount);
+            const segW = Math.max(1.8, _gumRightX[i] - _gumLeftX[i]);
+            const prominence =
+              role === 'canine' ? 1.0 : role === 'central' ? 0.85 : role === 'lateral' ? 0.52 : 0.42;
+            const rx = Math.max(1.2, segW * (role === 'canine' ? 0.42 : 0.36));
+            const ry = Math.max(1.8, toothH * (0.48 + 0.16 * gumHeightMul));
+            const cyRoot = _gumMidY[i] - ry * 0.56;
+
+            if (gumRootGlowMul > 0.02) {
+              const alphaPeak = Math.min(0.45, 0.22 * prominence * gumRootGlowMul * gumShadeFade * gumAlpha);
+              const rootGrad = sCtx.createRadialGradient(_gumMidX[i], cyRoot, 0, _gumMidX[i], cyRoot, Math.max(rx, ry));
+              rootGrad.addColorStop(0, `rgba(255, 206, 214, ${alphaPeak.toFixed(3)})`);
+              rootGrad.addColorStop(0.65, `rgba(255, 192, 202, ${(alphaPeak * 0.4).toFixed(3)})`);
+              rootGrad.addColorStop(1, 'rgba(255, 192, 202, 0)');
+              sCtx.fillStyle = rootGrad;
+              sCtx.beginPath();
+              sCtx.ellipse(_gumMidX[i], cyRoot, rx, ry, 0, 0, Math.PI * 2);
+              sCtx.fill();
+
+              // Inter-radicular vertical depression shadow between adjacent roots
+              if (i < gumLim - 1 && _gumEnabled[i + 1]) {
+                const vx = 0.5 * (_gumRightX[i] + _gumLeftX[i + 1]);
+                const vAlpha = Math.min(0.32, 0.14 * gumRootGlowMul * gumShadeFade * gumAlpha);
+                const vGrad = sCtx.createLinearGradient(vx, _gumPapApexY[i] - ry * 0.85, vx, _gumPapApexY[i]);
+                vGrad.addColorStop(0, `rgba(34, 5, 10, ${vAlpha.toFixed(3)})`);
+                vGrad.addColorStop(1, 'rgba(34, 5, 10, 0)');
+                sCtx.strokeStyle = vGrad;
+                sCtx.lineWidth = Math.max(0.8, segW * 0.14);
+                sCtx.beginPath();
+                sCtx.moveTo(vx, _gumPapApexY[i] - ry * 0.85);
+                sCtx.lineTo(vx, _gumPapApexY[i] - 0.5);
+                sCtx.stroke();
+              }
+            }
+
+            if (gumSheenMul > 0.02 && Math.abs(_gumMidX[i]) < archRx * 0.78) {
+              const lateralFade = 1 - Math.abs(_gumMidX[i]) / Math.max(1, archRx * 0.85);
+              const sheenAlpha = Math.min(0.45, 0.14 * prominence * lateralFade * gumSheenMul * gumShadeFade * gumAlpha);
+              sCtx.fillStyle = `rgba(255, 244, 246, ${sheenAlpha.toFixed(3)})`;
+              sCtx.beginPath();
+              sCtx.ellipse(
+                _gumMidX[i],
+                _gumMidY[i] - ry * 0.24,
+                Math.max(0.65, rx * 0.52),
+                Math.max(0.4, toothH * 0.055),
+                0,
+                0,
+                Math.PI * 2
+              );
+              sCtx.fill();
+            }
+          }
+        }
+
+        // Healthy orange-peel gingival stippling micro-texture (zero-alloc deterministic grid)
+        if (gumStippleMul > 0.02 && toothH >= 5.5) {
+          const step = Math.max(1.9, toothH * 0.20);
+          const rDot = Math.max(0.38, step * 0.18);
+          const yLo = -toothH * (0.14 + 0.42 * gumHeightMul) + gumOffsetYPx;
+          const yHi = gumOffsetYPx + toothH * 0.06;
+          const xLo = -archRx * 0.76;
+          const xHi = archRx * 0.76;
+          const stLight = Math.min(0.18, 0.065 * gumStippleMul * gumShadeFade * gumAlpha);
+          const stDark = Math.min(0.16, 0.055 * gumStippleMul * gumShadeFade * gumAlpha);
+          let rowIdx = 0;
+          for (let gy = yLo; gy <= yHi; gy += step) {
+            const xOff = (rowIdx & 1) ? step * 0.5 : 0;
+            let colIdx = 0;
+            for (let gx = xLo + xOff; gx <= xHi; gx += step) {
+              const seed = ((rowIdx * 73 + colIdx * 151) & 255) / 255;
+              if (seed > 0.26) {
+                const jx = gx + (seed - 0.5) * step * 0.35;
+                const jy = gy + (((rowIdx * 37 + colIdx * 97) & 255) / 255 - 0.5) * step * 0.35;
+                sCtx.fillStyle = seed > 0.62
+                  ? `rgba(255, 212, 218, ${stLight.toFixed(3)})`
+                  : `rgba(42, 6, 12, ${stDark.toFixed(3)})`;
+                sCtx.beginPath();
+                sCtx.arc(jx, jy, rDot * (0.75 + seed * 0.45), 0, Math.PI * 2);
+                sCtx.fill();
+              }
+              colIdx++;
+            }
+            rowIdx++;
+          }
+        }
+
+        // 3D midline maxillary labial frenulum ridge with subtle flanking tissue folds
+        if (gumFrenMul > 0.02 && teethVisibility > 0.25 && toothH > 4.8) {
+          const frenTopY = -toothH * (0.18 + 0.56 * gumHeightMul) + gumOffsetYPx;
+          const frenBotY = -toothH * 0.03 + gumOffsetYPx;
+          const frenW = Math.max(0.8, toothH * 0.09);
+          const frenShAlpha = Math.min(0.32, 0.14 * gumFrenMul * gumShadeFade * gumAlpha);
+          const frenHiAlpha = Math.min(0.38, 0.17 * gumFrenMul * gumShadeFade * gumAlpha);
+          sCtx.lineCap = 'round';
+          sCtx.strokeStyle = `rgba(38, 6, 12, ${frenShAlpha.toFixed(3)})`;
+          sCtx.lineWidth = frenW * 1.1;
+          sCtx.beginPath();
+          sCtx.moveTo(-frenW * 0.85, frenTopY);
+          sCtx.lineTo(-frenW * 0.55, frenBotY);
+          sCtx.moveTo(frenW * 0.85, frenTopY);
+          sCtx.lineTo(frenW * 0.55, frenBotY);
+          sCtx.stroke();
+          sCtx.strokeStyle = `rgba(255, 224, 230, ${frenHiAlpha.toFixed(3)})`;
+          sCtx.lineWidth = frenW;
+          sCtx.beginPath();
+          sCtx.moveTo(0, frenTopY);
+          sCtx.lineTo(0, frenBotY);
+          sCtx.stroke();
+        }
+
+        // Upper mucogingival vestibule depth shadow
+        if (gumVestibuleMul > 0.02) {
+          const vestTopY = -gumUpperExtend + gumOffsetYPx;
+          const vestBotY = -toothH * 0.14 + gumOffsetYPx;
+          const vestAlpha = Math.min(0.75, 0.42 * gumVestibuleMul * gumShadeFade * gumAlpha);
+          const vestShadow = sCtx.createLinearGradient(0, vestTopY, 0, vestBotY);
+          vestShadow.addColorStop(0, `rgba(24, 3, 7, ${vestAlpha.toFixed(3)})`);
+          vestShadow.addColorStop(0.55, `rgba(32, 5, 10, ${(vestAlpha * 0.42).toFixed(3)})`);
+          vestShadow.addColorStop(1, 'rgba(28, 4, 8, 0)');
+          sCtx.fillStyle = vestShadow;
+          sCtx.fillRect(minOuterX - 6, vestTopY, maxOuterX - minOuterX + 12, Math.max(8, vestBotY - vestTopY + 4));
+        }
+
+        // Subtle luminous free gingival collar hugging the tooth neck
+        if (gumSheenMul > 0.02 && gumStyle !== 'cartoon') {
+          sCtx.strokeStyle = `rgba(255, 220, 226, ${Math.min(0.32, 0.12 * gumSheenMul * gumShadeFade * gumAlpha).toFixed(3)})`;
+          sCtx.lineWidth = Math.max(0.65, toothH * 0.085);
+          sCtx.lineJoin = 'round';
+          sCtx.beginPath();
+          traceUpperGumMargin(0.38);
+          sCtx.stroke();
+        }
+
+        sCtx.restore();
       }
-      // Subtle midline maxillary labial frenulum ridge when natural/plump upper gingiva is visible
-      if (teethVisibility > 0.35 && toothH > 5.0) {
-        const frenAlpha = (gumStyle === 'plump' ? 0.22 : 0.15) * gumFade;
-        const frenH = toothH * 0.62;
-        sCtx.strokeStyle = `rgba(255, 224, 228, ${frenAlpha.toFixed(3)})`;
-        sCtx.lineWidth = Math.max(0.75, toothH * 0.085);
-        sCtx.lineCap = 'round';
+
+      // Scalloped free gingival margin contact AO shadow grounding crowns into gums
+      if (gumStyle === 'dark-anime' || gumStyle === 'cartoon') {
+        sCtx.strokeStyle = `rgba(${Math.round(gBot[0] * 0.45)}, ${Math.round(gBot[1] * 0.4)}, ${Math.round(gBot[2] * 0.45)}, ${(0.72 * gumAlpha * Math.min(1.3, Math.max(0.2, gumMarginShadowMul))).toFixed(3)})`;
+        sCtx.lineWidth = gumStyle === 'cartoon' ? 1.1 : 0.85;
+        sCtx.lineJoin = 'round';
         sCtx.beginPath();
-        sCtx.moveTo(0, -frenH - toothH * 0.12);
-        sCtx.lineTo(0, -toothH * 0.04);
+        traceUpperGumMargin(0.75);
+        sCtx.stroke();
+      } else if (gumMarginShadowMul > 0.02) {
+        sCtx.strokeStyle = `rgba(34, 5, 10, ${Math.min(0.78, 0.34 * gumMarginShadowMul * gumShadeFade * gumAlpha).toFixed(3)})`;
+        sCtx.lineWidth = Math.max(0.65, toothH * 0.082);
+        sCtx.lineJoin = 'round';
+        sCtx.beginPath();
+        traceUpperGumMargin(0.75);
         sCtx.stroke();
       }
-      const vestShadow = sCtx.createLinearGradient(0, -toothH * 1.1 - 8, 0, -toothH * 0.18);
-      vestShadow.addColorStop(0, `rgba(28, 4, 8, ${0.42 * gumFade})`);
-      vestShadow.addColorStop(1, 'rgba(28, 4, 8, 0)');
-      sCtx.fillStyle = vestShadow;
-      sCtx.fillRect(minOuterX - 6, -toothH * 1.2 - 12, maxOuterX - minOuterX + 12, toothH * 1.15);
-      sCtx.restore();
-
-      // Subtle scalloped free gingival margin contact shadow grounding crowns into gums
-      sCtx.strokeStyle = `rgba(38, 6, 12, ${(0.34 * gumFade).toFixed(3)})`;
-      sCtx.lineWidth = Math.max(0.65, toothH * 0.08);
-      sCtx.lineJoin = 'round';
-      sCtx.beginPath();
-      sCtx.moveTo(_gumLeftX[0] - 1, _gumLeftY[0] + gumDropOffset * 0.75);
-      for (let i = 0; i < gumLim; i++) {
-        if (_gumEnabled[i]) {
-          sCtx.quadraticCurveTo(
-            _gumMidX[i],
-            _gumMidY[i] + gumDropOffset * 0.45,
-            _gumRightX[i],
-            _gumRightY[i] + gumDropOffset * 0.75
-          );
-        } else {
-          sCtx.moveTo(_gumRightX[i], _gumRightY[i] + gumDropOffset * 0.75);
-        }
-        if (i < gumLim - 1 && (_gumEnabled[i] || _gumEnabled[i + 1])) {
-          const papMidX = 0.5 * (_gumRightX[i] + _gumLeftX[i + 1]);
-          const papY = 0.5 * (_gumPapApexY[i] + _gumPapApexY[i + 1]) + gumDropOffset * 0.35;
-          const papHalfSpan = Math.max(0.25, (_gumLeftX[i + 1] - _gumRightX[i]) * 0.34);
-          sCtx.quadraticCurveTo(
-            papMidX - papHalfSpan * 0.55,
-            papY + 0.3,
-            papMidX,
-            papY
-          );
-          sCtx.quadraticCurveTo(
-            papMidX + papHalfSpan * 0.55,
-            papY + 0.3,
-            _gumLeftX[i + 1],
-            _gumLeftY[i + 1] + gumDropOffset * 0.75
-          );
-        }
-      }
-      sCtx.stroke();
-    } else if (gumStyle === 'dark-anime' || gumStyle === 'cartoon') {
-      sCtx.strokeStyle = `rgba(${Math.round(gBot[0] * 0.45)}, ${Math.round(gBot[1] * 0.4)}, ${Math.round(gBot[2] * 0.45)}, 0.72)`;
-      sCtx.lineWidth = gumStyle === 'cartoon' ? 1.1 : 0.85;
-      sCtx.stroke();
     }
 
     for (let oi = 0; oi < teethCount; oi++) {
       const i = drawOrder[oi];
       const spec = customRow ? customRow[i] : null;
+      const toothZ = spec ? spec.offsetZ ?? 0 : 0;
       const role = getToothRole(i, teethCount);
       const s0 = cumS[i] * 2 - 1;
       const s1 = cumS[i + 1] * 2 - 1;
@@ -445,9 +579,9 @@ export function drawUpperTeethLocal(
       const phi1 = s1 * maxPhi;
       const phiMid = sMid * maxPhi;
 
-      const p0 = projectUpperPt(phi0);
-      const p1 = projectUpperPt(phi1);
-      const pMid = projectUpperPt(phiMid);
+      const p0 = projectUpperPt(phi0, toothZ);
+      const p1 = projectUpperPt(phi1, toothZ);
+      const pMid = projectUpperPt(phiMid, toothZ);
 
       const rawChordW = p1.x - p0.x;
       if (hasYaw && rawChordW <= 0.35) continue;
@@ -471,17 +605,18 @@ export function drawUpperTeethLocal(
                 : 0.935
           : 1.0;
       const heightMult = spec ? spec.heightScale : defaultRoleH;
-      const localH0 = Math.max(2.6, toothH * p0.persp * (1 - p0.zNorm * 0.16) * heightMult);
-      const localH1 = Math.max(2.6, toothH * p1.persp * (1 - p1.zNorm * 0.16) * heightMult);
+      const localH0 = Math.max(2.6, toothH * p0.persp * (1 - p0.curveZNorm * 0.16) * heightMult);
+      const localH1 = Math.max(2.6, toothH * p1.persp * (1 - p1.curveZNorm * 0.16) * heightMult);
       const shiftY = spec ? spec.offsetY * toothH : 0;
       const gapFrac = rawW > 0.01 ? (gap * 0.5) / rawW : 0;
       const dGumY = p1.gumY - p0.gumY;
-      const topYL = p0.gumY + dGumY * gapFrac + Math.min(0, shiftY);
-      const topYR = p1.gumY - dGumY * gapFrac + Math.min(0, shiftY);
+      const topYL = p0.gumY + dGumY * gapFrac + Math.min(0, shiftY) + gumOffsetYPx;
+      const topYR = p1.gumY - dGumY * gapFrac + Math.min(0, shiftY) + gumOffsetYPx;
       const botYL = topYL + (localH0 + (localH1 - localH0) * gapFrac) + Math.abs(shiftY);
       const botYR = topYR + (localH1 - (localH1 - localH0) * gapFrac) + Math.abs(shiftY);
 
       const shadePhi = hasYaw ? phiMid - yawRad * 0.65 : phiMid;
+      const toothZShade = 1 / (1 + Math.max(0, archOffsetZ + toothZ) * 0.52);
       traceAndFillSingleTooth(
         sCtx,
         spec,
@@ -497,7 +632,7 @@ export function drawUpperTeethLocal(
         true,
         isCanine,
         shadePhi,
-        enamelLum,
+        enamelLum * toothZShade,
         pMid.persp,
         teethVisibility,
         openness,
@@ -507,8 +642,8 @@ export function drawUpperTeethLocal(
 
       if (i < teethCount - 1 && gap > 0.1) {
         const cavDark = pal.cavityTop;
-        const embrasureTopY = Math.max(p1.gumY, i < 24 ? _gumPapApexY[i] : p1.gumY);
-        const embrasureBotY = p1.gumY + Math.min(toothH * 1.05, localH1 * 0.94);
+        const embrasureTopY = Math.max(p1.gumY + gumOffsetYPx, i < 24 ? _gumPapApexY[i] : p1.gumY + gumOffsetYPx);
+        const embrasureBotY = p1.gumY + gumOffsetYPx + Math.min(toothH * 1.05, localH1 * 0.94);
         const embMidX = xR + gap * 0.5;
         // Depth-graded tapered embrasure shadow (deepest at cervical papilla, softly open toward incisal light)
         const embGrad = sCtx.createLinearGradient(0, embrasureTopY, 0, embrasureBotY);
@@ -523,11 +658,11 @@ export function drawUpperTeethLocal(
         sCtx.lineTo(embMidX - gap * 0.34, embrasureBotY);
         sCtx.closePath();
         sCtx.fill();
-        if (gumStyle !== 'minimal') {
-          sCtx.fillStyle = `rgb(${Math.round(gPap[0] * gumFade)}, ${Math.round(gPap[1] * gumFade)}, ${Math.round(gPap[2] * gumFade)})`;
+        if (effGumShow && gumPapMul > 0.05) {
+          sCtx.fillStyle = `rgba(${Math.round(gPap[0] * gumShadeFade)}, ${Math.round(gPap[1] * gumShadeFade)}, ${Math.round(gPap[2] * gumShadeFade)}, ${gumAlpha.toFixed(3)})`;
           sCtx.beginPath();
-          sCtx.moveTo(xR - 0.2, p1.gumY);
-          sCtx.quadraticCurveTo(embMidX, embrasureTopY + 0.65, xR + gap + 0.2, p1.gumY);
+          sCtx.moveTo(xR - 0.2, p1.gumY + gumOffsetYPx);
+          sCtx.quadraticCurveTo(embMidX, embrasureTopY + 0.65, xR + gap + 0.2, p1.gumY + gumOffsetYPx);
           sCtx.closePath();
           sCtx.fill();
         }
@@ -536,8 +671,8 @@ export function drawUpperTeethLocal(
 
     const corrW = archRx * 0.44;
     const cavEdge = pal.cavityTop;
-    const corrTopY = -toothH * 1.1 - 8;
-    const corrH = toothH * (maxUpperExtScale + 1.1) + 20;
+    const corrTopY = -gumUpperExtend - 4;
+    const corrH = gumUpperExtend + toothH * (maxUpperExtScale + 0.85) + 20;
     const leftCorr = sCtx.createLinearGradient(minOuterX - 4, 0, minOuterX + corrW, 0);
     leftCorr.addColorStop(0, `rgba(${cavEdge[0]}, ${cavEdge[1]}, ${cavEdge[2]}, 0.92)`);
     leftCorr.addColorStop(1, `rgba(${cavEdge[0]}, ${cavEdge[1]}, ${cavEdge[2]}, 0)`);
@@ -552,10 +687,10 @@ export function drawUpperTeethLocal(
 
     // Curved upper-lip overhang cast shadow following natural lip-arch contour (no flat horizontal bar)
     if (mouthStyle === 'lips') {
-      const overhangAlpha = 0.54 - Math.min(0.24, openness * 0.26);
-      const overhangCenterBotY = toothH * (0.44 + (1 - Math.min(1, openness)) * 0.20);
+      const overhangAlpha = Math.min(0.72, 0.54 - Math.min(0.24, openness * 0.26) + archRecessPos * 0.14);
+      const overhangCenterBotY = toothH * (0.44 + (1 - Math.min(1, openness)) * 0.20) + gumOffsetYPx * 0.35;
       const overhangSideBotY = overhangCenterBotY + toothH * 0.34;
-      const overhangTopY = -toothH * 1.15;
+      const overhangTopY = -gumUpperExtend - 4;
       sCtx.save();
       sCtx.beginPath();
       sCtx.moveTo(minOuterX - 4, overhangTopY);
@@ -569,6 +704,16 @@ export function drawUpperTeethLocal(
       overhangGrad.addColorStop(1, 'rgba(26, 6, 10, 0)');
       sCtx.fillStyle = overhangGrad;
       sCtx.fill();
+      sCtx.restore();
+    }
+
+    // Soft oral-cavity ambient shadow tint when arch is recessed inward via teethOffsetZ
+    if (archRecessPos > 0.01) {
+      const aoAlpha = Math.min(0.62, archRecessPos * 0.42);
+      sCtx.save();
+      sCtx.globalCompositeOperation = 'source-atop';
+      sCtx.fillStyle = `rgba(${pal.cavityTop[0]}, ${pal.cavityTop[1]}, ${pal.cavityTop[2]}, ${aoAlpha.toFixed(3)})`;
+      sCtx.fillRect(-originX, -originY, spriteW, spriteH);
       sCtx.restore();
     }
 

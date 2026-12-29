@@ -116,6 +116,10 @@ export interface RenderFrameParams {
   closedEyeCanvas?: HTMLCanvasElement | null; // same-framing photo with eyes fully closed (photo blink)
   photoBlinkLeft?: number; // 0..1 closure driving the closed-eye photo crossfade
   photoBlinkRight?: number;
+  /** Skip body, backdrop, and 3D head-sphere passes; draw only neutral-space facial stages inside the face dirty rect. */
+  faceOnly?: boolean;
+  /** Optional scratch rect populated with the refreshed face dirty rect when faceOnly is true. */
+  faceOnlyRect?: { x: number; y: number; w: number; h: number } | null;
 }
 
 export interface GlassesProtectMaskCache {

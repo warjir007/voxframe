@@ -1,5 +1,6 @@
 import type {
   DentalArchConfig,
+  GumShapeConfig,
   GumStyle,
   MouthStyle,
   OralCavityStyle,
@@ -72,6 +73,21 @@ export const DEFAULT_TONGUE_SHAPE_CONFIG: TongueShapeConfig = {
   microDrift: 1.0,
   archSlopeGain: 1.0,
   thicknessGain: 1.0,
+};
+
+export const DEFAULT_GUM_SHAPE_CONFIG: GumShapeConfig = {
+  show: true,
+  heightScale: 1.0,
+  papillaLength: 1.0,
+  scallopDepth: 1.0,
+  opacity: 1.0,
+  sheenIntensity: 1.0,
+  rootGlow: 1.0,
+  frenulumStrength: 1.0,
+  marginShadow: 1.0,
+  vestibuleShadow: 1.0,
+  stippleTexture: 0.5,
+  offsetY: 0.0,
 };
 
 export const TONGUE_MOTION_PRESETS: ReadonlyArray<{
@@ -325,6 +341,7 @@ export function makeDefaultTooth(
         : isMuzzleCanine || isAnimeFang
           ? 0.12
           : 0,
+    offsetZ: 0,
     tiltDeg: 0,
     pointiness: isCatCanine
       ? 0.92
@@ -363,10 +380,12 @@ export function createDefaultDentalConfig(mouthStyle: MouthStyle = 'lips'): Dent
     lower: Array.from({ length: lowerN }, (_, i) => makeDefaultTooth('lower', i, lowerN, mouthStyle)),
     upperShow: mouthStyle !== 'chibi' && !isBeak,
     lowerShow: !isBeak && !isBunny,
+    teethOffsetZ: 0,
     enamelBright: isAnim || isBunny ? 1.15 : isCat ? 1.08 : 1.0,
     gumHueShift: 0,
     gumColor: isCat ? '#b3465a' : isBunny ? '#dd7388' : 'auto',
     gumStyle: isCat || isBunny ? 'plump' : 'natural',
+    gumConfig: createDefaultGumShapeConfig(isCat || isBunny ? 'plump' : 'natural'),
     cavityColor: isCat ? '#45121d' : isBunny ? '#5c182a' : isBeak ? '#291215' : 'auto',
     cavityStyle: isCat || isBunny ? 'warm-glow' : 'natural-depth',
     tongueColor: isCat ? '#e8768c' : isBunny ? '#f38aa0' : 'auto',
@@ -455,6 +474,103 @@ export function getTongueShapeConfigFast(cfg?: DentalArchConfig | null): TongueS
   return cached;
 }
 
+const resolvedGumConfigCache = new WeakMap<DentalArchConfig, GumShapeConfig>();
+
+export function createDefaultGumShapeConfig(
+  gumStyle: GumStyle = 'natural'
+): GumShapeConfig {
+  switch (gumStyle) {
+    case 'plump':
+      return {
+        ...DEFAULT_GUM_SHAPE_CONFIG,
+        heightScale: 1.25,
+        papillaLength: 1.25,
+        scallopDepth: 1.15,
+        sheenIntensity: 1.35,
+        rootGlow: 1.25,
+        frenulumStrength: 1.15,
+        stippleTexture: 0.4,
+      };
+    case 'minimal':
+      return {
+        ...DEFAULT_GUM_SHAPE_CONFIG,
+        heightScale: 0.55,
+        papillaLength: 0.45,
+        scallopDepth: 0.65,
+        opacity: 0.62,
+        sheenIntensity: 0.4,
+        rootGlow: 0.4,
+        frenulumStrength: 0.0,
+        marginShadow: 0.45,
+        vestibuleShadow: 0.4,
+        stippleTexture: 0.0,
+      };
+    case 'dark-anime':
+      return {
+        ...DEFAULT_GUM_SHAPE_CONFIG,
+        papillaLength: 0.9,
+        scallopDepth: 1.05,
+        sheenIntensity: 0.65,
+        rootGlow: 0.55,
+        frenulumStrength: 0.5,
+        stippleTexture: 0.15,
+      };
+    case 'cartoon':
+      return {
+        ...DEFAULT_GUM_SHAPE_CONFIG,
+        papillaLength: 0.85,
+        scallopDepth: 0.8,
+        sheenIntensity: 0.35,
+        rootGlow: 0.0,
+        frenulumStrength: 0.0,
+        marginShadow: 0.9,
+        vestibuleShadow: 0.0,
+        stippleTexture: 0.0,
+      };
+    default:
+      return { ...DEFAULT_GUM_SHAPE_CONFIG };
+  }
+}
+
+export function clampGumShapeConfig(
+  raw: unknown,
+  gumStyle: GumStyle = 'natural'
+): GumShapeConfig {
+  const def = createDefaultGumShapeConfig(gumStyle);
+  if (!raw || typeof raw !== 'object') return def;
+  const src = raw as Partial<GumShapeConfig>;
+  return {
+    show: typeof src.show === 'boolean' ? src.show : def.show,
+    heightScale: clampNum(src.heightScale, 0.2, 2.0, def.heightScale),
+    papillaLength: clampNum(src.papillaLength, 0.0, 2.0, def.papillaLength),
+    scallopDepth: clampNum(src.scallopDepth, 0.0, 2.0, def.scallopDepth),
+    opacity: clampNum(src.opacity, 0.0, 1.0, def.opacity),
+    sheenIntensity: clampNum(src.sheenIntensity, 0.0, 2.0, def.sheenIntensity),
+    rootGlow: clampNum(src.rootGlow, 0.0, 2.0, def.rootGlow),
+    frenulumStrength: clampNum(src.frenulumStrength, 0.0, 2.0, def.frenulumStrength),
+    marginShadow: clampNum(src.marginShadow, 0.0, 2.0, def.marginShadow),
+    vestibuleShadow: clampNum(src.vestibuleShadow, 0.0, 2.0, def.vestibuleShadow),
+    stippleTexture: clampNum(src.stippleTexture, 0.0, 1.5, def.stippleTexture),
+    offsetY: clampNum(src.offsetY, -0.5, 0.5, def.offsetY),
+  };
+}
+
+/**
+ * Zero-allocation WeakMap-cached GumShapeConfig resolver for 60fps sprite synthesis.
+ */
+export function getGumShapeConfigFast(cfg?: DentalArchConfig | null): GumShapeConfig {
+  if (!cfg) return DEFAULT_GUM_SHAPE_CONFIG;
+  if (!cfg.gumConfig && (!cfg.gumStyle || cfg.gumStyle === 'natural')) {
+    return DEFAULT_GUM_SHAPE_CONFIG;
+  }
+  let cached = resolvedGumConfigCache.get(cfg);
+  if (!cached) {
+    cached = clampGumShapeConfig(cfg.gumConfig, cfg.gumStyle || 'natural');
+    resolvedGumConfigCache.set(cfg, cached);
+  }
+  return cached;
+}
+
 export function adaptDentalConfigForMouthStyle(
   prev: DentalArchConfig | null | undefined,
   nextMouthStyle: MouthStyle
@@ -463,11 +579,13 @@ export function adaptDentalConfigForMouthStyle(
   if (!prev) return next;
   return {
     ...next,
+    teethOffsetZ: prev.teethOffsetZ ?? 0,
     gumHueShift: prev.gumHueShift,
     enamelBright:
       nextMouthStyle === 'cat' || nextMouthStyle === 'bunny' || nextMouthStyle === 'beak'
         ? next.enamelBright
         : prev.enamelBright,
+    ...(prev.gumConfig ? { gumConfig: clampGumShapeConfig(prev.gumConfig, next.gumStyle || 'natural') } : {}),
     ...(prev.tongueConfig ? { tongueConfig: clampTongueShapeConfig(prev.tongueConfig, next.tongueStyle || 'anatomical') } : {}),
   };
 }
@@ -637,6 +755,7 @@ export function clampToothSpec(raw: unknown, fallbackId = 'tooth'): ToothSpec {
     heightScale: clampNum(s.heightScale, 0.45, 2.3, 1.0),
     offsetX: clampNum(s.offsetX, -0.45, 0.45, 0),
     offsetY: clampNum(s.offsetY, -0.45, 0.55, 0),
+    offsetZ: clampNum(s.offsetZ, -0.3, 0.85, 0),
     tiltDeg: clampNum(s.tiltDeg, -28, 28, 0, 10),
     pointiness: clampNum(s.pointiness, 0, 1, type === 'fang' || type === 'snaggle' ? 0.9 : 0.08),
   };
@@ -669,16 +788,19 @@ export function clampDentalArchConfig(
     typeof src.tongueStyle === 'string' && VALID_TONGUE_STYLES.includes(src.tongueStyle as TongueStyle)
       ? (src.tongueStyle as TongueStyle)
       : 'anatomical';
+  const gumConfig = clampGumShapeConfig(src.gumConfig, gumStyle);
   const tongueConfig = clampTongueShapeConfig(src.tongueConfig, tongueStyle);
   return {
     upper,
     lower,
     upperShow: typeof src.upperShow === 'boolean' ? src.upperShow : true,
     lowerShow: typeof src.lowerShow === 'boolean' ? src.lowerShow : true,
+    teethOffsetZ: clampNum(src.teethOffsetZ, -0.2, 1.2, 0),
     gumHueShift: clampNum(src.gumHueShift, -0.25, 0.25, 0),
     enamelBright: clampNum(src.enamelBright, 0.65, 1.25, 1.0),
     gumColor: sanitizeHexOrAuto(src.gumColor),
     gumStyle,
+    gumConfig,
     cavityColor: sanitizeHexOrAuto(src.cavityColor),
     cavityStyle,
     tongueColor: sanitizeHexOrAuto(src.tongueColor),
@@ -700,10 +822,26 @@ function hashStr32(h: number, str: string): number {
 export function computeDentalConfigHash(cfg?: DentalArchConfig | null): number {
   if (!cfg) return 0;
   let h = (cfg.upperShow ? 1 : 0) | ((cfg.lowerShow ? 1 : 0) << 1);
+  h = (h * 31 + Math.round((cfg.teethOffsetZ ?? 0) * 100)) | 0;
   h = (h * 31 + Math.round((cfg.enamelBright ?? 1) * 100)) | 0;
   h = (h * 31 + Math.round((cfg.gumHueShift ?? 0) * 100)) | 0;
   h = hashStr32(h, cfg.gumColor || 'auto');
   h = hashStr32(h, cfg.gumStyle || 'natural');
+  if (cfg.gumConfig) {
+    const gc = cfg.gumConfig;
+    h = (h * 31 + (gc.show === false ? 0 : 1)) | 0;
+    h = (h * 31 + Math.round((gc.heightScale ?? 1) * 100)) | 0;
+    h = (h * 31 + Math.round((gc.papillaLength ?? 1) * 100)) | 0;
+    h = (h * 31 + Math.round((gc.scallopDepth ?? 1) * 100)) | 0;
+    h = (h * 31 + Math.round((gc.opacity ?? 1) * 100)) | 0;
+    h = (h * 31 + Math.round((gc.sheenIntensity ?? 1) * 100)) | 0;
+    h = (h * 31 + Math.round((gc.rootGlow ?? 1) * 100)) | 0;
+    h = (h * 31 + Math.round((gc.frenulumStrength ?? 1) * 100)) | 0;
+    h = (h * 31 + Math.round((gc.marginShadow ?? 1) * 100)) | 0;
+    h = (h * 31 + Math.round((gc.vestibuleShadow ?? 1) * 100)) | 0;
+    h = (h * 31 + Math.round((gc.stippleTexture ?? 0.5) * 100)) | 0;
+    h = (h * 31 + Math.round((gc.offsetY ?? 0) * 100)) | 0;
+  }
   h = hashStr32(h, cfg.cavityColor || 'auto');
   h = hashStr32(h, cfg.cavityStyle || 'natural-depth');
   h = hashStr32(h, cfg.tongueColor || 'auto');
@@ -747,6 +885,7 @@ export function computeDentalConfigHash(cfg?: DentalArchConfig | null): number {
       h = (h * 31 + Math.round(t.heightScale * 100)) | 0;
       h = (h * 31 + Math.round(t.offsetX * 100)) | 0;
       h = (h * 31 + Math.round(t.offsetY * 100)) | 0;
+      h = (h * 31 + Math.round((t.offsetZ ?? 0) * 100)) | 0;
       h = (h * 31 + Math.round(t.tiltDeg * 10)) | 0;
       h = (h * 31 + Math.round(t.pointiness * 100)) | 0;
     }

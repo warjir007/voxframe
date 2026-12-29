@@ -21,6 +21,11 @@ export interface FaceMuscleOffsets {
 const ease = (x: number, target: number, up: number, down: number, dt: number) =>
   x + (target - x) * (1 - Math.exp(-dt / (target > x ? up : down)));
 
+const smooth01 = (e0: number, e1: number, x: number) => {
+  const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+};
+
 export function stepFaceMuscle(
   s: FaceMuscleState,
   timeSec: number,
@@ -36,18 +41,18 @@ export function stepFaceMuscle(
     s.jawVel = s.mentalis = s.pressure = 0;
     return { jawLag: 0, mentalis: 0, puff: 0 };
   }
-  // ~5 Hz, damping 0.6: the flesh trails the jaw and settles with a slight rebound.
-  const w = 2 * Math.PI * 5;
+  // ~5.2 Hz, damping 0.64: natural soft-tissue lag trailing the jaw with subtle organic settle.
+  const w = 2 * Math.PI * 5.2;
   const steps = Math.max(1, Math.ceil(dt / 0.004));
   for (let i = 0; i < steps; i++) {
     const h = dt / steps;
-    s.jawVel += (w * w * (open - s.jaw) - 2 * 0.6 * w * s.jawVel) * h;
+    s.jawVel += (w * w * (open - s.jaw) - 2 * 0.64 * w * s.jawVel) * h;
     s.jaw += s.jawVel * h;
   }
-  s.mentalis = ease(s.mentalis, Math.min(1, Math.max(press, labio * 0.8, round * 0.55)), 0.04, 0.12, dt);
-  s.pressure = ease(s.pressure, press > 0.5 ? 1 : 0, 0.05, 0.09, dt);
+  s.mentalis = ease(s.mentalis, Math.min(1, Math.max(press, labio * 0.8, round * 0.55)), 0.036, 0.11, dt);
+  s.pressure = ease(s.pressure, smooth01(0.32, 0.72, press), 0.042, 0.085, dt);
   return {
-    jawLag: Math.max(-0.25, Math.min(0.25, s.jaw - open)),
+    jawLag: Math.max(-0.22, Math.min(0.22, s.jaw - open)),
     mentalis: s.mentalis,
     puff: s.pressure * (1 - round),
   };
