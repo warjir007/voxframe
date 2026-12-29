@@ -5,7 +5,10 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { BodyRigState, FaceLandmarks, MouthStyle } from '../core/types';
 import { preparePortraitBuffer, renderLipSyncFrame } from '../player/api/lipSyncRenderer';
 import { buildFace, DEFAULT_FIT, findHead, headBox, type FaceFit } from './faceOnModel';
-import { testSpeechMouth } from './mouthDrive';
+import {
+  applyFaceDrive, idleFaceDrive, mirrorFaceParams, sharedHeadPose,
+  type FaceDrive, type SharedFaceFrame,
+} from './faceFrame';
 import {
   ANIM_SECONDS, buildProceduralBody, DEFAULT_COLORS, deriveProportions,
   poseGenerated, samplePhotoColors, type TestAnim,
@@ -16,9 +19,8 @@ interface Props {
   landmarks: FaceLandmarks;
   bodyRig?: BodyRigState | null;
   mouthStyle: MouthStyle;
-  openRef: { current: number };
-  spreadRef: { current: number };
-  roundRef: { current: number };
+  /** Latest main-stage frame; the 3D face mirrors it exactly. */
+  faceFrameRef: { current: SharedFaceFrame | null };
   onClose: () => void;
 }
 
@@ -51,7 +53,7 @@ export function TalkingHead3D(props: Props) {
   // preview the talking path without leaving the panel.
   const [talking, setTalking] = useState(false);
   const [manualMouth, setManualMouth] = useState(0);
-  const mouthDrive = useRef({ testUntil: 0, manual: 0 });
+  const faceDrive = useRef<FaceDrive>(idleFaceDrive());
   const mouthStatusRef = useRef<HTMLSpanElement>(null);
   const animRef = useRef<{ name: TestAnim; start: number }>({ name: 'idle', start: 0 });
   const [msg, setMsg] = useState('正在按照片比例生成 3D 模型…');
@@ -100,6 +102,7 @@ export function TalkingHead3D(props: Props) {
     let mixer: THREE.AnimationMixer | null = null;
     const clock = new THREE.Clock();
     let genBones: Map<string, THREE.Bone> | null = null;
+    let headBone: THREE.Object3D | null = null;
     let genRest: Map<string, THREE.Euler> | null = null;
     let url: string | null = null;
 
@@ -132,6 +135,7 @@ export function TalkingHead3D(props: Props) {
     };
 
     const attachFace = (model: THREE.Object3D, head: THREE.Object3D | null, box: THREE.Box3) => {
+      headBone = head;
       if (!verts) return;
       const face = buildFace(verts, texture, model, box, fit);
       scene.add(face);
@@ -204,34 +208,22 @@ export function TalkingHead3D(props: Props) {
       const p = live.current;
       const now = performance.now() / 1000;
       if (source && verts) {
-        // Mouth drive priority: in-panel test speech > manual slider > main
-        // stage refs (TTS/Live running behind the panel).
-        let openness = p.openRef.current;
-        let spread = p.spreadRef.current;
-        let roundness = p.roundRef.current;
-        let driveLabel = openness > 0.02 ? '主舞台语音驱动中' : '等待主舞台说话（或点测试说话）';
-        if (mouthDrive.current.manual > 0.01) {
-          openness = mouthDrive.current.manual;
-          spread = 0.15; roundness = 0;
-          driveLabel = '手动张嘴';
-        }
-        if (now < mouthDrive.current.testUntil) {
-          ({ openness, spread, roundness } = testSpeechMouth(now));
-          driveLabel = '测试说话中';
-        }
+        // Mirror the main portrait's exact frame (blink, mouth incl.
+        // tongue/lip-press, brows, gaze, expression, photo-blink);
+        // in-panel test drives overlay on top when active.
+        const shared = p.faceFrameRef.current;
+        const params = mirrorFaceParams(shared, {
+          ctx, sourceCanvas: source, width: SIZE, height: SIZE,
+          landmarks: p.landmarks, mouthStyle: p.mouthStyle, timeSec: now,
+        });
+        const driveLabel = applyFaceDrive(params, faceDrive.current, now);
         if (mouthStatusRef.current && Math.floor(now * 6) !== Math.floor((now - 0.016) * 6)) {
+          const blink = Math.max(params.ocular?.blinkLeft ?? 0, params.photoBlinkLeft ?? 0);
           mouthStatusRef.current.textContent =
-            `口型 ${Math.round(openness * 100)}% · ${driveLabel}`;
+            `口型 ${Math.round(params.openness * 100)}% · 眨眼 ${Math.round(blink * 100)}% · ${driveLabel}`;
         }
         ctx.clearRect(0, 0, SIZE, SIZE);
-        renderLipSyncFrame({
-          ctx, sourceCanvas: source, width: SIZE, height: SIZE,
-          landmarks: { ...p.landmarks, headSphere: undefined },
-          mouthStyle: p.mouthStyle,
-          openness, spread, roundness,
-          timeSec: now, isLive: false,
-          eyelidColorLeft: '#e8b48f', eyelidColorRight: '#e8b48f',
-        });
+        renderLipSyncFrame(params);
         texture.needsUpdate = true;
       }
       if (genBones && genRest) {
@@ -244,6 +236,24 @@ export function TalkingHead3D(props: Props) {
         poseGenerated(genBones, genRest, now, animRef.current.name, now - animRef.current.start);
       }
       mixer?.update(clock.getDelta());
+      // Head pose mirrors the portrait too: texture head pose is zeroed
+      // in mirrorFaceParams, the 3D head bone carries it instead.
+      const pose = sharedHeadPose(p.faceFrameRef.current);
+      if (genBones) {
+        const head = genBones.get('Head');
+        if (head) {
+          head.rotation.x += -pose.pitch;
+          head.rotation.y += pose.yaw;
+          head.rotation.z += -pose.roll;
+        }
+      } else if (headBone && p.faceFrameRef.current?.isLive) {
+        const r = rest.get(headBone.name);
+        if (r) {
+          headBone.quaternion.copy(r.q).multiply(
+            new THREE.Quaternion().setFromEuler(
+              new THREE.Euler(-pose.pitch, pose.yaw, -pose.roll)));
+        }
+      }
       controls.update();
       renderer.render(scene, camera);
       raf = requestAnimationFrame(loop);
@@ -364,15 +374,27 @@ export function TalkingHead3D(props: Props) {
                 onClick={() => {
                   const on = !talking;
                   setTalking(on);
-                  mouthDrive.current.testUntil = on ? performance.now() / 1000 + 6 : 0;
+                  faceDrive.current.testUntil = on ? performance.now() / 1000 + 6 : 0;
                   if (on) setTimeout(() => setTalking(false), 6100);
                 }}
                 className={`min-h-11 flex-1 rounded-lg px-2 text-sm font-semibold ${talking ? 'bg-rose-600 text-white' : 'bg-blue-600 text-white active:bg-blue-700'}`}>
                 {talking ? '⏹ 停止测试' : '🗣 测试说话'}
               </button>
               <span ref={mouthStatusRef} className="min-w-0 flex-1 truncate text-xs text-slate-400">
-                口型 0% · 等待主舞台说话（或点测试说话）
+                口型 0% · 眨眼 0% · 与主图同步中
               </span>
+            </div>
+            <div className="mb-1 flex gap-2" role="group" aria-label="面部测试">
+              <button type="button"
+                onClick={() => { faceDrive.current.blinkStart = performance.now() / 1000; }}
+                className="min-h-11 flex-1 rounded-lg bg-slate-800 px-2 text-sm font-semibold text-slate-200 active:bg-slate-700">
+                👁 眨眼
+              </button>
+              <button type="button"
+                onClick={() => { faceDrive.current.expressionUntil = performance.now() / 1000 + 2.6; }}
+                className="min-h-11 flex-1 rounded-lg bg-slate-800 px-2 text-sm font-semibold text-slate-200 active:bg-slate-700">
+                😊 表情
+              </button>
             </div>
             <label className="flex min-h-11 items-center gap-2 text-sm">
               <span className="w-10 shrink-0">张嘴</span>
@@ -381,7 +403,7 @@ export function TalkingHead3D(props: Props) {
                 onChange={(e) => {
                   const v = Number(e.target.value);
                   setManualMouth(v);
-                  mouthDrive.current.manual = v;
+                  faceDrive.current.manualMouth = v;
                 }} />
               <span className="w-10 shrink-0 text-right text-xs tabular-nums text-slate-400">
                 {Math.round(manualMouth * 100)}%
