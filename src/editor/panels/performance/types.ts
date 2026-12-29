@@ -79,6 +79,8 @@ export interface PerformanceTabProps {
   setActiveAnimationId: Dispatch<SetStateAction<string | null>>;
   setAnchorEditTarget: Dispatch<SetStateAction<'face' | 'body'>>;
   setAnchorOrganTab: Dispatch<SetStateAction<AnchorOrganTab>>;
+  setBodyDragMode?: Dispatch<SetStateAction<'setup' | 'ik' | 'preview'>>;
+  setShowBodyMuscleOverlay?: Dispatch<SetStateAction<boolean>>;
   setAnimationLoopMode: Dispatch<SetStateAction<boolean>>;
   setAutoExpression: Dispatch<SetStateAction<boolean>>;
   setAvatarEmotionIntensity: Dispatch<SetStateAction<number>>;

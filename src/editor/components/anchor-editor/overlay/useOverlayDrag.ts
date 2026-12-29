@@ -51,7 +51,9 @@ export type UseOverlayDragArgs = Pick<
   | 'onSelectAnchorKey'
   | 'onSelectBodyAnchor'
   | 'full'
->;
+> & {
+  onHoverBodyAnchor?: (id: string | null) => void;
+};
 
 export function useOverlayDrag(args: UseOverlayDragArgs) {
   const {
@@ -80,6 +82,7 @@ export function useOverlayDrag(args: UseOverlayDragArgs) {
     onPlaceEyeClick,
     onSelectAnchorKey,
     onSelectBodyAnchor,
+    onHoverBodyAnchor,
     full,
   } = args;
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -243,6 +246,19 @@ export function useOverlayDrag(args: UseOverlayDragArgs) {
       clearDragStateRef.current?.();
     }
   }, [suppressDrag]);
+
+  const latestHoverBodyCbRef = useRef(onHoverBodyAnchor);
+  latestHoverBodyCbRef.current = onHoverBodyAnchor;
+  useEffect(() => {
+    if (editTarget !== 'body') {
+      latestHoverBodyCbRef.current?.(null);
+      return;
+    }
+    latestHoverBodyCbRef.current?.(hoveredBodyLabel);
+  }, [editTarget, hoveredBodyLabel]);
+  useEffect(() => () => {
+    latestHoverBodyCbRef.current?.(null);
+  }, []);
 
   useDragPointerMove({
     syncJawWithMouth,

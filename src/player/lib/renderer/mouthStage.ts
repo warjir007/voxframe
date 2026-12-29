@@ -11,7 +11,7 @@ import { getGlassesProtectMask } from './eye';
 import { evalPchipN, evalPchipZeroAlloc, sampleBellLut, sampleCrispBicubicInto, smoothstep } from './math';
 import { JAW_DROP_HEADROOM, jawDropGain } from './mouthMotion';
 import { samplePerioralCreaseShade } from './mouthSkin';
-import { CHEEK_GRID_NX, CHEEK_GRID_NY, CHEEK_GRID_STRIDE, CHEEK_VERTS, LIP_LUT_N, LUT_COS_BELL, LUT_JAW_ARCH, LUT_SIN_BELL, MAX_EDGE_RIM_PTS, MOUTH_EDGE_CURVE_SAMPLES, _edgePtsBotU, _edgePtsBotV, _edgePtsTopU, _edgePtsTopV, _liveMouthEdgeContour, _meshMouthLive, _rgbScratch, _rimPtsDv, _rimPtsNom, _rimPtsU, cheekVertDispU, cheekVertDispV, cheekVertShade, drawLowerTeethLocal, drawTongueLocal, drawUpperTeethLocal, lutChinDropW, lutEdgeBotDv, lutEdgeBotU01, lutEdgeTopDv, lutEdgeTopU01, lutLowerArch, lutRestChinV, lutRestInnerBot, lutRestInnerTop, lutRestTop, lutRestBot, lutRestThickBot, lutRestThickTop, lutUpperArch, sampleLipLut, stepCheekSoftTissueInto, stepJawSilhouette } from './mouth';
+import { CHEEK_GRID_NX, CHEEK_GRID_NY, CHEEK_GRID_STRIDE, CHEEK_VERTS, LIP_LUT_N, LUT_COS_BELL, LUT_JAW_ARCH, LUT_SIN_BELL, MAX_EDGE_RIM_PTS, MOUTH_EDGE_CURVE_SAMPLES, _edgePtsBotU, _edgePtsBotV, _edgePtsTopU, _edgePtsTopV, _liveMouthEdgeContour, _lowerRevealScratch, _meshMouthLive, _rgbScratch, _rimPtsDv, _rimPtsNom, _rimPtsU, cheekVertDispU, cheekVertDispV, cheekVertShade, computeLowerTeethExposureInto, drawLowerTeethLocal, drawTongueLocal, drawUpperTeethLocal, lutChinDropW, lutEdgeBotDv, lutEdgeBotU01, lutEdgeTopDv, lutEdgeTopU01, lutLowerArch, lutRestChinV, lutRestInnerBot, lutRestInnerTop, lutRestTop, lutRestBot, lutRestThickBot, lutRestThickTop, lutUpperArch, sampleLipLut, stepCheekSoftTissueInto, stepJawSilhouette } from './mouth';
 import type { WeightedEdgeViseme } from './expressivePose';
 import { R } from './state';
 import { getReusableRoiBuffers } from './warp';
@@ -874,6 +874,15 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
                   const uvW = Math.max(1.2, Math.min(3.4, mouthWidth * 0.030));
                   const uvH = Math.max(1.8, Math.min(5.8, cavH * 0.17));
                   const uvTopY = archApexY - uvH * 0.15;
+
+                  // Delicate velar arch highlight rim above uvula separating hard vault from soft palate
+                  cavCtx.strokeStyle = `rgba(${Math.min(255, pillarR + 28)}, ${Math.min(220, pillarG + 14)}, ${Math.min(224, pillarB + 16)}, ${(0.18 * uvulaVis).toFixed(3)})`;
+                  cavCtx.lineWidth = Math.max(0.7, Math.min(1.8, cavH * 0.025));
+                  cavCtx.beginPath();
+                  cavCtx.moveTo(archCx - archHalfW * 0.56, archApexY + cavH * 0.05);
+                  cavCtx.quadraticCurveTo(archCx, archApexY - cavH * 0.06, archCx + archHalfW * 0.56, archApexY + cavH * 0.05);
+                  cavCtx.stroke();
+
                   const uvGrad = cavCtx.createLinearGradient(0, uvTopY, 0, uvTopY + uvH);
                   uvGrad.addColorStop(0, `rgba(${Math.round(pillarR * 0.72)}, ${Math.round(pillarG * 0.65)}, ${Math.round(pillarB * 0.68)}, ${(0.38 * uvulaVis).toFixed(3)})`);
                   uvGrad.addColorStop(0.68, `rgba(${pillarR}, ${pillarG}, ${pillarB}, ${(0.44 * uvulaVis).toFixed(3)})`);
@@ -885,6 +894,43 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
                   cavCtx.quadraticCurveTo(archCx + uvW * 0.95, uvTopY + uvH * 0.95, archCx + uvW, uvTopY);
                   cavCtx.closePath();
                   cavCtx.fill();
+
+                  // Soft wet uvula tip specular micro-glint
+                  cavCtx.fillStyle = `rgba(255, 232, 236, ${(0.18 * uvulaVis).toFixed(3)})`;
+                  cavCtx.beginPath();
+                  cavCtx.arc(archCx - uvW * 0.16, uvTopY + uvH * 0.68, Math.max(0.45, uvW * 0.24), 0, Math.PI * 2);
+                  cavCtx.fill();
+                }
+
+                // Subtle hard-palate transverse palatine rugae hint at wide openings
+                if (effectiveOpenness > 0.34 && cavH > 10.5) {
+                  const rugaeVis = Math.min(1, (effectiveOpenness - 0.34) / 0.36) * throatVis;
+                  const rugW = archHalfW * 0.62;
+                  cavCtx.strokeStyle = `rgba(${Math.min(255, pillarR + 12)}, ${Math.min(210, pillarG + 4)}, ${Math.min(214, pillarB + 6)}, ${(0.095 * rugaeVis).toFixed(3)})`;
+                  cavCtx.lineWidth = Math.max(0.6, cavH * 0.018);
+                  cavCtx.lineCap = 'round';
+                  for (let ri = 0; ri < 3; ri++) {
+                    const ry = cavTop + cavH * (0.09 + ri * 0.052) + pitchShiftV * 0.35;
+                    const rw = rugW * (1 - ri * 0.14);
+                    cavCtx.beginPath();
+                    cavCtx.moveTo(archCx - rw, ry + 0.8);
+                    cavCtx.quadraticCurveTo(archCx, ry - 0.8, archCx + rw, ry + 0.8);
+                    cavCtx.stroke();
+                  }
+                }
+
+                // Soft bilateral pterygomandibular raphe buccal fold depth framing the back throat arch
+                if (effectiveOpenness > 0.42 && cavH > 12.0) {
+                  const rapheVis = Math.min(1, (effectiveOpenness - 0.42) / 0.34) * throatVis;
+                  cavCtx.strokeStyle = `rgba(14, 3, 6, ${(0.28 * rapheVis).toFixed(3)})`;
+                  cavCtx.lineWidth = Math.max(1.2, archHalfW * 0.12);
+                  cavCtx.lineCap = 'round';
+                  cavCtx.beginPath();
+                  cavCtx.moveTo(archCx - archHalfW * 1.18, archApexY + cavH * 0.08);
+                  cavCtx.quadraticCurveTo(archCx - archHalfW * 1.24, cavTop + cavH * 0.54, archCx - archHalfW * 1.06, archBaseY);
+                  cavCtx.moveTo(archCx + archHalfW * 1.18, archApexY + cavH * 0.08);
+                  cavCtx.quadraticCurveTo(archCx + archHalfW * 1.24, cavTop + cavH * 0.54, archCx + archHalfW * 1.06, archBaseY);
+                  cavCtx.stroke();
                 }
               }
 
@@ -942,14 +988,12 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           const topEdgeCenter = Math.min(topEdgeCenterRaw, 0.5 * (topEdgeCenterRaw + botEdgeCenterRaw));
           const botEdgeCenter = Math.max(botEdgeCenterRaw, 0.5 * (topEdgeCenterRaw + botEdgeCenterRaw));
 
-          // Upper teeth hang from the skull: anchor to the rest inner-lip LUT centre.
-          // Spread reveals slightly more upper enamel; rounding hides them behind the lips.
-          const spreadReveal = Math.max(0, Math.min(1, spread)) * upperToothH * 0.14;
+          // Upper teeth hang fixed from the maxilla/skull: anchor to the rest inner-lip LUT centre.
+          // Wide spread lifts the upper lip upward (never drops the skull-fixed upper teeth down over lower incisors).
           const upperTeethAnchorY =
             ulInnerRestC -
             upperToothH * (mouthStyle === 'lips' ? 0.34 : 0.28) -
-            laughTeethReveal * upperToothH * 0.14 +
-            spreadReveal;
+            laughTeethReveal * upperToothH * 0.14;
           // Match central incisor crown extension (1.045x in mouthUpperTeeth for 'lips')
           const upperTeethEdgeY =
             upperTeethAnchorY + upperToothH * (mouthStyle === 'lips' ? 1.03 : 1.0);
@@ -992,7 +1036,17 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             effectiveOpenness >= 0.05 &&
             (mouthStyle !== 'lips' || interDentalGapPx > 0.8);
 
-          const lowerPuckerHide = Math.min(0.95, puckerTeethHide + labioTuck * 0.85);
+          // Note: callers default unset jawTeethGap to 0, so treat <= 0.001 as unset (-1)
+          const lowerReveal = computeLowerTeethExposureInto(
+            effectiveOpenness,
+            spread,
+            roundness,
+            bilabialSeal,
+            labioTuck,
+            jawTeethGap > 0.001 ? jawTeethGap : -1,
+            _lowerRevealScratch
+          );
+          const lowerPuckerHide = Math.min(0.95, puckerTeethHide * 0.55 + labioTuck * 0.90);
           const drawLowerArchOn = (targetCtx: CanvasRenderingContext2D) => {
             targetCtx.save();
             targetCtx.translate(localOriginX + cavAnchorShiftU * cosT - cavSubX, localOriginY + cavAnchorShiftU * sinT - cavSubY);
@@ -1015,7 +1069,11 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
               lowerPuckerHide,
               perspTeethYaw,
               perspTeethPitch,
-              interDentalGapPx
+              interDentalGapPx,
+              lowerReveal.upperShadowGain,
+              lowerReveal.exposure,
+              lowerReveal.lipCover,
+              lowerReveal.recessFrac
             );
             targetCtx.restore();
           };
@@ -2383,9 +2441,12 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
                   ? 0.38 + 0.62 * tTop * (1.34 - 0.34 * tTop)
                   : 0.44 + 0.56 * tTop;
               }
+              const botShadowBase = isLipsStyle
+                ? 0.72 - (labioTuck > 0.05 ? Math.min(0.18, labioTuck * 0.22) : 0)
+                : 0.78;
               const botShadow =
                 distBot < botShadowSpan
-                  ? (isLipsStyle ? 0.72 + 0.28 * (distBot * invBotShadowSpan) : 0.78 + 0.22 * (distBot * invBotShadowSpan))
+                  ? botShadowBase + (1 - botShadowBase) * (distBot * invBotShadowSpan)
                   : 1;
               const oTunnelWall =
                 roundNormVal > 0.25 && hx > 0.38
@@ -2432,6 +2493,13 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
                     outR += 34 * wetGlint;
                     outG += 22 * wetGlint;
                     outB += 22 * wetGlint;
+                  }
+                  // Subtle lower-lip-to-teeth wet contact meniscus when lips open across lower incisors
+                  if (isLipsStyle && distBot < 2.1 && hx < 0.74 && effectiveOpenness > 0.14) {
+                    const contactWet = (1 - distBot / 2.1) * (1 - hx / 0.74) * openMucosalVis * 0.11;
+                    outR += 28 * contactWet;
+                    outG += 20 * contactWet;
+                    outB += 22 * contactWet;
                   }
                 } else if (distTop < mucosalBandTop && distTop <= distBot && hx < 0.90) {
                   const mT = distTop / mucosalBandTop;

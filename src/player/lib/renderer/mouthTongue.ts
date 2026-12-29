@@ -540,8 +540,8 @@ export function drawTongueLocal(
         const frenBaseX = tipMidX * 0.34;
         const frenTopX = tipMidX * 0.62;
         // Soft flanking floor recess shadows around the taut frenulum cord
-        ctx.strokeStyle = `rgba(32, 6, 12, ${(0.40 * subVis).toFixed(3)})`;
-        ctx.lineWidth = Math.max(1.6, mouthSpan * 0.022);
+        ctx.strokeStyle = `rgba(28, 5, 10, ${(0.48 * subVis).toFixed(3)})`;
+        ctx.lineWidth = Math.max(1.8, mouthSpan * 0.025);
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(frenTopX, frenTopY);
@@ -933,6 +933,27 @@ export function drawTongueLocal(
     ctx.fillStyle = archGrad;
     ctx.fill();
     ctx.restore();
+
+    // Dynamic upper-incisor cast shadow tracking teethEdgeY to ground the anterior tongue behind the upper arch
+    if (hasUpperArch && mouthStyle === 'lips' && openness > 0.12 && teethEdgeY < dorsalVisibleBotY - 1.0) {
+      const incY0 = Math.max(dorsalVisibleTopY - 1.0, teethEdgeY - 0.8);
+      const incH = Math.max(2.2, Math.min(6.4, cavityH * 0.18 + closedTeethFactor * 2.2));
+      const incAlpha = Math.min(0.42, (0.18 + closedTeethFactor * 0.22 + smooth01(0.12, 0.42, openness) * 0.08) * vis);
+      const incSpanW = Math.min(uniHalfW * 0.92, mouthSpan * 0.34);
+      const incGrad = ctx.createLinearGradient(0, incY0, 0, incY0 + incH);
+      incGrad.addColorStop(0, `rgba(14, 2, 5, ${incAlpha.toFixed(3)})`);
+      incGrad.addColorStop(0.55, `rgba(22, 4, 9, ${(incAlpha * 0.42).toFixed(3)})`);
+      incGrad.addColorStop(1, 'rgba(22, 4, 9, 0)');
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(-incSpanW + bodyMidX * 0.3, incY0);
+      ctx.lineTo(incSpanW + bodyMidX * 0.3, incY0);
+      ctx.quadraticCurveTo(bodyMidX * 0.3, incY0 + incH * 1.15, -incSpanW + bodyMidX * 0.3, incY0);
+      ctx.closePath();
+      ctx.fillStyle = incGrad;
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   // Curved lower-incisor lingual horseshoe ambient shadow matching real mandibular dental arch
@@ -952,6 +973,20 @@ export function drawTongueLocal(
     ctx.fillStyle = lingShadow;
     ctx.fill();
     ctx.restore();
+
+    // Subtle bilateral mandibular molar AO & posterior scalloped edge depth on wide-open vowels
+    if (tongueStyle !== 'anime-flat' && openness > 0.28 && cavityH > 7.5) {
+      const sideAO = Math.min(0.28, smooth01(0.28, 0.72, openness) * 0.28) * restBlend * vis;
+      ctx.strokeStyle = `rgba(22, 4, 8, ${sideAO.toFixed(3)})`;
+      ctx.lineWidth = Math.max(1.2, bodyW * 0.045);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-bodyHalfLW * 0.90, bodyTopY + cavityH * 0.26);
+      ctx.quadraticCurveTo(-bodyHalfLW * 0.92, (bodyTopY + dorsalVisibleBotY) * 0.58, -tipWidth * 0.44 + tipMidX * 0.4, dorsalVisibleBotY - 1.2);
+      ctx.moveTo(bodyHalfRW * 0.90, bodyTopY + cavityH * 0.26);
+      ctx.quadraticCurveTo(bodyHalfRW * 0.92, (bodyTopY + dorsalVisibleBotY) * 0.58, tipWidth * 0.44 + tipMidX * 0.4, dorsalVisibleBotY - 1.2);
+      ctx.stroke();
+    }
   }
 
   // Real upper-incisor bite/contact indentation shadow across interdentally protruding blade ("TH")
@@ -1001,6 +1036,20 @@ export function drawTongueLocal(
         ctx.moveTo(sulcusStartX, sTopY);
         ctx.quadraticCurveTo(sulcusCtrlX, (sTopY + sBotY) * 0.5, sulcusEndX, sBotY);
         ctx.stroke();
+
+        // S/Z sibilant central air-channel groove flanking wet ridge highlights
+        if (groove > 0.30 && tongueStyle !== 'anime-flat') {
+          const ridgeOff = Math.max(1.2, bodyW * 0.075);
+          const ridgeAlpha = Math.min(0.32, (groove - 0.30) * 0.55 * tc.sheenIntensity) * vis;
+          ctx.strokeStyle = `rgba(${tHighRgb[0]}, ${tHighRgb[1]}, ${tHighRgb[2]}, ${ridgeAlpha.toFixed(3)})`;
+          ctx.lineWidth = Math.max(0.65, mouthSpan * 0.011);
+          ctx.beginPath();
+          ctx.moveTo(sulcusStartX - ridgeOff, sTopY + 0.6);
+          ctx.quadraticCurveTo(sulcusCtrlX - ridgeOff * 0.85, (sTopY + sBotY) * 0.5, sulcusEndX - ridgeOff * 0.55, sBotY - 0.4);
+          ctx.moveTo(sulcusStartX + ridgeOff, sTopY + 0.6);
+          ctx.quadraticCurveTo(sulcusCtrlX + ridgeOff * 0.85, (sTopY + sBotY) * 0.5, sulcusEndX + ridgeOff * 0.55, sBotY - 0.4);
+          ctx.stroke();
+        }
       }
     }
 
@@ -1065,6 +1114,30 @@ export function drawTongueLocal(
             Math.PI * 2
           );
           ctx.fill();
+        }
+
+        // Subtle anterior-inferior salivary pooling meniscus & broken lateral margin wet beads
+        if (restBlend > 0.14 && cavityH > 7.2 && tongueStyle === 'anatomical') {
+          const poolAlpha = Math.min(0.28, restBlend * 0.24 * tc.sheenIntensity) * vis;
+          const poolY = Math.min(dorsalVisibleBotY - 0.8, lowerTeethCrownY + 0.6);
+          if (poolY > bodyTopY + cavityH * 0.38) {
+            ctx.strokeStyle = `rgba(255, 244, 246, ${poolAlpha.toFixed(3)})`;
+            ctx.lineWidth = Math.max(0.55, mouthSpan * 0.0068);
+            ctx.beginPath();
+            ctx.moveTo(-tipWidth * 0.26 + tipMidX, poolY - 0.4);
+            ctx.quadraticCurveTo(tipMidX, poolY + 0.55, tipWidth * 0.26 + tipMidX, poolY - 0.4);
+            ctx.stroke();
+          }
+          ctx.fillStyle = `rgba(255, 245, 247, ${(poolAlpha * 0.85).toFixed(3)})`;
+          for (let bi = 0; bi < 4; bi++) {
+            const side = bi < 2 ? -1 : 1;
+            const bFrac = 0.28 + (bi % 2) * 0.26;
+            const bx = side * bodyW * (0.35 - bFrac * 0.08) + bodyMidX * 0.4;
+            const by = bodyTopY + (dorsalVisibleBotY - bodyTopY) * bFrac;
+            ctx.beginPath();
+            ctx.ellipse(bx, by, Math.max(0.45, bodyW * 0.015), Math.max(0.32, cavityH * 0.012), side * 0.28, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
       }
     }
@@ -1295,6 +1368,16 @@ export function drawTongueLocal(
       ctx.moveTo(-tipWidth * 0.29 + tipMidX, tipApexY + 1.7);
       ctx.quadraticCurveTo(tipMidX, tipApexY + 0.35, tipWidth * 0.29 + tipMidX, tipApexY + 1.7);
       ctx.stroke();
+
+      // Soft warm ventral bounce rim along the curled underside margin for translucent 3D depth
+      if (tongueStyle !== 'anime-flat' && cavityH > 6.4) {
+        ctx.strokeStyle = `rgba(${Math.min(255, rTip + 22)}, ${Math.min(188, gTip + 8)}, ${Math.min(194, bTip + 10)}, ${(0.24 * curlAlpha).toFixed(3)})`;
+        ctx.lineWidth = Math.max(0.75, mouthSpan * 0.010);
+        ctx.beginPath();
+        ctx.moveTo(-tipWidth * 0.30 + tipMidX * 0.7, Math.min(underCenterY - 0.5, underMidY + underH * 0.46));
+        ctx.quadraticCurveTo(tipMidX * 0.65, Math.min(underCenterY - 0.2, underMidY + underH * 0.64), tipWidth * 0.30 + tipMidX * 0.7, Math.min(underCenterY - 0.5, underMidY + underH * 0.46));
+        ctx.stroke();
+      }
     }
 
     if (upReach > 0.40) {

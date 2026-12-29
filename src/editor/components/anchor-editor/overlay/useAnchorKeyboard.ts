@@ -1,7 +1,10 @@
 import { useEffect } from 'react';
 import { resolveContourPointByKey } from '../../../../core/anchorStorage';
 import { type LandmarkKey } from '../../../lib/anchorTransforms';
-import { derivePoseHandKeypoints21 } from '../../../../player/api/bodyRigEngine';
+import {
+  derivePoseHandKeypoints21,
+  derivePreviewWristTargetFromDrag,
+} from '../../../../player/api/bodyRigEngine';
 import { type Point2D } from '../../../../core/types';
 import type { OverlayContext } from './types';
 
@@ -72,6 +75,7 @@ export function useAnchorKeyboard(deps: AnchorKeyboardDeps) {
         pickingSecondaryMode: picking,
         landmarks: curLm,
         bodyRig: curRig,
+        bodyDragMode: curBodyDragMode,
         onBodyRigChange: emitBodyRig,
       } = latestPropsRef.current;
       if (e.key === 'Escape') {
@@ -105,8 +109,38 @@ export function useAnchorKeyboard(deps: AnchorKeyboardDeps) {
           y: Math.max(0, Math.min(1000, Math.round(resolved.pt.y + dy))),
         };
         const handle = resolved.handle;
-        if (handle.kind === 'ik') {
-          const sideKey = handle.side === 'left' ? 'leftArm' : 'rightArm';
+        const isArmPoseNudge =
+          handle.kind === 'ik' ||
+          ((curBodyDragMode === 'preview' || curBodyDragMode === 'ik') &&
+            handle.kind === 'arm' &&
+            (handle.joint === 'elbow' ||
+              handle.joint === 'wrist' ||
+              handle.joint === 'palmCenter'));
+        if (isArmPoseNudge) {
+          const sideKey =
+            handle.kind === 'ik'
+              ? handle.side === 'left'
+                ? 'leftArm'
+                : 'rightArm'
+              : handle.side;
+          const side = sideKey === 'leftArm' ? 'left' : 'right';
+          const curArm = curRig.anchors[sideKey];
+          const node =
+            handle.kind === 'ik'
+              ? 'wrist'
+              : handle.joint === 'elbow'
+                ? 'elbow'
+                : handle.joint === 'palmCenter'
+                  ? 'hand'
+                  : 'wrist';
+          const curTargetWrist =
+            side === 'left' ? curRig.ikTargets?.leftWrist : curRig.ikTargets?.rightWrist;
+          const nextWrist = derivePreviewWristTargetFromDrag(
+            curArm,
+            curTargetWrist,
+            node,
+            movedPt
+          );
           emitBodyRig({
             ...curRig,
             detected: true,
@@ -114,16 +148,14 @@ export function useAnchorKeyboard(deps: AnchorKeyboardDeps) {
             anchors: {
               ...curRig.anchors,
               [sideKey]: {
-                ...curRig.anchors[sideKey],
+                ...curArm,
                 visible: true,
-                confidence: Math.max(0.75, curRig.anchors[sideKey].confidence),
+                confidence: Math.max(0.75, curArm.confidence),
               },
             },
             ikTargets: {
               ...(curRig.ikTargets ?? {}),
-              ...(handle.side === 'left'
-                ? { leftWrist: movedPt }
-                : { rightWrist: movedPt }),
+              ...(side === 'left' ? { leftWrist: nextWrist } : { rightWrist: nextWrist }),
             },
           });
         } else if (handle.kind === 'torso') {

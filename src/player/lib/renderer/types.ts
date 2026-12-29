@@ -110,6 +110,8 @@ export interface RenderFrameParams {
   isolateSubjectCutout?: boolean;
   headTurnDebug?: { yaw: number; pitch: number; rollRad: number; hairSway?: number } | null;
   showMeshDeformOverlay?: boolean;
+  showBodyMuscleOverlay?: boolean;
+  activeBodyJointId?: string | null;
   faceRigWire?: { mesh: FaceRigMesh; state: FaceRigDeformState } | null; // optional unified full-face rig wire overlay (visual-only)
   closedEyeCanvas?: HTMLCanvasElement | null; // same-framing photo with eyes fully closed (photo blink)
   photoBlinkLeft?: number; // 0..1 closure driving the closed-eye photo crossfade

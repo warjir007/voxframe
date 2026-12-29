@@ -19,7 +19,7 @@ import { useEffect, useCallback } from 'react';
 import type { AfterUndoPlaybackLogic } from './useUndoPlaybackLogic';
 
 export function useRefSyncLogic(appCtx: AfterUndoPlaybackLogic) {
-  const { initialSetupRef, setSelectedPresetId, portraitSrc, setPortraitSrc, analysis, setAnalysis, landmarks, setLandmarks, editingAnchors, faceRigMeshRef, faceRigStateRef, faceRigRestKeyRef, faceRigBuiltForEditRef, faceRigWireRef, placingEyeStep, previewEyeInEditor, setPreviewEyeInEditor, previewMaxClosure, showAnchorMeshOverlay, showAnchorMeshOverlayRef, previewBlinkHold, freezeAnchorSway, anchorZoom, anchorPan, isDraggingAnchorOverlay, isLive, sensitivity, setSensitivity, setSensitivityInput, verticalSensitivity, setVerticalSensitivity, setVerticalSensitivityInput, horizontalSensitivity, setHorizontalSensitivity, setHorizontalSensitivityInput, teethBalance, setTeethBalance, teethGap, setTeethGap, smoothing, setSmoothing, mouthResponse, setMouthResponse, mouthDamping, setMouthDamping, visualLeadFrames, setVisualLeadFrames, setVisualLeadInput, audioMode, micActive, avatarScale, setAvatarScale, setAvatarScaleInput, avatarOffsetY, setAvatarOffsetY, backdropMode, setBackdropMode, isolateSubjectCutout, setIsolateSubjectCutout, defaultLanguage, setDefaultLanguage, setTtsVoice, setTtsStyle, loopAudio, setBrowserPitch, setBrowserRate, voiceTimbre, setVoiceTimbre, avatarExpression, setAvatarExpression, avatarEmotionIntensity, setAvatarEmotionIntensity, autoExpression, setAutoExpression, eyebrowRaise, setEyebrowRaise, browLidCoupling, setBrowLidCoupling, dentalConfig, setDentalConfig, mouthExpressiveConfig, setMouthExpressiveConfig, oralDebugActive, oralDebugAutoCycle, oralDebugParams, emotionOcularMap, setEmotionOcularMap, emotionTransitionMs, setEmotionTransitionMs, subtitlesEnabled, setSubtitlesEnabled, subtitleStyle, setSubtitleStyle, activeSubtitle, setActiveSubtitle, liveCallStatus, liveCallMuted, setActiveAnchorConfigId, setSavedPortraits, setActiveSavedPortraitId, setPortraitSaveName, heartbeatEnabled, setHeartbeatEnabled, heartbeatBpm, setHeartbeatBpm, gesturesEnabled, setGesturesEnabled, gestureIntensity, setGestureIntensity, bodyMotionEnabled, setBodyMotionEnabled, bodyMotionMode, setBodyMotionMode, bodyMotionIntensity, setBodyMotionIntensity, vfxMode, setVfxMode, setCustomStageBgUrl, bodyRig, setBodyRig, showBodySkeleton, manualGestureOverride, externalDriveFrame, characterAnimations, activeAnimationId, animationLoopMode, animationLoopModeRef, characterAnimationsRef, activeAnimationIdRef, animationStartTimeRef, anchorZoomRef, anchorPanRef, bufferRef, timbreChainRef, voiceTimbreRef, micActiveRef, activeBufferSourceRef, playbackTimelineRef, loopAudioRef, subtitlesEnabledRef, subtitleStyleRef, activeSubtitleRef, defaultLanguageRef, liveMicSubtitleTimerRef, audioModeRef, liveCallStatusRef, liveCallMutedRef, liveCallRecordGainRef, isLiveRef, editingAnchorsRef, freezeAnchorSwayRef, placingEyeStepRef, previewEyeInEditorRef, previewMaxClosureRef, previewBlinkHoldRef, landmarksRef, mouthStyleRef, sensitivityRef, verticalSensitivityRef, horizontalSensitivityRef, teethBalanceRef, teethGapRef, smoothingRef, mouthResponseRef, mouthDampingRef, visualLeadFramesRef, heartbeatEnabledRef, heartbeatBpmRef, gesturesEnabledRef, gestureIntensityRef, bodyMotionEnabledRef, bodyMotionModeRef, bodyMotionIntensityRef, vfxModeRef, bodyRigRef, bodySegCacheRef, showBodySkeletonRef, manualGestureOverrideRef, externalDriveFrameRef, avatarExpressionRef, avatarEmotionIntensityRef, autoExpressionRef, eyebrowRaiseRef, browLidCouplingRef, emotionTransitionMsRef, standbyOcularVersionRef, dentalConfigRef, mouthExpressiveConfigRef, oralDebugActiveRef, oralDebugAutoCycleRef, oralDebugParamsRef, oralDebugVersionRef, avatarScaleRef, avatarOffsetYRef, backdropModeRef, isolateSubjectCutoutRef } = appCtx;
+  const { initialSetupRef, setSelectedPresetId, portraitSrc, setPortraitSrc, analysis, setAnalysis, landmarks, setLandmarks, editingAnchors, anchorEditTarget, anchorEditTargetRef, showBodyMuscleOverlay, showBodyMuscleOverlayRef, selectedBodyAnchorId, hoveredBodyAnchorId, activeBodyJointIdRef, faceRigMeshRef, faceRigStateRef, faceRigRestKeyRef, faceRigBuiltForEditRef, faceRigWireRef, placingEyeStep, previewEyeInEditor, setPreviewEyeInEditor, previewMaxClosure, showAnchorMeshOverlay, showAnchorMeshOverlayRef, previewBlinkHold, freezeAnchorSway, anchorZoom, anchorPan, isDraggingAnchorOverlay, isLive, sensitivity, setSensitivity, setSensitivityInput, verticalSensitivity, setVerticalSensitivity, setVerticalSensitivityInput, horizontalSensitivity, setHorizontalSensitivity, setHorizontalSensitivityInput, teethBalance, setTeethBalance, teethGap, setTeethGap, smoothing, setSmoothing, mouthResponse, setMouthResponse, mouthDamping, setMouthDamping, visualLeadFrames, setVisualLeadFrames, setVisualLeadInput, audioMode, micActive, avatarScale, setAvatarScale, setAvatarScaleInput, avatarOffsetY, setAvatarOffsetY, backdropMode, setBackdropMode, isolateSubjectCutout, setIsolateSubjectCutout, defaultLanguage, setDefaultLanguage, setTtsVoice, setTtsStyle, loopAudio, setBrowserPitch, setBrowserRate, voiceTimbre, setVoiceTimbre, avatarExpression, setAvatarExpression, avatarEmotionIntensity, setAvatarEmotionIntensity, autoExpression, setAutoExpression, eyebrowRaise, setEyebrowRaise, browLidCoupling, setBrowLidCoupling, dentalConfig, setDentalConfig, mouthExpressiveConfig, setMouthExpressiveConfig, oralDebugActive, oralDebugAutoCycle, oralDebugParams, emotionOcularMap, setEmotionOcularMap, emotionTransitionMs, setEmotionTransitionMs, subtitlesEnabled, setSubtitlesEnabled, subtitleStyle, setSubtitleStyle, activeSubtitle, setActiveSubtitle, liveCallStatus, liveCallMuted, setActiveAnchorConfigId, setSavedPortraits, setActiveSavedPortraitId, setPortraitSaveName, heartbeatEnabled, setHeartbeatEnabled, heartbeatBpm, setHeartbeatBpm, gesturesEnabled, setGesturesEnabled, gestureIntensity, setGestureIntensity, bodyMotionEnabled, setBodyMotionEnabled, bodyMotionMode, setBodyMotionMode, bodyMotionIntensity, setBodyMotionIntensity, vfxMode, setVfxMode, setCustomStageBgUrl, bodyRig, setBodyRig, showBodySkeleton, manualGestureOverride, externalDriveFrame, characterAnimations, activeAnimationId, animationLoopMode, animationLoopModeRef, characterAnimationsRef, activeAnimationIdRef, animationStartTimeRef, anchorZoomRef, anchorPanRef, bufferRef, timbreChainRef, voiceTimbreRef, micActiveRef, activeBufferSourceRef, playbackTimelineRef, loopAudioRef, subtitlesEnabledRef, subtitleStyleRef, activeSubtitleRef, defaultLanguageRef, liveMicSubtitleTimerRef, audioModeRef, liveCallStatusRef, liveCallMutedRef, liveCallRecordGainRef, isLiveRef, editingAnchorsRef, freezeAnchorSwayRef, placingEyeStepRef, previewEyeInEditorRef, previewMaxClosureRef, previewBlinkHoldRef, landmarksRef, mouthStyleRef, sensitivityRef, verticalSensitivityRef, horizontalSensitivityRef, teethBalanceRef, teethGapRef, smoothingRef, mouthResponseRef, mouthDampingRef, visualLeadFramesRef, heartbeatEnabledRef, heartbeatBpmRef, gesturesEnabledRef, gestureIntensityRef, bodyMotionEnabledRef, bodyMotionModeRef, bodyMotionIntensityRef, vfxModeRef, bodyRigRef, bodySegCacheRef, showBodySkeletonRef, manualGestureOverrideRef, externalDriveFrameRef, avatarExpressionRef, avatarEmotionIntensityRef, autoExpressionRef, eyebrowRaiseRef, browLidCouplingRef, emotionTransitionMsRef, standbyOcularVersionRef, dentalConfigRef, mouthExpressiveConfigRef, oralDebugActiveRef, oralDebugAutoCycleRef, oralDebugParamsRef, oralDebugVersionRef, avatarScaleRef, avatarOffsetYRef, backdropModeRef, isolateSubjectCutoutRef } = appCtx;
 
   useEffect(() => {
     isLiveRef.current = isLive;
@@ -38,6 +38,21 @@ export function useRefSyncLogic(appCtx: AfterUndoPlaybackLogic) {
     showAnchorMeshOverlayRef.current = showAnchorMeshOverlay;
     standbyOcularVersionRef.current += 1;
   }, [showAnchorMeshOverlay]);
+
+  useEffect(() => {
+    anchorEditTargetRef.current = anchorEditTarget;
+    standbyOcularVersionRef.current += 1;
+  }, [anchorEditTarget]);
+
+  useEffect(() => {
+    showBodyMuscleOverlayRef.current = showBodyMuscleOverlay;
+    standbyOcularVersionRef.current += 1;
+  }, [showBodyMuscleOverlay]);
+
+  useEffect(() => {
+    activeBodyJointIdRef.current = hoveredBodyAnchorId ?? selectedBodyAnchorId ?? null;
+    standbyOcularVersionRef.current += 1;
+  }, [hoveredBodyAnchorId, selectedBodyAnchorId]);
 
   useEffect(() => {
     placingEyeStepRef.current = placingEyeStep;
@@ -179,7 +194,8 @@ export function useRefSyncLogic(appCtx: AfterUndoPlaybackLogic) {
   useEffect(() => {
     bodyRigRef.current = bodyRig;
     if (!bufferRef.current) return;
-    if (editingAnchors && isDraggingAnchorOverlay) return;
+    const needsInitialCache = bodyRig.hasVisibleArms && !bodySegCacheRef.current;
+    if (editingAnchors && isDraggingAnchorOverlay && !needsInitialCache) return;
     let cancelled = false;
     const rebuildCache = () => {
       if (cancelled || !bufferRef.current) return;
@@ -190,6 +206,7 @@ export function useRefSyncLogic(appCtx: AfterUndoPlaybackLogic) {
           bodyRig,
           landmarksRef.current
         ) ?? null;
+      standbyOcularVersionRef.current += 1;
     };
     const triggerBuild = () => {
       rebuildCache();
@@ -197,7 +214,7 @@ export function useRefSyncLogic(appCtx: AfterUndoPlaybackLogic) {
         decodeArmRegionMaskAsync(landmarksRef.current, rebuildCache);
       }
     };
-    if (!editingAnchors) {
+    if (!editingAnchors || needsInitialCache) {
       triggerBuild();
       return () => {
         cancelled = true;

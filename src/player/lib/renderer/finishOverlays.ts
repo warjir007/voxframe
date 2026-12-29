@@ -5,7 +5,7 @@
 // the 3D sphere; `renderBodyOverlays` runs on outCtx after the sphere pass so
 // raised arms/hands properly occlude the 3D head.
 
-import { renderBodyMeshWireframeOverlay } from '../bodyRigEngine';
+import { renderBodyMeshWireframeOverlay, renderBodyMuscleBindingOverlay } from '../bodyRigEngine';
 import { buildFaceRigWire, type FaceRigDeformState, type FaceRigMesh } from '../faceRigMesh';
 import { _meshBrowLeft, _meshBrowRight } from './eye';
 import { drawBrowDeformMeshOverlay, drawEyeDeformMeshOverlay, drawMouthJawCheekDeformMesh, renderAvatarVfx, renderLiveBodySkeletonOverlay } from './vfx';
@@ -35,6 +35,8 @@ export interface FinishOverlaysContext {
   editingAnchors: boolean;
   previewMaxEyelidClosure: boolean;
   showMeshDeformOverlay: boolean;
+  showBodyMuscleOverlay?: boolean;
+  activeBodyJointId?: string | null;
   faceRigWire: RenderFrameParams['faceRigWire'];
   activeOcular: OcularFrameState | null;
   browCfg: EyebrowConfig;
@@ -226,6 +228,17 @@ export function renderBodyFinishOverlays(frame: FinishOverlaysContext): void {
       pendingFallbackRightPart.boxY - pendingFallbackRightPart.pivotY
     );
     outCtx.restore();
+  }
+
+  if (!isLive && frame.editingAnchors && frame.showBodyMuscleOverlay && bodyRig && bodySegCache && solvedBody) {
+    renderBodyMuscleBindingOverlay(
+      outCtx,
+      bodyRig,
+      solvedBody,
+      bodySegCache,
+      hasManualIkOrExternal,
+      frame.activeBodyJointId ?? null
+    );
   }
 
   if (showMeshDeformOverlay && bodyRig && bodySegCache && solvedBody) {

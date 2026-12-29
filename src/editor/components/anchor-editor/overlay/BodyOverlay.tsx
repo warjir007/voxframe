@@ -308,7 +308,7 @@ export function BodyOverlay({ ctx }: BodyOverlayProps) {
         data-vf-x={pt.x}
         data-vf-y={pt.y}
         transform={`translate(${pt.x}, ${pt.y})`}
-        onPointerDown={(e) => handleBodyPointerDown(handle, e, id)}
+        onPointerDown={(e) => handleBodyPointerDown(handle, e, id, pt)}
         onDoubleClick={(e) => {
           e.stopPropagation();
           onSelectBodyAnchor?.(id);

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { ANCHOR_META, type AnchorOrganTab } from '../../lib/anchorTransforms';
 import { autoFitHeadSphereFromLandmarks, getEyeCustomConfig, getThroatConfig } from '../../../core/anchorStorage';
+import { MUSCLE_BONE_PALETTE, resolveBodyJointMuscleTarget } from '../../../player/api/bodyRigEngine';
 import type { AnchorEditorRegionProps } from './types';
 import { BODY_JOINT_LABELS, FOCUS_RING, getAnchorDisplayLabel } from './shared';
 
@@ -256,6 +257,9 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
     onResetBodyIk,
     onResetBodyRigToFace,
     onOpenHandStudio,
+    hoveredBodyAnchorId = null,
+    showBodyMuscleOverlay = true,
+    onToggleBodyMuscleOverlay,
     onUpdateHeadSphere,
     onAutoFitHeadCapsuleMediaPipe,
     mediaPipeFitting = false,
@@ -733,26 +737,123 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
             <ActionButton label="把画面对准眼镜" onClick={() => onFocusActiveTarget()} />
           </>
         );
-      case 'body':
+      case 'body': {
+        const activeJointId = hoveredBodyAnchorId ?? selectedBodyAnchorId;
+        const activeMuscleTarget = resolveBodyJointMuscleTarget(activeJointId);
+        const legendEntries: Array<{
+          bone: 'torso' | 'upper' | 'forearm' | 'hand';
+          selectId: string;
+          altSelectId?: string;
+          shortTitle: string;
+        }> = [
+          { bone: 'torso', selectId: 'chest', shortTitle: '躯干锁定区' },
+          { bone: 'upper', selectId: 'l-shoulder', altSelectId: 'r-shoulder', shortTitle: '肩·上臂肌群' },
+          { bone: 'forearm', selectId: 'l-elbow', altSelectId: 'r-elbow', shortTitle: '肘·前臂肌群' },
+          { bone: 'hand', selectId: 'ik-left', altSelectId: 'ik-right', shortTitle: '腕·手掌指群' },
+        ];
         return (
           <>
             <div>
               <div className="mb-1.5 text-[11px] font-medium text-slate-400">拖动身体点的方式</div>
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-1 gap-1.5">
                 <ActionButton
-                  label="自动摆动作 (IK)"
-                  desc="手会自然连到肩膀和手肘"
-                  active={bodyDragMode === 'ik'}
-                  onClick={() => onSetBodyDragMode('ik')}
+                  label="拖关节实时预览动作"
+                  desc="拖动肘、手腕或手掌，肉身肌肉跟着真实弯折（不改静态锚点）"
+                  active={bodyDragMode === 'preview'}
+                  onClick={() => onSetBodyDragMode('preview')}
                 />
-                <ActionButton
-                  label="手动摆关节点"
-                  desc="只需调整点的位置，不管动作"
-                  active={bodyDragMode === 'setup'}
-                  onClick={() => onSetBodyDragMode('setup')}
-                />
+                <div className="grid grid-cols-2 gap-1.5">
+                  <ActionButton
+                    label="自动摆动作 (IK)"
+                    desc="手腕目标带动整条手臂"
+                    active={bodyDragMode === 'ik'}
+                    onClick={() => onSetBodyDragMode('ik')}
+                  />
+                  <ActionButton
+                    label="校准骨骼锚点"
+                    desc="仅调整肩膀/肘腕静态点位"
+                    active={bodyDragMode === 'setup'}
+                    onClick={() => onSetBodyDragMode('setup')}
+                  />
+                </div>
               </div>
             </div>
+
+            {onToggleBodyMuscleOverlay && (
+              <ActionButton
+                label={showBodyMuscleOverlay ? '关节绑定肌肉：已显示' : '关节绑定肌肉：已隐藏'}
+                desc="用不同颜色标注每个关节直接带动的肌肉网格与躯干保护边界"
+                active={showBodyMuscleOverlay}
+                onClick={() => onToggleBodyMuscleOverlay()}
+              />
+            )}
+
+            {showBodyMuscleOverlay && (
+              <div className="rounded-xl border border-white/10 bg-slate-900/75 p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-slate-200">
+                    绑定肌肉分区（点选高亮检查）
+                  </span>
+                  {selectedBodyAnchorId && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectBodyAnchorId?.(null)}
+                      className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-[10.5px] text-slate-200 min-h-[36px] cursor-pointer"
+                    >
+                      显示全部
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {legendEntries.map((item) => {
+                    const pal = MUSCLE_BONE_PALETTE[item.bone];
+                    const isFocused = activeMuscleTarget?.bone === item.bone;
+                    return (
+                      <button
+                        key={item.bone}
+                        type="button"
+                        onClick={() => {
+                          const nextId =
+                            item.altSelectId && selectedBodyAnchorId === item.selectId
+                              ? item.altSelectId
+                              : item.selectId;
+                          onSelectBodyAnchorId?.(nextId);
+                        }}
+                        aria-pressed={isFocused}
+                        className={`min-h-[44px] sm:min-h-[38px] flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-medium cursor-pointer touch-manipulation ${
+                          isFocused
+                            ? 'border-white/50 bg-white/15 text-white'
+                            : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10'
+                        }`}
+                      >
+                        <span
+                          className="h-3 w-3 shrink-0 rounded-sm"
+                          style={{ backgroundColor: pal.hex }}
+                        />
+                        <span className="truncate">{item.shortTitle}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="rounded-lg border border-white/10 bg-black/30 px-2.5 py-2 text-[11px] leading-snug text-slate-300">
+                  {activeMuscleTarget ? (
+                    <div className="flex items-start gap-2">
+                      <span
+                        className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: activeMuscleTarget.color }}
+                      />
+                      <div className="min-w-0">
+                        <div className="font-semibold text-white">{activeMuscleTarget.labelZh}</div>
+                        <div className="text-[10.5px] text-slate-300">{activeMuscleTarget.descZh}</div>
+                      </div>
+                    </div>
+                  ) : (
+                    '点击画布或下方任意关节点，就能看清这块关节直接拉动哪一片肌肉。'
+                  )}
+                </div>
+              </div>
+            )}
+
             <ActionButton
               label="打开手势工作室"
               desc="选 OK、握拳、点赞等手势"
@@ -761,7 +862,7 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
             />
             <ActionButton
               label="恢复默认手臂动作"
-              desc="把 IK 目标重新放回自然位置"
+              desc="把预览姿态重新放回自然位置"
               onClick={() => onResetBodyIk()}
             />
             <ConfirmAction
@@ -771,6 +872,7 @@ export const AnchorBeginnerPanel: React.FC<AnchorEditorRegionProps> = (props) =>
             />
           </>
         );
+      }
       default:
         return (
           <div className="rounded-xl bg-white/5 px-3 py-3 text-[11.5px] leading-snug text-slate-300">

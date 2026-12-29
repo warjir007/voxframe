@@ -107,7 +107,7 @@ function stepOneEuroInto(
 }
 
 export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
-  const { canvasRenderSeqRef, closedEyeCanvasRef, faceRigWireRef, previewSpeakingDeformRef, showAnchorMeshOverlayRef, setAvatarExpression, setAvatarEmotionIntensity, setActiveSubtitle, customBgImgRef, telemetryDbRef, telemetryHzRef, telemetryOpenPctRef, telemetryBarRef, stageMicMeterBarRef, stageMicDbRef, liveBpmTextRef, activeGestureLabelRef, liveUiCacheRef, headTurnDebugRef, setActiveAnimationId, animationLoopModeRef, characterAnimationsRef, activeAnimationIdRef, animationStartTimeRef, evaluatedAnimationRef, canvasRef, pipVideoTrackRef, pipMirrorCtxRef, forceTickRef, isPipActiveRef, syncBackgroundLoopRef, bufferRef, audioCtxRef, analyserRef, micActiveRef, micNoiseFloorRef, micVoicedHoldUntilRef, micVocalGateRef, activeBufferSourceRef, playbackTimelineRef, speechSynthRef, speechGestureScheduleRef, speechExpressionScheduleRef, speechSubtitleScheduleRef, subtitlesEnabledRef, subtitleStyleRef, activeSubtitleRef, audioModeRef, liveCallStatusRef, liveCallLastAudioEndTimeRef, liveCallChunksRef, liveCallTurnJustEndedRef, isLiveRef, editingAnchorsRef, freezeAnchorSwayRef, placingEyeStepRef, previewEyeInEditorRef, landmarksRef, mouthStyleRef, sensitivityRef, verticalSensitivityRef, horizontalSensitivityRef, teethBalanceRef, teethGapRef, smoothingRef, mouthResponseRef, mouthDampingRef, visualLeadFramesRef, heartbeatEnabledRef, heartbeatBpmRef, gesturesEnabledRef, gestureIntensityRef, bodyMotionEnabledRef, bodyMotionModeRef, bodyMotionIntensityRef, vfxModeRef, bodyRigRef, bodySegCacheRef, showBodySkeletonRef, manualGestureOverrideRef, externalDriveFrameRef, avatarExpressionRef, avatarEmotionIntensityRef, targetEmotionIntensityRef, lastEmotionUpdateTimeRef, liveCallToolEmotionTurnRef, prevOpennessForEmphasisRef, vocalEmphasisUntilMsRef, autoExpressionRef, eyebrowRaiseRef, browLidCouplingRef, emotionTransitionMsRef, standbyOcularVersionRef, dentalConfigRef, mouthExpressiveConfigRef, oralDebugActiveRef, oralDebugAutoCycleRef, oralDebugParamsRef, oralDebugVersionRef, avatarScaleRef, avatarOffsetYRef, backdropModeRef, isolateSubjectCutoutRef, smoothOpenRef, smoothOpenOutRef, smoothSpreadRef, smoothRoundRef, smoothTongueLiftRef, smoothTongueCurlRef, smoothTongueBladeRef, smoothTongueProtrusionRef, smoothLipPressRef, smoothLabiodentalRef, oralAutoCycleScratchRef, smoothVelRef, smoothPrevTargetRef, micStopHoldRef, micPrevOpenRef, micPrevRmsRef, micOpenEnvRef, micRateRef, lastVocalActivityMsRef, breathStateRef, lastAcousticExprChangeMsRef, cachedCanvasCtxRef, bodyMotionObjRef, liveOcularSmootherRef, smoothGestureRef, rigParamsRef } = appCtx;
+  const { canvasRenderSeqRef, closedEyeCanvasRef, faceRigWireRef, previewSpeakingDeformRef, showAnchorMeshOverlayRef, anchorEditTargetRef, showBodyMuscleOverlayRef, activeBodyJointIdRef, setAvatarExpression, setAvatarEmotionIntensity, setActiveSubtitle, customBgImgRef, telemetryDbRef, telemetryHzRef, telemetryOpenPctRef, telemetryBarRef, stageMicMeterBarRef, stageMicDbRef, liveBpmTextRef, activeGestureLabelRef, liveUiCacheRef, headTurnDebugRef, setActiveAnimationId, animationLoopModeRef, characterAnimationsRef, activeAnimationIdRef, animationStartTimeRef, evaluatedAnimationRef, canvasRef, pipVideoTrackRef, pipMirrorCtxRef, forceTickRef, isPipActiveRef, syncBackgroundLoopRef, bufferRef, audioCtxRef, analyserRef, micActiveRef, micNoiseFloorRef, micVoicedHoldUntilRef, micVocalGateRef, activeBufferSourceRef, playbackTimelineRef, speechSynthRef, speechGestureScheduleRef, speechExpressionScheduleRef, speechSubtitleScheduleRef, subtitlesEnabledRef, subtitleStyleRef, activeSubtitleRef, audioModeRef, liveCallStatusRef, liveCallLastAudioEndTimeRef, liveCallChunksRef, liveCallTurnJustEndedRef, isLiveRef, editingAnchorsRef, freezeAnchorSwayRef, placingEyeStepRef, previewEyeInEditorRef, landmarksRef, mouthStyleRef, sensitivityRef, verticalSensitivityRef, horizontalSensitivityRef, teethBalanceRef, teethGapRef, smoothingRef, mouthResponseRef, mouthDampingRef, visualLeadFramesRef, heartbeatEnabledRef, heartbeatBpmRef, gesturesEnabledRef, gestureIntensityRef, bodyMotionEnabledRef, bodyMotionModeRef, bodyMotionIntensityRef, vfxModeRef, bodyRigRef, bodySegCacheRef, showBodySkeletonRef, manualGestureOverrideRef, externalDriveFrameRef, avatarExpressionRef, avatarEmotionIntensityRef, targetEmotionIntensityRef, lastEmotionUpdateTimeRef, liveCallToolEmotionTurnRef, prevOpennessForEmphasisRef, vocalEmphasisUntilMsRef, autoExpressionRef, eyebrowRaiseRef, browLidCouplingRef, emotionTransitionMsRef, standbyOcularVersionRef, dentalConfigRef, mouthExpressiveConfigRef, oralDebugActiveRef, oralDebugAutoCycleRef, oralDebugParamsRef, oralDebugVersionRef, avatarScaleRef, avatarOffsetYRef, backdropModeRef, isolateSubjectCutoutRef, smoothOpenRef, smoothOpenOutRef, smoothSpreadRef, smoothRoundRef, smoothTongueLiftRef, smoothTongueCurlRef, smoothTongueBladeRef, smoothTongueProtrusionRef, smoothLipPressRef, smoothLabiodentalRef, oralAutoCycleScratchRef, smoothVelRef, smoothPrevTargetRef, micStopHoldRef, micPrevOpenRef, micPrevRmsRef, micOpenEnvRef, micRateRef, lastVocalActivityMsRef, breathStateRef, lastAcousticExprChangeMsRef, cachedCanvasCtxRef, bodyMotionObjRef, liveOcularSmootherRef, smoothGestureRef, rigParamsRef } = appCtx;
 
   // 60fps Animation & Sample-Accurate Audio-Viseme Loop (with 30fps background Web Worker fallback for PiP)
   useEffect(() => {
@@ -170,11 +170,17 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
           landmarksRef.current.hairWindConfig?.enabled !== false &&
           (landmarksRef.current.hairWindConfig?.strength ?? 0) > 0.004
       );
+      const hasManualGesturePreview = Boolean(
+        !freezeSwayNow && gesturesEnabledRef.current && manualGestureOverrideRef.current
+      );
+      const hasBodyMotionPreview = Boolean(!freezeSwayNow && bodyMotionEnabledRef.current);
       const hasStandbyAnim =
         prepared !== null &&
         (!isEditingAnchorsNow ||
           isOralAutoCycling ||
           isHeadSweeping ||
+          hasManualGesturePreview ||
+          hasBodyMotionPreview ||
           (!freezeSwayNow && Boolean(activeAnimationIdRef.current)) ||
           isOcularSettling);
 
@@ -194,6 +200,8 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
         const highRateStandby =
           isOralAutoCycling ||
           isHeadSweeping ||
+          hasManualGesturePreview ||
+          hasBodyMotionPreview ||
           Boolean(!freezeSwayNow && activeAnimationIdRef.current) ||
           Boolean(!freezeSwayNow && externalDriveFrameRef.current) ||
           isOcularSettling ||
@@ -1454,9 +1462,12 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             }
           }
 
-          // Sentence-synced, manual pose-library, or live-acoustic posture & gesture pose
+          // Sentence-synced, manual pose-library (works live + standby test), or live-acoustic posture & gesture pose
           let gestureState: GesturePoseState | null = null;
-          if (isLiveRef.current && gesturesEnabledRef.current) {
+          if (
+            (isLiveRef.current && gesturesEnabledRef.current) ||
+            (gesturesEnabledRef.current && manualGestureOverrideRef.current)
+          ) {
             let targetGesture: GesturePoseState;
             if (manualGestureOverrideRef.current) {
               targetGesture = sampleLiveGesturePose(
@@ -2071,6 +2082,12 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             isolateSubjectCutout: isolateSubjectCutoutRef.current,
             showMeshDeformOverlay: isEditingAnchorsNow && showAnchorMeshOverlayRef.current,
             faceRigWire: isEditingAnchorsNow && showAnchorMeshOverlayRef.current ? faceRigWireRef.current : null,
+            showBodyMuscleOverlay:
+              !isLiveRef.current &&
+              isEditingAnchorsNow &&
+              anchorEditTargetRef.current === 'body' &&
+              showBodyMuscleOverlayRef.current,
+            activeBodyJointId: activeBodyJointIdRef.current,
             headTurnDebug: poseComposed.headTurnDebug,
           });
           lastStandbyBlinking =

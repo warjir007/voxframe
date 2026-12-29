@@ -20,6 +20,10 @@ import type {
   PersonLayerPackage, Point2D,
 } from '../../core/types';
 import {
+  deriveDefaultArmpitPoint,
+  deriveDefaultUpperArmEdgePoint,
+} from '../../player/lib/bodyrig/ikDefaultRig';
+import {
   withFilteredTfliteInfoAsync,
   withFilteredTfliteInfoSync,
 } from './tfliteLogFilter';
@@ -229,19 +233,31 @@ export function sanitizeLayerPackage(raw: unknown): PersonLayerPackage | null {
   };
 }
 
-/** Hand-off: write package joints into rig anchors + prep binding modes. */
+/** Hand-off: write package joints into rig anchors + prep binding modes & distortion-safe pivots. */
 export function applyLayerPackageToRig(
   bodyRig: BodyRigState, pkg: PersonLayerPackage,
 ): BodyRigState {
   const j = pkg.joints;
+  const neck = j.neck ?? bodyRig.anchors.neck;
+  const chestCenter = j.chest ?? bodyRig.anchors.chestCenter;
+  const pelvis = j.pelvis ?? bodyRig.anchors.pelvis;
+  const lShoulder = j.leftShoulder ?? bodyRig.anchors.leftArm.shoulder;
+  const rShoulder = j.rightShoulder ?? bodyRig.anchors.rightArm.shoulder;
+
   const arm = (side: 'left' | 'right') => {
     const cur = side === 'left' ? bodyRig.anchors.leftArm : bodyRig.anchors.rightArm;
+    const shoulder = side === 'left' ? lShoulder : rShoulder;
+    const otherShoulder = side === 'left' ? rShoulder : lShoulder;
+    const armForPivot = { shoulder, upperArmWidth: cur.upperArmWidth };
     return {
       ...cur,
-      shoulder: j[`${side}Shoulder`] ?? cur.shoulder,
+      shoulder,
       elbow: j[`${side}Elbow`] ?? cur.elbow,
       wrist: j[`${side}Wrist`] ?? cur.wrist,
       palmCenter: j[`${side}Palm`] ?? cur.palmCenter,
+      armpit: deriveDefaultArmpitPoint(armForPivot, chestCenter, otherShoulder),
+      upperArmEdge: deriveDefaultUpperArmEdgePoint(armForPivot, neck, chestCenter, otherShoulder),
+      confidence: Math.max(cur.confidence ?? 0.86, 0.86),
       visible: true,
     };
   };
@@ -258,20 +274,32 @@ export function applyLayerPackageToRig(
   const torsoMask = pkg.layers.find((l) => l.id === 'torso')?.maskDataUrl ?? '';
   return {
     ...bodyRig,
+    detected: true,
+    hasVisibleArms: true,
+    ikEnabled: true,
     bindingMode: 'rig-v2',
+    partVisibility: {
+      ...(bodyRig.partVisibility ?? {}),
+      leftArm: true,
+      rightArm: true,
+      leftHand: true,
+      rightHand: true,
+    },
     anchors: {
       ...bodyRig.anchors,
-      neck: j.neck ?? bodyRig.anchors.neck,
-      chestCenter: j.chest ?? bodyRig.anchors.chestCenter,
-      pelvis: j.pelvis ?? bodyRig.anchors.pelvis,
-      leftArm: arm('left'), rightArm: arm('right'),
-      leftLeg: leg('left'), rightLeg: leg('right'),
+      neck,
+      chestCenter,
+      pelvis,
+      leftArm: arm('left'),
+      rightArm: arm('right'),
+      leftLeg: leg('left'),
+      rightLeg: leg('right'),
     },
     rigV2: {
       version: 2,
       joints: {
-        leftShoulder: j.leftShoulder, leftElbow: j.leftElbow, leftWrist: j.leftWrist,
-        rightShoulder: j.rightShoulder, rightElbow: j.rightElbow, rightWrist: j.rightWrist,
+        leftShoulder: lShoulder, leftElbow: j.leftElbow, leftWrist: j.leftWrist,
+        rightShoulder: rShoulder, rightElbow: j.rightElbow, rightWrist: j.rightWrist,
       },
       partMaskDataUrl: bodyRig.rigV2?.partMaskDataUrl || torsoMask,
       weightOverrides: bodyRig.rigV2?.weightOverrides ?? [],
@@ -284,7 +312,7 @@ export function applyLayerPackageToRig(
       }),
       version: 2 as const,
       joints: {
-        s: j.rightShoulder ?? bodyRig.anchors.rightArm.shoulder,
+        s: rShoulder,
         e: j.rightElbow ?? bodyRig.anchors.rightArm.elbow,
         w: j.rightWrist ?? bodyRig.anchors.rightArm.wrist,
       },
@@ -416,97 +444,321 @@ export function makeBackgroundFill(
 
 export interface AutoLayerResult { pkg: PersonLayerPackage; notes: string[] }
 
-export async function autoSegmentPersonLayers(
-  portraitSrc: string, bodyRig: BodyRigState, landmarks: FaceLandmarks,
-  onProgress?: (msg: string) => void,
-): Promise<AutoLayerResult> {
+export interface AutoSegmentSignalResult {
+  joints: LayerJoints;
+  categories: Uint8Array | null;
+  catW: number;
+  catH: number;
+  detectors: string[];
+  notes: string[];
+  aborted: boolean;
+}
+
+type VisionModule = Awaited<typeof import('@mediapipe/tasks-vision')>;
+type VisionFileset = Awaited<ReturnType<VisionModule['FilesetResolver']['forVisionTasks']>>;
+type SegModel = Awaited<ReturnType<VisionModule['ImageSegmenter']['createFromOptions']>>;
+type PoseModel = Awaited<ReturnType<VisionModule['PoseLandmarker']['createFromOptions']>>;
+type FaceModel = Awaited<ReturnType<VisionModule['FaceLandmarker']['createFromOptions']>>;
+
+// Cached singleton MediaPipe instances across runs so repeated portraits stay fast.
+let cachedVisionPromise: Promise<{ vision: VisionModule; fileset: VisionFileset }> | null = null;
+let cachedSegPromise: Promise<SegModel> | null = null;
+let cachedPosePromise: Promise<PoseModel> | null = null;
+let cachedFacePromise: Promise<FaceModel> | null = null;
+
+async function getVisionFileset(): Promise<{ vision: VisionModule; fileset: VisionFileset }> {
+  if (!cachedVisionPromise) {
+    cachedVisionPromise = (async () => {
+      const vision = await import('@mediapipe/tasks-vision');
+      const fileset = await vision.FilesetResolver.forVisionTasks(WASM_URL);
+      return { vision, fileset };
+    })().catch((err) => {
+      cachedVisionPromise = null;
+      throw err;
+    });
+  }
+  return cachedVisionPromise;
+}
+
+async function getCachedSegmenter(): Promise<SegModel> {
+  if (!cachedSegPromise) {
+    cachedSegPromise = (async () => {
+      const { vision, fileset } = await getVisionFileset();
+      let model: SegModel | null = null;
+      try {
+        model = await vision.ImageSegmenter.createFromOptions(fileset, {
+          baseOptions: { modelAssetPath: SEG_URL },
+          runningMode: 'IMAGE',
+          outputCategoryMask: true,
+          outputConfidenceMasks: false,
+        });
+        return model;
+      } catch (err) {
+        try { (model as { close?: () => void } | null)?.close?.(); } catch { /* ignore */ }
+        throw err;
+      }
+    })().catch((err) => {
+      cachedSegPromise = null;
+      throw err;
+    });
+  }
+  return cachedSegPromise;
+}
+
+async function getCachedPose(): Promise<PoseModel> {
+  if (!cachedPosePromise) {
+    cachedPosePromise = (async () => {
+      const { vision, fileset } = await getVisionFileset();
+      let model: PoseModel | null = null;
+      try {
+        model = await vision.PoseLandmarker.createFromOptions(fileset, {
+          baseOptions: { modelAssetPath: POSE_URL },
+          runningMode: 'IMAGE',
+          numPoses: 1,
+          minPoseDetectionConfidence: 0.35,
+          minPosePresenceConfidence: 0.35,
+        });
+        return model;
+      } catch (err) {
+        try { (model as { close?: () => void } | null)?.close?.(); } catch { /* ignore */ }
+        throw err;
+      }
+    })().catch((err) => {
+      cachedPosePromise = null;
+      throw err;
+    });
+  }
+  return cachedPosePromise;
+}
+
+async function getCachedFace(): Promise<FaceModel> {
+  if (!cachedFacePromise) {
+    cachedFacePromise = (async () => {
+      const { vision, fileset } = await getVisionFileset();
+      let model: FaceModel | null = null;
+      try {
+        model = await vision.FaceLandmarker.createFromOptions(fileset, {
+          baseOptions: { modelAssetPath: FACE_URL },
+          runningMode: 'IMAGE',
+          numFaces: 1,
+          minFaceDetectionConfidence: 0.28,
+          minFacePresenceConfidence: 0.28,
+        });
+        return model;
+      } catch (err) {
+        try { (model as { close?: () => void } | null)?.close?.(); } catch { /* ignore */ }
+        throw err;
+      }
+    })().catch((err) => {
+      cachedFacePromise = null;
+      throw err;
+    });
+  }
+  return cachedFacePromise;
+}
+
+/** Release all cached MediaPipe WASM models cleanly. */
+export async function disposeCachedMediaPipeModels(): Promise<void> {
+  const safeClose = async (p: Promise<{ close?: () => void }> | null) => {
+    if (!p) return;
+    try {
+      const m = await p;
+      m?.close?.();
+    } catch { /* ignore */ }
+  };
+  await Promise.all([
+    safeClose(cachedSegPromise),
+    safeClose(cachedPosePromise),
+    safeClose(cachedFacePromise),
+  ]);
+  cachedSegPromise = null;
+  cachedPosePromise = null;
+  cachedFacePromise = null;
+}
+
+/** Run cached MediaPipe segmentation/pose/face detectors with progress and cancellation. */
+export async function detectPersonLayerSignals(
+  square: HTMLCanvasElement,
+  bodyRig: BodyRigState,
+  landmarks: FaceLandmarks,
+  opts?: {
+    onProgress?: (msg: string, pct?: number) => void;
+    signal?: AbortSignal;
+  },
+): Promise<AutoSegmentSignalResult> {
   const notes: string[] = [];
   const detectors: string[] = [];
-  const square = await loadSquarePortrait(portraitSrc, 512);
   let joints = jointsFromRig(bodyRig, landmarks);
   let categories: Uint8Array | null = null;
   let catW = 0, catH = 0;
+  let aborted = false;
+
+  const isAborted = () => Boolean(opts?.signal?.aborted);
+  const progress = (msg: string, pct: number) => opts?.onProgress?.(msg, pct);
 
   try {
     await withFilteredTfliteInfoAsync(async () => {
-      onProgress?.('加载 MediaPipe 分割/姿态/人脸模型…');
-      const vision = await import('@mediapipe/tasks-vision');
-      const fileset = await vision.FilesetResolver.forVisionTasks(WASM_URL);
+      progress('准备 AI 分割与姿态模型…', 12);
+      if (isAborted()) { aborted = true; return; }
 
+      // 1. ImageSegmenter
+      let seg: SegModel | null = null;
       try {
-        const seg = await vision.ImageSegmenter.createFromOptions(fileset, {
-          baseOptions: { modelAssetPath: SEG_URL },
-          runningMode: 'IMAGE', outputCategoryMask: true, outputConfidenceMasks: false,
-        });
-        const res = withFilteredTfliteInfoSync(() => seg.segment(square));
-        const mask = res.categoryMask;
-        if (mask) {
-          categories = mask.getAsUint8Array().slice();
-          catW = mask.width; catH = mask.height;
-          detectors.push('segmentation');
+        progress('正在识别人物主体与头发分割…', 28);
+        seg = await getCachedSegmenter();
+        if (isAborted()) { aborted = true; return; }
+        let segRes: ReturnType<SegModel['segment']> | null = null;
+        try {
+          segRes = withFilteredTfliteInfoSync(() => seg!.segment(square));
+          const mask = segRes.categoryMask;
+          if (mask) {
+            categories = mask.getAsUint8Array().slice();
+            catW = mask.width;
+            catH = mask.height;
+            detectors.push('segmentation');
+          }
+        } finally {
+          segRes?.close?.();
         }
-        res.close?.(); seg.close?.();
-      } catch { notes.push('分割模型未加载，已用几何胶囊分层'); }
+      } catch {
+        // Evict and close broken instance so next attempt can recover cleanly
+        try { seg?.close?.(); } catch { /* ignore */ }
+        cachedSegPromise = null;
+        notes.push('分割模型未加载，已用几何胶囊分层');
+      }
 
+      if (isAborted()) { aborted = true; return; }
+
+      // 2. PoseLandmarker
+      let pose: PoseModel | null = null;
       try {
-        const pose = await vision.PoseLandmarker.createFromOptions(fileset, {
-          baseOptions: { modelAssetPath: POSE_URL },
-          runningMode: 'IMAGE', numPoses: 1,
-          minPoseDetectionConfidence: 0.35, minPosePresenceConfidence: 0.35,
-        });
-        const res = withFilteredTfliteInfoSync(() => pose.detect(square));
-        const lm = res.landmarks?.[0];
-        if (lm) {
-          detectors.push('pose');
-          const pt = (i: number): Point2D => ({ x: lm[i].x * 1000, y: lm[i].y * 1000 });
-          // MediaPipe left/right is the person's; rig left/right is calibrated
-          // already, so only blend a pose point into the nearer rig joint.
-          const blendNear = (key: string, p: Point2D) => {
-            if (joints[key] && dist(joints[key], p) < 180) {
-              joints = { ...joints, [key]: {
-                x: joints[key].x * 0.45 + p.x * 0.55,
-                y: joints[key].y * 0.45 + p.y * 0.55 } };
+        progress('正在校正肩/肘/腕与躯干关节点…', 58);
+        pose = await getCachedPose();
+        if (isAborted()) { aborted = true; return; }
+        let poseRes: ReturnType<PoseModel['detect']> | null = null;
+        try {
+          poseRes = withFilteredTfliteInfoSync(() => pose!.detect(square));
+          const lm = poseRes.landmarks?.[0];
+          if (lm) {
+            detectors.push('pose');
+            const pt = (i: number): Point2D => ({ x: lm[i].x * 1000, y: lm[i].y * 1000 });
+            const blendNear = (key: string, p: Point2D) => {
+              if (joints[key] && dist(joints[key], p) < 180) {
+                joints = {
+                  ...joints,
+                  [key]: {
+                    x: joints[key].x * 0.45 + p.x * 0.55,
+                    y: joints[key].y * 0.45 + p.y * 0.55,
+                  },
+                };
+              }
+            };
+            const pairs: Array<[string, string, number, number]> = [
+              ['leftShoulder', 'rightShoulder', 11, 12],
+              ['leftElbow', 'rightElbow', 13, 14],
+              ['leftWrist', 'rightWrist', 15, 16],
+              ['leftHip', 'rightHip', 23, 24],
+              ['leftKnee', 'rightKnee', 25, 26],
+              ['leftAnkle', 'rightAnkle', 27, 28],
+            ];
+            for (const [lk, rk, li, ri] of pairs) {
+              const lp = pt(li), rp = pt(ri);
+              if (dist(joints[lk], lp) + dist(joints[rk], rp) <= dist(joints[lk], rp) + dist(joints[rk], lp)) {
+                blendNear(lk, lp); blendNear(rk, rp);
+              } else {
+                blendNear(lk, rp); blendNear(rk, lp);
+              }
             }
-          };
-          const pairs: Array<[string, string, number, number]> = [
-            ['leftShoulder', 'rightShoulder', 11, 12], ['leftElbow', 'rightElbow', 13, 14],
-            ['leftWrist', 'rightWrist', 15, 16], ['leftHip', 'rightHip', 23, 24],
-            ['leftKnee', 'rightKnee', 25, 26], ['leftAnkle', 'rightAnkle', 27, 28],
-          ];
-          for (const [lk, rk, li, ri] of pairs) {
-            const lp = pt(li), rp = pt(ri);
-            if (dist(joints[lk], lp) + dist(joints[rk], rp) <= dist(joints[lk], rp) + dist(joints[rk], lp)) {
-              blendNear(lk, lp); blendNear(rk, rp);
-            } else { blendNear(lk, rp); blendNear(rk, lp); }
+          } else {
+            notes.push('未检出姿态，关节沿用现有骨骼锚点');
           }
-        } else notes.push('未检出姿态，关节沿用现有骨骼锚点');
-        pose.close?.();
-      } catch { notes.push('姿态模型未加载，关节沿用现有骨骼锚点'); }
-
-      try {
-        const face = await vision.FaceLandmarker.createFromOptions(fileset, {
-          baseOptions: { modelAssetPath: FACE_URL },
-          runningMode: 'IMAGE', numFaces: 1,
-          minFaceDetectionConfidence: 0.28, minFacePresenceConfidence: 0.28,
-        });
-        const res = withFilteredTfliteInfoSync(() => face.detect(square));
-        const lm = res.faceLandmarks?.[0];
-        if (lm?.[1]) {
-          detectors.push('face');
-          const nose = { x: lm[1].x * 1000, y: lm[1].y * 1000 };
-          if (dist(joints.headCenter, nose) < 220) {
-            joints = { ...joints, headCenter: {
-              x: joints.headCenter.x * 0.5 + nose.x * 0.5,
-              y: joints.headCenter.y * 0.65 + nose.y * 0.35 } };
-          }
+        } finally {
+          poseRes?.close?.();
         }
-        face.close?.();
-      } catch { notes.push('人脸模型未加载，头心沿用面部锚点'); }
+      } catch {
+        try { pose?.close?.(); } catch { /* ignore */ }
+        cachedPosePromise = null;
+        notes.push('姿态模型未加载，关节沿用现有骨骼锚点');
+      }
+
+      if (isAborted()) { aborted = true; return; }
+
+      // 3. FaceLandmarker
+      let face: FaceModel | null = null;
+      try {
+        progress('正在对齐面部中心…', 82);
+        face = await getCachedFace();
+        if (isAborted()) { aborted = true; return; }
+        let faceRes: ReturnType<FaceModel['detect']> | null = null;
+        try {
+          faceRes = withFilteredTfliteInfoSync(() => face!.detect(square));
+          const lm = faceRes.faceLandmarks?.[0];
+          if (lm?.[1]) {
+            detectors.push('face');
+            const nose = { x: lm[1].x * 1000, y: lm[1].y * 1000 };
+            if (dist(joints.headCenter, nose) < 220) {
+              joints = {
+                ...joints,
+                headCenter: {
+                  x: joints.headCenter.x * 0.5 + nose.x * 0.5,
+                  y: joints.headCenter.y * 0.65 + nose.y * 0.35,
+                },
+              };
+            }
+          }
+        } finally {
+          (faceRes as { close?: () => void } | null)?.close?.();
+        }
+      } catch {
+        try { face?.close?.(); } catch { /* ignore */ }
+        cachedFacePromise = null;
+        notes.push('人脸模型未加载，头心沿用面部锚点');
+      }
     });
   } catch {
-    notes.push('MediaPipe 未加载（离线/CDN），已用几何胶囊分层，可手动涂抹修正');
+    notes.push('MediaPipe 未加载（离线/CDN），已用几何胶囊分层');
   }
 
+  if (aborted) notes.push('已取消自动分析，保留几何预分层');
+  progress('生成图层标签图…', 95);
+  return { joints, categories, catW, catH, detectors, notes, aborted };
+}
+
+/** Build a single mutually-exclusive label map (1..12 per pixel) at `size x size`. */
+export function buildLabelMapFromCategoriesAndJoints(
+  categories: Uint8Array | null,
+  catW: number,
+  catH: number,
+  joints: LayerJoints,
+  size = 512,
+): Uint8Array {
+  const labelOf = new Map<PersonLayerId, number>(
+    PERSON_LAYER_IDS.map((id, i) => [id, i + 1]),
+  );
+  const labels = new Uint8Array(size * size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const p = { x: ((x + 0.5) / size) * 1000, y: ((y + 0.5) / size) * 1000 };
+      let cat = -1;
+      if (categories && catW > 0 && catH > 0) {
+        const cx = Math.min(catW - 1, Math.floor((x / size) * catW));
+        const cy = Math.min(catH - 1, Math.floor((y / size) * catH));
+        cat = categories[cy * catW + cx];
+      }
+      const id = assignPixelToLayer(cat, p, joints);
+      labels[y * size + x] = labelOf.get(id) ?? 1;
+    }
+  }
+  return labels;
+}
+
+export async function autoSegmentPersonLayers(
+  portraitSrc: string, bodyRig: BodyRigState, landmarks: FaceLandmarks,
+  onProgress?: (msg: string, pct?: number) => void,
+  signal?: AbortSignal,
+): Promise<AutoLayerResult> {
+  const square = await loadSquarePortrait(portraitSrc, 512);
+  const sig = await detectPersonLayerSignals(square, bodyRig, landmarks, { onProgress, signal });
   const size = LAYER_MASK_SIZE;
   const alphas = new Map<PersonLayerId, Uint8Array>(
     PERSON_LAYER_IDS.map((id) => [id, new Uint8Array(size * size)]));
@@ -516,20 +768,20 @@ export async function autoSegmentPersonLayers(
     for (let x = 0; x < size; x++) {
       const p = { x: ((x + 0.5) / size) * 1000, y: ((y + 0.5) / size) * 1000 };
       let cat = -1;
-      if (categories) {
-        const cx = Math.min(catW - 1, Math.floor((x / size) * catW));
-        const cy = Math.min(catH - 1, Math.floor((y / size) * catH));
-        cat = categories[cy * catW + cx];
+      if (sig.categories && sig.catW > 0 && sig.catH > 0) {
+        const cx = Math.min(sig.catW - 1, Math.floor((x / size) * sig.catW));
+        const cy = Math.min(sig.catH - 1, Math.floor((y / size) * sig.catH));
+        cat = sig.categories[cy * sig.catW + cx];
       }
-      const id = assignPixelToLayer(cat, p, joints);
+      const id = assignPixelToLayer(cat, p, sig.joints);
       const i = y * size + x;
       alphas.get(id)![i] = 255;
       counts.set(id, counts.get(id)! + 1);
       if (id !== 'background') personAlpha[i] = 255;
     }
   }
-  const pkg = emptyLayerPackage(joints, detectors.length ? 'mediapipe' : 'geometric');
-  pkg.detectors = detectors;
+  const pkg = emptyLayerPackage(sig.joints, sig.detectors.length ? 'mediapipe' : 'geometric');
+  pkg.detectors = sig.detectors;
   pkg.layers = pkg.layers.map((l) => ({
     ...l,
     maskDataUrl: maskDataUrl(alphas.get(l.id)!, size),
@@ -537,8 +789,8 @@ export async function autoSegmentPersonLayers(
   }));
   pkg.backgroundFillDataUrl = makeBackgroundFill(square, personAlpha, size);
   const empty = pkg.layers.filter((l) => (l.coverage ?? 0) < 0.0005 && l.id !== 'background');
-  if (empty.length) notes.push(`以下层几乎为空（照片可能未拍到）：${empty.map((l) => l.label).join('、')}`);
-  return { pkg, notes };
+  if (empty.length) sig.notes.push(`以下层几乎为空（照片可能未拍到）：${empty.map((l) => l.label).join('、')}`);
+  return { pkg, notes: sig.notes };
 }
 
 // ---------------------------------------------------------------------------

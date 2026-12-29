@@ -163,6 +163,23 @@ export const ORAL_VISEME_PRESETS: ReadonlyArray<{
     },
   },
   {
+    id: 'sz',
+    label: 'S / Z',
+    zh: '齐齿嘶音露下牙',
+    pose: {
+      openness: 0.23,
+      spread: 0.52,
+      roundness: 0.0,
+      lipPress: 0,
+      labiodental: 0,
+      tongueLift: 0.68,
+      tongueCurl: 0,
+      tongueBlade: 0.30,
+      tongueProtrusion: 0.0,
+      teethGap: 0.09,
+    },
+  },
+  {
     id: 'dtnl',
     label: 'L / D / T / N',
     zh: '舌尖抵上龈',

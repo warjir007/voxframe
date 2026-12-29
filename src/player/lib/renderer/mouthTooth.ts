@@ -330,18 +330,19 @@ export function traceAndFillSingleTooth(
   if (
     isRealisticStyle &&
     tType !== 'gold' &&
-    Math.abs(phiMid) < 0.80 &&
-    localH > 4.0 &&
-    wDraw > 2.0
+    Math.abs(phiMid) < 0.82 &&
+    localH > 3.8 &&
+    wDraw > 1.8
   ) {
-    const edgeRimY = isUpper ? crownBotY - localH * 0.075 : crownTopY + localH * 0.095;
-    const rimAlpha = (isUpper ? 0.26 : 0.16) * Math.max(0.25, cosPhi) * visibility;
-    sCtx.strokeStyle = `rgba(255, 255, 255, ${rimAlpha.toFixed(3)})`;
-    sCtx.lineWidth = Math.max(0.45, Math.min(1.0, localH * 0.062));
+    const edgeRimY = isUpper ? crownBotY - localH * 0.075 : crownTopY + localH * 0.09;
+    const lowerExposeBoost = !isUpper && visibility > 0.35 ? 1.0 + Math.min(0.42, (visibility - 0.35) * 0.65) : 1.0;
+    const rimAlpha = (isUpper ? 0.26 : 0.20) * lowerExposeBoost * Math.max(0.25, cosPhi) * visibility;
+    sCtx.strokeStyle = `rgba(${isUpper ? 255 : 246}, ${isUpper ? 255 : 250}, 255, ${Math.min(0.40, rimAlpha).toFixed(3)})`;
+    sCtx.lineWidth = Math.max(0.45, Math.min(1.05, localH * (isUpper ? 0.062 : 0.068)));
     sCtx.lineCap = 'round';
     sCtx.beginPath();
-    sCtx.moveTo(xL + wDraw * 0.21, edgeRimY);
-    sCtx.quadraticCurveTo(xMid, edgeRimY + (isUpper ? 0.28 : -0.22), xR - wDraw * 0.21, edgeRimY);
+    sCtx.moveTo(xL + wDraw * 0.19, edgeRimY);
+    sCtx.quadraticCurveTo(xMid, edgeRimY + (isUpper ? 0.28 : -0.24), xR - wDraw * 0.19, edgeRimY);
     sCtx.stroke();
   }
 

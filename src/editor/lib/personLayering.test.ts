@@ -100,6 +100,10 @@ check('hand-off writes joints, rig-v2 prep and background patch', () => {
   const pkg = { ...emptyLayerPackage(joints), backgroundFillDataUrl: 'data:image/jpeg;base64,bg' };
   const out = applyLayerPackageToRig(rig, pkg);
   assert.equal(out.bindingMode, 'rig-v2');
+  assert.equal(out.detected, true);
+  assert.equal(out.hasVisibleArms, true);
+  assert.equal(out.ikEnabled, true);
+  assert.ok(out.anchors.rightArm.upperArmEdge && out.anchors.rightArm.armpit);
   assert.deepEqual(out.anchors.rightArm.elbow, joints.rightElbow);
   assert.deepEqual(out.anchors.leftLeg!.knee, joints.leftKnee);
   assert.equal(out.armLayers!.bodyPatch, 'data:image/jpeg;base64,bg');

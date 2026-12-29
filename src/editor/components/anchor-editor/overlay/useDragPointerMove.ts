@@ -19,7 +19,10 @@ import {
   translateFaceAnchors,
   translateMouthAnchors,
 } from '../../../lib/anchorTransforms';
-import { derivePoseHandKeypoints21 } from '../../../../player/api/bodyRigEngine';
+import {
+  derivePoseHandKeypoints21,
+  derivePreviewWristTargetFromDrag,
+} from '../../../../player/api/bodyRigEngine';
 import { previewTargetFromNodeDrag } from '../../../../player/lib/bodyrig/forearmRig';
 import { EYE_GEOMETRY_RATIOS } from '../../../../player/api/ocularExpression';
 import {
@@ -146,37 +149,52 @@ export function useDragPointerMove(deps: DragPointerMoveDeps) {
         if (sig === lastEmitSignature) return;
         lastEmitSignature = sig;
 
-        // Preview mode: dragging elbow/wrist/hand nodes poses the arm live
-        // (anchors unchanged), constrained to forearm safe range for v2 /
-        // IK target otherwise. Reset via 重置预览 button.
-        if (curBodyDragMode === 'preview' && (handle.kind === 'ik' || handle.kind === 'arm')) {
-          const sideKey = handle.kind === 'ik'
-            ? (handle.side === 'left' ? 'leftArm' : 'rightArm') : handle.side;
+        // Preview / IK mode: dragging elbow/wrist/hand poses the arm via natural
+        // two-bone kinematics without mutating rest anchors; shoulder/armpit/upperArmEdge
+        // still calibrate rest anchors directly.
+        const isArmPoseDrag =
+          (curBodyDragMode === 'preview' || curBodyDragMode === 'ik') &&
+          (handle.kind === 'ik' ||
+            (handle.kind === 'arm' &&
+              (handle.joint === 'elbow' ||
+                handle.joint === 'wrist' ||
+                handle.joint === 'palmCenter')));
+        if (isArmPoseDrag) {
+          const sideKey =
+            handle.kind === 'ik'
+              ? handle.side === 'left'
+                ? 'leftArm'
+                : 'rightArm'
+              : handle.side;
           const side = sideKey === 'leftArm' ? 'left' : 'right';
           const curArm = curBodyRig.anchors[sideKey];
-          const node = handle.kind === 'ik' ? 'wrist'
-            : handle.joint === 'elbow' ? 'elbow' : handle.joint === 'palmCenter' ? 'hand' : 'wrist';
-          const isV2 = curBodyRig.bindingMode === 'layered-rigid'
-            && curBodyRig.armLayers?.version === 2 && (curBodyRig.armLayers?.side ?? 'right') === side;
-          const target = isV2
-            ? previewTargetFromNodeDrag(side, curArm.elbow, curArm.wrist, node, movedPt,
-                curBodyRig.armLayers?.safeRange).wrist
-            : movedPt;
-          emitBodyRig({
-            ...curBodyRig, detected: true, hasVisibleArms: true,
-            ikTargets: { ...(curBodyRig.ikTargets ?? {}),
-              ...(side === 'left' ? { leftWrist: target } : { rightWrist: target }) },
-          });
-          return;
-        }
-
-        if (handle.kind === 'ik') {
-          const sideKey = handle.side === 'left' ? 'leftArm' : 'rightArm';
-          const curArm = curBodyRig.anchors[sideKey];
-          const nextTargets = {
-            ...(curBodyRig.ikTargets ?? {}),
-            ...(handle.side === 'left' ? { leftWrist: movedPt } : { rightWrist: movedPt }),
-          };
+          const node =
+            handle.kind === 'ik'
+              ? 'wrist'
+              : handle.joint === 'elbow'
+                ? 'elbow'
+                : handle.joint === 'palmCenter'
+                  ? 'hand'
+                  : 'wrist';
+          const isForearmV2 =
+            curBodyRig.bindingMode === 'layered-rigid' &&
+            curBodyRig.armLayers?.version === 2 &&
+            (curBodyRig.armLayers?.side ?? 'right') === side;
+          const curTargetWrist =
+            side === 'left'
+              ? curBodyRig.ikTargets?.leftWrist
+              : curBodyRig.ikTargets?.rightWrist;
+          const target =
+            isForearmV2 && curBodyDragMode === 'preview'
+              ? previewTargetFromNodeDrag(
+                  side,
+                  curArm.elbow,
+                  curArm.wrist,
+                  node,
+                  movedPt,
+                  curBodyRig.armLayers?.safeRange
+                ).wrist
+              : derivePreviewWristTargetFromDrag(curArm, curTargetWrist, node, movedPt);
           emitBodyRig({
             ...curBodyRig,
             detected: true,
@@ -189,7 +207,10 @@ export function useDragPointerMove(deps: DragPointerMoveDeps) {
                 confidence: Math.max(0.75, curArm.confidence),
               },
             },
-            ikTargets: nextTargets,
+            ikTargets: {
+              ...(curBodyRig.ikTargets ?? {}),
+              ...(side === 'left' ? { leftWrist: target } : { rightWrist: target }),
+            },
           });
           return;
         }
@@ -259,6 +280,8 @@ export function useDragPointerMove(deps: DragPointerMoveDeps) {
           });
           return;
         }
+
+        if (handle.kind !== 'arm') return;
 
         // Move ONLY the selected arm joint; never shift palmCenter/handKeypoints or other siblings
         const sideKey = handle.side;

@@ -9,3 +9,4 @@ export * from './mouthUpperTeeth';
 export * from './mouthLowerTeeth';
 export * from './mouthTongue';
 export * from './mouthNatural';
+export * from './mouthLowerReveal';

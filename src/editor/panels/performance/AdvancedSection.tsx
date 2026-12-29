@@ -34,7 +34,10 @@ type Props = Pick<PerformanceTabProps,
   'bodyRig' | 'setBodyRig' | 'showBodySkeleton' | 'setShowBodySkeleton' | 'portraitSrc' |
   'handleExportBodyRigJson' | 'showExternalDrivePanel' | 'setShowExternalDrivePanel' |
   'externalDriveFrame' | 'setExternalDriveFrame' | 'externalDriveJson' | 'setExternalDriveJson' |
-  'externalDriveError' | 'handleApplyExternalDriveJson' | 'setManualGestureOverride'>;
+  'externalDriveError' | 'handleApplyExternalDriveJson' | 'manualGestureOverride' | 'setManualGestureOverride' |
+  'gesturesEnabled' | 'setGesturesEnabled' | 'characterAnimations' | 'activeAnimationId' |
+  'setActiveAnimationId' | 'bodyMotionEnabled' | 'setBodyMotionEnabled' |
+  'setEditingAnchors' | 'setAnchorEditTarget'>;
 
 export function AdvancedSection(props: Props) {
   const { analysis, applyEmotionOcularJsonText, avatarExpressionRef, browLidCoupling,
@@ -52,7 +55,11 @@ export function AdvancedSection(props: Props) {
     bodyRig, setBodyRig, showBodySkeleton, setShowBodySkeleton, portraitSrc,
     handleExportBodyRigJson, showExternalDrivePanel, setShowExternalDrivePanel,
     externalDriveFrame, setExternalDriveFrame, externalDriveJson, setExternalDriveJson,
-    externalDriveError, handleApplyExternalDriveJson, setManualGestureOverride } = props;
+    externalDriveError, handleApplyExternalDriveJson, manualGestureOverride, setManualGestureOverride,
+    gesturesEnabled, setGesturesEnabled, characterAnimations, activeAnimationId,
+    setActiveAnimationId, bodyMotionEnabled, setBodyMotionEnabled,
+    setEditingAnchors, setAnchorEditTarget } = props;
+
   return (
     <div className="space-y-3">
       <CollapsibleSection title="参数注册表（调参 · 全局/角色覆盖）">
@@ -118,13 +125,31 @@ export function AdvancedSection(props: Props) {
     />
       </CollapsibleSection>
 
-      <CollapsibleSection title="人物分层（背景/四肢/躯干/头/发 · rigging 前置准备）">
-        <PersonLayeringPanel bodyRig={bodyRig} setBodyRig={setBodyRig}
-          landmarks={landmarks} portraitSrc={portraitSrc} />
+      <CollapsibleSection title="人物分层与骨骼部署（填格分层 · 一键部署锚点 · 直接测试动作）">
+        <PersonLayeringPanel
+          bodyRig={bodyRig}
+          setBodyRig={setBodyRig}
+          landmarks={landmarks}
+          portraitSrc={portraitSrc}
+          showBodySkeleton={showBodySkeleton}
+          setShowBodySkeleton={setShowBodySkeleton}
+          gesturesEnabled={gesturesEnabled}
+          setGesturesEnabled={setGesturesEnabled}
+          manualGestureOverride={manualGestureOverride}
+          setManualGestureOverride={setManualGestureOverride}
+          characterAnimations={characterAnimations}
+          activeAnimationId={activeAnimationId}
+          setActiveAnimationId={setActiveAnimationId}
+          bodyMotionEnabled={bodyMotionEnabled}
+          setBodyMotionEnabled={setBodyMotionEnabled}
+          setEditingAnchors={setEditingAnchors}
+          setAnchorEditTarget={setAnchorEditTarget}
+        />
       </CollapsibleSection>
 
-      <CollapsibleSection title="身体骨骼高级（部位/深度/蒙皮权重/外部驱动）"
-        forceOpen={showExternalDrivePanel}>
+      <div>
+        <CollapsibleSection title="身体骨骼高级（部位/深度/蒙皮权重/外部驱动）"
+          forceOpen={showExternalDrivePanel}>
         <div className="space-y-3">
           <div className="flex flex-wrap gap-1.5">
             <button type="button" aria-pressed={showBodySkeleton}
@@ -561,7 +586,8 @@ export function AdvancedSection(props: Props) {
             </div>
           )}
         </div>
-      </CollapsibleSection>
+        </CollapsibleSection>
+      </div>
     </div>
   );
 }

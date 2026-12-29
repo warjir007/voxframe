@@ -82,6 +82,7 @@ export interface AnchorOverlayProps {
   onSelectAnchorKey?: (key: string | null) => void;
   selectedBodyAnchorId?: string | null;
   onSelectBodyAnchor?: (id: string | null) => void;
+  onHoverBodyAnchor?: (id: string | null) => void;
   selectionLocked?: boolean;
   secondaryAnchorKey?: string | null;
   pickingSecondaryMode?: boolean;
@@ -142,6 +143,7 @@ export const AnchorOverlay = memo(function AnchorOverlay({
   onSelectAnchorKey,
   selectedBodyAnchorId = null,
   onSelectBodyAnchor,
+  onHoverBodyAnchor,
   selectionLocked = false,
   secondaryAnchorKey = null,
   pickingSecondaryMode = false,
@@ -201,6 +203,7 @@ export const AnchorOverlay = memo(function AnchorOverlay({
     selectionLocked, selectedAnchorKey, selectedBodyAnchorId, pickingSecondaryMode,
     onPickSecondaryAnchorKey, editTarget, zoom, suppressDrag,
     placingEyeStep, onPlaceEyeClick, onSelectAnchorKey, onSelectBodyAnchor,
+    onHoverBodyAnchor,
     full,
   });
   const {

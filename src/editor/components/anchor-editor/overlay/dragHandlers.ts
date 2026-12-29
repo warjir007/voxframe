@@ -14,6 +14,7 @@ import {
 import {
   deriveDefaultArmpitPoint,
   deriveDefaultUpperArmEdgePoint,
+  solveTwoBoneArmIK,
 } from '../../../../player/api/bodyRigEngine';
 import { EYE_GEOMETRY_RATIOS } from '../../../../player/api/ocularExpression';
 import {
@@ -234,19 +235,28 @@ export function createDragHandlers(deps: DragHandlerDeps) {
     id: string
   ): { handle: BodyDragHandle; pt: Point2D } | null => {
     const { neck, chestCenter, pelvis, leftArm, rightArm, leftLeg, rightLeg } = rig.anchors;
+    const isIkPreview =
+      latestPropsRef.current.bodyDragMode === 'ik' ||
+      latestPropsRef.current.bodyDragMode === 'preview';
+    const resolvePoseArm = (side: 'left' | 'right') => {
+      const arm = side === 'left' ? leftArm : rightArm;
+      const target = side === 'left' ? rig.ikTargets?.leftWrist : rig.ikTargets?.rightWrist;
+      if (!isIkPreview || !target) return null;
+      return solveTwoBoneArmIK(arm, target, 0, arm.poseClass, arm.fingerCurls, 0, arm.zLayer);
+    };
     if (id === 'neck') return { handle: { kind: 'torso', key: 'neck' }, pt: neck };
     if (id === 'chest') return { handle: { kind: 'torso', key: 'chestCenter' }, pt: chestCenter };
     if (id === 'pelvis') return { handle: { kind: 'torso', key: 'pelvis' }, pt: pelvis };
     if (id === 'ik-left') {
       return {
         handle: { kind: 'ik', side: 'left' },
-        pt: rig.ikTargets?.leftWrist ?? leftArm.wrist,
+        pt: resolvePoseArm('left')?.wrist ?? rig.ikTargets?.leftWrist ?? leftArm.wrist,
       };
     }
     if (id === 'ik-right') {
       return {
         handle: { kind: 'ik', side: 'right' },
-        pt: rig.ikTargets?.rightWrist ?? rightArm.wrist,
+        pt: resolvePoseArm('right')?.wrist ?? rig.ikTargets?.rightWrist ?? rightArm.wrist,
       };
     }
     if (id === 'l-shoulder-top') {
@@ -277,14 +287,14 @@ export function createDragHandlers(deps: DragHandlerDeps) {
         pt: rightArm.armpit ?? deriveDefaultArmpitPoint(rightArm, chestCenter, leftArm.shoulder),
       };
     }
-    if (id === 'l-shoulder') return { handle: { kind: 'arm', side: 'leftArm', joint: 'shoulder' }, pt: leftArm.shoulder };
-    if (id === 'r-shoulder') return { handle: { kind: 'arm', side: 'rightArm', joint: 'shoulder' }, pt: rightArm.shoulder };
-    if (id === 'l-elbow') return { handle: { kind: 'arm', side: 'leftArm', joint: 'elbow' }, pt: leftArm.elbow };
-    if (id === 'r-elbow') return { handle: { kind: 'arm', side: 'rightArm', joint: 'elbow' }, pt: rightArm.elbow };
-    if (id === 'l-wrist') return { handle: { kind: 'arm', side: 'leftArm', joint: 'wrist' }, pt: leftArm.wrist };
-    if (id === 'r-wrist') return { handle: { kind: 'arm', side: 'rightArm', joint: 'wrist' }, pt: rightArm.wrist };
-    if (id === 'l-palm') return { handle: { kind: 'arm', side: 'leftArm', joint: 'palmCenter' }, pt: leftArm.palmCenter ?? leftArm.wrist };
-    if (id === 'r-palm') return { handle: { kind: 'arm', side: 'rightArm', joint: 'palmCenter' }, pt: rightArm.palmCenter ?? rightArm.wrist };
+    if (id === 'l-shoulder') return { handle: { kind: 'arm', side: 'leftArm', joint: 'shoulder' }, pt: resolvePoseArm('left')?.shoulder ?? leftArm.shoulder };
+    if (id === 'r-shoulder') return { handle: { kind: 'arm', side: 'rightArm', joint: 'shoulder' }, pt: resolvePoseArm('right')?.shoulder ?? rightArm.shoulder };
+    if (id === 'l-elbow') return { handle: { kind: 'arm', side: 'leftArm', joint: 'elbow' }, pt: resolvePoseArm('left')?.elbow ?? leftArm.elbow };
+    if (id === 'r-elbow') return { handle: { kind: 'arm', side: 'rightArm', joint: 'elbow' }, pt: resolvePoseArm('right')?.elbow ?? rightArm.elbow };
+    if (id === 'l-wrist') return { handle: { kind: 'arm', side: 'leftArm', joint: 'wrist' }, pt: resolvePoseArm('left')?.wrist ?? leftArm.wrist };
+    if (id === 'r-wrist') return { handle: { kind: 'arm', side: 'rightArm', joint: 'wrist' }, pt: resolvePoseArm('right')?.wrist ?? rightArm.wrist };
+    if (id === 'l-palm') return { handle: { kind: 'arm', side: 'leftArm', joint: 'palmCenter' }, pt: resolvePoseArm('left')?.palmCenter ?? leftArm.palmCenter ?? leftArm.wrist };
+    if (id === 'r-palm') return { handle: { kind: 'arm', side: 'rightArm', joint: 'palmCenter' }, pt: resolvePoseArm('right')?.palmCenter ?? rightArm.palmCenter ?? rightArm.wrist };
     if (id === 'l-hip' && leftLeg) return { handle: { kind: 'leg', side: 'leftLeg', joint: 'hip' }, pt: leftLeg.hip };
     if (id === 'l-knee' && leftLeg) return { handle: { kind: 'leg', side: 'leftLeg', joint: 'knee' }, pt: leftLeg.knee };
     if (id === 'l-ankle' && leftLeg) return { handle: { kind: 'leg', side: 'leftLeg', joint: 'ankle' }, pt: leftLeg.ankle };
@@ -296,7 +306,7 @@ export function createDragHandlers(deps: DragHandlerDeps) {
     if (id.startsWith('leftArm-') || id.startsWith('rightArm-')) {
       const side = id.startsWith('leftArm-') ? 'leftArm' : 'rightArm';
       const kpKey = id.slice(side.length + 1) as Exclude<keyof HandKeypoints21, 'wrist'>;
-      const hk = rig.anchors[side].handKeypoints;
+      const hk = resolvePoseArm(side === 'leftArm' ? 'left' : 'right')?.handKeypoints ?? rig.anchors[side].handKeypoints;
       if (hk && hk[kpKey]) {
         return { handle: { kind: 'handKeypoint', side, kpKey }, pt: hk[kpKey] };
       }

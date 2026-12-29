@@ -13,7 +13,7 @@ import { useCallback, useEffect } from 'react';
 import type { AfterRefSyncLogic } from '../../app/logic/useRefSyncLogic';
 
 export function usePortraitBufferAudioLogic(appCtx: AfterRefSyncLogic) {
-  const { canvasRenderSeqRef, portraitSrc, landmarks, editingAnchors, faceRigWireRef, placingEyeStep, previewEyeInEditor, previewMaxClosure, previewSpeakingDeform, previewSpeakingDeformRef, showAnchorMeshOverlay, showAnchorMeshOverlayRef, setPortraitGeometry, setMicActive, setMicError, avatarScale, avatarOffsetY, backdropMode, isolateSubjectCutout, customBgVersion, customStageBgUrl, customBgImgRef, stageMicMeterBarRef, stageMicDbRef, liveUiCacheRef, bodyRig, buildStandbyHeadTurnDebug, showBodySkeleton, evaluatedAnimationRef, isDraggingAnchorOverlayRef, standbyDrawRafRef, deferredBodySegTimerRef, wheelCommitTimerRef, canvasRef, pipVideoTrackRef, pipMirrorCtxRef, isPipActiveRef, bufferRef, loadedPortraitSrcRef, portraitLoadTokenRef, audioCtxRef, analyserRef, micAnalysisInputRef, recordDestRef, pipKeepaliveDestRef, micRecordGainRef, recordKeepaliveRef, timbreChainRef, voiceTimbreRef, micStreamRef, micSourceRef, micActiveRef, micNoiseFloorRef, micVoicedHoldUntilRef, micVocalGateRef, liveCallStatusRef, isLiveRef, editingAnchorsRef, freezeAnchorSwayRef, placingEyeStepRef, previewEyeInEditorRef, previewMaxClosureRef, previewBlinkHoldRef, landmarksRef, mouthStyleRef, teethBalanceRef, teethGapRef, mouthResponseRef, mouthDampingRef, vfxModeRef, bodyRigRef, bodySegCacheRef, showBodySkeletonRef, externalDriveFrameRef, avatarExpressionRef, avatarEmotionIntensityRef, eyebrowRaiseRef, browLidCouplingRef, dentalConfigRef, mouthExpressiveConfigRef, oralDebugActiveRef, oralDebugAutoCycleRef, oralDebugParamsRef, avatarScaleRef, avatarOffsetYRef, backdropModeRef, isolateSubjectCutoutRef, cachedCanvasCtxRef, liveOcularSmootherRef } = appCtx;
+  const { canvasRenderSeqRef, portraitSrc, landmarks, editingAnchors, anchorEditTarget, anchorEditTargetRef, showBodyMuscleOverlay, showBodyMuscleOverlayRef, selectedBodyAnchorId, hoveredBodyAnchorId, activeBodyJointIdRef, faceRigWireRef, placingEyeStep, previewEyeInEditor, previewMaxClosure, previewSpeakingDeform, previewSpeakingDeformRef, showAnchorMeshOverlay, showAnchorMeshOverlayRef, setPortraitGeometry, setMicActive, setMicError, avatarScale, avatarOffsetY, backdropMode, isolateSubjectCutout, customBgVersion, customStageBgUrl, customBgImgRef, stageMicMeterBarRef, stageMicDbRef, liveUiCacheRef, bodyRig, buildStandbyHeadTurnDebug, showBodySkeleton, evaluatedAnimationRef, isDraggingAnchorOverlayRef, standbyDrawRafRef, deferredBodySegTimerRef, wheelCommitTimerRef, canvasRef, pipVideoTrackRef, pipMirrorCtxRef, isPipActiveRef, bufferRef, loadedPortraitSrcRef, portraitLoadTokenRef, audioCtxRef, analyserRef, micAnalysisInputRef, recordDestRef, pipKeepaliveDestRef, micRecordGainRef, recordKeepaliveRef, timbreChainRef, voiceTimbreRef, micStreamRef, micSourceRef, micActiveRef, micNoiseFloorRef, micVoicedHoldUntilRef, micVocalGateRef, liveCallStatusRef, isLiveRef, editingAnchorsRef, freezeAnchorSwayRef, placingEyeStepRef, previewEyeInEditorRef, previewMaxClosureRef, previewBlinkHoldRef, landmarksRef, mouthStyleRef, teethBalanceRef, teethGapRef, mouthResponseRef, mouthDampingRef, vfxModeRef, bodyRigRef, bodySegCacheRef, showBodySkeletonRef, externalDriveFrameRef, avatarExpressionRef, avatarEmotionIntensityRef, eyebrowRaiseRef, browLidCouplingRef, dentalConfigRef, mouthExpressiveConfigRef, oralDebugActiveRef, oralDebugAutoCycleRef, oralDebugParamsRef, avatarScaleRef, avatarOffsetYRef, backdropModeRef, isolateSubjectCutoutRef, cachedCanvasCtxRef, liveOcularSmootherRef } = appCtx;
 
   // Load portrait into offscreen square buffer when portraitSrc changes, and resample eyelid/skin colors when anchors move
   const refreshPortraitBuffer = useCallback(
@@ -109,6 +109,11 @@ export function usePortraitBufferAudioLogic(appCtx: AfterRefSyncLogic) {
             isolateSubjectCutout: isolateSubjectCutoutRef.current,
             showMeshDeformOverlay: editingAnchorsRef.current && showAnchorMeshOverlayRef.current,
             faceRigWire: editingAnchorsRef.current && showAnchorMeshOverlayRef.current ? faceRigWireRef.current : null,
+            showBodyMuscleOverlay:
+              editingAnchorsRef.current &&
+              anchorEditTargetRef.current === 'body' &&
+              showBodyMuscleOverlayRef.current,
+            activeBodyJointId: activeBodyJointIdRef.current,
             headTurnDebug: buildStandbyHeadTurnDebug(
               editingAnchorsRef.current && freezeAnchorSwayRef.current,
               0
@@ -223,10 +228,14 @@ export function usePortraitBufferAudioLogic(appCtx: AfterRefSyncLogic) {
     customStageBgUrl,
     customBgVersion,
     editingAnchors,
+    anchorEditTarget,
     previewEyeInEditor,
     previewMaxClosure,
     previewSpeakingDeform,
     showAnchorMeshOverlay,
+    showBodyMuscleOverlay,
+    selectedBodyAnchorId,
+    hoveredBodyAnchorId,
     placingEyeStep,
     bodyRig,
     showBodySkeleton,

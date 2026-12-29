@@ -24,7 +24,10 @@ export function drawLowerTeethLocal(
   yawDeg: number = 0,
   pitchDeg: number = 0,
   interDentalGapPx?: number,
-  upperShadowAtten: number = 1.0
+  upperShadowAtten: number = 1.0,
+  lowerExpose: number = -1,
+  lowerLipCover: number = -1,
+  lowerRecessFrac: number = 0
 ) {
   if (mouthStyle === 'beak' || openness < 0.04 || cavityHeight < 4.2) return;
   if (
@@ -36,14 +39,28 @@ export function drawLowerTeethLocal(
     return;
   }
   if (dentalConfig && dentalConfig.lowerShow === false) return;
-  if (puckerTeethHide >= 0.985) return;
 
   const rawOpenVis = Math.min(1, (openness - 0.04) / 0.13);
   const openVis = rawOpenVis * rawOpenVis * (3 - 2 * rawOpenVis);
-  if (openVis < 0.03) return;
-
   const puckerClamped = Math.max(0, Math.min(1, puckerTeethHide));
   const puckerFade = 1 - puckerClamped;
+
+  const hasPronExpose = lowerExpose >= 0;
+  const effExpose = hasPronExpose
+    ? Math.max(0, Math.min(1, lowerExpose))
+    : Math.max(0, Math.min(1, openVis * puckerFade));
+  const effLipCover =
+    lowerLipCover >= 0
+      ? Math.max(0, Math.min(1, lowerLipCover))
+      : Math.max(0, Math.min(1, 1 - effExpose * 0.92));
+  const effRecessFrac = hasPronExpose ? Math.max(0, Math.min(0.65, lowerRecessFrac)) : 0;
+
+  if (hasPronExpose) {
+    if (effExpose < 0.025) return;
+  } else {
+    if (puckerTeethHide >= 0.985 || openVis < 0.03) return;
+  }
+
   const puckerDim = 0.28 + 0.72 * puckerFade;
   // Gentle extra lower-lip roll shade only (avoid double-darkening on top of lowerPuckerHide)
   const roundHideLower =
@@ -53,8 +70,10 @@ export function drawLowerTeethLocal(
   const roundHideSmooth = roundHideLower * roundHideLower * (3 - 2 * roundHideLower);
   const roundShade = (1 - roundHideSmooth * 0.28) * puckerDim;
   const brightMul = dentalConfig?.enamelBright ?? 1.0;
-  const enamelLum = lumScale * brightMul * (0.34 + 0.66 * openVis) * roundShade;
-  const gumLum = (0.30 + 0.70 * openVis) * roundShade;
+  const expoLit = 0.48 + 0.52 * effExpose;
+  const enamelLum = lumScale * brightMul * (hasPronExpose ? expoLit : (0.34 + 0.66 * openVis) * roundShade);
+  const gumLum = hasPronExpose ? 0.44 + 0.56 * effExpose : (0.30 + 0.70 * openVis) * roundShade;
+  const toothVis = hasPronExpose ? Math.max(0.28, effExpose) : openVis * roundShade;
 
   const customRow = dentalConfig?.lower && dentalConfig.lower.length >= 2 ? dentalConfig.lower : null;
   let maxLowerExtScale = 1.05;
@@ -101,6 +120,7 @@ export function drawLowerTeethLocal(
     interDentalGapPx !== undefined && Number.isFinite(interDentalGapPx)
       ? Math.round(Math.max(-12, Math.min(24, interDentalGapPx)) * 0.5)
       : -999;
+  const qExpose = hasPronExpose ? Math.round(effExpose * 16) : -1;
   const extraPerspW = qYaw !== 0 ? archRx * 0.72 : 0;
   const spriteW = Math.max(32, Math.ceil(archRx * 2.45 + extraPerspW + 28));
   const originY = Math.ceil(toothH * Math.max(1.85, maxLowerExtScale + 0.85) + 20);
@@ -124,7 +144,8 @@ export function drawLowerTeethLocal(
     lowerTeethSprite.qPuckerHide !== qPuckerHide ||
     lowerTeethSprite.qYaw !== qYaw ||
     lowerTeethSprite.qPitch !== qPitch ||
-    lowerTeethSprite.qBite !== qBite
+    lowerTeethSprite.qBite !== qBite ||
+    lowerTeethSprite.qExpose !== qExpose
   ) {
     if (!lowerTeethSprite.canvas) {
       lowerTeethSprite.canvas = document.createElement('canvas');
@@ -441,7 +462,7 @@ export function drawLowerTeethLocal(
         shadePhi,
         enamelLum,
         pMid.persp,
-        openVis * roundShade,
+        toothVis,
         openness,
         role,
         mouthStyle === 'lips',
@@ -494,12 +515,36 @@ export function drawLowerTeethLocal(
 
     // Lower vestibule lip-rim occlusion + gentle upper-arch shadow when opening is narrow-to-medium
     if (mouthStyle === 'lips') {
-      const botRimTopY = -toothH * 0.56;
+      const botRimTopY = -toothH * (0.48 + effLipCover * 0.44);
+      const botRimAlpha = Math.min(0.76, (0.34 + 0.34 * effLipCover) * (0.72 + 0.28 * openVis));
       const botRimGrad = sCtx.createLinearGradient(0, botRimTopY, 0, 10);
       botRimGrad.addColorStop(0, 'rgba(22, 4, 9, 0)');
-      botRimGrad.addColorStop(1, `rgba(22, 4, 9, ${(0.44 * (0.65 + 0.35 * openVis)).toFixed(3)})`);
+      botRimGrad.addColorStop(0.62, `rgba(22, 4, 9, ${(botRimAlpha * 0.52).toFixed(3)})`);
+      botRimGrad.addColorStop(1, `rgba(18, 3, 7, ${botRimAlpha.toFixed(3)})`);
       sCtx.fillStyle = botRimGrad;
       sCtx.fillRect(minOuterX - 4, botRimTopY, maxOuterX - minOuterX + 8, 10 - botRimTopY);
+
+      // Curved mandibular lip-cover shadow following the inner lower-lip crescent during rounded/relaxed poses
+      if (hasPronExpose && effLipCover > 0.24) {
+        const coverAlpha = Math.min(0.54, (effLipCover - 0.24) * 0.68);
+        const veilCenterY = -toothH * (0.14 + effLipCover * 0.32);
+        const veilSideY = veilCenterY - toothH * 0.30;
+        sCtx.save();
+        sCtx.globalCompositeOperation = 'source-atop';
+        sCtx.beginPath();
+        sCtx.moveTo(minOuterX - 4, 12);
+        sCtx.lineTo(maxOuterX + 4, 12);
+        sCtx.lineTo(maxOuterX + 4, veilSideY);
+        sCtx.quadraticCurveTo(0, veilCenterY + toothH * 0.20, minOuterX - 4, veilSideY);
+        sCtx.closePath();
+        const veilGrad = sCtx.createLinearGradient(0, veilSideY, 0, 10);
+        veilGrad.addColorStop(0, 'rgba(20, 4, 8, 0)');
+        veilGrad.addColorStop(0.45, `rgba(20, 4, 8, ${(coverAlpha * 0.55).toFixed(3)})`);
+        veilGrad.addColorStop(1, `rgba(16, 3, 7, ${coverAlpha.toFixed(3)})`);
+        sCtx.fillStyle = veilGrad;
+        sCtx.fill();
+        sCtx.restore();
+      }
 
       const hasUpperOcclusion = !dentalConfig || dentalConfig.upperShow !== false;
       const gapRatio =
@@ -547,25 +592,31 @@ export function drawLowerTeethLocal(
     lowerTeethSprite.qYaw = qYaw;
     lowerTeethSprite.qPitch = qPitch;
     lowerTeethSprite.qBite = qBite;
+    lowerTeethSprite.qExpose = qExpose;
     lowerTeethSprite.valid = true;
   }
 
   if (lowerTeethSprite.valid && lowerTeethSprite.canvas) {
-    const puckerAlpha = puckerFade < 0.45 ? puckerFade / 0.45 : 1;
-    if (puckerAlpha < 0.999) {
+    // Physical mandibular recession pulls lower teeth smoothly behind the opaque live lower lip
+    // instead of turning enamel translucent/ghostly over the tongue and cavity.
+    const visualBottomY = bottomY + effRecessFrac * toothH * 0.58;
+    const tinyTuckFade = hasPronExpose
+      ? (effExpose < 0.14 ? effExpose / 0.14 : 1)
+      : (puckerFade < 0.45 ? puckerFade / 0.45 : 1);
+    if (tinyTuckFade < 0.999) {
       ctx.save();
-      ctx.globalAlpha *= puckerAlpha * puckerAlpha * (3 - 2 * puckerAlpha);
+      ctx.globalAlpha *= tinyTuckFade * tinyTuckFade * (3 - 2 * tinyTuckFade);
       ctx.drawImage(
         lowerTeethSprite.canvas,
         -lowerTeethSprite.originX,
-        bottomY - lowerTeethSprite.originY
+        visualBottomY - lowerTeethSprite.originY
       );
       ctx.restore();
     } else {
       ctx.drawImage(
         lowerTeethSprite.canvas,
         -lowerTeethSprite.originX,
-        bottomY - lowerTeethSprite.originY
+        visualBottomY - lowerTeethSprite.originY
       );
     }
   }

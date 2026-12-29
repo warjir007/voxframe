@@ -225,6 +225,128 @@ export function solveTwoBoneArmIK(
 }
 
 /**
+ * Derives an anatomically constrained IK wrist target when the user drags an
+ * arm node ('elbow' | 'wrist' | 'hand') during preview or IK mode, preserving
+ * exact rest bone lengths (l1, l2) without stretching or flipping distortion.
+ */
+export function derivePreviewWristTargetFromDrag(
+  restArm: ArmSkeletonState,
+  currentTargetWrist: Point2D | undefined,
+  node: 'elbow' | 'wrist' | 'hand',
+  movedPt: Point2D
+): Point2D {
+  const s = restArm.shoulder;
+  const l1 = Math.max(20, dist(s, restArm.elbow));
+  const l2 = Math.max(18, dist(restArm.elbow, restArm.wrist));
+  const curPose = solveTwoBoneArmIK(
+    restArm,
+    currentTargetWrist ?? restArm.wrist,
+    0,
+    restArm.poseClass,
+    restArm.fingerCurls,
+    0,
+    restArm.zLayer
+  );
+
+  const normalizeAngle = (a: number) => {
+    while (a > Math.PI) a -= Math.PI * 2;
+    while (a < -Math.PI) a += Math.PI * 2;
+    return a;
+  };
+
+  if (node === 'elbow') {
+    const v1x = restArm.elbow.x - s.x;
+    const v1y = restArm.elbow.y - s.y;
+    const v2x = restArm.wrist.x - restArm.elbow.x;
+    const v2y = restArm.wrist.y - restArm.elbow.y;
+    const restCross = v1x * v2y - v1y * v2x;
+    const flexSign =
+      Math.abs(restCross) > 120
+        ? restCross >= 0
+          ? 1
+          : -1
+        : restArm.handedness === 'left'
+          ? -1
+          : 1;
+
+    const restUpperAngle = Math.atan2(v1y, v1x);
+    const dx = movedPt.x - s.x;
+    const dy = movedPt.y - s.y;
+    const dragUpperAngle =
+      Math.hypot(dx, dy) >= 2
+        ? Math.atan2(dy, dx)
+        : Math.atan2(curPose.elbow.y - s.y, curPose.elbow.x - s.x);
+
+    const shoulderDelta = clamp(
+      normalizeAngle(dragUpperAngle - restUpperAngle),
+      -ARM_JOINT_LIMITS.shoulder,
+      ARM_JOINT_LIMITS.shoulder
+    );
+    const effUpperAngle = restUpperAngle + shoulderDelta;
+    const newElbow = {
+      x: s.x + Math.cos(effUpperAngle) * l1,
+      y: s.y + Math.sin(effUpperAngle) * l1,
+    };
+
+    // Preserve the current natural forearm bend relative to upper arm (keeping
+    // flexion on the anatomical flexSign side so 2-bone IK reconstructs newElbow).
+    const curUpperAngle = Math.atan2(curPose.elbow.y - s.y, curPose.elbow.x - s.x);
+    const curForearmAngle = Math.atan2(
+      curPose.wrist.y - curPose.elbow.y,
+      curPose.wrist.x - curPose.elbow.x
+    );
+    const curBend = normalizeAngle(curForearmAngle - curUpperAngle);
+    const absBend = clamp(Math.abs(curBend), 0.22, ARM_JOINT_LIMITS.elbowFlex);
+    const effForearmAngle = effUpperAngle + absBend * flexSign;
+
+    const candidateWrist: Point2D = {
+      x: roundCoord(newElbow.x + Math.cos(effForearmAngle) * l2),
+      y: roundCoord(newElbow.y + Math.sin(effForearmAngle) * l2),
+    };
+    return solveTwoBoneArmIK(
+      restArm,
+      candidateWrist,
+      0,
+      restArm.poseClass,
+      restArm.fingerCurls,
+      0,
+      restArm.zLayer
+    ).wrist;
+  }
+
+  let desiredWrist = movedPt;
+  if (node === 'hand') {
+    const offX = curPose.palmCenter.x - curPose.wrist.x;
+    const offY = curPose.palmCenter.y - curPose.wrist.y;
+    desiredWrist = {
+      x: movedPt.x - offX,
+      y: movedPt.y - offY,
+    };
+  }
+
+  const wdx = desiredWrist.x - s.x;
+  const wdy = desiredWrist.y - s.y;
+  const rawDist = Math.max(1, Math.hypot(wdx, wdy));
+  const minReach = Math.abs(l1 - l2) + 4;
+  const maxReach = (l1 + l2) * 0.996;
+  const reach = clamp(rawDist, minReach, maxReach);
+  const radiallyClamped: Point2D = {
+    x: roundCoord(s.x + (wdx / rawDist) * reach),
+    y: roundCoord(s.y + (wdy / rawDist) * reach),
+  };
+
+  return solveTwoBoneArmIK(
+    restArm,
+    radiallyClamped,
+    0,
+    restArm.poseClass,
+    restArm.fingerCurls,
+    0,
+    restArm.zLayer
+  ).wrist;
+}
+
+/**
  * Evaluates live left & right solved 2-bone IK arm poses from BodyRigState, GesturePoseState,
  * optional manual IK wrist targets, optional external keypoint/motion drive frame, and optional animation clip.
  */

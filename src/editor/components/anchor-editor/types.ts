@@ -222,6 +222,9 @@ export interface AnchorEditorPanelProps {
   bodyRigNotice?: string | null;
   selectedBodyAnchorId?: string | null;
   onSelectBodyAnchorId?: (id: string | null) => void;
+  hoveredBodyAnchorId?: string | null;
+  showBodyMuscleOverlay?: boolean;
+  onToggleBodyMuscleOverlay?: () => void;
   selectionLocked?: boolean;
   onToggleSelectionLocked?: () => void;
   secondaryAnchorKey?: string | null;
