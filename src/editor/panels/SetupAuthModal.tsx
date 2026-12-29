@@ -1,11 +1,11 @@
 // Setup-mode unlock authentication modal.
 // Split from App.tsx (behaviour-preserving modularization); JSX moved verbatim,
 // former App locals arrive as props.
-import { type Dispatch, type SetStateAction } from 'react';
+import { type Dispatch, type SetStateAction, type FormEvent } from 'react';
 import { Shield, X } from 'lucide-react';
 
 export interface SetupAuthModalProps {
-  handleSubmitSetupAuth: (e: React.FormEvent) => any;
+  handleSubmitSetupAuth: (e: FormEvent) => any;
   setSetupAuthAnswer: Dispatch<SetStateAction<string>>;
   setSetupAuthError: Dispatch<SetStateAction<string | null>>;
   setShowSetupAuthModal: Dispatch<SetStateAction<boolean>>;
@@ -120,3 +120,5 @@ export function SetupAuthModal(props: SetupAuthModalProps) {
     </div>
   );
 }
+
+export default SetupAuthModal;
