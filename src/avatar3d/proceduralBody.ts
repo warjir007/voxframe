@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { BodyRigState, FaceLandmarks, Point2D } from '../core/types';
+import type { DepthMapRaster } from '../player/lib/renderer/depthMap';
+import { buildDepthSculptedHead } from './depthHead';
 
 /**
  * Procedural test body generated from the photo's own proportions.
@@ -194,7 +196,12 @@ function limb(parent: THREE.Object3D, len: number, r: number, color: string, tap
 }
 
 /** Build the proportion-matched humanoid. Feet rest on y=0, facing +Z. */
-export function buildProceduralBody(p: BodyProportions, c: PhotoColors): GeneratedBody {
+export function buildProceduralBody(
+  p: BodyProportions,
+  c: PhotoColors,
+  depthRaster?: DepthMapRaster | null,
+  landmarks?: FaceLandmarks | null,
+): GeneratedBody {
   const group = new THREE.Group();
   const bones = new Map<string, THREE.Bone>();
   const reg = (b: THREE.Bone) => { bones.set(b.name, b); return b; };
@@ -228,17 +235,22 @@ export function buildProceduralBody(p: BodyProportions, c: PhotoColors): Generat
   neck.add(neckMesh);
 
   const head = reg(bone('Head', neck, 0, p.neck + p.headH * 0.18, 0));
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.5, 36, 26), mat(c.skin));
-  skull.scale.set(p.headW, p.headH, p.headW * 1.08);
-  skull.position.y = p.headH * 0.32;
-  head.add(skull);
-  // Hair cap: slightly larger partial sphere swept back.
-  const hair = new THREE.Mesh(
-    new THREE.SphereGeometry(0.53, 36, 22, 0, Math.PI * 2, 0, Math.PI * 0.62), mat(c.hair));
-  hair.scale.copy(skull.scale);
-  hair.position.set(0, p.headH * 0.35, -p.headW * 0.045);
-  hair.rotation.x = -0.22;
-  head.add(hair);
+  if (depthRaster && landmarks) {
+    const depthHead = buildDepthSculptedHead(p, c, depthRaster, landmarks);
+    head.add(depthHead.headGroup);
+  } else {
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.5, 36, 26), mat(c.skin));
+    skull.scale.set(p.headW, p.headH, p.headW * 1.08);
+    skull.position.y = p.headH * 0.32;
+    head.add(skull);
+    // Hair cap: slightly larger partial sphere swept back.
+    const hair = new THREE.Mesh(
+      new THREE.SphereGeometry(0.53, 36, 22, 0, Math.PI * 2, 0, Math.PI * 0.62), mat(c.hair));
+    hair.scale.copy(skull.scale);
+    hair.position.set(0, p.headH * 0.35, -p.headW * 0.045);
+    hair.rotation.x = -0.22;
+    head.add(hair);
+  }
 
   for (const side of ['Left', 'Right'] as const) {
     const s = side === 'Left' ? -1 : 1;

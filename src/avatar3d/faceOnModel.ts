@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+import type { FaceLandmarks, Point2D } from '../core/types';
+import {
+  sampleDepthMap01,
+  type DepthMapRaster,
+} from '../player/lib/renderer/depthMap';
 import {
   FACE_MESH_OVAL_LOOP,
   FACE_MESH_TRIANGLES,
@@ -203,6 +208,7 @@ export function buildFace(
   root: THREE.Object3D,
   box: THREE.Box3,
   fit: FaceFit,
+  depthRaster?: DepthMapRaster | null,
 ): BuiltFaceMesh {
   ensureRefinedTopology();
   const baseRings = getBaseEdgeRings();
@@ -256,7 +262,7 @@ export function buildFace(
     }
   }
 
-  // 2. Project base 468 vertices onto the model's head surface.
+  // 2. Project base 468 vertices onto the model's head surface with depth map relief.
   const innerCount = FACE_MESH_VERTEX_COUNT + midpoints.length;
   const ringCount = bLoop.length;
   const totalVerts = innerCount + ringCount;
@@ -273,7 +279,16 @@ export function buildFace(
     ray.set(rayOrigin, back);
     const hit = ray.intersectObjects(targets, false)[0];
     const surface = hit && hit.point.z > mid.z ? hit.point.z : mid.z + size.z * 0.3;
-    const relief = Math.max(0, vz) * k * fit.relief * innerWeight;
+
+    let depthOffset = 0;
+    if (depthRaster) {
+      const d = sampleDepthMap01(depthRaster, vx, vy, 1000, 1000);
+      depthOffset = (d - 0.46) * size.z * 0.52 * fit.relief * innerWeight;
+    }
+
+    const landmarkRelief = Math.max(0, vz) * k * fit.relief * innerWeight;
+    const relief = depthRaster ? depthOffset * 0.72 + landmarkRelief * 0.38 : landmarkRelief;
+
     pos[outIdx * 3] = x;
     pos[outIdx * 3 + 1] = y;
     pos[outIdx * 3 + 2] = surface + eps + relief + fit.z * size.z;
@@ -407,3 +422,56 @@ export function buildFace(
     },
   };
 }
+
+export function getOrCreateDefaultFaceVerts(landmarks: FaceLandmarks): number[] {
+  if (landmarks.headSphere?.meshData?.verts && landmarks.headSphere.meshData.verts.length === 468 * 3) {
+    return landmarks.headSphere.meshData.verts;
+  }
+  const verts = new Array(468 * 3);
+  const le = landmarks.leftEye ?? { x: 350, y: 400 };
+  const re = landmarks.rightEye ?? { x: 650, y: 400 };
+  const mouthL = landmarks.mouthLeft ?? { x: 400, y: 650 };
+  const mouthR = landmarks.mouthRight ?? { x: 600, y: 650 };
+  const upper = landmarks.upperLip ?? { x: 500, y: 620 };
+  const lower = landmarks.lowerLip ?? { x: 500, y: 680 };
+  const chin = landmarks.chinBottom ?? { x: 500, y: 850 };
+  const top = landmarks.faceTop ?? { x: 500, y: 150 };
+  const cx = (le.x + re.x) * 0.5;
+  const cy = (le.y + mouthL.y) * 0.5;
+  const faceW = Math.max(100, Math.abs(re.x - le.x) * 2.2);
+  const faceH = Math.max(100, Math.abs(chin.y - top.y));
+
+  for (let i = 0; i < 468; i++) {
+    const angle = (i / 468) * Math.PI * 2;
+    const r = (faceW * 0.4) * (0.8 + 0.2 * Math.cos(angle));
+    const x = cx + r * Math.cos(angle);
+    const y = cy + r * Math.sin(angle);
+    const dx = (x - cx) / (faceW * 0.5);
+    const dy = (y - cy) / (faceH * 0.5);
+    const z = Math.max(0, 120 * (1 - dx * dx - dy * dy * 0.7));
+    verts[i * 3] = Math.round(x * 10) / 10;
+    verts[i * 3 + 1] = Math.round(y * 10) / 10;
+    verts[i * 3 + 2] = Math.round(z * 10) / 10;
+  }
+
+  const setPt = (idx: number, pt: Point2D | undefined, depth: number) => {
+    if (!pt) return;
+    verts[idx * 3] = pt.x;
+    verts[idx * 3 + 1] = pt.y;
+    verts[idx * 3 + 2] = depth;
+  };
+
+  setPt(33, landmarks.leftEyeOuter, 40);
+  setPt(133, landmarks.leftEyeInner, 50);
+  setPt(362, landmarks.rightEyeInner, 50);
+  setPt(263, landmarks.rightEyeOuter, 40);
+  setPt(61, mouthL, 30);
+  setPt(291, mouthR, 30);
+  setPt(13, upper, 35);
+  setPt(14, lower, 25);
+  setPt(152, chin, 10);
+  setPt(10, top, 60);
+
+  return verts;
+}
+
