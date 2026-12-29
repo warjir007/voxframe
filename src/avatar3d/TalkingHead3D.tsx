@@ -5,6 +5,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { BodyRigState, FaceLandmarks, MouthStyle } from '../core/types';
 import { applyImageCorsPolicy } from '../core/helpers/portraitImage';
 import { getLastRenderedHeadTexture, preparePortraitBuffer, renderLipSyncFrame } from '../player/api/lipSyncRenderer';
+import { harmonizeFace } from './harmonizeFace';
 import { buildFace, DEFAULT_FIT, findHead, headBox, type BuiltFaceMesh, type FaceFit } from './faceOnModel';
 import {
   applyFaceDrive, idleFaceDrive, mirrorFaceParams, sharedHeadPose,
@@ -249,6 +250,7 @@ export function TalkingHead3D(props: Props) {
     let lastHeadSnapSeq = -1;
     let lastFaceSig = '';
     let lastStatusTs = 0;
+    let tonePending = false;
     const dirtyOut = { x: 0, y: 0, w: 0, h: 0 };
     const subCanvas = document.createElement('canvas');
     const subCtx = subCanvas.getContext('2d');
@@ -356,6 +358,7 @@ export function TalkingHead3D(props: Props) {
       faceHandle = buildFace(verts, texture, model, box, fit);
       scene.add(faceHandle.mesh);
       (head ?? model).attach(faceHandle.mesh);
+      tonePending = true;
     };
 
     const buildGenerated = (colors = DEFAULT_COLORS) => {
@@ -612,6 +615,10 @@ export function TalkingHead3D(props: Props) {
         }
       }
       controls.update();
+      if (tonePending && source && faceHandle) {
+        tonePending = false;
+        harmonizeFace(renderer, scene, camera, faceHandle.mesh, ctx);
+      }
       renderer.render(scene, camera);
       raf = requestAnimationFrame(loop);
     };
