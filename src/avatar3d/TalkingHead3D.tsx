@@ -2,13 +2,18 @@ import { useEffect, useId, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { FaceLandmarks, MouthStyle } from '../core/types';
+import type { BodyRigState, FaceLandmarks, MouthStyle } from '../core/types';
 import { preparePortraitBuffer, renderLipSyncFrame } from '../player/api/lipSyncRenderer';
 import { buildFace, DEFAULT_FIT, findHead, headBox, type FaceFit } from './faceOnModel';
+import {
+  ANIM_SECONDS, buildProceduralBody, DEFAULT_COLORS, deriveProportions,
+  poseGenerated, samplePhotoColors, type TestAnim,
+} from './proceduralBody';
 
 interface Props {
   portraitSrc: string;
   landmarks: FaceLandmarks;
+  bodyRig?: BodyRigState | null;
   mouthStyle: MouthStyle;
   openRef: { current: number };
   spreadRef: { current: number };
@@ -32,15 +37,24 @@ export function TalkingHead3D(props: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const live = useRef(props);
   live.current = props;
+  const [mode, setMode] = useState<'generated' | 'upload'>('generated');
   const [file, setFile] = useState<File | null>(null);
   const [fit, setFit] = useState<FaceFit>(DEFAULT_FIT);
   const [flip, setFlip] = useState(false);
-  const [msg, setMsg] = useState('请上传带骨骼的人形模型（.glb / .vrm）');
+  const [regen, setRegen] = useState(0);
+  const [anim, setAnim] = useState<TestAnim>('idle');
+  const animRef = useRef<{ name: TestAnim; start: number }>({ name: 'idle', start: 0 });
+  const [msg, setMsg] = useState('正在按照片比例生成 3D 模型…');
   const verts = props.landmarks.headSphere?.meshData?.verts;
+
+  const playAnim = (name: TestAnim) => {
+    animRef.current = { name, start: performance.now() / 1000 };
+    setAnim(name);
+  };
 
   useEffect(() => {
     const host = hostRef.current;
-    if (!host || !file || !verts) return;
+    if (!host || (mode === 'upload' && !file)) return;
     let dead = false, raf = 0;
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -48,8 +62,12 @@ export function TalkingHead3D(props: Props) {
     host.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
     scene.add(new THREE.HemisphereLight(0xffffff, 0x555566, 2.5));
+    const key = new THREE.DirectionalLight(0xffffff, 1.6);
+    key.position.set(1.5, 2.5, 2.5);
+    scene.add(key);
     const camera = new THREE.PerspectiveCamera(30, host.clientWidth / host.clientHeight, 0.01, 1000);
     const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
     // Phone rotation / sheet resize: keep the canvas matched to its box.
     const ro = new ResizeObserver(() => {
       const w = host.clientWidth, h = host.clientHeight;
@@ -67,44 +85,27 @@ export function TalkingHead3D(props: Props) {
     const texture = new THREE.CanvasTexture(frame);
     texture.colorSpace = THREE.SRGBColorSpace;
     let source: HTMLCanvasElement | null = null;
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => { if (!dead) source = preparePortraitBuffer(img, SIZE).buffer; };
-    img.onerror = () => setMsg('头像图片加载失败');
-    img.src = live.current.portraitSrc;
 
     const rest = new Map<string, { bone: THREE.Object3D; q: THREE.Quaternion }>();
     let mixer: THREE.AnimationMixer | null = null;
     const clock = new THREE.Clock();
+    let genBones: Map<string, THREE.Bone> | null = null;
+    let genRest: Map<string, THREE.Euler> | null = null;
+    let url: string | null = null;
 
-    const url = URL.createObjectURL(file);
-    setMsg('正在加载模型…');
-    new GLTFLoader().load(url, (gltf) => {
-      if (dead) return;
-      const model = gltf.scene;
-      model.rotation.y = flip ? Math.PI : 0;
-      scene.add(model);
-      model.updateMatrixWorld(true);
-      model.traverse((o) => {
-        if ((o as THREE.Bone).isBone) rest.set(o.name, { bone: o, q: o.quaternion.clone() });
-      });
-      const head = findHead(model);
-      const box = headBox(model, head);
-      const face = buildFace(verts, texture, model, box, fit);
-      scene.add(face);
-      (head ?? model).attach(face);
-
-      const all = new THREE.Box3().setFromObject(model);
-      const h = all.max.y - all.min.y;
-      const c = all.getCenter(new THREE.Vector3());
-      camera.position.set(c.x, c.y, c.z + h * 2.3);
+    const frameCamera = (box: THREE.Box3) => {
+      const h = box.max.y - box.min.y;
+      const c = box.getCenter(new THREE.Vector3());
+      camera.position.set(c.x + h * 0.35, c.y + h * 0.08, c.z + h * 2.05);
       controls.target.copy(c);
       controls.update();
+    };
 
-      mixer = new THREE.AnimationMixer(model);
+    const setupApi = (clips: string[], play: (name: string) => void) => {
       const reset = () => {
         mixer?.stopAllAction();
         rest.forEach(({ bone, q }) => bone.quaternion.copy(q));
+        animRef.current = { name: 'idle', start: performance.now() / 1000 };
       };
       const api: Avatar3DApi = {
         bones: () => [...rest.keys()],
@@ -112,34 +113,109 @@ export function TalkingHead3D(props: Props) {
           const r = rest.get(name);
           if (r) r.bone.quaternion.copy(r.q).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z)));
         },
-        clips: () => gltf.animations.map((a) => a.name),
-        play: (name) => {
-          const clip = gltf.animations.find((a) => a.name === name);
-          if (clip) { reset(); mixer!.clipAction(clip).play(); }
-        },
+        clips: () => clips,
+        play,
         reset,
       };
       (window as unknown as { avatar3d?: Avatar3DApi }).avatar3d = api;
-      setMsg(head
-        ? `已贴到头部。动画：${api.clips().join('、') || '无'}；控制台可用 window.avatar3d`
-        : '没找到头部骨骼，脸是静态放置的');
-    }, undefined, () => setMsg('模型读取失败，请用单文件 .glb 或 .vrm'));
+      return api;
+    };
+
+    const attachFace = (model: THREE.Object3D, head: THREE.Object3D | null, box: THREE.Box3) => {
+      if (!verts) return;
+      const face = buildFace(verts, texture, model, box, fit);
+      scene.add(face);
+      (head ?? model).attach(face);
+    };
+
+    const buildGenerated = (colors = DEFAULT_COLORS) => {
+      if (dead || genBones) return;
+      const p = deriveProportions(live.current.landmarks, live.current.bodyRig);
+      const body = buildProceduralBody(p, colors);
+      scene.add(body.group);
+      genBones = body.bones;
+      genRest = new Map([...body.bones].map(([n, b]) => [n, b.rotation.clone()]));
+      body.bones.forEach((bone, name) => rest.set(name, { bone, q: bone.quaternion.clone() }));
+      attachFace(body.group, body.head, body.headBox);
+      frameCamera(new THREE.Box3(
+        new THREE.Vector3(-0.65, -0.05, -0.3), new THREE.Vector3(0.65, p.totalHeight * 1.14, 0.3)));
+      setupApi(['idle', 'wave', 'nod'], (name) => {
+        if (name === 'idle' || name === 'wave' || name === 'nod') playAnim(name);
+      });
+      setMsg(`已按照片生成 · 约 ${p.headsTall.toFixed(1)} 头身 · 依据${p.source}`
+        + `${p.estimated ? '（照片未拍到的部位按标准比例）' : ''}`
+        + `${verts ? '，脸已贴合，可拖动旋转' : '；先运行 MediaPipe 3D 头可贴上真人脸'}`);
+    };
+
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      if (dead) return;
+      source = preparePortraitBuffer(img, SIZE).buffer;
+      if (mode === 'generated') {
+        buildGenerated(samplePhotoColors(source, live.current.landmarks, live.current.bodyRig));
+      }
+    };
+    img.onerror = () => {
+      if (mode === 'generated') buildGenerated();
+      else setMsg('头像图片加载失败');
+    };
+    img.src = live.current.portraitSrc;
+    // Never leave the user staring at an empty stage if the photo stalls.
+    const stall = mode === 'generated' ? setTimeout(() => buildGenerated(), 2500) : 0;
+
+    if (mode === 'upload' && file) {
+      url = URL.createObjectURL(file);
+      setMsg('正在加载模型…');
+      new GLTFLoader().load(url, (gltf) => {
+        if (dead) return;
+        const model = gltf.scene;
+        model.rotation.y = flip ? Math.PI : 0;
+        scene.add(model);
+        model.updateMatrixWorld(true);
+        model.traverse((o) => {
+          if ((o as THREE.Bone).isBone) rest.set(o.name, { bone: o, q: o.quaternion.clone() });
+        });
+        const head = findHead(model);
+        attachFace(model, head, headBox(model, head));
+        frameCamera(new THREE.Box3().setFromObject(model));
+        mixer = new THREE.AnimationMixer(model);
+        const api = setupApi(gltf.animations.map((a) => a.name), (name) => {
+          const clip = gltf.animations.find((a) => a.name === name);
+          if (clip) { mixer?.stopAllAction(); mixer!.clipAction(clip).play(); }
+        });
+        setMsg(head
+          ? `已贴到头部。动画：${api.clips().join('、') || '无'}；控制台可用 window.avatar3d`
+          : '没找到头部骨骼，脸是静态放置的');
+      }, undefined, () => setMsg('模型读取失败，请用单文件 .glb 或 .vrm'));
+    }
 
     const loop = () => {
       const p = live.current;
-      if (source) {
+      const now = performance.now() / 1000;
+      if (source && verts) {
         ctx.clearRect(0, 0, SIZE, SIZE);
         renderLipSyncFrame({
           ctx, sourceCanvas: source, width: SIZE, height: SIZE,
           landmarks: { ...p.landmarks, headSphere: undefined },
           mouthStyle: p.mouthStyle,
           openness: p.openRef.current, spread: p.spreadRef.current, roundness: p.roundRef.current,
-          timeSec: performance.now() / 1000, isLive: false,
+          timeSec: now, isLive: false,
           eyelidColorLeft: '#e8b48f', eyelidColorRight: '#e8b48f',
         });
         texture.needsUpdate = true;
       }
+      if (genBones && genRest) {
+        const a = animRef.current;
+        const elapsed = now - a.start;
+        if (elapsed > ANIM_SECONDS[a.name]) {
+          animRef.current = { name: 'idle', start: now };
+          setAnim('idle');
+        }
+        poseGenerated(genBones, genRest, now, animRef.current.name, now - animRef.current.start);
+      }
       mixer?.update(clock.getDelta());
+      controls.update();
       renderer.render(scene, camera);
       raf = requestAnimationFrame(loop);
     };
@@ -147,9 +223,10 @@ export function TalkingHead3D(props: Props) {
 
     return () => {
       dead = true;
+      clearTimeout(stall);
       ro.disconnect();
       cancelAnimationFrame(raf);
-      URL.revokeObjectURL(url);
+      if (url) URL.revokeObjectURL(url);
       delete (window as unknown as { avatar3d?: Avatar3DApi }).avatar3d;
       controls.dispose();
       texture.dispose();
@@ -163,7 +240,8 @@ export function TalkingHead3D(props: Props) {
       renderer.forceContextLoss();
       renderer.domElement.remove();
     };
-  }, [file, fit, flip, verts, props.portraitSrc]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, file, fit, flip, verts, props.portraitSrc, regen]);
 
   const fileInputId = useId();
   const slider = (key: keyof FaceFit, label: string, min: number, max: number) => (
@@ -174,6 +252,15 @@ export function TalkingHead3D(props: Props) {
         onChange={(e) => setFit({ ...fit, [key]: Number(e.target.value) })} />
       <span className="w-10 shrink-0 text-right text-xs tabular-nums text-slate-400">{fit[key].toFixed(2)}</span>
     </label>
+  );
+
+  const segBtn = (active: boolean) =>
+    `min-h-11 flex-1 rounded-lg px-2 text-sm font-semibold ${active ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-300 active:bg-slate-700'}`;
+  const animBtn = (name: TestAnim, label: string) => (
+    <button type="button" onClick={() => playAnim(name)} aria-pressed={anim === name}
+      className={`min-h-11 flex-1 rounded-lg px-2 text-sm font-semibold ${anim === name ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-200 active:bg-slate-700'}`}>
+      {label}
+    </button>
   );
 
   return (
@@ -197,22 +284,38 @@ export function TalkingHead3D(props: Props) {
         </header>
 
         <div className="shrink-0 px-4 pb-2">
-          <input id={fileInputId} type="file" accept=".glb,.gltf,.vrm" className="sr-only"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-          <label htmlFor={fileInputId}
-            className="flex min-h-12 landscape:min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-blue-400/70 bg-blue-500/10 px-3 text-sm font-semibold text-blue-200 active:bg-blue-500/25">
-            <span aria-hidden>⬆</span>
-            <span className="min-w-0 truncate">{file ? `更换模型 · ${file.name}` : '上传 3D 模型（.glb / .vrm）'}</span>
-          </label>
+          <div className="flex gap-2" role="group" aria-label="模型来源">
+            <button type="button" className={segBtn(mode === 'generated')} aria-pressed={mode === 'generated'}
+              onClick={() => { setMode('generated'); setRegen((n) => n + 1); }}>
+              ✨ 按照片生成
+            </button>
+            <button type="button" className={segBtn(mode === 'upload')} aria-pressed={mode === 'upload'}
+              onClick={() => setMode('upload')}>
+              上传模型
+            </button>
+          </div>
+          {mode === 'upload' && (
+            <>
+              <input id={fileInputId} type="file" accept=".glb,.gltf,.vrm" className="sr-only"
+                onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+              <label htmlFor={fileInputId}
+                className="mt-2 flex min-h-12 landscape:min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-blue-400/70 bg-blue-500/10 px-3 text-sm font-semibold text-blue-200 active:bg-blue-500/25">
+                <span aria-hidden>⬆</span>
+                <span className="min-w-0 truncate">{file ? `更换模型 · ${file.name}` : '上传 3D 模型（.glb / .vrm）'}</span>
+              </label>
+            </>
+          )}
           <p className="mt-2 text-sm leading-snug text-slate-300 landscape:mt-1 landscape:line-clamp-2 landscape:text-xs">
-            {verts ? msg : '请先在编辑器里运行 MediaPipe 自动拟合 3D 头部（facemesh），再上传模型。'}
+            {mode === 'upload' && !verts
+              ? '请先在编辑器里运行 MediaPipe 自动拟合 3D 头部（facemesh），再上传模型。'
+              : msg}
           </p>
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col landscape:flex-row desk:flex-col">
           <div className="relative min-h-44 flex-1 touch-none overflow-hidden bg-[radial-gradient(circle_at_50%_35%,#334155,#0f172a_75%)] desk:h-72 desk:flex-none">
             <div ref={hostRef} className="absolute inset-0" />
-            {!file && (
+            {mode === 'upload' && !file && (
               <div className="pointer-events-none absolute inset-0 grid place-items-center px-6 text-center text-sm text-slate-400">
                 上传带骨骼的人形模型后<br />在这里预览，拖动可旋转、双指缩放
               </div>
@@ -220,16 +323,25 @@ export function TalkingHead3D(props: Props) {
           </div>
 
           <div className="max-h-[46dvh] shrink-0 overflow-y-auto px-4 py-2 landscape:max-h-none landscape:w-64 landscape:overflow-y-auto desk:max-h-none">
+            {mode === 'generated' && (
+              <div className="mb-1 flex gap-2" role="group" aria-label="动作测试">
+                {animBtn('idle', '待机')}
+                {animBtn('wave', '👋 挥手')}
+                {animBtn('nod', '点头')}
+              </div>
+            )}
             {slider('scale', '大小', 0.6, 1.6)}
             {slider('x', '左右', -0.3, 0.3)}
             {slider('y', '上下', -0.5, 0.5)}
             {slider('z', '前后', -0.3, 0.3)}
             {slider('relief', '立体', 0, 1.2)}
-            <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
-              <input type="checkbox" className="h-5 w-5 shrink-0 accent-blue-500" checked={flip}
-                onChange={(e) => setFlip(e.target.checked)} />
-              模型背对时转 180°
-            </label>
+            {mode === 'upload' && (
+              <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+                <input type="checkbox" className="h-5 w-5 shrink-0 accent-blue-500" checked={flip}
+                  onChange={(e) => setFlip(e.target.checked)} />
+                模型背对时转 180°
+              </label>
+            )}
           </div>
         </div>
       </section>

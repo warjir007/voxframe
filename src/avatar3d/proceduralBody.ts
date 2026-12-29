@@ -1,0 +1,328 @@
+import * as THREE from 'three';
+import type { BodyRigState, FaceLandmarks, Point2D } from '../core/types';
+
+/**
+ * Procedural test body generated from the photo's own proportions.
+ *
+ * Measurements come from the MediaPipe face mesh / head sphere (head size)
+ * and the body-rig anchors (shoulders, torso, arms, legs) when they exist.
+ * Anything the photo does not show (e.g. legs in a head-and-shoulders
+ * portrait) falls back to standard anatomical ratios relative to head
+ * height, and `estimated` says so — the result is a proportion-matched
+ * mannequin for testing, not a reconstruction of the unseen body.
+ */
+
+export interface BodyProportions {
+  /** All lengths in scene units; totalHeight is normalised to ~1.7. */
+  totalHeight: number;
+  headsTall: number;
+  headW: number; headH: number; neck: number;
+  shoulderW: number; hipW: number; torso: number;
+  upperArm: number; forearm: number; hand: number;
+  thigh: number; shin: number;
+  armR: number; legR: number;
+  /** True when body anchors were missing and ratios were estimated. */
+  estimated: boolean;
+  source: string;
+}
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const dist = (a: Point2D, b: Point2D) => Math.hypot(a.x - b.x, a.y - b.y);
+
+/** Head width/height in 0..1000 portrait units, from mesh, sphere, or eyes. */
+export function headSizePx(lm: FaceLandmarks): { w: number; h: number } {
+  const v = lm.headSphere?.meshData?.verts;
+  if (v && v.length >= 468 * 3) {
+    const w = Math.abs(v[454 * 3] - v[234 * 3]);
+    const h = Math.abs(v[152 * 3 + 1] - v[10 * 3 + 1]);
+    if (w > 20 && h > 20) return { w, h: h * 1.18 }; // mesh top is hairline; add crown
+  }
+  if (lm.headSphere) return { w: lm.headSphere.rx * 2, h: lm.headSphere.ry * 2 };
+  const eyeD = dist(lm.leftEye, lm.rightEye) || 90;
+  return { w: eyeD * 2.3, h: eyeD * 3.1 };
+}
+
+export function deriveProportions(lm: FaceLandmarks, rig?: BodyRigState | null): BodyProportions {
+  const head = headSizePx(lm);
+  const H = head.h; // one head-height unit, in portrait px
+  const a = rig?.detected ? rig.anchors : null;
+  // Standard ratios (in head heights) used wherever the photo is silent.
+  const r = {
+    neck: 0.35, shoulderW: 1.9, hipW: 1.25, torso: 2.3,
+    upperArm: 1.35, forearm: 1.15, hand: 0.75, thigh: 1.85, shin: 1.75,
+    armR: 0.16, legR: 0.24,
+  };
+  let measured = 0;
+  if (a) {
+    const sh = dist(a.leftArm.shoulder, a.rightArm.shoulder) / H;
+    if (sh > 0.5) { r.shoulderW = clamp(sh, 1.3, 2.7); measured++; }
+    const torso = dist(a.neck, a.pelvis) / H;
+    if (torso > 0.8) { r.torso = clamp(torso, 1.6, 3.3); measured++; }
+    const arm = (s: typeof a.leftArm) => ({
+      up: dist(s.shoulder, s.elbow) / H, fo: dist(s.elbow, s.wrist) / H,
+      w: (s.upperArmWidth ?? 0) / H,
+    });
+    const arms = [arm(a.leftArm), arm(a.rightArm)].filter((x) => x.up > 0.4);
+    if (arms.length) {
+      r.upperArm = clamp(arms.reduce((s, x) => s + x.up, 0) / arms.length, 0.9, 1.8);
+      r.forearm = clamp(arms.reduce((s, x) => s + x.fo, 0) / arms.length, 0.8, 1.7);
+      const w = arms.map((x) => x.w).filter((x) => x > 0.03);
+      if (w.length) r.armR = clamp(w.reduce((s, x) => s + x, 0) / w.length, 0.1, 0.34);
+      measured++;
+    }
+    const legs = [a.leftLeg, a.rightLeg].filter(Boolean) as NonNullable<typeof a.leftLeg>[];
+    if (legs.length) {
+      const th = legs.map((l) => dist(l.hip, l.knee) / H).filter((x) => x > 0.5);
+      const sn = legs.map((l) => dist(l.knee, l.ankle) / H).filter((x) => x > 0.5);
+      if (th.length) { r.thigh = clamp(th.reduce((s, x) => s + x, 0) / th.length, 1.2, 2.5); measured++; }
+      if (sn.length) { r.shin = clamp(sn.reduce((s, x) => s + x, 0) / sn.length, 1.1, 2.4); measured++; }
+      if (a.leftLeg && a.rightLeg) {
+        const hip = dist(a.leftLeg.hip, a.rightLeg.hip) / H;
+        if (hip > 0.3) r.hipW = clamp(hip * 1.5, 0.85, 1.9); // hip joints -> outer hip width
+      }
+      const tw = legs.map((l) => (l.thighWidth ?? 0) / H).filter((x) => x > 0.03);
+      if (tw.length) r.legR = clamp(tw.reduce((s, x) => s + x, 0) / tw.length, 0.14, 0.4);
+    }
+  }
+  const ankle = 0.28;
+  const headsTall = 1 + r.neck + r.torso + r.thigh + r.shin + ankle;
+  const u = 1.7 / headsTall; // scene units per head height
+  return {
+    totalHeight: 1.7, headsTall,
+    headW: clamp(head.w / H, 0.55, 0.95) * u, headH: u, neck: r.neck * u,
+    shoulderW: r.shoulderW * u, hipW: r.hipW * u, torso: r.torso * u,
+    upperArm: r.upperArm * u, forearm: r.forearm * u, hand: r.hand * u,
+    thigh: r.thigh * u, shin: r.shin * u, armR: r.armR * u, legR: r.legR * u,
+    estimated: measured < 3,
+    source: measured >= 3 ? '照片骨骼锚点' : measured > 0 ? '照片锚点+标准比例补全' : '头部尺寸+标准比例',
+  };
+}
+
+export interface PhotoColors { skin: string; hair: string; top: string; pants: string; shoes: string }
+export const DEFAULT_COLORS: PhotoColors = {
+  skin: '#e8b48f', hair: '#2b2118', top: '#3b6ea5', pants: '#334155', shoes: '#1f2937',
+};
+
+/** Average colour of a patch around a 0..1000 point; null when unusable. */
+export function samplePatch(
+  data: Uint8ClampedArray, w: number, h: number, p: Point2D, radius = 6,
+): string | null {
+  const cx = Math.round((p.x / 1000) * w), cy = Math.round((p.y / 1000) * h);
+  let r = 0, g = 0, b = 0, n = 0;
+  for (let y = Math.max(0, cy - radius); y < Math.min(h, cy + radius); y++) {
+    for (let x = Math.max(0, cx - radius); x < Math.min(w, cx + radius); x++) {
+      const i = (y * w + x) * 4;
+      r += data[i]; g += data[i + 1]; b += data[i + 2]; n++;
+    }
+  }
+  if (!n) return null;
+  const hex = (v: number) => Math.round(v / n).toString(16).padStart(2, '0');
+  return `#${hex(r)}${hex(g)}${hex(b)}`;
+}
+
+const darken = (hex: string, k: number) => {
+  const n = parseInt(hex.slice(1), 16);
+  const c = (v: number) => Math.round(v * k).toString(16).padStart(2, '0');
+  return `#${c((n >> 16) & 255)}${c((n >> 8) & 255)}${c(n & 255)}`;
+};
+
+/** Sample skin / hair / clothing colours from the portrait buffer. */
+export function samplePhotoColors(
+  canvas: HTMLCanvasElement, lm: FaceLandmarks, rig?: BodyRigState | null,
+): PhotoColors {
+  try {
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const W = canvas.width, H = canvas.height;
+    const mid = (a: Point2D, b: Point2D) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    const faceC = mid(lm.leftEye, lm.rightEye);
+    const cheek = mid(faceC, mid(lm.mouthLeft, lm.mouthRight));
+    const head = headSizePx(lm);
+    const a = rig?.detected ? rig.anchors : null;
+    const skin = samplePatch(data, W, H, { x: cheek.x - head.w * 0.22, y: cheek.y })
+      ?? samplePatch(data, W, H, cheek);
+    const hair = samplePatch(data, W, H, lm.faceTop ?? { x: faceC.x, y: faceC.y - head.h * 0.52 });
+    const top = samplePatch(data, W, H, a?.chestCenter ?? { x: faceC.x, y: faceC.y + head.h * 1.15 });
+    const pants = a ? samplePatch(data, W, H, { x: a.pelvis.x, y: a.pelvis.y + head.h * 0.5 }) : null;
+    // Reject grey/blue "skin" (background or cartoon shading sampled by mistake).
+    const skinOk = skin && (() => {
+      const n = parseInt(skin.slice(1), 16);
+      const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+      return r >= g && g >= b - 12 && r - b > 18;
+    })();
+    return {
+      skin: skinOk ? skin : DEFAULT_COLORS.skin,
+      hair: hair ?? DEFAULT_COLORS.hair,
+      top: top ?? DEFAULT_COLORS.top,
+      pants: pants ?? (top ? darken(top, 0.55) : DEFAULT_COLORS.pants),
+      shoes: DEFAULT_COLORS.shoes,
+    };
+  } catch {
+    return DEFAULT_COLORS; // tainted canvas etc. — palette fallback
+  }
+}
+
+export interface GeneratedBody {
+  group: THREE.Group;
+  bones: Map<string, THREE.Bone>;
+  head: THREE.Bone;
+  headBox: THREE.Box3;
+  height: number;
+}
+
+const mat = (color: string) => new THREE.MeshStandardMaterial({ color, roughness: 0.82, metalness: 0.02 });
+
+function bone(name: string, parent: THREE.Object3D, x = 0, y = 0, z = 0): THREE.Bone {
+  const b = new THREE.Bone();
+  b.name = name;
+  b.position.set(x, y, z);
+  parent.add(b);
+  return b;
+}
+
+/** Capsule limb hanging down -Y from its joint bone. */
+function limb(parent: THREE.Object3D, len: number, r: number, color: string, taper = 0.82) {
+  const geo = new THREE.CapsuleGeometry(r, Math.max(0.01, len - r * 1.1), 6, 18);
+  const m = new THREE.Mesh(geo, mat(color));
+  m.position.y = -len / 2;
+  m.scale.set(1, 1, 0.92);
+  parent.add(m);
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(r * taper, 16, 12), mat(color));
+  tip.position.y = -len;
+  parent.add(tip);
+  return m;
+}
+
+/** Build the proportion-matched humanoid. Feet rest on y=0, facing +Z. */
+export function buildProceduralBody(p: BodyProportions, c: PhotoColors): GeneratedBody {
+  const group = new THREE.Group();
+  const bones = new Map<string, THREE.Bone>();
+  const reg = (b: THREE.Bone) => { bones.set(b.name, b); return b; };
+
+  const hipY = p.shin + p.thigh + 0.28 * p.headH;
+  const hips = reg(bone('Hips', group, 0, hipY, 0));
+  // Pelvis / shorts block.
+  const pelvis = new THREE.Mesh(
+    new THREE.CylinderGeometry(p.hipW * 0.52, p.hipW * 0.46, p.headH * 0.62, 24), mat(c.pants));
+  pelvis.scale.z = 0.66;
+  pelvis.position.y = -p.headH * 0.1;
+  hips.add(pelvis);
+
+  const spine = reg(bone('Spine', hips, 0, p.headH * 0.22, 0));
+  const chest = reg(bone('Chest', spine, 0, p.torso * 0.52, 0));
+  // Torso: tapered, elliptical cross-section, clothing colour.
+  const torso = new THREE.Mesh(
+    new THREE.CylinderGeometry(p.shoulderW * 0.45, Math.max(p.hipW * 0.52, p.shoulderW * 0.35), p.torso, 28), mat(c.top));
+  torso.scale.z = 0.58;
+  torso.position.y = p.torso * 0.34;
+  spine.add(torso);
+  const chestCap = new THREE.Mesh(new THREE.SphereGeometry(p.shoulderW * 0.45, 28, 18), mat(c.top));
+  chestCap.scale.set(1, 0.42, 0.58);
+  chestCap.position.y = p.torso * 0.34 + p.torso / 2;
+  spine.add(chestCap);
+
+  const neck = reg(bone('Neck', chest, 0, p.torso * 0.48, 0));
+  const neckMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(p.headW * 0.23, p.headW * 0.28, p.neck + p.headH * 0.3, 18), mat(c.skin));
+  neckMesh.position.y = p.neck * 0.4;
+  neck.add(neckMesh);
+
+  const head = reg(bone('Head', neck, 0, p.neck + p.headH * 0.18, 0));
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.5, 36, 26), mat(c.skin));
+  skull.scale.set(p.headW, p.headH, p.headW * 1.08);
+  skull.position.y = p.headH * 0.32;
+  head.add(skull);
+  // Hair cap: slightly larger partial sphere swept back.
+  const hair = new THREE.Mesh(
+    new THREE.SphereGeometry(0.53, 36, 22, 0, Math.PI * 2, 0, Math.PI * 0.62), mat(c.hair));
+  hair.scale.copy(skull.scale);
+  hair.position.set(0, p.headH * 0.35, -p.headW * 0.045);
+  hair.rotation.x = -0.22;
+  head.add(hair);
+
+  for (const side of ['Left', 'Right'] as const) {
+    const s = side === 'Left' ? -1 : 1;
+    const shoulder = reg(bone(`${side}Shoulder`, chest, s * p.shoulderW * 0.5, p.torso * 0.42, 0));
+    shoulder.rotation.z = s * 0.13; // arms hang slightly out
+    const shoulderBall = new THREE.Mesh(new THREE.SphereGeometry(p.armR * 1.18, 20, 14), mat(c.top));
+    shoulder.add(shoulderBall); // keeps the joint covered while waving
+    limb(shoulder, p.upperArm, p.armR, c.top); // sleeve
+    const elbow = reg(bone(`${side}Elbow`, shoulder, 0, -p.upperArm, 0));
+    elbow.rotation.x = -0.08;
+    limb(elbow, p.forearm, p.armR * 0.82, c.skin);
+    const wrist = reg(bone(`${side}Wrist`, elbow, 0, -p.forearm, 0));
+    const hand = new THREE.Mesh(new THREE.CapsuleGeometry(p.armR * 0.78, p.hand * 0.55, 6, 14), mat(c.skin));
+    hand.scale.z = 0.55;
+    hand.position.y = -p.hand * 0.45;
+    wrist.add(hand);
+
+    const hip = reg(bone(`${side}Hip`, hips, s * p.hipW * 0.27, -p.headH * 0.18, 0));
+    limb(hip, p.thigh, p.legR, c.pants, 0.78);
+    const knee = reg(bone(`${side}Knee`, hip, 0, -p.thigh, 0));
+    limb(knee, p.shin, p.legR * 0.72, c.pants, 0.66);
+    const ankle = reg(bone(`${side}Ankle`, knee, 0, -p.shin, 0));
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(p.legR * 1.15, p.headH * 0.16, p.headH * 0.62), mat(c.shoes));
+    foot.position.set(0, -p.headH * 0.2, p.headH * 0.16);
+    ankle.add(foot);
+  }
+
+  // Ground disc so orbit/scale reads clearly.
+  const ground = new THREE.Mesh(
+    new THREE.CircleGeometry(0.85, 40),
+    new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 1 }));
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.001;
+  group.add(ground);
+
+  group.updateMatrixWorld(true);
+  const headWorld = new THREE.Vector3();
+  head.getWorldPosition(headWorld);
+  const box = new THREE.Box3(
+    new THREE.Vector3(-p.headW * 0.62, headWorld.y - p.headH * 0.28, -p.headW * 0.62),
+    new THREE.Vector3(p.headW * 0.62, headWorld.y + p.headH * 0.92, p.headW * 0.62),
+  );
+  return { group, bones, head, headBox: box, height: p.totalHeight };
+}
+
+export type TestAnim = 'idle' | 'wave' | 'nod';
+export const ANIM_SECONDS: Record<TestAnim, number> = { idle: Infinity, wave: 3.2, nod: 2.4 };
+
+const smooth = (x: number) => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t); };
+
+/**
+ * Pose the generated body for one frame. `rest` holds each bone's rest
+ * euler; idle sway always runs underneath, wave/nod blend over it.
+ */
+export function poseGenerated(
+  bones: Map<string, THREE.Bone>,
+  rest: Map<string, THREE.Euler>,
+  time: number,
+  anim: TestAnim,
+  animElapsed: number,
+) {
+  const set = (name: string, x = 0, y = 0, z = 0) => {
+    const b = bones.get(name), r = rest.get(name);
+    if (b && r) b.rotation.set(r.x + x, r.y + y, r.z + z);
+  };
+  const breath = Math.sin(time * 1.6);
+  set('Spine', breath * 0.012, 0, Math.sin(time * 0.7) * 0.02);
+  set('Chest', breath * 0.014, Math.sin(time * 0.45) * 0.03, 0);
+  set('Head', Math.sin(time * 0.9) * 0.03, Math.sin(time * 0.5) * 0.09, Math.sin(time * 0.6) * 0.02);
+  set('LeftShoulder', Math.sin(time * 1.6) * 0.03, 0, -breath * 0.02);
+  set('RightShoulder', -Math.sin(time * 1.6) * 0.03, 0, breath * 0.02);
+  set('LeftElbow', -0.05 + Math.sin(time * 1.1) * 0.04);
+  set('RightElbow', -0.05 - Math.sin(time * 1.1) * 0.04);
+  set('Hips', 0, Math.sin(time * 0.45) * 0.02, Math.sin(time * 0.7) * 0.012);
+
+  if (anim === 'wave') {
+    const env = smooth(animElapsed / 0.45) * (1 - smooth((animElapsed - 2.6) / 0.5));
+    // Raise the right arm up-out, then oscillate the forearm.
+    set('RightShoulder', -0.15 * env, 0, 2.55 * env + breath * 0.02);
+    set('RightElbow', -0.1 * env, 0, Math.sin(animElapsed * Math.PI * 4.4) * 0.55 * env);
+    set('Head', 0, -0.18 * env, 0.08 * env);
+  } else if (anim === 'nod') {
+    const env = smooth(animElapsed / 0.3) * (1 - smooth((animElapsed - 1.9) / 0.45));
+    set('Head', Math.abs(Math.sin(animElapsed * Math.PI * 1.7)) * 0.38 * env, 0, 0);
+    set('Chest', 0.1 * env, 0, 0);
+  }
+}

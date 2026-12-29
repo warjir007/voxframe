@@ -2136,6 +2136,7 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
           <TalkingHead3D
             portraitSrc={portraitSrc}
             landmarks={landmarks}
+            bodyRig={bodyRig}
             mouthStyle={analysis.mouthStyle}
             openRef={ctx.smoothOpenRef}
             spreadRef={ctx.smoothSpreadRef}
