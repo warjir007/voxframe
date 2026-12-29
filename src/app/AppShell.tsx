@@ -2147,7 +2147,7 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
         <button
           type="button"
           onClick={() => setShow3D(true)}
-          className="fixed left-2 bottom-24 z-[90] rounded-full bg-blue-600 px-3 py-2 text-xs font-bold text-white shadow-lg"
+          className="fixed left-3 bottom-[calc(6rem+env(safe-area-inset-bottom))] z-[90] min-h-11 rounded-full bg-blue-600 px-4 text-sm font-bold text-white shadow-lg active:bg-blue-700"
         >
           3D 身体
         </button>

@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+/* Desktop card layout only when there is real height too — a landscape
+   phone is wide but short and must keep the full-screen mobile sheet. */
+@custom-variant desk (@media (min-width: 640px) and (min-height: 600px));
+
 @theme {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;

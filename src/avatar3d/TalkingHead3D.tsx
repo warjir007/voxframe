@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -50,6 +50,15 @@ export function TalkingHead3D(props: Props) {
     scene.add(new THREE.HemisphereLight(0xffffff, 0x555566, 2.5));
     const camera = new THREE.PerspectiveCamera(30, host.clientWidth / host.clientHeight, 0.01, 1000);
     const controls = new OrbitControls(camera, renderer.domElement);
+    // Phone rotation / sheet resize: keep the canvas matched to its box.
+    const ro = new ResizeObserver(() => {
+      const w = host.clientWidth, h = host.clientHeight;
+      if (!w || !h) return;
+      renderer.setSize(w, h);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    });
+    ro.observe(host);
 
     // Talking portrait in its rest pose: the face mesh UVs index straight into it.
     const frame = document.createElement('canvas');
@@ -138,6 +147,7 @@ export function TalkingHead3D(props: Props) {
 
     return () => {
       dead = true;
+      ro.disconnect();
       cancelAnimationFrame(raf);
       URL.revokeObjectURL(url);
       delete (window as unknown as { avatar3d?: Avatar3DApi }).avatar3d;
@@ -155,28 +165,74 @@ export function TalkingHead3D(props: Props) {
     };
   }, [file, fit, flip, verts, props.portraitSrc]);
 
+  const fileInputId = useId();
   const slider = (key: keyof FaceFit, label: string, min: number, max: number) => (
-    <label className="flex items-center gap-2">
-      <span className="w-10">{label}</span>
-      <input type="range" className="flex-1" min={min} max={max} step={0.01} value={fit[key]}
+    <label className="flex min-h-11 items-center gap-2 text-sm">
+      <span className="w-10 shrink-0">{label}</span>
+      <input type="range" className="h-11 min-w-0 flex-1 accent-blue-500" min={min} max={max} step={0.01} value={fit[key]}
+        aria-label={label}
         onChange={(e) => setFit({ ...fit, [key]: Number(e.target.value) })} />
+      <span className="w-10 shrink-0 text-right text-xs tabular-nums text-slate-400">{fit[key].toFixed(2)}</span>
     </label>
   );
 
   return (
-    <div className="fixed right-2 bottom-2 z-[100] w-80 max-w-[95vw] max-h-[90vh] overflow-auto rounded-xl bg-slate-900 p-3 text-xs text-slate-100 shadow-2xl">
-      <div className="flex justify-between mb-2">
-        <input type="file" accept=".glb,.gltf,.vrm" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-        <button onClick={props.onClose}>关闭</button>
-      </div>
-      <p className="mb-2">{verts ? msg : '请先在编辑器里运行 MediaPipe 自动拟合 3D 头部（facemesh），再打开本面板。'}</p>
-      <div ref={hostRef} className="h-72 w-full" />
-      {slider('scale', '大小', 0.6, 1.6)}
-      {slider('x', '左右', -0.3, 0.3)}
-      {slider('y', '上下', -0.5, 0.5)}
-      {slider('z', '前后', -0.3, 0.3)}
-      {slider('relief', '立体', 0, 1.2)}
-      <label><input type="checkbox" checked={flip} onChange={(e) => setFlip(e.target.checked)} /> 模型背对时转 180°</label>
+    <div className="fixed inset-0 z-[100] bg-black/50 desk:pointer-events-none desk:bg-transparent">
+      <section
+        aria-label="3D 身体模型"
+        className="pointer-events-auto absolute inset-0 flex flex-col bg-slate-900 text-slate-100 shadow-2xl desk:inset-auto desk:right-3 desk:bottom-3 desk:max-h-[92dvh] desk:w-96 desk:overflow-hidden desk:rounded-2xl"
+        style={{
+          paddingTop: 'env(safe-area-inset-top)',
+          paddingBottom: 'env(safe-area-inset-bottom)',
+          paddingLeft: 'env(safe-area-inset-left)',
+          paddingRight: 'env(safe-area-inset-right)',
+        }}
+      >
+        <header className="flex shrink-0 items-center gap-2 px-4 pt-3 pb-2 landscape:pt-1 landscape:pb-0">
+          <h2 className="min-w-0 flex-1 truncate text-base font-bold">3D 身体模型</h2>
+          <button type="button" onClick={props.onClose} aria-label="关闭"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-slate-800 text-xl leading-none active:bg-slate-700">
+            ×
+          </button>
+        </header>
+
+        <div className="shrink-0 px-4 pb-2">
+          <input id={fileInputId} type="file" accept=".glb,.gltf,.vrm" className="sr-only"
+            onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          <label htmlFor={fileInputId}
+            className="flex min-h-12 landscape:min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-blue-400/70 bg-blue-500/10 px-3 text-sm font-semibold text-blue-200 active:bg-blue-500/25">
+            <span aria-hidden>⬆</span>
+            <span className="min-w-0 truncate">{file ? `更换模型 · ${file.name}` : '上传 3D 模型（.glb / .vrm）'}</span>
+          </label>
+          <p className="mt-2 text-sm leading-snug text-slate-300 landscape:mt-1 landscape:line-clamp-2 landscape:text-xs">
+            {verts ? msg : '请先在编辑器里运行 MediaPipe 自动拟合 3D 头部（facemesh），再上传模型。'}
+          </p>
+        </div>
+
+        <div className="flex min-h-0 flex-1 flex-col landscape:flex-row desk:flex-col">
+          <div className="relative min-h-44 flex-1 touch-none overflow-hidden bg-[radial-gradient(circle_at_50%_35%,#334155,#0f172a_75%)] desk:h-72 desk:flex-none">
+            <div ref={hostRef} className="absolute inset-0" />
+            {!file && (
+              <div className="pointer-events-none absolute inset-0 grid place-items-center px-6 text-center text-sm text-slate-400">
+                上传带骨骼的人形模型后<br />在这里预览，拖动可旋转、双指缩放
+              </div>
+            )}
+          </div>
+
+          <div className="max-h-[46dvh] shrink-0 overflow-y-auto px-4 py-2 landscape:max-h-none landscape:w-64 landscape:overflow-y-auto desk:max-h-none">
+            {slider('scale', '大小', 0.6, 1.6)}
+            {slider('x', '左右', -0.3, 0.3)}
+            {slider('y', '上下', -0.5, 0.5)}
+            {slider('z', '前后', -0.3, 0.3)}
+            {slider('relief', '立体', 0, 1.2)}
+            <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+              <input type="checkbox" className="h-5 w-5 shrink-0 accent-blue-500" checked={flip}
+                onChange={(e) => setFlip(e.target.checked)} />
+              模型背对时转 180°
+            </label>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }
