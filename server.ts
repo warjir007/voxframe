@@ -34,10 +34,15 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
 
-const geminiApiKey = (process.env.GEMINI_API_KEY || '').trim() || undefined;
+const geminiApiKey = (
+  process.env.GEMINI_API_KEY ||
+  process.env.API_KEY ||
+  process.env.GOOGLE_API_KEY ||
+  ''
+).trim() || undefined;
 
 const ai = new GoogleGenAI({
-  apiKey: geminiApiKey,
+  apiKey: geminiApiKey || 'AIzaSyMissingKeyPlaceholder',
   apiVersion: 'v1beta',
   httpOptions: {
     headers: {
@@ -47,7 +52,7 @@ const ai = new GoogleGenAI({
 });
 
 const liveAi = new GoogleGenAI({
-  apiKey: geminiApiKey,
+  apiKey: geminiApiKey || 'AIzaSyMissingKeyPlaceholder',
   apiVersion: 'v1beta',
   httpOptions: {
     headers: {

@@ -37,6 +37,8 @@ export function formatGeminiError(
     raw.includes('API key not valid') ||
     raw.includes('API_KEY_INVALID') ||
     raw.includes('PERMISSION_DENIED') ||
+    raw.includes('ACCESS_TOKEN_SCOPE_INSUFFICIENT') ||
+    raw.includes('insufficient authentication scopes') ||
     raw.includes('Missing API key')
   ) {
     return {
