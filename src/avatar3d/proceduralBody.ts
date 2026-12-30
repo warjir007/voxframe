@@ -235,12 +235,15 @@ export function buildProceduralBody(p: BodyProportions, c: PhotoColors, opts: { 
 
   const head = reg(bone('Head', neck, 0, p.neck + p.headH * 0.18, 0));
   const skull = new THREE.Mesh(new THREE.SphereGeometry(0.5, 36, 26), mat(c.skin));
+  skull.name = 'head-skull';
   skull.scale.set(p.headW, p.headH, p.headW * 1.08);
   skull.position.y = p.headH * 0.32;
   head.add(skull);
   // Hair cap: slightly larger partial sphere swept back.
   const hair = new THREE.Mesh(
     new THREE.SphereGeometry(0.53, 36, 22, 0, Math.PI * 2, 0, Math.PI * 0.62), mat(c.hair));
+  hair.name = 'hair-cap';
+  hair.userData.generatedHair = true;
   hair.scale.copy(skull.scale);
   hair.position.set(0, p.headH * 0.35, -p.headW * 0.045);
   hair.rotation.x = -0.22;

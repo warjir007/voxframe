@@ -366,6 +366,7 @@ export function TalkingHead3D(props: Props) {
       mImg.src = maskSrc;
     }
     let faceHandle: BuiltFaceMesh | null = null;
+    let fitNote = '';
     let genRest: Map<string, THREE.Euler> | null = null;
     let url: string | null = null;
 
@@ -423,7 +424,9 @@ export function TalkingHead3D(props: Props) {
       hairBox = box;
       if (!verts) { rebuildHair(); return; }
       // Attach face while avatarRoot is at unit scale so headBox coordinates match 1:1.
-      faceHandle = buildFace(verts, texture, model, box, fit);
+      faceHandle = buildFace(verts, texture, model, box, fit, null, head);
+      const fr = faceHandle.fitReport;
+      fitNote = ` · 地标对齐残差 ${fr.meanPx.toFixed(1)}px（旧 ${fr.legacyMeanPx.toFixed(1)}px，${fr.detected}）`;
       scene.add(faceHandle.mesh);
       (head ?? model).attach(faceHandle.mesh);
       tonePending = true;
@@ -469,7 +472,7 @@ export function TalkingHead3D(props: Props) {
       });
       setMsg(`已按照片生成 · 约 ${p.headsTall.toFixed(1)} 头身 · 依据${p.source}`
         + `${p.estimated ? '（照片未拍到的部位按标准比例）' : ''}`
-        + `${verts ? '，脸已贴合，可拖动旋转' : '；先运行 MediaPipe 3D 头可贴上真人脸'}`);
+        + `${verts ? `，脸已贴合，可拖动旋转${fitNote}` : '；先运行 MediaPipe 3D 头可贴上真人脸'}`);
     };
 
     const img = new Image();
@@ -541,7 +544,7 @@ export function TalkingHead3D(props: Props) {
           if (clip) { mixer?.stopAllAction(); mixer!.clipAction(clip).play(); }
         });
         setMsg(head
-          ? `已贴到头部。动画：${api.clips().join('、') || '无'}；控制台可用 window.avatar3d`
+          ? `已贴到头部${fitNote}。动画：${api.clips().join('、') || '无'}；控制台可用 window.avatar3d`
           : '没找到头部骨骼，脸是静态放置的');
       }, undefined, () => setMsg('模型读取失败，请用单文件 .glb 或 .vrm'));
     }

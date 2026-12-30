@@ -74,7 +74,7 @@ export function projectFace(
   const min = bounds.min;
   const xy: number[] = [];
   for (let i = 0; i < pos.count; i++) xy.push((pos.getX(i) - min.x) / size.x, (pos.getY(i) - min.y) / size.y);
-  const N = 256;
+  const N = 512;
   const table = rasterizeWarp(xy, g.attributes.uv.array, g.attributes.aEdgeAlpha.array, g.index!.array, N);
   const half = new Uint16Array(table.length);
   table.forEach((n, i) => { half[i] = THREE.DataUtils.toHalfFloat(n); });
@@ -123,7 +123,7 @@ export function projectFace(
       const s = (v.x - min.x) / size.x, q = (v.y - min.y) / size.y;
       const facing = n ? nv.fromBufferAttribute(n, i).applyMatrix3(normalMatrix).normalize().z : 1;
       const front = v.z > (box.min.z + box.max.z) / 2;
-      const weight = !isHair && onHead && front ? THREE.MathUtils.smoothstep(facing, 0.05, 0.5) : 0;
+      const weight = !isHair && onHead && front ? THREE.MathUtils.smoothstep(facing, 0.0, 0.45) : 0;
       proj.set([s, q, weight], i * 3);
       if (weight > 0.5 && s > 0 && s < 1 && q > 0 && q < 1) painted++;
       // Cheek vertices tell us the model's own skin colour.
@@ -170,7 +170,8 @@ uniform float uSkinOn, uHairOn, uHairLum, uIsHair;`)
   vec3 photo = texture2D(uFace, w.rg).rgb;
   photo = pow(photo, vec3(2.2));
   float inside = step(0.0, vProj.x) * step(vProj.x, 1.0) * step(0.0, vProj.y) * step(vProj.y, 1.0);
-  diffuseColor.rgb = mix(base, photo, clamp(w.b * vProj.z * inside, 0.0, 1.0));
+  float feather = smoothstep(0.0, 0.85, w.b);
+  diffuseColor.rgb = mix(base, photo, clamp(feather * vProj.z * inside * step(0.5, w.a), 0.0, 1.0));
 }`);
       };
       m.customProgramCacheKey = () => 'voxframe-face';
