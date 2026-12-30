@@ -139,6 +139,8 @@ function getBaseEdgeRings(): number[] {
 const FACE_VERT_SRC = `
 attribute float aEdgeAlpha;
 attribute float aOuterMix;
+attribute vec3 aTone;
+varying vec3 vTone;
 
 uniform float uJawOpen;
 uniform vec4 uJaw; // mouthY, chinY, mouthX, halfMouthWidth (in portrait 0..1000 space)
@@ -169,6 +171,7 @@ void main() {
   vShade = clamp(0.90 + 0.12 * smoothstep(0.08, 0.72, ndv), 0.88, 1.02);
 
   vUv = uv;
+  vTone = aTone;
   vEdgeAlpha = aEdgeAlpha;
 }
 `;
@@ -181,12 +184,13 @@ uniform sampler2D uHeadTex;
 varying vec2 vUv;
 varying float vEdgeAlpha;
 varying float vShade;
+varying vec3 vTone;
 
 void main() {
   vec4 col = texture2D(uHeadTex, clamp(vUv, vec2(0.0), vec2(1.0)));
   float alpha = col.a * vEdgeAlpha;
   if (alpha < 0.015) discard;
-  gl_FragColor = vec4(col.rgb * vShade, alpha);
+  gl_FragColor = vec4(clamp(col.rgb * vShade + vTone, 0.0, 1.0), alpha);
 }
 `;
 
@@ -302,7 +306,7 @@ export function buildFace(
     const innerWeight = Math.min(1, ring / 3);
     projectPoint(verts[i * 3], verts[i * 3 + 1], smoothZ[i], innerWeight, i);
     // Keep inner face solid; feather softly right at the oval rim + outer skirt.
-    edgeAlpha[i] = ring === 0 ? 0.72 : ring === 1 ? 0.96 : 1.0;
+    edgeAlpha[i] = ring === 0 ? 0.45 : ring === 1 ? 0.85 : 1.0;
     outerMix[i] = ring === 0 ? 0.25 : 0.0;
   }
 
@@ -384,6 +388,7 @@ export function buildFace(
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   g.setAttribute('aEdgeAlpha', new THREE.BufferAttribute(edgeAlpha, 1));
   g.setAttribute('aOuterMix', new THREE.BufferAttribute(outerMix, 1));
+  g.setAttribute('aTone', new THREE.BufferAttribute(new Float32Array(totalVerts * 3), 3));
   g.setIndex(indices);
   g.computeVertexNormals();
 

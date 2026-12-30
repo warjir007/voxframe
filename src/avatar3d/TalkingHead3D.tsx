@@ -6,6 +6,8 @@ import type { BodyRigState, FaceLandmarks, MouthStyle } from '../core/types';
 import { applyImageCorsPolicy } from '../core/helpers/portraitImage';
 import { getLastRenderedHeadTexture, preparePortraitBuffer, renderLipSyncFrame } from '../player/api/lipSyncRenderer';
 import { harmonizeFace } from './harmonizeFace';
+import { projectFace, type ProjectedFace } from './projectFace';
+import { createStrandTexture, dressHair, paintPhotoHair } from './hairTexture';
 import { buildFace, DEFAULT_FIT, findHead, headBox, type BuiltFaceMesh, type FaceFit } from './faceOnModel';
 import {
   applyFaceDrive, idleFaceDrive, mirrorFaceParams, sharedHeadPose,
@@ -257,6 +259,13 @@ export function TalkingHead3D(props: Props) {
     let lastFaceSig = '';
     let lastStatusTs = 0;
     let tonePending = false;
+    let projected: ProjectedFace | null = null;
+    const strands = createStrandTexture();
+    const hairCanvas = document.createElement('canvas');
+    hairCanvas.width = hairCanvas.height = 720;
+    const photoHair = new THREE.CanvasTexture(hairCanvas);
+    photoHair.colorSpace = THREE.NoColorSpace;
+    let hairPainted = false;
     const dirtyOut = { x: 0, y: 0, w: 0, h: 0 };
     const subCanvas = document.createElement('canvas');
     const subCtx = subCanvas.getContext('2d');
@@ -326,6 +335,7 @@ export function TalkingHead3D(props: Props) {
       if (!hairOn || !hairTarget || !hairBox || dead) return;
       const profile = analyzeHairstyle(live.current.landmarks, { mask: hairMask, color: hairColor });
       hairGroup = buildHairMesh(profile, hairBox, { volumeMul: hairVolume, lengthMul: hairLength });
+      if (faceHandle) dressHair(hairGroup, faceHandle.mesh, strands, photoHair, profile.color);
       scene.add(hairGroup);
       hairTarget.attach(hairGroup);
       setHairStyle(`${profile.style} · 依据${profile.source}`);
@@ -411,13 +421,15 @@ export function TalkingHead3D(props: Props) {
       headBone = head;
       hairTarget = head ?? model;
       hairBox = box;
-      rebuildHair();
-      if (!verts) return;
+      if (!verts) { rebuildHair(); return; }
       // Attach face while avatarRoot is at unit scale so headBox coordinates match 1:1.
       faceHandle = buildFace(verts, texture, model, box, fit);
       scene.add(faceHandle.mesh);
       (head ?? model).attach(faceHandle.mesh);
       tonePending = true;
+      rebuildHair();
+      projected = projectFace(model, head, box, faceHandle.mesh, texture);
+      faceHandle.mesh.visible = !projected;
     };
 
     const buildGenerated = (colors = DEFAULT_COLORS) => {
@@ -679,9 +691,24 @@ export function TalkingHead3D(props: Props) {
         }
       }
       controls.update();
+      // The portrait and its hair mask load independently of the model.
+      if (!hairPainted && source && hairMask && live.current.landmarks.headSphere?.meshData?.verts) {
+        hairPainted = true;
+        const lm = live.current.landmarks;
+        const v = lm.headSphere!.meshData!.verts;
+        paintPhotoHair(hairCanvas, source, hairMask, {
+          cx: (v[234 * 3] + v[454 * 3]) / 2, cy: (v[10 * 3 + 1] + v[152 * 3 + 1]) / 2,
+          rx: Math.abs(v[454 * 3] - v[234 * 3]) * 0.54, ry: (v[152 * 3 + 1] - v[10 * 3 + 1]) * 0.56,
+        });
+        photoHair.needsUpdate = true;
+      }
       if (tonePending && source && faceHandle) {
         tonePending = false;
-        harmonizeFace(renderer, scene, camera, faceHandle.mesh, ctx);
+        if (projected) {
+          projected.setColors(ctx, samplePhotoColors(source, live.current.landmarks, live.current.bodyRig).hair);
+        } else {
+          harmonizeFace(renderer, scene, camera, faceHandle.mesh, ctx);
+        }
       }
       renderer.render(scene, camera);
       raf = requestAnimationFrame(loop);
@@ -706,6 +733,8 @@ export function TalkingHead3D(props: Props) {
         m.geometry.dispose();
         ([] as THREE.Material[]).concat(m.material).forEach((x) => x.dispose());
       });
+      strands.dispose();
+      photoHair.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
       renderer.domElement.remove();
