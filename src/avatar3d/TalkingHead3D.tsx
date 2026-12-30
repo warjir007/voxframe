@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { BodyRigState, FaceLandmarks, MouthStyle } from '../core/types';
+import type { BodyRigState, FaceLandmarks, MouthStyle, ThroatMotionConfig } from '../core/types';
 import { applyImageCorsPolicy } from '../core/helpers/portraitImage';
 import { deriveThroatAnchor, getThroatConfigFast } from '../core/anchorStorage';
 import { getLastRenderedHeadTexture, preparePortraitBuffer, renderLipSyncFrame } from '../player/api/lipSyncRenderer';
@@ -14,8 +14,8 @@ import {
   type FaceDrive, type SharedFaceFrame,
 } from './faceFrame';
 import {
-  ANIM_SECONDS, buildProceduralBody, DEFAULT_COLORS, deriveProportions,
-  poseGenerated, samplePhotoColors, type TestAnim,
+  ANIM_SECONDS, buildProceduralBody, DEFAULT_COLORS, DEFAULT_NECK_FRONT_FLAT_RATIO,
+  deriveProportions, poseGenerated, samplePhotoColors, updateSculptedNeckFlatRatio, type TestAnim,
 } from './proceduralBody';
 import { analyzeHairstyle, type HairMaskAlpha } from './hairReconstruct';
 import {
@@ -42,6 +42,7 @@ interface Props {
   mouthStyle: MouthStyle;
   /** Latest main-stage frame; the 3D face mirrors it exactly. */
   faceFrameRef: { current: SharedFaceFrame | null };
+  onUpdateThroatConfig?: (patch: Partial<ThroatMotionConfig>) => void;
   onClose: () => void;
 }
 
@@ -56,6 +57,10 @@ export interface Avatar3DApi {
   /** Uniformly scale the character height around y=0 (grounded feet). */
   setHeight: (scale: number) => void;
   getHeight: () => number;
+  setAdamsApple: (prominence: number) => void;
+  getAdamsApple: () => number;
+  setNeckFrontFlat: (flatRatio: number) => void;
+  getNeckFrontFlat: () => number;
   resetView: () => void;
 }
 
@@ -173,6 +178,15 @@ export function TalkingHead3D(props: Props) {
   const rebuildHairRef = useRef<(() => void) | null>(null);
   const updateHairShaderRef = useRef<((sheen: number, sway: boolean) => void) | null>(null);
   const updatePhotoHairEarsRef = useRef<((enabled: boolean) => void) | null>(null);
+  const initialAdamsApple = getThroatConfigFast(props.landmarks).adamsApple ?? 1.0;
+  const [adamsApple, setAdamsAppleState] = useState(initialAdamsApple);
+  const adamsAppleRef = useRef(initialAdamsApple);
+  const updateAdamsAppleRef = useRef<((prominence: number) => void) | null>(null);
+  const initialNeckFlat =
+    getThroatConfigFast(props.landmarks).neckFrontFlatRatio ?? DEFAULT_NECK_FRONT_FLAT_RATIO;
+  const [neckFrontFlat, setNeckFrontFlatState] = useState(initialNeckFlat);
+  const neckFrontFlatRef = useRef(initialNeckFlat);
+  const updateNeckFrontFlatRef = useRef<((flatRatio: number) => void) | null>(null);
   photoHairEarsRef.current = photoHairEars;
   hairOnRef.current = hairOn;
   customGroomRef.current = customGroom;
@@ -188,6 +202,22 @@ export function TalkingHead3D(props: Props) {
     const clamped = clampHeightScale(next);
     heightScaleRef.current = clamped;
     setHeightScaleState(clamped);
+  };
+
+  const updateAdamsApple = (next: number) => {
+    const clamped = Math.max(0, Math.min(2.5, Math.round(next * 100) / 100));
+    adamsAppleRef.current = clamped;
+    setAdamsAppleState(clamped);
+    updateAdamsAppleRef.current?.(clamped);
+    live.current.onUpdateThroatConfig?.({ adamsApple: clamped });
+  };
+
+  const updateNeckFrontFlat = (next: number) => {
+    const clamped = Math.max(0, Math.min(0.8, Math.round(next * 100) / 100));
+    neckFrontFlatRef.current = clamped;
+    setNeckFrontFlatState(clamped);
+    updateNeckFrontFlatRef.current?.(clamped);
+    live.current.onUpdateThroatConfig?.({ neckFrontFlatRatio: clamped });
   };
 
   const playAnim = (name: TestAnim) => {
@@ -476,6 +506,16 @@ export function TalkingHead3D(props: Props) {
       projected?.setPhotoHairEars(enabled);
       if (hairCapMesh) hairCapMesh.visible = !hairOnRef.current && !enabled;
     };
+    updateAdamsAppleRef.current = (prominence: number) => {
+      projected?.setAdamsApple(prominence);
+    };
+    updateNeckFrontFlatRef.current = (flatRatio: number) => {
+      if (projected) {
+        projected.setNeckFrontFlat(flatRatio);
+      } else if (genNeckMesh) {
+        updateSculptedNeckFlatRatio(genNeckMesh.geometry, flatRatio);
+      }
+    };
 
     // Load BOTH masks separately:
     //  - `fullMaskSrc` (MediaPipe multiclass head silhouette): includes face + EARS + hair!
@@ -546,6 +586,7 @@ export function TalkingHead3D(props: Props) {
     };
     let fitNote = '';
     let genRest: Map<string, THREE.Euler> | null = null;
+    let genNeckMesh: THREE.Mesh | null = null;
     let url: string | null = null;
 
     const frameCamera = (box: THREE.Box3, scale = 1) => {
@@ -590,6 +631,10 @@ export function TalkingHead3D(props: Props) {
         reset,
         setHeight: (s) => setHeightScale(s),
         getHeight: () => heightScaleRef.current,
+        setAdamsApple: (v) => updateAdamsApple(v),
+        getAdamsApple: () => adamsAppleRef.current,
+        setNeckFrontFlat: (v) => updateNeckFrontFlat(v),
+        getNeckFrontFlat: () => neckFrontFlatRef.current,
         resetView,
       };
       (window as unknown as { avatar3d?: Avatar3DApi }).avatar3d = api;
@@ -627,6 +672,8 @@ export function TalkingHead3D(props: Props) {
           hairColor,
           throatAnchor: initThroatAnchor,
           throatRadiusScale: initThroatCfg.radiusScale,
+          adamsApple: adamsAppleRef.current,
+          neckFrontFlatRatio: neckFrontFlatRef.current,
         });
         if (projected) {
           faceHandle.mesh.visible = false;
@@ -642,7 +689,12 @@ export function TalkingHead3D(props: Props) {
       if (dead || genBones) return;
       const p = deriveProportions(live.current.landmarks, live.current.bodyRig);
       hairColor = colors.hair;
-      const body = buildProceduralBody(p, colors, { hairCap: true });
+      const body = buildProceduralBody(p, colors, {
+        hairCap: true,
+        adamsApple: adamsAppleRef.current,
+        neckFrontFlatRatio: neckFrontFlatRef.current,
+      });
+      genNeckMesh = (body.group.getObjectByName('neck') as THREE.Mesh | undefined) ?? null;
       hairCapMesh = body.group.getObjectByName('hair-cap') ?? null;
       if (hairCapMesh) hairCapMesh.visible = !hairOnRef.current && !photoHairEarsRef.current;
       // Hide the body's built-in flat disc so our fixed-scale studio floor stays clean.
@@ -971,6 +1023,8 @@ export function TalkingHead3D(props: Props) {
       rebuildHairRef.current = null;
       updateHairShaderRef.current = null;
       updatePhotoHairEarsRef.current = null;
+      updateAdamsAppleRef.current = null;
+      updateNeckFrontFlatRef.current = null;
       if (url) URL.revokeObjectURL(url);
       delete (window as unknown as { avatar3d?: Avatar3DApi }).avatar3d;
       disposeHair();
@@ -1007,6 +1061,21 @@ export function TalkingHead3D(props: Props) {
   useEffect(() => {
     updatePhotoHairEarsRef.current?.(photoHairEars);
   }, [photoHairEars]);
+
+  const propAdamsApple = getThroatConfigFast(props.landmarks).adamsApple ?? 1.0;
+  useEffect(() => {
+    adamsAppleRef.current = propAdamsApple;
+    setAdamsAppleState(propAdamsApple);
+    updateAdamsAppleRef.current?.(propAdamsApple);
+  }, [propAdamsApple]);
+
+  const propNeckFrontFlat =
+    getThroatConfigFast(props.landmarks).neckFrontFlatRatio ?? DEFAULT_NECK_FRONT_FLAT_RATIO;
+  useEffect(() => {
+    neckFrontFlatRef.current = propNeckFrontFlat;
+    setNeckFrontFlatState(propNeckFrontFlat);
+    updateNeckFrontFlatRef.current?.(propNeckFrontFlat);
+  }, [propNeckFrontFlat]);
 
   useEffect(() => {
     const id = requestAnimationFrame(() => resetViewRef.current?.());
@@ -1096,9 +1165,133 @@ export function TalkingHead3D(props: Props) {
     </div>
   );
 
+  const adamsAppleControl = (
+    <div className="mb-1.5 rounded-xl border border-slate-700/70 bg-slate-800/70 px-3 py-2">
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="font-semibold text-slate-200">喉结凸起度</span>
+        <div className="flex items-center gap-2">
+          <span className="tabular-nums text-teal-300 font-semibold">
+            {adamsApple.toFixed(2)}x
+          </span>
+          {Math.abs(adamsApple - 1) > 0.01 && (
+            <button
+              type="button"
+              onClick={() => updateAdamsApple(1)}
+              className="rounded-md bg-slate-700 px-1.5 py-0.5 text-[11px] font-medium text-slate-200 hover:bg-slate-600 active:bg-slate-600"
+            >
+              还原
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="mt-1 flex items-center gap-2">
+        <span className="text-[11px] tabular-nums text-slate-400">平</span>
+        <input
+          type="range"
+          className="h-9 min-w-0 flex-1 accent-teal-400"
+          min={0}
+          max={2.5}
+          step={0.05}
+          value={adamsApple}
+          aria-label="喉结凸起度"
+          onChange={(e) => updateAdamsApple(Number(e.target.value))}
+        />
+        <span className="text-[11px] tabular-nums text-slate-400">凸</span>
+      </div>
+      <div className="mt-1 flex gap-1.5" role="group" aria-label="喉结凸起预设">
+        {[
+          { label: '平滑 0', val: 0 },
+          { label: '自然 1.0', val: 1.0 },
+          { label: '明显 1.8', val: 1.8 },
+        ].map((preset) => {
+          const active = Math.abs(adamsApple - preset.val) < 0.04;
+          return (
+            <button
+              key={preset.label}
+              type="button"
+              onClick={() => updateAdamsApple(preset.val)}
+              aria-pressed={active}
+              className={`min-h-7 flex-1 rounded-md px-1 text-[11px] font-semibold tabular-nums transition-colors ${
+                active
+                  ? 'bg-teal-400 text-slate-950'
+                  : 'bg-slate-900/70 text-slate-300 hover:bg-slate-700'
+              }`}
+            >
+              {preset.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  const neckFrontFlatControl = (
+    <div className="mb-1.5 rounded-xl border border-slate-700/70 bg-slate-800/70 px-3 py-2">
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="font-semibold text-slate-200">前颈平坦占比</span>
+        <div className="flex items-center gap-2">
+          <span className="tabular-nums text-teal-300 font-semibold">
+            {Math.round(neckFrontFlat * 100)}%
+          </span>
+          {Math.abs(neckFrontFlat - DEFAULT_NECK_FRONT_FLAT_RATIO) > 0.005 && (
+            <button
+              type="button"
+              onClick={() => updateNeckFrontFlat(DEFAULT_NECK_FRONT_FLAT_RATIO)}
+              className="rounded-md bg-slate-700 px-1.5 py-0.5 text-[11px] font-medium text-slate-200 hover:bg-slate-600 active:bg-slate-600"
+            >
+              还原
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="mt-1 flex items-center gap-2">
+        <span className="text-[11px] tabular-nums text-slate-400">全圆</span>
+        <input
+          type="range"
+          className="h-9 min-w-0 flex-1 accent-teal-400"
+          min={0}
+          max={0.8}
+          step={0.01}
+          value={neckFrontFlat}
+          aria-label="前颈平坦占比"
+          onChange={(e) => updateNeckFrontFlat(Number(e.target.value))}
+        />
+        <span className="text-[11px] tabular-nums text-slate-400">宽平</span>
+      </div>
+      <div className="mt-1 flex gap-1.5" role="group" aria-label="前颈平坦占比预设">
+        {[
+          { label: '全圆 0%', val: 0 },
+          { label: '1/4 25%', val: 0.25 },
+          { label: '1/3 33%', val: 0.33 },
+          { label: '半平 50%', val: 0.5 },
+          { label: '宽平 70%', val: 0.7 },
+        ].map((preset) => {
+          const active = Math.abs(neckFrontFlat - preset.val) < 0.02;
+          return (
+            <button
+              key={preset.label}
+              type="button"
+              onClick={() => updateNeckFrontFlat(preset.val)}
+              aria-pressed={active}
+              className={`min-h-7 flex-1 rounded-md px-1 text-[11px] font-semibold tabular-nums transition-colors ${
+                active
+                  ? 'bg-teal-400 text-slate-950'
+                  : 'bg-slate-900/70 text-slate-300 hover:bg-slate-700'
+              }`}
+            >
+              {preset.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+
   const controlsBody = (
     <>
       {heightControl}
+      {(mode === 'generated' || Boolean(verts)) && adamsAppleControl}
+      {(mode === 'generated' || Boolean(verts)) && neckFrontFlatControl}
       {mode === 'generated' && (
         <div className="mb-1 flex gap-2" role="group" aria-label="动作测试">
           {animBtn('idle', '待机')}

@@ -639,13 +639,13 @@ export function buildFace(
     const bv = uv[bi * 2 + 1];
     const du = bu - ox;
     const dv = bv - oy;
-    const expand = 0.085;
+    const expand = 0.025;
     const sx = (bu + du * expand) * 1000;
     const sy = (bv + dv * expand) * 1000;
     const outId = innerCount + r;
     projectPoint(sx, sy, 0, 0, outId);
     // Tuck outer skirt flush against/slightly behind the rim so it never flares out.
-    pos[outId * 3 + 2] = Math.min(pos[outId * 3 + 2], pos[bi * 3 + 2]) - eps * 0.4;
+    pos[outId * 3 + 2] = Math.min(pos[outId * 3 + 2], pos[bi * 3 + 2]) - eps * 0.8;
     edgeAlpha[outId] = 0.0;
     outerMix[outId] = 1.0;
   }
@@ -657,6 +657,19 @@ export function buildFace(
       const prev = skirtZ[(r - 1 + ringCount) % ringCount];
       const next = skirtZ[(r + 1) % ringCount];
       pos[(innerCount + r) * 3 + 2] = prev * 0.25 + skirtZ[r] * 0.5 + next * 0.25;
+    }
+  }
+
+  // Tighten edge alpha on the outermost inner ring (ring == 0 / oval loop) for crisp jawline clipping.
+  for (let i = 0; i < FACE_MESH_VERTEX_COUNT; i++) {
+    if (baseRings[i] === 0) {
+      // Check if vertex is along the lower jaw / chin (y > chinY - delta)
+      const py = verts[i * 3 + 1];
+      const chinY = verts[152 * 3 + 1];
+      const lipY = verts[13 * 3 + 1];
+      if (py > lipY + (chinY - lipY) * 0.45) {
+        edgeAlpha[i] = Math.min(edgeAlpha[i], 0.15);
+      }
     }
   }
 

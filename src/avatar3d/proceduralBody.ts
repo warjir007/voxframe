@@ -253,12 +253,64 @@ function limb(parent: THREE.Object3D, len: number, r: number, color: string, tap
  *  - Top (`t = 1`) extends cleanly inside `head-skull` with occipital rise so front, side,
  *    and rear views have zero air gap at any head turn/nod angle.
  */
+export const DEFAULT_NECK_FRONT_FLAT_RATIO = 0.33;
+
 /**
- * Build a solid cylinder neck BufferGeometry in `Neck` bone space with the front
- * throat/chin-junction section carved inward so it tucks cleanly behind the 2D
- * portrait throat & chin projection without any protruding front lump.
+ * Cross-section front Z fraction (0 at side edge sinT=0, 1.0 flat plateau for sinT >= edgeSin):
+ *  - `flatRatio = 0` yields a pure rounded semicircle (`sinT`).
+ *  - `flatRatio = 0.33` (default) yields a genuinely flat front one-third chord (|x| <= ~0.69r) with C¹ rounded sides.
+ *  - Larger values smoothly widen the flat front plane up to 80% while keeping C¹ rounded sides.
  */
-export function buildSculptedNeckGeometry(p: BodyProportions): THREE.BufferGeometry {
+export function evalFlatNeckFrontFraction(
+  sinT: number,
+  flatRatio = DEFAULT_NECK_FRONT_FLAT_RATIO,
+): number {
+  if (sinT <= 0) return 0;
+  const r = clamp(Number.isFinite(flatRatio) ? flatRatio : DEFAULT_NECK_FRONT_FLAT_RATIO, 0, 0.80);
+  if (r <= 1e-4) return sinT;
+  const edgeSin = clamp(1.0 - r * 0.8485, 0.20, 0.995);
+  const flatCurve = sinT >= edgeSin ? 1.0 : (() => {
+    const u = sinT / edgeSin;
+    return u * (2 - u);
+  })();
+  const blend = clamp(r / 0.10, 0, 1);
+  return sinT * (1 - blend) + flatCurve * blend;
+}
+
+const smoothStep = (a: number, b: number, v: number) => {
+  const k = clamp((v - a) / Math.max(1e-6, b - a), 0, 1);
+  return k * k * (3 - 2 * k);
+};
+
+export function computeNeckProfileZ(
+  t: number,
+  r: number,
+  sinT: number,
+  headW: number,
+  adamsScale: number,
+  flatRatio = DEFAULT_NECK_FRONT_FLAT_RATIO,
+): number {
+  if (sinT <= 0) return sinT * r;
+  const flatFrac = evalFlatNeckFrontFraction(sinT, flatRatio);
+  const chinTuck = 1.0 - 0.26 * smoothStep(0.74, 0.96, t) * flatFrac;
+  const adams =
+    Math.exp(-Math.pow((t - 0.54) / 0.12, 2)) *
+    Math.pow(sinT, 3.2) *
+    0.022 *
+    headW;
+  return 0.44 * r * flatFrac * chinTuck + adamsScale * adams;
+}
+
+/**
+ * Build a solid cylinder neck BufferGeometry in `Neck` bone space:
+ *  - Back half (`z <= 0`) keeps full circular cylindrical roundness.
+ *  - Front portion (`flatRatio`, default 0.33 = front 1/3) is a flat vertical plane
+ *    with C¹ rounded lateral sides, plus subtle localized Adam's apple bump and upper chin tuck.
+ */
+export function buildSculptedNeckGeometry(
+  p: BodyProportions,
+  opts: { adamsApple?: number; neckFrontFlatRatio?: number } = {},
+): THREE.BufferGeometry {
   const heightSegs = 20;
   const radialSegs = 36;
   const cols = radialSegs + 1;
@@ -270,26 +322,26 @@ export function buildSculptedNeckGeometry(p: BodyProportions): THREE.BufferGeome
   const pos = new Float32Array(totalVerts * 3);
   const uvs = new Float32Array(totalVerts * 2);
   const neckT = new Float32Array(totalVerts);
+  const unitBump = new Float32Array(totalVerts);
+  const adamsAttr = new Float32Array(totalVerts * 3);
 
   const yBot = -p.headH * 0.18;
   const yTop = p.neck + p.headH * 0.20;
   const neckH = yTop - yBot;
+  const adamsScale = clamp(opts.adamsApple ?? 1.0, 0, 2.5);
+  const flatRatio = clamp(opts.neckFrontFlatRatio ?? DEFAULT_NECK_FRONT_FLAT_RATIO, 0, 0.80);
 
-  const ss = (a: number, b: number, v: number) => {
-    const k = clamp((v - a) / Math.max(1e-6, b - a), 0, 1);
-    return k * k * (3 - 2 * k);
+  const adamsUnit = (t: number, sinT: number) => {
+    if (sinT <= 0) return 0;
+    return Math.exp(-Math.pow((t - 0.54) / 0.12, 2)) * Math.pow(sinT, 3.2) * 0.022 * p.headW;
   };
 
-  // Carve away the front cylinder arc facing the 2D throat/chin junction (t >= 0.18, sinT > 0).
-  const frontThroatCarveZ = (t: number, r: number, sinT: number) => {
-    const front = Math.max(0, sinT);
-    const carveW = ss(0.18, 0.45, t) * Math.pow(front, 1.5);
-    return sinT * r * (1.0 - 0.72 * carveW);
-  };
+  const neckProfileZ = (t: number, r: number, sinT: number) =>
+    computeNeckProfileZ(t, r, sinT, p.headW, adamsScale, flatRatio);
 
   let vIdx = 0;
 
-  // 1. Side walls of the carved solid cylinder
+  // 1. Side walls of the solid neck cylinder
   for (let iy = 0; iy <= heightSegs; iy++) {
     const t = iy / heightSegs;
     const y = yBot + neckH * t;
@@ -303,12 +355,34 @@ export function buildSculptedNeckGeometry(p: BodyProportions): THREE.BufferGeome
 
       pos[vIdx * 3] = cosT * r;
       pos[vIdx * 3 + 1] = y;
-      pos[vIdx * 3 + 2] = frontThroatCarveZ(t, r, sinT);
+      pos[vIdx * 3 + 2] = neckProfileZ(t, r, sinT);
 
       uvs[vIdx * 2] = u;
       uvs[vIdx * 2 + 1] = t;
       neckT[vIdx] = t;
+      unitBump[vIdx] = adamsUnit(t, sinT);
       vIdx++;
+    }
+  }
+
+  for (let iy = 0; iy <= heightSegs; iy++) {
+    const iyD = Math.max(0, iy - 1);
+    const iyU = Math.min(heightSegs, iy + 1);
+    for (let ix = 0; ix <= radialSegs; ix++) {
+      const idx = iy * cols + ix;
+      const ixL = (ix - 1 + radialSegs) % radialSegs;
+      const ixR = (ix + 1) % radialSegs;
+      const iL = iy * cols + ixL;
+      const iR = iy * cols + ixR;
+      const iD = iyD * cols + ix;
+      const iU = iyU * cols + ix;
+      const dx = pos[iR * 3] - pos[iL * 3];
+      const dy = pos[iU * 3 + 1] - pos[iD * 3 + 1];
+      const dbdx = Math.abs(dx) > 1e-6 ? (unitBump[iR] - unitBump[iL]) / dx : 0;
+      const dbdy = Math.abs(dy) > 1e-6 ? (unitBump[iU] - unitBump[iD]) / dy : 0;
+      adamsAttr[idx * 3] = unitBump[idx];
+      adamsAttr[idx * 3 + 1] = dbdx;
+      adamsAttr[idx * 3 + 2] = dbdy;
     }
   }
 
@@ -316,9 +390,9 @@ export function buildSculptedNeckGeometry(p: BodyProportions): THREE.BufferGeome
   const bottomCenterIdx = vIdx;
   pos[vIdx * 3] = 0;
   pos[vIdx * 3 + 1] = yBot;
-  pos[vIdx * 3 + 2] = 0;
+  pos[vIdx * 3 + 2] = -p.neckBotR * 0.22;
   uvs[vIdx * 2] = 0.5;
-  uvs[vIdx * 2 + 1] = 0.5;
+  uvs[vIdx * 2 + 1] = 0.39;
   neckT[vIdx] = 0;
   vIdx++;
 
@@ -331,20 +405,20 @@ export function buildSculptedNeckGeometry(p: BodyProportions): THREE.BufferGeome
     const r = p.neckBotR;
     pos[vIdx * 3] = cosT * r;
     pos[vIdx * 3 + 1] = yBot;
-    pos[vIdx * 3 + 2] = frontThroatCarveZ(0, r, sinT);
+    pos[vIdx * 3 + 2] = neckProfileZ(0, r, sinT);
     uvs[vIdx * 2] = 0.5 + 0.5 * cosT;
     uvs[vIdx * 2 + 1] = 0.5 + 0.5 * sinT;
     neckT[vIdx] = 0;
     vIdx++;
   }
 
-  // 3. Top cap (outward normal +Y), centered cleanly inside the carved rim
+  // 3. Top cap (outward normal +Y), centered cleanly inside the rim
   const topCenterIdx = vIdx;
   pos[vIdx * 3] = 0;
   pos[vIdx * 3 + 1] = yTop;
-  pos[vIdx * 3 + 2] = -p.neckTopR * 0.35;
+  pos[vIdx * 3 + 2] = -p.neckTopR * 0.32;
   uvs[vIdx * 2] = 0.5;
-  uvs[vIdx * 2 + 1] = 0.325;
+  uvs[vIdx * 2 + 1] = 0.34;
   neckT[vIdx] = 1;
   vIdx++;
 
@@ -357,7 +431,7 @@ export function buildSculptedNeckGeometry(p: BodyProportions): THREE.BufferGeome
     const r = p.neckTopR;
     pos[vIdx * 3] = cosT * r;
     pos[vIdx * 3 + 1] = yTop;
-    pos[vIdx * 3 + 2] = frontThroatCarveZ(1, r, sinT);
+    pos[vIdx * 3 + 2] = neckProfileZ(1, r, sinT);
     uvs[vIdx * 2] = 0.5 + 0.5 * cosT;
     uvs[vIdx * 2 + 1] = 0.5 + 0.5 * sinT;
     neckT[vIdx] = 1;
@@ -395,8 +469,19 @@ export function buildSculptedNeckGeometry(p: BodyProportions): THREE.BufferGeome
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geo.setAttribute('aNeckT', new THREE.BufferAttribute(neckT, 1));
+  geo.setAttribute('aAdamsApple', new THREE.BufferAttribute(adamsAttr, 3));
   geo.setIndex(indices);
   geo.userData.neckGrid = { heightSegs, radialSegs };
+  geo.userData.neckShape = {
+    yBot,
+    neckH,
+    neckBotR: p.neckBotR,
+    neckTopR: p.neckTopR,
+    headW: p.headW,
+    adamsScale,
+    heightSegs,
+    radialSegs,
+  };
   geo.computeVertexNormals();
 
   const norm = geo.attributes.normal as THREE.BufferAttribute;
@@ -414,8 +499,106 @@ export function buildSculptedNeckGeometry(p: BodyProportions): THREE.BufferGeome
   return geo;
 }
 
+/**
+ * Update an existing sculpted neck geometry (standalone preview without `projectFace`)
+ * when the user adjusts the front flat ratio slider.
+ */
+export function updateSculptedNeckFlatRatio(
+  geo: THREE.BufferGeometry,
+  flatRatio: number,
+): boolean {
+  const shape = geo.userData?.neckShape as
+    | {
+        neckBotR: number;
+        neckTopR: number;
+        headW: number;
+        adamsScale: number;
+        heightSegs: number;
+        radialSegs: number;
+      }
+    | undefined;
+  if (!shape) return false;
+  const posAttr = geo.attributes.position as THREE.BufferAttribute | undefined;
+  if (!posAttr) return false;
+
+  const { neckBotR, neckTopR, headW, adamsScale, heightSegs, radialSegs } = shape;
+  const cols = radialSegs + 1;
+  const clampedFlat = clamp(Number.isFinite(flatRatio) ? flatRatio : DEFAULT_NECK_FRONT_FLAT_RATIO, 0, 0.80);
+
+  let vIdx = 0;
+  for (let iy = 0; iy <= heightSegs; iy++) {
+    const t = iy / heightSegs;
+    const r = neckBotR * (1 - t) + neckTopR * t;
+    for (let ix = 0; ix <= radialSegs; ix++) {
+      const sinT = Math.sin((ix / radialSegs) * Math.PI * 2);
+      posAttr.setZ(vIdx, computeNeckProfileZ(t, r, sinT, headW, adamsScale, clampedFlat));
+      vIdx++;
+    }
+  }
+  // Bottom cap center (1) + rim
+  vIdx++;
+  for (let ix = 0; ix <= radialSegs; ix++) {
+    const sinT = Math.sin((ix / radialSegs) * Math.PI * 2);
+    posAttr.setZ(vIdx, computeNeckProfileZ(0, neckBotR, sinT, headW, adamsScale, clampedFlat));
+    vIdx++;
+  }
+  // Top cap center (1) + rim
+  vIdx++;
+  for (let ix = 0; ix <= radialSegs; ix++) {
+    const sinT = Math.sin((ix / radialSegs) * Math.PI * 2);
+    posAttr.setZ(vIdx, computeNeckProfileZ(1, neckTopR, sinT, headW, adamsScale, clampedFlat));
+    vIdx++;
+  }
+
+  posAttr.needsUpdate = true;
+  geo.computeVertexNormals();
+  const norm = geo.attributes.normal as THREE.BufferAttribute;
+  for (let iy = 0; iy <= heightSegs; iy++) {
+    const i0 = iy * cols;
+    const i1 = i0 + radialSegs;
+    const nx = norm.getX(i0) + norm.getX(i1);
+    const ny = norm.getY(i0) + norm.getY(i1);
+    const nz = norm.getZ(i0) + norm.getZ(i1);
+    const len = Math.hypot(nx, ny, nz) || 1;
+    norm.setXYZ(i0, nx / len, ny / len, nz / len);
+    norm.setXYZ(i1, nx / len, ny / len, nz / len);
+  }
+  norm.needsUpdate = true;
+  return true;
+}
+
+/**
+ * Build the procedural `head-skull` BufferGeometry:
+ *  - Back half (`z <= 0`) keeps full spherical cranial roundness.
+ *  - Front half (`z > 0`) is smoothly flattened (not a protruding semicircle)
+ *    with C¹ tangent continuity at the ear/temple plane (`z = 0`).
+ */
+export function buildProceduralHeadGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(0.5, 48, 36);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const ss = (a: number, b: number, v: number) => {
+    const k = clamp((v - a) / Math.max(1e-6, b - a), 0, 1);
+    return k * k * (3 - 2 * k);
+  };
+  for (let i = 0; i < pos.count; i++) {
+    const z = pos.getZ(i);
+    if (z > 0) {
+      const fz = clamp(z / 0.5, 0, 1);
+      const flatten = 1.0 - 0.42 * ss(0.0, 0.38, fz) - 0.08 * fz * fz;
+      pos.setZ(i, z * flatten);
+    }
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
 /** Build the proportion-matched humanoid. Feet rest on y=0, facing +Z. */
-export function buildProceduralBody(p: BodyProportions, c: PhotoColors, opts: { hairCap?: boolean } = {}): GeneratedBody {
+export function buildProceduralBody(
+  p: BodyProportions,
+  c: PhotoColors,
+  opts: { hairCap?: boolean; adamsApple?: number; neckFrontFlatRatio?: number } = {},
+): GeneratedBody {
   const group = new THREE.Group();
   const bones = new Map<string, THREE.Bone>();
   const reg = (b: THREE.Bone) => { bones.set(b.name, b); return b; };
@@ -443,12 +626,18 @@ export function buildProceduralBody(p: BodyProportions, c: PhotoColors, opts: { 
   spine.add(chestCap);
 
   const neck = reg(bone('Neck', chest, 0, p.torso * 0.48, 0));
-  const neckMesh = new THREE.Mesh(buildSculptedNeckGeometry(p), mat(c.skin));
+  const neckMesh = new THREE.Mesh(
+    buildSculptedNeckGeometry(p, {
+      adamsApple: opts.adamsApple,
+      neckFrontFlatRatio: opts.neckFrontFlatRatio,
+    }),
+    mat(c.skin),
+  );
   neckMesh.name = 'neck';
   neck.add(neckMesh);
 
   const head = reg(bone('Head', neck, 0, p.neck + p.headH * 0.16, 0));
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.5, 48, 36), mat(c.skin));
+  const skull = new THREE.Mesh(buildProceduralHeadGeometry(), mat(c.skin));
   skull.name = 'head-skull';
   skull.scale.set(p.headW, p.headH, p.headW * 1.04);
   skull.position.y = p.headH * 0.34;

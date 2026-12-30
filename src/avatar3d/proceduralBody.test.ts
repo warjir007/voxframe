@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildProceduralBody, buildSculptedNeckGeometry, DEFAULT_COLORS, deriveProportions, samplePatch } from './proceduralBody';
+import { buildProceduralBody, buildProceduralHeadGeometry, buildSculptedNeckGeometry, DEFAULT_COLORS, deriveProportions, samplePatch, updateSculptedNeckFlatRatio } from './proceduralBody';
 import type { BodyRigState, FaceLandmarks } from '../core/types';
 
 const lm = (eyeD: number): FaceLandmarks => ({
@@ -88,7 +88,7 @@ test('3D head and neck proportions match measured 2D portrait face & jaw width',
   assert.ok(wide.neckBotR > wide.neckTopR, 'neck tapers gently from jaw to collar');
 });
 
-test('carved solid cylinder neck geometry hollows front throat junction with outward normals', () => {
+test('flattened-front solid cylinder neck with subtle Adams apple bump and outward normals', () => {
   const p = deriveProportions(lm(90), null);
   const geo = buildSculptedNeckGeometry(p);
   const pos = geo.attributes.position;
@@ -98,8 +98,12 @@ test('carved solid cylinder neck geometry hollows front throat junction with out
 
   let minY = Infinity;
   let maxY = -Infinity;
-  let throatFrontZ = 0;
-  let throatBackZ = 0;
+  let larynxFrontZ = 0;
+  let lowerFlatFrontZ = 0;
+  let flatBandMinZ = Infinity;
+  let flatBandMaxZ = -Infinity;
+  let flatBandCount = 0;
+  let neckBackZ = 0;
   let frontNzSum = 0;
   let backNzSum = 0;
   let frontCnt = 0;
@@ -112,22 +116,33 @@ test('carved solid cylinder neck geometry hollows front throat junction with out
     const t = neckT.getX(i);
     if (y < minY) minY = y;
     if (y > maxY) maxY = y;
-    if (t > 0.5 && t < 0.7) {
-      if (Math.abs(x) < p.neckTopR * 0.25) {
-        if (z >= 0) throatFrontZ = Math.max(throatFrontZ, z);
-        if (z < 0) throatBackZ = Math.min(throatBackZ, z);
-      }
-      if (z > 0.01 && Math.abs(x) < p.neckTopR * 0.6) { frontNzSum += nz; frontCnt++; }
+    if (t >= 0.48 && t <= 0.60) {
+      if (Math.abs(x) < p.neckTopR * 0.25 && z > 0) larynxFrontZ = Math.max(larynxFrontZ, z);
+      if (z < 0) neckBackZ = Math.min(neckBackZ, z);
+      if (z > 0.005 && Math.abs(x) < p.neckTopR * 0.6) { frontNzSum += nz; frontCnt++; }
       if (z < -p.neckTopR * 0.5) { backNzSum += nz; backCnt++; }
+    }
+    if (t >= 0.15 && t <= 0.25 && Math.abs(x) < p.neckTopR * 0.25 && z > 0) {
+      lowerFlatFrontZ = Math.max(lowerFlatFrontZ, z);
+    }
+    // Check central front ~1/3 at ring t=0.20 (away from Adams apple and top chin tuck)
+    if (Math.abs(t - 0.20) < 0.01 && z > 0 && Math.abs(x) < p.neckBotR * 0.58) {
+      flatBandMinZ = Math.min(flatBandMinZ, z);
+      flatBandMaxZ = Math.max(flatBandMaxZ, z);
+      flatBandCount++;
     }
   }
 
   assert.ok(minY <= -p.headH * 0.18, 'neck bottom reaches base');
   assert.ok(maxY >= p.neck + p.headH * 0.20, 'neck top reaches skull base');
-  assert.ok(throatFrontZ > 0 && throatFrontZ < Math.abs(throatBackZ) * 0.45,
-    'front throat junction is carved smoothly inward compared to cylinder back');
-  assert.ok(frontCnt > 0 && frontNzSum / frontCnt > 0.5, 'carved front throat wall normals point outward (+Z)');
-  assert.ok(backCnt > 0 && backNzSum / backCnt < -0.5, 'back cylinder wall normals point outward (-Z)');
+  assert.ok(lowerFlatFrontZ > 0 && lowerFlatFrontZ < Math.abs(neckBackZ) * 0.65,
+    'front third of neck cylinder is flat and shallower than rounded back');
+  assert.ok(flatBandCount >= 5 && flatBandMaxZ - flatBandMinZ < 0.001,
+    `front central third of neck cylinder must be a flat plane (span=${flatBandMaxZ - flatBandMinZ})`);
+  assert.ok(larynxFrontZ > lowerFlatFrontZ * 0.98,
+    'Adams apple at throat protrudes gently relative to flat front neck');
+  assert.ok(frontCnt > 0 && frontNzSum / frontCnt > 0.5, 'front neck wall normals point outward (+Z)');
+  assert.ok(backCnt > 0 && backNzSum / backCnt < -0.5, 'back neck wall normals point outward (-Z)');
 
   // Bottom cap center (y = yBot) must point -Y, top cap center (y = yTop) must point +Y.
   const sideCount = 21 * 37;
@@ -145,5 +160,93 @@ test('carved solid cylinder neck geometry hollows front throat junction with out
 
   const body = buildProceduralBody(p, DEFAULT_COLORS);
   const neckMesh = body.group.getObjectByName('neck');
-  assert.ok(neckMesh, 'procedural body attaches carved solid cylinder neck mesh');
+  assert.ok(neckMesh, 'procedural body attaches flattened-front neck cylinder mesh');
+
+  const adamsAttr = geo.attributes.aAdamsApple;
+  assert.ok(adamsAttr && adamsAttr.itemSize === 3, 'neck exposes vec3 aAdamsApple (bumpZ, dbdx, dbdy) attribute');
+
+  const flatGeo = buildSculptedNeckGeometry(p, { adamsApple: 0 });
+  const prominentGeo = buildSculptedNeckGeometry(p, { adamsApple: 2.0 });
+  let peakDefault = 0;
+  let peakFlat = 0;
+  let peakProminent = 0;
+  for (let i = 0; i < pos.count; i++) {
+    const t = neckT.getX(i);
+    if (t >= 0.48 && t <= 0.60 && Math.abs(pos.getX(i)) < p.neckTopR * 0.25) {
+      peakDefault = Math.max(peakDefault, pos.getZ(i));
+      peakFlat = Math.max(peakFlat, flatGeo.attributes.position.getZ(i));
+      peakProminent = Math.max(peakProminent, prominentGeo.attributes.position.getZ(i));
+    }
+  }
+  assert.ok(peakFlat < peakDefault && peakDefault < peakProminent,
+    'adamsApple prominence smoothly scales anterior throat protrusion (0 < 1 < 2)');
+});
+
+test('procedural head geometry flattens the front facial half slightly while keeping rounded back cranium', () => {
+  const geo = buildProceduralHeadGeometry();
+  const pos = geo.attributes.position;
+  const norm = geo.attributes.normal;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  let frontApexNz = 0;
+  for (let i = 0; i < pos.count; i++) {
+    const z = pos.getZ(i);
+    if (z < minZ) minZ = z;
+    if (z > maxZ) {
+      maxZ = z;
+      frontApexNz = norm.getZ(i);
+    }
+  }
+  assert.ok(minZ < -0.49 && minZ >= -0.501, 'back cranial half retains full spherical radius');
+  assert.ok(maxZ > 0.22 && maxZ < 0.30, 'front facial half is gently flattened instead of a 0.5 semicircle');
+  assert.ok(frontApexNz > 0.9, 'front apex normal points cleanly outward (+Z)');
+});
+
+test('customizable neckFrontFlatRatio smoothly controls front flat width from round (0) to wide flat (0.70)', () => {
+  const p = deriveProportions(lm(90), null);
+  const measureRingFlatWidth = (geo: ReturnType<typeof buildSculptedNeckGeometry>, flatTol = 0.0008) => {
+    const pos = geo.attributes.position;
+    const neckT = geo.attributes.aNeckT;
+    let maxFrontZ = -Infinity;
+    const ring: Array<{ x: number; z: number }> = [];
+    for (let i = 0; i < pos.count; i++) {
+      const t = neckT.getX(i);
+      if (Math.abs(t - 0.20) < 0.01 && pos.getZ(i) > 0) {
+        const z = pos.getZ(i);
+        maxFrontZ = Math.max(maxFrontZ, z);
+        ring.push({ x: pos.getX(i), z });
+      }
+    }
+    const flatPts = ring.filter((pt) => maxFrontZ - pt.z <= flatTol);
+    const minX = Math.min(...flatPts.map((pt) => pt.x));
+    const maxX = Math.max(...flatPts.map((pt) => pt.x));
+    return { count: flatPts.length, widthSpan: maxX - minX, ring, maxFrontZ };
+  };
+
+  const geoRound = buildSculptedNeckGeometry(p, { neckFrontFlatRatio: 0 });
+  const geoThird = buildSculptedNeckGeometry(p, { neckFrontFlatRatio: 0.33 });
+  const geoWide = buildSculptedNeckGeometry(p, { neckFrontFlatRatio: 0.70 });
+
+  const roundStats = measureRingFlatWidth(geoRound);
+  const thirdStats = measureRingFlatWidth(geoThird);
+  const wideStats = measureRingFlatWidth(geoWide);
+
+  assert.ok(roundStats.count <= 3, `flatRatio=0 should stay rounded at apex (got ${roundStats.count} flat pts)`);
+  assert.ok(thirdStats.count >= 7, `flatRatio=0.33 should flatten front 1/3 chord (got ${thirdStats.count} pts)`);
+  assert.ok(
+    wideStats.count > thirdStats.count && wideStats.widthSpan > thirdStats.widthSpan * 1.2,
+    `flatRatio=0.70 must produce a wider flat front chord than 0.33 (${wideStats.widthSpan.toFixed(4)} vs ${thirdStats.widthSpan.toFixed(4)})`,
+  );
+
+  // Dynamic in-place update matches freshly built geometry identically.
+  const updated = updateSculptedNeckFlatRatio(geoThird, 0.70);
+  assert.equal(updated, true);
+  const posThird = geoThird.attributes.position;
+  const posWide = geoWide.attributes.position;
+  for (let i = 0; i < posThird.count; i++) {
+    assert.ok(
+      Math.abs(posThird.getZ(i) - posWide.getZ(i)) < 1e-6,
+      `dynamic update mismatch at vertex ${i}`,
+    );
+  }
 });

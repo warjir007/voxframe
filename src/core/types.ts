@@ -364,6 +364,8 @@ export interface ThroatMotionConfig {
   radiusScale: number;    // 0.5..1.8 throat muscle deformation radius multiplier (default 1.0)
   submentalPull: number;  // 0.0..1.5 floor-of-mouth / hyoid tension coupling (default 0.85)
   pitchFollow: number;    // 0.0..1.5 voice pitch / resonance larynx lift coupling (default 1.0)
+  adamsApple?: number;    // 0.0..2.5 static 3D Adam's apple / larynx protrusion multiplier (default 1.0)
+  neckFrontFlatRatio?: number; // 0.0..0.80 fraction of front 3D neck cylinder flattened (default 0.33 = front 1/3)
   chinProtectMaskDataUrl?: string; // Hand-painted PNG alpha mask (0..1000 space) locking chin/submental pixels against distortion
   chinProtectMaskEnabled?: boolean; // Toggle hand-painted chin protection mask on/off (default true when mask exists)
 }

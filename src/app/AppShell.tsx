@@ -2161,6 +2161,7 @@ export function AppShell({ ctx }: { ctx: AppContext }) {
             bodyRig={bodyRig}
             mouthStyle={analysis.mouthStyle}
             faceFrameRef={ctx.faceFrameRef}
+            onUpdateThroatConfig={handleUpdateThroatConfig}
             onClose={() => setShow3D(false)}
           />
         </Suspense>

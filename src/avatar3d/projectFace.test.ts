@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import type { SourceFeatures } from './landmarkFit';
 import {
   buildHeadMaskAlpha,
+  computeAlignedNeckShellZ,
   computeFullHeadMap,
   computeHairEarUvWindow,
   computeSpeechThroatState,
@@ -268,6 +269,70 @@ import {
   assert.equal(wideNeck.fromMask, true);
   assert.ok(wideNeck.neckHalfWU > slimNeck.neckHalfWU * 1.45, 'segmentation neck width tracks real portrait neck');
   assert.ok(wideNeck.neckCxU > slimNeck.neckCxU + 0.008, 'segmentation tracks subtle neck centerline offset');
+}
+
+// 8. 2D neck shell hugs flush against the flattened-front 3D neck cylinder without bulging forward.
+{
+  const headW = 0.2;
+  const rz = 0.39 * headW;
+  const cylFrontDepth = 0.125 * headW;
+  const resCenter = computeAlignedNeckShellZ({
+    x: 0,
+    neckCenterX: 0,
+    neckCenterZ: 0,
+    neckCylRx: 0.05,
+    neckFrontDepth: cylFrontDepth + rz * 0.008,
+    rz,
+    tNeck: 0.5,
+    neckBlend: 1,
+    adamsPeakZ: 0.0044,
+  });
+  // Flush within ~1mm scene units of the cylinder front (never bulging ahead toward chin/face).
+  assert.ok(resCenter.zNeck > cylFrontDepth && resCenter.zNeck < cylFrontDepth + 0.002,
+    `2D neck center (${resCenter.zNeck}) must sit flush on cylinder front (${cylFrontDepth})`);
+
+  const resEdge = computeAlignedNeckShellZ({
+    x: 0.05,
+    neckCenterX: 0,
+    neckCenterZ: 0,
+    neckCylRx: 0.05,
+    neckFrontDepth: cylFrontDepth + rz * 0.008,
+    rz,
+    tNeck: 0.5,
+    neckBlend: 1,
+    adamsPeakZ: 0.0044,
+  });
+  assert.ok(resEdge.zNeck <= 0 && resEdge.bumpZ === 0, '2D neck side wraps seamlessly into cylinder edge');
+
+  const offCenterX = 0.05 * 0.80; // |x| = 0.80r -> rounded shoulder at 0%, rounded at 33%, flat at 70%
+  const roundSide = computeAlignedNeckShellZ({
+    x: offCenterX,
+    neckCenterX: 0,
+    neckCenterZ: 0,
+    neckCylRx: 0.05,
+    neckFrontDepth: cylFrontDepth + rz * 0.008,
+    rz,
+    tNeck: 0.5,
+    neckBlend: 1,
+    adamsPeakZ: 0.0044,
+    neckFrontFlatRatio: 0,
+  });
+  const wideFlatSide = computeAlignedNeckShellZ({
+    x: offCenterX,
+    neckCenterX: 0,
+    neckCenterZ: 0,
+    neckCylRx: 0.05,
+    neckFrontDepth: cylFrontDepth + rz * 0.008,
+    rz,
+    tNeck: 0.5,
+    neckBlend: 1,
+    adamsPeakZ: 0.0044,
+    neckFrontFlatRatio: 0.70,
+  });
+  assert.ok(
+    wideFlatSide.zNeck > roundSide.zNeck && Math.abs(wideFlatSide.zNeck - resCenter.zNeck) < 0.0005,
+    '2D neck shell flat zone widens cleanly when neckFrontFlatRatio increases to 0.70',
+  );
 }
 
 console.log('projectFace.test.ts: PASS');

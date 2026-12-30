@@ -548,6 +548,28 @@ export const ChinRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                         valueCls="text-teal-300"
                         sliderCls="accent-teal-400"
                       />
+                      <SliderRow
+                        label="3D 喉结凸起度"
+                        value={throatCfg.adamsApple ?? 1.0}
+                        min={0}
+                        max={2.5}
+                        step={0.05}
+                        onChange={(v) => onUpdateThroatConfig?.({ adamsApple: v })}
+                        editable
+                        valueCls="text-teal-300"
+                        sliderCls="accent-teal-400"
+                      />
+                      <SliderRow
+                        label="3D 颈前平坦占比"
+                        value={throatCfg.neckFrontFlatRatio ?? DEFAULT_THROAT_CONFIG.neckFrontFlatRatio ?? 0.33}
+                        min={0}
+                        max={0.8}
+                        step={0.01}
+                        onChange={(v) => onUpdateThroatConfig?.({ neckFrontFlatRatio: v })}
+                        editable
+                        valueCls="text-teal-300"
+                        sliderCls="accent-teal-400"
+                      />
                       <div className="sm:col-span-2 flex items-center justify-between pt-0.5">
                         <span className="text-[10px] text-slate-400">
                           随音高、舌根发声与张口联动，青绿点可拖至颈部喉结处
@@ -561,6 +583,8 @@ export const ChinRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                               radiusScale: DEFAULT_THROAT_CONFIG.radiusScale,
                               submentalPull: DEFAULT_THROAT_CONFIG.submentalPull,
                               pitchFollow: DEFAULT_THROAT_CONFIG.pitchFollow,
+                              adamsApple: DEFAULT_THROAT_CONFIG.adamsApple,
+                              neckFrontFlatRatio: DEFAULT_THROAT_CONFIG.neckFrontFlatRatio,
                             })
                           }
                           className="min-h-[44px] sm:min-h-[38px] rounded-md bg-white/10 hover:bg-white/20 px-2 py-0.5 text-[10.5px] text-slate-200 cursor-pointer"

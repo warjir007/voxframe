@@ -535,6 +535,8 @@ export const DEFAULT_THROAT_CONFIG: ThroatMotionConfig = {
   radiusScale: 1.0,
   submentalPull: 0.85,
   pitchFollow: 1.0,
+  adamsApple: 1.0,
+  neckFrontFlatRatio: 0.33,
 };
 
 export function clampThroatConfig(raw: unknown): ThroatMotionConfig {
@@ -550,6 +552,14 @@ export function clampThroatConfig(raw: unknown): ThroatMotionConfig {
     radiusScale: clampNum(src.radiusScale, 0.5, 1.8, DEFAULT_THROAT_CONFIG.radiusScale, 100),
     submentalPull: clampNum(src.submentalPull, 0, 1.5, DEFAULT_THROAT_CONFIG.submentalPull, 100),
     pitchFollow: clampNum(src.pitchFollow, 0, 1.5, DEFAULT_THROAT_CONFIG.pitchFollow, 100),
+    adamsApple: clampNum(src.adamsApple, 0, 2.5, DEFAULT_THROAT_CONFIG.adamsApple ?? 1.0, 100),
+    neckFrontFlatRatio: clampNum(
+      src.neckFrontFlatRatio,
+      0,
+      0.8,
+      DEFAULT_THROAT_CONFIG.neckFrontFlatRatio ?? 0.33,
+      100,
+    ),
     ...(chinMaskUrl ? { chinProtectMaskDataUrl: chinMaskUrl } : {}),
     ...(typeof src.chinProtectMaskEnabled === 'boolean'
       ? { chinProtectMaskEnabled: src.chinProtectMaskEnabled }
