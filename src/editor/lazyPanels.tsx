@@ -1,171 +1,143 @@
 // Lazy-loaded panel/modal component registry (code-splitting boundary).
 // Split from App.tsx (behaviour-preserving modularization).
 
-import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
-import { SetupAuthModal } from './panels/SetupAuthModal';
+import { lazy } from 'react';
 
-/**
- * Resilient lazy loader that retries on transient network/chunk fetch failures
- * before propagating an unhandled dynamic import error to the ErrorBoundary.
- */
-function safeLazy<T extends ComponentType<any>>(
-  factory: () => Promise<{ default: T }>,
-  retries = 3,
-  interval = 400
-): LazyExoticComponent<T> {
-  return lazy(() =>
-    new Promise<{ default: T }>((resolve, reject) => {
-      const run = (remaining: number) => {
-        factory()
-          .then(resolve)
-          .catch((error) => {
-            if (remaining <= 0) {
-              reject(error);
-              return;
-            }
-            setTimeout(() => run(remaining - 1), interval);
-          });
-      };
-      run(retries);
-    })
-  );
-}
-
-export const AnchorOverlay = safeLazy(() =>
+export const AnchorOverlay = lazy(() =>
   import('./components/AnchorOverlay').then((m) => ({ default: m.AnchorOverlay }))
 );
 
-export const AnchorEditorPanel = safeLazy(() =>
+export const AnchorEditorPanel = lazy(() =>
   import('./components/AnchorEditorPanel').then((m) => ({ default: m.AnchorEditorPanel }))
 );
 
-export const MeetPanel = safeLazy(() =>
+export const MeetPanel = lazy(() =>
   import('./components/MeetPanel').then((m) => ({ default: m.MeetPanel }))
 );
 
-export const AvatarProfileStudioModal = safeLazy(() =>
+export const AvatarProfileStudioModal = lazy(() =>
   import('./components/AvatarProfileStudioModal').then((m) => ({
     default: m.AvatarProfileStudioModal,
   }))
 );
 
-export const AvatarStageQuickSwitcherModal = safeLazy(() =>
+export const AvatarStageQuickSwitcherModal = lazy(() =>
   import('./components/AvatarStageQuickSwitcherModal').then((m) => ({
     default: m.AvatarStageQuickSwitcherModal,
   }))
 );
 
-export const HandAnchorStudioModal = safeLazy(() =>
+export const HandAnchorStudioModal = lazy(() =>
   import('./components/HandAnchorStudioModal').then((m) => ({
     default: m.HandAnchorStudioModal,
   }))
 );
 
-export const MotionChoreographyStudioModal = safeLazy(() =>
+export const MotionChoreographyStudioModal = lazy(() =>
   import('./components/MotionChoreographyStudioModal').then((m) => ({
     default: m.MotionChoreographyStudioModal,
   }))
 );
 
-export const OralDebugStudio = safeLazy(() =>
+export const OralDebugStudio = lazy(() =>
   import('./components/OralDebugStudio').then((m) => ({ default: m.OralDebugStudio }))
 );
 
-export const CastTab = safeLazy(() =>
+export const CastTab = lazy(() =>
   import('./panels/CastTab').then((m) => ({ default: m.CastTab }))
 );
 
-export const VoiceTab = safeLazy(() =>
+export const VoiceTab = lazy(() =>
   import('./panels/VoiceTab').then((m) => ({ default: m.VoiceTab }))
 );
 
-export const PerformanceTab = safeLazy(() =>
+export const PerformanceTab = lazy(() =>
   import('./panels/PerformanceTab').then((m) => ({ default: m.PerformanceTab }))
 );
 
-export const ExportTab = safeLazy(() =>
+export const ExportTab = lazy(() =>
   import('./panels/ExportTab').then((m) => ({ default: m.ExportTab }))
 );
 
-export const MeetSection = safeLazy(() =>
+export const MeetSection = lazy(() =>
   import('./panels/MeetSection').then((m) => ({ default: m.MeetSection }))
 );
 
-export const StudioHeader = safeLazy(() =>
+export const StudioHeader = lazy(() =>
   import('./panels/StudioHeader').then((m) => ({ default: m.StudioHeader }))
 );
 
-export const MobileBottomNav = safeLazy(() =>
+export const MobileBottomNav = lazy(() =>
   import('./panels/MobileBottomNav').then((m) => ({ default: m.MobileBottomNav }))
 );
 
-export const MobileEditorHeader = safeLazy(() =>
+export const MobileEditorHeader = lazy(() =>
   import('./panels/MobileEditorHeader').then((m) => ({ default: m.MobileEditorHeader }))
 );
 
-export const AnchorCanvasHud = safeLazy(() =>
+export const AnchorCanvasHud = lazy(() =>
   import('./panels/AnchorCanvasHud').then((m) => ({ default: m.AnchorCanvasHud }))
 );
 
-export const WorkbenchSwitcher = safeLazy(() =>
+export const WorkbenchSwitcher = lazy(() =>
   import('./panels/WorkbenchSwitcher').then((m) => ({ default: m.WorkbenchSwitcher }))
 );
 
-// SetupAuthModal is lightweight (123 lines) and directly exported to eliminate
-// any dynamic import fetch failures during setup mode access.
-export { SetupAuthModal };
+export const SetupAuthModal = lazy(() =>
+  import('./panels/SetupAuthModal').then((m) => ({ default: m.SetupAuthModal }))
+);
 
-export const StageTelemetry = safeLazy(() =>
+export const StageTelemetry = lazy(() =>
   import('../player/components/StageTelemetry').then((m) => ({ default: m.StageTelemetry }))
 );
 
-export const StageTransport = safeLazy(() =>
+export const StageTransport = lazy(() =>
   import('../player/components/StageTransport').then((m) => ({ default: m.StageTransport }))
 );
 
-export const GlobalSearchModal = safeLazy(() =>
+export const GlobalSearchModal = lazy(() =>
   import('./components/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal }))
 );
 
-export const StickyPreview = safeLazy(() => import('./components/StickyPreview'));
+export const StickyPreview = lazy(() => import('./components/StickyPreview'));
 
-export const StageMouthEdgeBridge = safeLazy(() =>
+export const StageMouthEdgeBridge = lazy(() =>
   import('./components/anchor-editor/overlay/StageMouthEdgeBridge').then((m) => ({
     default: m.StageMouthEdgeBridge,
   }))
 );
 
-export const HeadMeshMaskPainter = safeLazy(() =>
+export const HeadMeshMaskPainter = lazy(() =>
   import('./components/HeadMeshMaskPainter').then((m) => ({
     default: m.HeadMeshMaskPainter,
   }))
 );
 
-export const ChinProtectMaskPainter = safeLazy(() =>
+export const ChinProtectMaskPainter = lazy(() =>
   import('./components/ChinProtectMaskPainter').then((m) => ({
     default: m.ChinProtectMaskPainter,
   }))
 );
 
-export const HairRegionMaskPainter = safeLazy(() =>
+export const HairRegionMaskPainter = lazy(() =>
   import('./components/HairRegionMaskPainter').then((m) => ({
     default: m.HairRegionMaskPainter,
   }))
 );
 
-export const NeckRegionMaskPainter = safeLazy(() =>
+export const NeckRegionMaskPainter = lazy(() =>
   import('./components/NeckRegionMaskPainter').then((m) => ({
     default: m.NeckRegionMaskPainter,
   }))
 );
 
-export const ArmRegionMaskPainter = safeLazy(() =>
+export const ArmRegionMaskPainter = lazy(() =>
   import('./components/ArmRegionMaskPainter').then((m) => ({
     default: m.ArmRegionMaskPainter,
   }))
 );
 
-export const EyeIrisMaskPainter = safeLazy(() =>
+export const EyeIrisMaskPainter = lazy(() =>
   import('./components/EyeIrisMaskPainter').then((m) => ({
     default: m.EyeIrisMaskPainter,
   }))

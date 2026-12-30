@@ -1,16 +1,17 @@
 import * as THREE from 'three';
 import type { FaceLandmarks, Point2D } from '../core/types';
 import {
-  sampleDepthMap01,
-  type DepthMapRaster,
-} from '../player/lib/renderer/depthMap';
-import {
   FACE_MESH_OVAL_LOOP,
   FACE_MESH_TRIANGLES,
   FACE_MESH_VERTEX_COUNT,
 } from '../player/lib/renderer/faceMeshTopology';
 import {
-  createLandmarkFit, legacyFitErrorPx, sourceFeatures, type TargetAnchors,
+  createLandmarkFit,
+  DEFAULT_FEATURE_FRACS,
+  type FeatureYs,
+  type FitReport,
+  type LandmarkFit,
+  type TargetSurface,
 } from './landmarkFit';
 
 export interface FaceFit { scale: number; x: number; y: number; z: number; relief: number }
@@ -20,8 +21,25 @@ export interface BuiltFaceMesh {
   mesh: THREE.Mesh;
   /** Drive the 3D jaw Z-recession during speech (0..1), matching headFaceMesh3D.ts. */
   setJawOpen: (openness: number) => void;
-  /** Landmark registration quality, px on a 512px-tall head render. */
-  fitReport: { meanPx: number; maxPx: number; legacyMeanPx: number; confidence: number; detected: string };
+  /** Landmark-to-3D-head reprojection accuracy report. */
+  fitReport: FitReport;
+  /** Measured 3D head silhouette and feature heights used for registration. */
+  targetSurface: TargetSurface;
+  /** Full landmark mapping used to build the face mesh (for texture projection). */
+  landmarkFit: LandmarkFit;
+}
+
+const HAIR_NAME_RE = /(^|[_\-\s])(hair|bangs|fringe|ponytail|braid|reconstructedhair|hair-cap|scalp[_\-\s]?hair|wig)([_\-\s]|$|\d)/i;
+
+/** True if an object is a hair cap or reconstructed hairstyle mesh (excluded from face projection). */
+export function isHairMesh(obj: THREE.Object3D): boolean {
+  let cur: THREE.Object3D | null = obj;
+  while (cur) {
+    if (cur.userData?.generatedHair === true) return true;
+    if (cur.name && HAIR_NAME_RE.test(cur.name)) return true;
+    cur = cur.parent;
+  }
+  return false;
 }
 
 export function findBone(root: THREE.Object3D, re: RegExp): THREE.Object3D | null {
@@ -144,8 +162,6 @@ function getBaseEdgeRings(): number[] {
 const FACE_VERT_SRC = `
 attribute float aEdgeAlpha;
 attribute float aOuterMix;
-attribute vec3 aTone;
-varying vec3 vTone;
 
 uniform float uJawOpen;
 uniform vec4 uJaw; // mouthY, chinY, mouthX, halfMouthWidth (in portrait 0..1000 space)
@@ -176,7 +192,6 @@ void main() {
   vShade = clamp(0.90 + 0.12 * smoothstep(0.08, 0.72, ndv), 0.88, 1.02);
 
   vUv = uv;
-  vTone = aTone;
   vEdgeAlpha = aEdgeAlpha;
 }
 `;
@@ -189,13 +204,12 @@ uniform sampler2D uHeadTex;
 varying vec2 vUv;
 varying float vEdgeAlpha;
 varying float vShade;
-varying vec3 vTone;
 
 void main() {
   vec4 col = texture2D(uHeadTex, clamp(vUv, vec2(0.0), vec2(1.0)));
   float alpha = col.a * vEdgeAlpha;
   if (alpha < 0.015) discard;
-  gl_FragColor = vec4(clamp(col.rgb * vShade + vTone, 0.0, 1.0), alpha);
+  gl_FragColor = vec4(col.rgb * vShade, alpha);
 }
 `;
 
@@ -204,186 +218,255 @@ const INNER_LIP_PAIRS: ReadonlyArray<[number, number]> = [
   [312, 317], [311, 402], [310, 318], [415, 324],
 ];
 
-const isHairMesh = (mesh: THREE.Mesh) =>
-  Boolean(mesh.userData.generatedHair)
-  || /hair/i.test(`${mesh.name} ${([] as THREE.Material[]).concat(mesh.material).map((m) => m.name).join(' ')}`);
+const PROFILE_ROWS = 96;
 
 /**
- * Measure the model's head surface: silhouette half-width per row and the
- * centreline front-depth profile. Feature rows (brow/eye/nose/mouth) are
- * detected from depth-profile relief when the geometry has it (uploaded
- * humanoid), and fall back to anatomical fractions of the measured
- * forehead-to-chin extent otherwise (smooth generated skull).
+ * Sample the actual 3D head mesh (excluding hair, neck & ground discs) to extract
+ * tight bounds, symmetric silhouette half-widths, and centreline front-Z relief.
  */
 export function analyzeHeadSurface(
-  root: THREE.Object3D, head: THREE.Object3D | null, box: THREE.Box3,
-  verts: ArrayLike<number>,
-): TargetAnchors {
-  const src = sourceFeatures(verts);
-  const size = box.getSize(new THREE.Vector3());
-  const mid = box.getCenter(new THREE.Vector3());
+  root: THREE.Object3D,
+  head: THREE.Object3D | null,
+  box: THREE.Box3,
+): TargetSurface {
+  root.updateMatrixWorld(true);
   const under = new Set<THREE.Object3D>();
   head?.traverse((o) => under.add(o));
-  root.updateMatrixWorld(true);
-  const pts: Array<[number, number, number]> = [];
+
+  const fallbackSize = box.getSize(new THREE.Vector3());
+  const fallbackMid = box.getCenter(new THREE.Vector3());
+
+  const pts: Array<{ x: number; y: number; z: number }> = [];
   const v = new THREE.Vector3();
   root.traverse((o) => {
-    const mesh = o as THREE.SkinnedMesh;
-    if (!mesh.isMesh || isHairMesh(mesh)) return;
-    const pos = mesh.geometry.attributes.position;
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || !m.visible || isHairMesh(m) || m.name === 'neck') return;
+    if (m.geometry instanceof THREE.CircleGeometry || m.geometry instanceof THREE.PlaneGeometry) return;
+    const skinned = o as THREE.SkinnedMesh;
+    const pos = m.geometry.attributes.position;
     if (!pos) return;
-    const step = Math.max(1, Math.floor(pos.count / 20000));
-    for (let i = 0; i < pos.count; i += step) {
-      if (mesh.isSkinnedMesh && head) {
-        const { skinIndex, skinWeight } = mesh.geometry.attributes;
+
+    if (skinned.isSkinnedMesh && under.size > 0 && m.geometry.attributes.skinIndex && m.geometry.attributes.skinWeight) {
+      const si = m.geometry.attributes.skinIndex;
+      const sw = m.geometry.attributes.skinWeight;
+      const bones = skinned.skeleton.bones;
+      for (let i = 0; i < pos.count; i++) {
         let w = 0;
         for (let k = 0; k < 4; k++) {
-          if (under.has(mesh.skeleton.bones[skinIndex.getComponent(i, k)])) {
-            w += skinWeight.getComponent(i, k);
-          }
+          const b = bones[si.getComponent(i, k)];
+          if (b && under.has(b)) w += sw.getComponent(i, k);
         }
-        if (w <= 0.5) continue;
-      } else if (head && !under.has(mesh)) {
-        continue;
+        if (w > 0.55) {
+          skinned.getVertexPosition(i, v).applyMatrix4(m.matrixWorld);
+          pts.push({ x: v.x, y: v.y, z: v.z });
+        }
       }
-      mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld);
-      if (v.y < box.min.y - size.y * 0.05 || v.y > box.max.y + size.y * 0.05) continue;
-      if (Math.abs(v.x - mid.x) > size.x * 0.75) continue;
-      pts.push([v.x, v.y, v.z]);
+      return;
+    }
+
+    let inHeadTree = false;
+    let cur: THREE.Object3D | null = m;
+    while (cur) {
+      if (under.has(cur)) { inHeadTree = true; break; }
+      cur = cur.parent;
+    }
+    const step = pos.count > 4000 ? Math.ceil(pos.count / 4000) : 1;
+    for (let i = 0; i < pos.count; i += step) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+      if (inHeadTree || box.containsPoint(v)) {
+        pts.push({ x: v.x, y: v.y, z: v.z });
+      }
     }
   });
 
-  const fallback = (): TargetAnchors => {
-    const faceH = size.y * 0.72;
-    const topY = mid.y + size.y * 0.30;
-    const frac = (y: number) => topY - ((y - src.topY) / Math.max(1, src.chinY - src.topY)) * faceH;
-    return {
-      cx: mid.x, topY, browY: frac(src.browY), eyeY: frac(src.eyeY),
-      noseY: frac(src.noseY), mouthY: frac(src.mouthY), chinY: topY - faceH,
-      cheekHalfW: size.x * 0.39, widthProfile: [],
-      detected: { brow: false, eyes: false, nose: false, mouth: false }, confidence: 0.3,
+  if (pts.length < 24) {
+    const minY = box.min.y;
+    const maxY = box.max.y;
+    const h = Math.max(1e-4, maxY - minY);
+    const rx = Math.max(1e-4, fallbackSize.x * 0.45);
+    const profileRows = Array.from({ length: PROFILE_ROWS }, (_, i) => {
+      const t = (i / (PROFILE_ROWS - 1)) * 2 - 1;
+      return rx * Math.sqrt(Math.max(0.08, 1 - t * t));
+    });
+    const featureWorldY: FeatureYs = {
+      top: minY + h * DEFAULT_FEATURE_FRACS.top,
+      brow: minY + h * DEFAULT_FEATURE_FRACS.brow,
+      eye: minY + h * DEFAULT_FEATURE_FRACS.eye,
+      nose: minY + h * DEFAULT_FEATURE_FRACS.nose,
+      mouth: minY + h * DEFAULT_FEATURE_FRACS.mouth,
+      chin: minY + h * DEFAULT_FEATURE_FRACS.chin,
     };
+    return {
+      minY, maxY,
+      centerX: fallbackMid.x,
+      centerZ: fallbackMid.z,
+      width: fallbackSize.x,
+      height: h,
+      depth: fallbackSize.z,
+      profileRows,
+      featureWorldY,
+      detected: [],
+    };
+  }
+
+  let minX = Infinity, maxX = -Infinity;
+  let minY = Infinity, maxY = -Infinity;
+  let minZ = Infinity, maxZ = -Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+    if (p.z < minZ) minZ = p.z; if (p.z > maxZ) maxZ = p.z;
+  }
+  const centerX = (minX + maxX) * 0.5;
+  const centerZ = (minZ + maxZ) * 0.5;
+  const width = Math.max(1e-4, maxX - minX);
+  const height = Math.max(1e-4, maxY - minY);
+  const depth = Math.max(1e-4, maxZ - minZ);
+
+  const rowHalfW: number[][] = Array.from({ length: PROFILE_ROWS }, () => []);
+  const rowFrontZ = new Float32Array(PROFILE_ROWS).fill(-Infinity);
+  const centreBand = width * 0.16;
+
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    const row = Math.max(0, Math.min(PROFILE_ROWS - 1, Math.round(((p.y - minY) / height) * (PROFILE_ROWS - 1))));
+    const dx = Math.abs(p.x - centerX);
+    if (p.z > centerZ - depth * 0.18) {
+      rowHalfW[row].push(dx);
+    }
+    if (dx <= centreBand && p.z > rowFrontZ[row]) {
+      rowFrontZ[row] = p.z;
+    }
+  }
+
+  const rawProfile = new Float32Array(PROFILE_ROWS);
+  for (let r = 0; r < PROFILE_ROWS; r++) {
+    const arr = rowHalfW[r];
+    if (arr.length > 0) {
+      arr.sort((a, b) => a - b);
+      rawProfile[r] = arr[Math.min(arr.length - 1, Math.floor(arr.length * 0.95))];
+    }
+  }
+  let lastValid = -1;
+  for (let r = 0; r < PROFILE_ROWS; r++) {
+    if (rawProfile[r] > 0) {
+      if (lastValid >= 0 && r - lastValid > 1) {
+        for (let k = lastValid + 1; k < r; k++) {
+          const t = (k - lastValid) / (r - lastValid);
+          rawProfile[k] = rawProfile[lastValid] * (1 - t) + rawProfile[r] * t;
+        }
+      } else if (lastValid === -1) {
+        for (let k = 0; k < r; k++) rawProfile[k] = rawProfile[r];
+      }
+      lastValid = r;
+    }
+  }
+  if (lastValid >= 0 && lastValid < PROFILE_ROWS - 1) {
+    for (let k = lastValid + 1; k < PROFILE_ROWS; k++) rawProfile[k] = rawProfile[lastValid];
+  }
+  const profileRows = new Array<number>(PROFILE_ROWS);
+  for (let r = 0; r < PROFILE_ROWS; r++) {
+    let sum = 0, cnt = 0;
+    for (let d = -2; d <= 2; d++) {
+      const k = r + d;
+      if (k >= 0 && k < PROFILE_ROWS) { sum += rawProfile[k]; cnt++; }
+    }
+    profileRows[r] = Math.max(width * 0.08, cnt > 0 ? sum / cnt : width * 0.4);
+  }
+
+  const zInterp = new Float32Array(PROFILE_ROWS);
+  let zValid = -1;
+  for (let r = 0; r < PROFILE_ROWS; r++) {
+    if (Number.isFinite(rowFrontZ[r])) {
+      zInterp[r] = rowFrontZ[r];
+      if (zValid >= 0 && r - zValid > 1) {
+        for (let k = zValid + 1; k < r; k++) {
+          const t = (k - zValid) / (r - zValid);
+          zInterp[k] = zInterp[zValid] * (1 - t) + zInterp[r] * t;
+        }
+      } else if (zValid === -1) {
+        for (let k = 0; k < r; k++) zInterp[k] = zInterp[r];
+      }
+      zValid = r;
+    }
+  }
+  if (zValid >= 0 && zValid < PROFILE_ROWS - 1) {
+    for (let k = zValid + 1; k < PROFILE_ROWS; k++) zInterp[k] = zInterp[zValid];
+  }
+
+  const featureWorldY: FeatureYs = {
+    top: minY + height * DEFAULT_FEATURE_FRACS.top,
+    brow: minY + height * DEFAULT_FEATURE_FRACS.brow,
+    eye: minY + height * DEFAULT_FEATURE_FRACS.eye,
+    nose: minY + height * DEFAULT_FEATURE_FRACS.nose,
+    mouth: minY + height * DEFAULT_FEATURE_FRACS.mouth,
+    chin: minY + height * DEFAULT_FEATURE_FRACS.chin,
   };
-  if (pts.length < 200) return fallback();
+  const detected: string[] = [];
 
-  const ROWS = 96;
-  const y0 = box.min.y, y1 = box.max.y;
-  const rowXs: number[][] = Array.from({ length: ROWS }, () => []);
-  const rowFrontZ = new Array<number>(ROWS).fill(-Infinity);
-  // Centre x first pass from the widest band, then centreline profile.
-  for (const [x, y] of pts) {
-    const r = Math.min(ROWS - 1, Math.max(0, Math.floor(((y - y0) / (y1 - y0)) * ROWS)));
-    rowXs[r].push(x);
-  }
-  const pct = (sorted: number[], q: number) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
-  const widths = rowXs.map((xs) => {
-    if (xs.length < 8) return null;
-    const s = [...xs].sort((a, b) => a - b);
-    return { lo: pct(s, 0.02), hi: pct(s, 0.98), cx: pct(s, 0.5) };
-  });
-  let cheekRow = -1, cheekHalfW = 0;
-  widths.forEach((w, r) => {
-    if (!w) return;
-    const frac = r / ROWS;
-    if (frac < 0.2 || frac > 0.85) return;
-    const half = (w.hi - w.lo) / 2;
-    if (half > cheekHalfW) { cheekHalfW = half; cheekRow = r; }
-  });
-  if (cheekRow < 0 || cheekHalfW <= 0) return fallback();
-  const cx = widths[cheekRow]!.cx;
-  for (const [x, y, z] of pts) {
-    if (Math.abs(x - cx) > cheekHalfW * 0.16) continue;
-    const r = Math.min(ROWS - 1, Math.max(0, Math.floor(((y - y0) / (y1 - y0)) * ROWS)));
-    if (z > rowFrontZ[r]) rowFrontZ[r] = z;
-  }
-  const rowY = (r: number) => y0 + ((r + 0.5) / ROWS) * (y1 - y0);
-  const smooth = (arr: Array<number | null>, win = 2) => arr.map((_, i) => {
-    let s = 0, n = 0;
-    for (let j = i - win; j <= i + win; j++) {
-      const val = arr[j];
-      if (val != null && Number.isFinite(val)) { s += val; n++; }
-    }
-    return n ? s / n : null;
-  });
-  const halfWs = smooth(widths.map((w) => (w ? (w.hi - w.lo) / 2 : null)));
-  const frontZ = smooth(rowFrontZ.map((z) => (Number.isFinite(z) ? z : null)));
+  if (zValid > 0) {
+    const rToY = (r: number) => minY + (r / (PROFILE_ROWS - 1)) * height;
+    const findMax = (f0: number, f1: number) => {
+      const a = Math.max(0, Math.floor(f0 * (PROFILE_ROWS - 1)));
+      const b = Math.min(PROFILE_ROWS - 1, Math.ceil(f1 * (PROFILE_ROWS - 1)));
+      let best = a, val = -Infinity;
+      for (let r = a; r <= b; r++) if (zInterp[r] > val) { val = zInterp[r]; best = r; }
+      return { r: best, z: val };
+    };
+    const findMin = (f0: number, f1: number) => {
+      const a = Math.max(0, Math.floor(f0 * (PROFILE_ROWS - 1)));
+      const b = Math.min(PROFILE_ROWS - 1, Math.ceil(f1 * (PROFILE_ROWS - 1)));
+      let best = a, val = Infinity;
+      for (let r = a; r <= b; r++) if (zInterp[r] < val) { val = zInterp[r]; best = r; }
+      return { r: best, z: val };
+    };
 
-  // Forehead top: highest row with real width; chin from portrait aspect
-  // (identity) anchored under it, not from the neck-contaminated bottom.
-  let topRow = ROWS - 1;
-  while (topRow > 0 && (halfWs[topRow] ?? 0) < cheekHalfW * 0.38) topRow--;
-  const aspect = (src.chinY - src.topY) / (src.cheekHalfW * 2);
-  const faceH = cheekHalfW * 2 * aspect;
-  const topY = rowY(topRow) - faceH * 0.06; // hairline inset below skull top
-  const chinY = topY - faceH;
-  const frac = (y: number) => topY - ((y - src.topY) / Math.max(1, src.chinY - src.topY)) * faceH;
-  const anat = { browY: frac(src.browY), eyeY: frac(src.eyeY), noseY: frac(src.noseY), mouthY: frac(src.mouthY) };
-
-  // Depth-profile relief: nose = strongest centreline protrusion between
-  // eye and mouth rows; eye/mouth = local dips. Prominence must clear a
-  // fraction of head depth, else the skull is smooth and anatomy wins.
-  const depth = Math.max(1e-6, size.z);
-  const zAt = (y: number) => {
-    const r = Math.round(((y - y0) / (y1 - y0)) * ROWS - 0.5);
-    return frontZ[Math.min(ROWS - 1, Math.max(0, r))];
-  };
-  const scan = (yA: number, yB: number, mode: 'max' | 'min') => {
-    let bestY = (yA + yB) / 2, bestZ = mode === 'max' ? -Infinity : Infinity;
-    for (let r = 0; r < ROWS; r++) {
-      const y = rowY(r);
-      if (y < Math.min(yA, yB) || y > Math.max(yA, yB)) continue;
-      const z = frontZ[r];
-      if (z == null) continue;
-      if (mode === 'max' ? z > bestZ : z < bestZ) { bestZ = z; bestY = y; }
-    }
-    return { y: bestY, z: bestZ };
-  };
-  const detected = { brow: false, eyes: false, nose: false, mouth: false };
-  const blend = (detY: number, anatY: number, weight: number) => detY * weight + anatY * (1 - weight);
-
-  const noseScan = scan(anat.eyeY - faceH * 0.05, anat.mouthY + faceH * 0.04, 'max');
-  const browZ = zAt(anat.browY) ?? noseScan.z;
-  const chinZ = zAt(chinY + faceH * 0.06) ?? noseScan.z;
-  const noseProminence = noseScan.z - Math.max(browZ, chinZ);
-  let noseY = anat.noseY;
-  if (noseProminence > depth * 0.035) {
-    detected.nose = true;
-    noseY = blend(noseScan.y, anat.noseY, 0.75);
-  }
-  let eyeY = anat.eyeY, browY = anat.browY, mouthY = anat.mouthY;
-  if (detected.nose) {
-    const eyeScan = scan(anat.browY + faceH * 0.03, noseY + faceH * 0.10, 'min');
-    const browScan = scan(anat.browY + faceH * 0.08, eyeScan.y, 'max');
-    if ((browScan.z - eyeScan.z) > depth * 0.012) {
-      detected.eyes = true; detected.brow = true;
-      eyeY = blend(eyeScan.y, anat.eyeY, 0.6);
-      browY = blend(browScan.y, anat.browY, 0.6);
-    }
-    const mouthScan = scan(noseY - faceH * 0.04, chinY + faceH * 0.14, 'min');
-    const lipZ = zAt(anat.mouthY) ?? mouthScan.z;
-    if (Math.abs(lipZ - mouthScan.z) > depth * 0.008) {
-      detected.mouth = true;
-      mouthY = blend(mouthScan.y, anat.mouthY, 0.55);
+    const noseCand = findMax(0.26, 0.56);
+    const upperRef = findMax(0.56, 0.80);
+    const chinRef = findMax(0.04, 0.22);
+    const baseline = Math.max(upperRef.z, chinRef.z);
+    if (noseCand.z - baseline > depth * 0.055) {
+      featureWorldY.nose = rToY(noseCand.r);
+      detected.push('nose');
+      const eyeCand = findMin(0.45, Math.min(0.68, noseCand.r / (PROFILE_ROWS - 1) + 0.19));
+      if (noseCand.z - eyeCand.z > depth * 0.035 && eyeCand.r > noseCand.r + 3) {
+        featureWorldY.eye = rToY(eyeCand.r);
+        detected.push('eye');
+        const browCand = findMax(eyeCand.r / (PROFILE_ROWS - 1) + 0.04, 0.80);
+        if (browCand.z - eyeCand.z > depth * 0.015) {
+          featureWorldY.brow = rToY(browCand.r);
+          detected.push('brow');
+        }
+      }
+      const mouthCand = findMin(0.14, Math.max(0.16, noseCand.r / (PROFILE_ROWS - 1) - 0.05));
+      if (noseCand.z - mouthCand.z > depth * 0.04 && mouthCand.r < noseCand.r - 3) {
+        featureWorldY.mouth = rToY(mouthCand.r);
+        detected.push('mouth');
+      }
     }
   }
 
-  const widthProfile = halfWs
-    .map((halfW, r) => (halfW == null ? null : { y: rowY(r), halfW }))
-    .filter((r): r is { y: number; halfW: number } => r != null);
-  const confidence = 0.55
-    + (detected.nose ? 0.2 : 0) + (detected.eyes ? 0.15 : 0) + (detected.mouth ? 0.1 : 0);
   return {
-    cx, topY, browY, eyeY, noseY, mouthY, chinY,
-    cheekHalfW, widthProfile, detected, confidence,
+    minY, maxY,
+    centerX, centerZ,
+    width, height, depth,
+    profileRows,
+    featureWorldY,
+    detected,
   };
 }
 
+const smoothstep01 = (x: number) => {
+  const t = Math.max(0, Math.min(1, x));
+  return t * t * (3 - 2 * t);
+};
+
 /**
- * Build the refined 3D Face Mesh shrink-wrapped onto the model's head (world space).
- * Uses the same topology refinement, Laplacian Z smoothing, lip-seam cohesion,
- * 72-vertex outer feather skirt, and GLSL speech jaw recession as headFaceMesh3D.ts.
- * Expects `texture.flipY = false` so UVs match portrait pixel coordinates 1:1
- * for direct zero-flip `gl.texSubImage2D` dirty-rect uploads.
+ * Build the refined 3D Face Mesh anchored onto the model's head via landmark registration.
+ * Eliminates protruding angular edges by excluding hair from raycasts, wrapping missed
+ * perimeter rays onto a smooth head ellipsoid (never a flat cliff ledge), fading surface
+ * standoff to zero at the rim, smoothing boundary Z, and softening outer skirt feathering.
  */
 export function buildFace(
   verts: number[],
@@ -391,8 +474,7 @@ export function buildFace(
   root: THREE.Object3D,
   box: THREE.Box3,
   fit: FaceFit,
-  depthRaster?: DepthMapRaster | null,
-  head?: THREE.Object3D | null,
+  head: THREE.Object3D | null = null,
 ): BuiltFaceMesh {
   ensureRefinedTopology();
   const baseRings = getBaseEdgeRings();
@@ -401,23 +483,32 @@ export function buildFace(
   const bLoop = _boundaryLoop72!;
   const refinedTris = _refinedTris!;
 
-  const size = box.getSize(new THREE.Vector3());
-  const mid = box.getCenter(new THREE.Vector3());
-  // Landmark registration: measure the head surface, then map portrait
-  // landmarks onto its feature rows + silhouette (see landmarkFit.ts).
-  const anchors = analyzeHeadSurface(root, head ?? null, box, verts);
-  const landmarkFit = createLandmarkFit(verts, anchors, {
-    scale: fit.scale, x: fit.x, y: fit.y, boxW: size.x, boxH: size.y,
+  const targetSurface = analyzeHeadSurface(root, head, box);
+  const landmarkFit = createLandmarkFit(verts, targetSurface, {
+    scale: fit.scale,
+    x: fit.x,
+    y: fit.y,
   });
-  const legacy = legacyFitErrorPx(verts, anchors, { cx: mid.x, cy: mid.y, w: size.x, h: size.y });
-  const k = (anchors.topY - anchors.chinY) / Math.max(1, landmarkFit.source.chinY - landmarkFit.source.topY);
+  const k = landmarkFit.nominalScale;
+  const size = new THREE.Vector3(targetSurface.width, targetSurface.height, targetSurface.depth);
+  const midZ = targetSurface.centerZ;
+  const midY = (targetSurface.minY + targetSurface.maxY) * 0.5;
+  const rx = Math.max(1e-4, targetSurface.width * 0.5);
+  const ry = Math.max(1e-4, targetSurface.height * 0.5);
+  const rz = Math.max(1e-4, targetSurface.depth * 0.5);
 
   const targets: THREE.Object3D[] = [];
-  root.traverse((o) => { if ((o as THREE.Mesh).isMesh && !isHairMesh(o as THREE.Mesh)) targets.push(o); });
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || !m.visible || isHairMesh(m) || m.name === 'neck') return;
+    if (m.geometry instanceof THREE.CircleGeometry || m.geometry instanceof THREE.PlaneGeometry) return;
+    targets.push(o);
+  });
   const ray = new THREE.Raycaster();
   const rayOrigin = new THREE.Vector3();
   const back = new THREE.Vector3(0, 0, -1);
-  const eps = size.z * 0.012;
+  // Subtle standoff used only inside the face centre; smoothly fades to 0 at the rim.
+  const eps = size.z * 0.005;
 
   // 1. Smooth base 468 Z values with Laplacian filter + inner-lip cohesion (same as headFaceMesh3D.ts).
   const baseZ = new Float32Array(FACE_MESH_VERTEX_COUNT);
@@ -447,7 +538,7 @@ export function buildFace(
     }
   }
 
-  // 2. Project base 468 vertices onto the model's head surface with depth map relief.
+  // 2. Project base 468 vertices onto the model's head surface.
   const innerCount = FACE_MESH_VERTEX_COUNT + midpoints.length;
   const ringCount = bLoop.length;
   const totalVerts = innerCount + ringCount;
@@ -457,25 +548,33 @@ export function buildFace(
   const edgeAlpha = new Float32Array(totalVerts);
   const outerMix = new Float32Array(totalVerts);
 
+  // Smooth ellipsoid fallback wraps missed/grazing rays snugly around the head curve
+  // instead of snapping forward to a flat protruding cliff ledge.
+  const ellipsoidZ = (x: number, y: number): number => {
+    const nx = (x - targetSurface.centerX) / rx;
+    const ny = (y - midY) / ry;
+    const r2 = nx * nx + ny * ny;
+    return midZ + rz * Math.sqrt(Math.max(0.02, 1 - Math.min(0.98, r2)));
+  };
+
   const projectPoint = (vx: number, vy: number, vz: number, innerWeight: number, outIdx: number) => {
-    const [x, y] = landmarkFit.map(vx, vy);
-    rayOrigin.set(x, y, box.max.z + size.z);
+    const mapped = landmarkFit.mapPoint(vx, vy);
+    const x = mapped.x;
+    const y = mapped.y;
+    rayOrigin.set(x, y, midZ + size.z * 1.5);
     ray.set(rayOrigin, back);
     const hit = ray.intersectObjects(targets, false)[0];
-    const surface = hit && hit.point.z > mid.z ? hit.point.z : mid.z + size.z * 0.3;
-
-    let depthOffset = 0;
-    if (depthRaster) {
-      const d = sampleDepthMap01(depthRaster, vx, vy, 1000, 1000);
-      depthOffset = (d - 0.46) * size.z * 0.52 * fit.relief * innerWeight;
-    }
-
-    const landmarkRelief = Math.max(0, vz) * k * fit.relief * innerWeight;
-    const relief = depthRaster ? depthOffset * 0.72 + landmarkRelief * 0.38 : landmarkRelief;
-
+    const ellZ = ellipsoidZ(x, y);
+    // Reject grazing rear hits or sudden jumps far beyond the smooth skull contour.
+    const maxAllowed = ellZ + size.z * 0.14;
+    const surface = hit && hit.point.z > midZ - size.z * 0.05 && hit.point.z < maxAllowed
+      ? hit.point.z
+      : ellZ;
+    const rimLift = eps * innerWeight;
+    const relief = Math.max(0, vz) * k * fit.relief * innerWeight;
     pos[outIdx * 3] = x;
     pos[outIdx * 3 + 1] = y;
-    pos[outIdx * 3 + 2] = surface + eps + relief + fit.z * size.z;
+    pos[outIdx * 3 + 2] = surface + rimLift + relief + fit.z * size.z;
     // flipY = false UV space (0,0 = top-left of portrait), matching headFaceMesh3D.ts.
     uv[outIdx * 2] = vx / 1000;
     uv[outIdx * 2 + 1] = vy / 1000;
@@ -483,11 +582,26 @@ export function buildFace(
 
   for (let i = 0; i < FACE_MESH_VERTEX_COUNT; i++) {
     const ring = baseRings[i];
-    const innerWeight = Math.min(1, ring / 3);
+    const innerWeight = smoothstep01(ring / 3);
     projectPoint(verts[i * 3], verts[i * 3 + 1], smoothZ[i], innerWeight, i);
-    // Keep inner face solid; feather softly right at the oval rim + outer skirt.
-    edgeAlpha[i] = ring === 0 ? 0.45 : ring === 1 ? 0.85 : 1.0;
-    outerMix[i] = ring === 0 ? 0.25 : 0.0;
+    // Wide multi-ring feathering removes faceted polygon rim corners.
+    edgeAlpha[i] = ring === 0 ? 0.42 : ring === 1 ? 0.82 : ring === 2 ? 0.96 : 1.0;
+    outerMix[i] = ring === 0 ? 0.45 : ring === 1 ? 0.12 : 0.0;
+  }
+
+  // Smooth outer ring Z across neighbours so no jagged corner spikes survive near the rim.
+  const tmpZ = new Float32Array(FACE_MESH_VERTEX_COUNT);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < FACE_MESH_VERTEX_COUNT; i++) tmpZ[i] = pos[i * 3 + 2];
+    for (let i = 0; i < FACE_MESH_VERTEX_COUNT; i++) {
+      if (baseRings[i] > 2) continue;
+      const nbrs = adj[i];
+      if (!nbrs.length) continue;
+      let sum = 0;
+      for (let n = 0; n < nbrs.length; n++) sum += tmpZ[nbrs[n]];
+      const blend = baseRings[i] === 0 ? 0.55 : baseRings[i] === 1 ? 0.35 : 0.18;
+      pos[i * 3 + 2] = tmpZ[i] * (1 - blend) + (sum / nbrs.length) * blend;
+    }
   }
 
   // 3. Interpolate midpoint vertices onto the smooth head surface (4x mesh density).
@@ -525,15 +639,25 @@ export function buildFace(
     const bv = uv[bi * 2 + 1];
     const du = bu - ox;
     const dv = bv - oy;
-    const expand = 0.065;
+    const expand = 0.085;
     const sx = (bu + du * expand) * 1000;
     const sy = (bv + dv * expand) * 1000;
     const outId = innerCount + r;
     projectPoint(sx, sy, 0, 0, outId);
-    // Tuck outer skirt slightly behind rim for seamless feathering into the 3D head.
-    pos[outId * 3 + 2] -= eps * 0.35;
+    // Tuck outer skirt flush against/slightly behind the rim so it never flares out.
+    pos[outId * 3 + 2] = Math.min(pos[outId * 3 + 2], pos[bi * 3 + 2]) - eps * 0.4;
     edgeAlpha[outId] = 0.0;
     outerMix[outId] = 1.0;
+  }
+  // Smooth the outer skirt Z loop cyclically for a completely rounded perimeter.
+  const skirtZ = new Float32Array(ringCount);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let r = 0; r < ringCount; r++) skirtZ[r] = pos[(innerCount + r) * 3 + 2];
+    for (let r = 0; r < ringCount; r++) {
+      const prev = skirtZ[(r - 1 + ringCount) % ringCount];
+      const next = skirtZ[(r + 1) % ringCount];
+      pos[(innerCount + r) * 3 + 2] = prev * 0.25 + skirtZ[r] * 0.5 + next * 0.25;
+    }
   }
 
   // 5. Winding-normalized triangle indices (inner subdivided + outer feather skirt).
@@ -568,7 +692,6 @@ export function buildFace(
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   g.setAttribute('aEdgeAlpha', new THREE.BufferAttribute(edgeAlpha, 1));
   g.setAttribute('aOuterMix', new THREE.BufferAttribute(outerMix, 1));
-  g.setAttribute('aTone', new THREE.BufferAttribute(new Float32Array(totalVerts * 3), 3));
   g.setIndex(indices);
   g.computeVertexNormals();
 
@@ -592,8 +715,8 @@ export function buildFace(
     fragmentShader: FACE_FRAG_SRC,
     transparent: true,
     depthTest: true,
-    depthWrite: true,
-    side: THREE.DoubleSide,
+    depthWrite: false,
+    side: THREE.FrontSide,
     toneMapped: false,
   });
 
@@ -605,13 +728,9 @@ export function buildFace(
     setJawOpen: (openness: number) => {
       jawOpenUniform.value = Math.max(0, Math.min(1, openness || 0));
     },
-    fitReport: {
-      meanPx: landmarkFit.report.meanPx,
-      maxPx: landmarkFit.report.maxPx,
-      legacyMeanPx: legacy.meanPx,
-      confidence: anchors.confidence,
-      detected: Object.entries(anchors.detected).filter(([, v]) => v).map(([n]) => n).join('+') || 'anatomical',
-    },
+    fitReport: landmarkFit.report,
+    targetSurface,
+    landmarkFit,
   };
 }
 

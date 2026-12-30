@@ -470,7 +470,6 @@ export function renderLipSyncFrame({
         sphere: headPose.sphere,
         headSphere: hs,
         meshData: hs.meshData,
-        sideViews: landmarks.sideViews,
         jawOpen: openness,
         yaw: headPose.yaw,
         pitch: headPose.pitch,

@@ -6,7 +6,6 @@ import { clampHeadSphereConfig } from './headSphere';
 import { LipAnchorRef, LipFixedIntermediateKey, MultiAnchorContourGroup } from './types';
 import { R } from './state';
 import { EyePerspectiveOcclusion, FaceLandmarks, GlassesFrameConfig, GlassesFrameShapePreset, Point2D, PupilSymmetryMode } from '../types';
-import { cleanSideViews } from '../sideViews';
 
 export function clampNum(val: unknown, min: number, max: number, fallback: number, prec = 1000): number {
   if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
@@ -343,7 +342,6 @@ export function resolveFullLandmarks(
       typeof lm.depthMapStrength === 'number' && Number.isFinite(lm.depthMapStrength)
         ? Math.max(0, Math.min(1.8, Math.round(lm.depthMapStrength * 100) / 100))
         : 1.0,
-    sideViews: cleanSideViews(lm.sideViews),
   };
 }
 
@@ -567,9 +565,6 @@ export function cloneLandmarks(lm: FaceLandmarks): FaceLandmarks {
     lm.depthMapDataUrl.startsWith('data:image/')
   ) {
     out.depthMapDataUrl = lm.depthMapDataUrl;
-  }
-  if (Array.isArray(lm.sideViews)) {
-    out.sideViews = cleanSideViews(lm.sideViews);
   }
   if (typeof lm.depthMapEnabled === 'boolean') {
     out.depthMapEnabled = lm.depthMapEnabled;

@@ -299,7 +299,6 @@ export interface FaceLandmarks {
   armRegionMaskEnabled?: boolean; // Toggle hand-painted arm region mask (default true when mask exists)
   neckRegionMaskDataUrl?: string; // MediaPipe-detected PNG alpha mask (0..1000 space) defining anatomical neck silhouette for split-free 3D head turns
   neckRegionMaskEnabled?: boolean; // Toggle MediaPipe neck region mask (default true when mask exists)
-  sideViews?: import('./sideViews').SideView[]; // extra-angle photos for the 3D head sides
   depthMapDataUrl?: string; // Cached 256x256 grayscale relative depth map from browser-side Depth Anything V2 (255=near, 0=far)
   depthMapEnabled?: boolean; // Toggle Depth Anything V2 3D parallax & neck depth guidance (default true when map exists)
   depthMapStrength?: number; // Multiplier for Depth Anything V2 volumetric relief (0..1.8, default 1.0)

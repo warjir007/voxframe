@@ -17,6 +17,7 @@ export interface BodyProportions {
   totalHeight: number;
   headsTall: number;
   headW: number; headH: number; neck: number;
+  neckTopR: number; neckBotR: number;
   shoulderW: number; hipW: number; torso: number;
   upperArm: number; forearm: number; hand: number;
   thigh: number; shin: number;
@@ -29,26 +30,65 @@ export interface BodyProportions {
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const dist = (a: Point2D, b: Point2D) => Math.hypot(a.x - b.x, a.y - b.y);
 
+/** Exact face, cranium, jaw, and neck measurements in 0..1000 portrait units. */
+export function measureHeadAndNeckPx(
+  lm: FaceLandmarks,
+  rig?: BodyRigState | null,
+): { faceW: number; faceH: number; headW: number; headH: number; jawW: number; neckH: number } {
+  const v = lm.headSphere?.meshData?.verts;
+  const a = rig?.detected ? rig.anchors : null;
+  if (v && v.length >= 468 * 3) {
+    const faceW = Math.abs(v[454 * 3] - v[234 * 3]);
+    const faceH = Math.abs(v[152 * 3 + 1] - v[10 * 3 + 1]);
+    const rawJawW = Math.abs(v[397 * 3] - v[172 * 3]);
+    if (faceW > 20 && faceH > 20) {
+      // `DEFAULT_FEATURE_FRACS` spans top(0.80) -> chin(0.05) = 0.75 of the 3D skull height,
+      // and `landmarkFit` caps cheek half-width at 0.91 * skull half-width -> exact 1:1 X/Y match.
+      const headH = faceH / 0.75;
+      const headW = faceW / 0.90;
+      const jawW = rawJawW > 12 ? rawJawW : faceW * 0.72;
+      const chinY = v[152 * 3 + 1];
+      const measuredNeck = a ? a.neck.y - chinY : 0;
+      const neckH = measuredNeck > faceH * 0.16
+        ? clamp(measuredNeck, headH * 0.24, headH * 0.50)
+        : headH * 0.34;
+      return { faceW, faceH, headW, headH, jawW, neckH };
+    }
+  }
+  if (lm.headSphere) {
+    const headW = lm.headSphere.rx * 2;
+    const headH = lm.headSphere.ry * 2;
+    const faceW = headW * 0.90;
+    const faceH = headH * 0.75;
+    const chinY = lm.chinBottom?.y ?? (lm.headSphere.cy + lm.headSphere.ry * 0.9);
+    const measuredNeck = a ? a.neck.y - chinY : 0;
+    const neckH = measuredNeck > faceH * 0.16
+      ? clamp(measuredNeck, headH * 0.24, headH * 0.50)
+      : headH * 0.34;
+    return { faceW, faceH, headW, headH, jawW: faceW * 0.72, neckH };
+  }
+  const eyeD = dist(lm.leftEye, lm.rightEye) || 90;
+  const faceW = eyeD * 2.3;
+  const faceH = eyeD * 2.4;
+  const headH = faceH / 0.75;
+  const headW = faceW / 0.90;
+  return { faceW, faceH, headW, headH, jawW: faceW * 0.72, neckH: headH * 0.34 };
+}
+
 /** Head width/height in 0..1000 portrait units, from mesh, sphere, or eyes. */
 export function headSizePx(lm: FaceLandmarks): { w: number; h: number } {
-  const v = lm.headSphere?.meshData?.verts;
-  if (v && v.length >= 468 * 3) {
-    const w = Math.abs(v[454 * 3] - v[234 * 3]);
-    const h = Math.abs(v[152 * 3 + 1] - v[10 * 3 + 1]);
-    if (w > 20 && h > 20) return { w, h: h * 1.18 }; // mesh top is hairline; add crown
-  }
-  if (lm.headSphere) return { w: lm.headSphere.rx * 2, h: lm.headSphere.ry * 2 };
-  const eyeD = dist(lm.leftEye, lm.rightEye) || 90;
-  return { w: eyeD * 2.3, h: eyeD * 3.1 };
+  const m = measureHeadAndNeckPx(lm);
+  return { w: m.faceW, h: m.headH };
 }
 
 export function deriveProportions(lm: FaceLandmarks, rig?: BodyRigState | null): BodyProportions {
-  const head = headSizePx(lm);
-  const H = head.h; // one head-height unit, in portrait px
+  const head = measureHeadAndNeckPx(lm, rig);
+  const H = head.headH; // one exact anatomical head-height unit, in portrait px
   const a = rig?.detected ? rig.anchors : null;
   // Standard ratios (in head heights) used wherever the photo is silent.
   const r = {
-    neck: 0.35, shoulderW: 1.9, hipW: 1.25, torso: 2.3,
+    neck: clamp(head.neckH / H, 0.24, 0.50),
+    shoulderW: 1.9, hipW: 1.25, torso: 2.3,
     upperArm: 1.35, forearm: 1.15, hand: 0.75, thigh: 1.85, shin: 1.75,
     armR: 0.16, legR: 0.24,
   };
@@ -87,9 +127,15 @@ export function deriveProportions(lm: FaceLandmarks, rig?: BodyRigState | null):
   const ankle = 0.28;
   const headsTall = 1 + r.neck + r.torso + r.thigh + r.shin + ankle;
   const u = 1.7 / headsTall; // scene units per head height
+  const headW = clamp(head.headW / H, 0.58, 0.96) * u;
+  const jawRatio = clamp(head.jawW / Math.max(1, head.headW), 0.55, 0.85);
+  // Match neck radius directly to the portrait's jawline width (never too skinny/thick).
+  const neckTopR = clamp(headW * jawRatio * 0.38, headW * 0.23, headW * 0.34);
+  const neckBotR = clamp(neckTopR * 1.16, neckTopR * 1.08, headW * 0.39);
   return {
     totalHeight: 1.7, headsTall,
-    headW: clamp(head.w / H, 0.55, 0.95) * u, headH: u, neck: r.neck * u,
+    headW, headH: u, neck: r.neck * u,
+    neckTopR, neckBotR,
     shoulderW: r.shoulderW * u, hipW: r.hipW * u, torso: r.torso * u,
     upperArm: r.upperArm * u, forearm: r.forearm * u, hand: r.hand * u,
     thigh: r.thigh * u, shin: r.shin * u, armR: r.armR * u, legR: r.legR * u,
@@ -199,6 +245,163 @@ function limb(parent: THREE.Object3D, len: number, r: number, color: string, tap
   return m;
 }
 
+/**
+ * Build an anatomically sculpted multi-ring neck BufferGeometry in `Neck` bone space:
+ *  - Bottom (`t = 0`) flares naturally into the trapezius shoulder slope & sinks into `chestCap`.
+ *  - Mid-shaft follows an elliptical cervical profile with subtle laryngeal/nuchal contour
+ *    and tucks gently rearward behind the chin prominence (`zOff < 0` near top).
+ *  - Top (`t = 1`) extends cleanly inside `head-skull` with occipital rise so front, side,
+ *    and rear views have zero air gap at any head turn/nod angle.
+ */
+/**
+ * Build a solid cylinder neck BufferGeometry in `Neck` bone space:
+ *  - Straight cylindrical profile interpolating linearly from bottom to top.
+ *  - Slight outward laryngeal protrusion (Adam's apple / throat bump) on the front (+Z).
+ *  - Closed top and bottom end caps for a fully solid 3D cylinder.
+ */
+export function buildSculptedNeckGeometry(p: BodyProportions): THREE.BufferGeometry {
+  const heightSegs = 20;
+  const radialSegs = 36;
+  const cols = radialSegs + 1;
+  const sideVertsCount = (heightSegs + 1) * cols;
+  const bottomCapVertsCount = radialSegs + 2;
+  const topCapVertsCount = radialSegs + 2;
+  const totalVerts = sideVertsCount + bottomCapVertsCount + topCapVertsCount;
+
+  const pos = new Float32Array(totalVerts * 3);
+  const uvs = new Float32Array(totalVerts * 2);
+  const neckT = new Float32Array(totalVerts);
+
+  const yBot = -p.headH * 0.18;
+  const yTop = p.neck + p.headH * 0.20;
+  const neckH = yTop - yBot;
+
+  let vIdx = 0;
+
+  // 1. Side walls of the solid cylinder
+  for (let iy = 0; iy <= heightSegs; iy++) {
+    const t = iy / heightSegs;
+    const y = yBot + neckH * t;
+    const r = p.neckBotR * (1 - t) + p.neckTopR * t;
+
+    for (let ix = 0; ix <= radialSegs; ix++) {
+      const u = ix / radialSegs;
+      const theta = u * Math.PI * 2;
+      const cosT = Math.cos(theta);
+      const sinT = Math.sin(theta);
+
+      // Throat (front, sinT > 0) slight protrusion (Adam's apple / larynx bump)
+      const front = Math.max(0, sinT);
+      const larynxBulge = Math.exp(-Math.pow((t - 0.58) / 0.18, 2)) * front * 0.042 * p.headW;
+
+      const x = cosT * r;
+      const z = sinT * r + larynxBulge;
+
+      pos[vIdx * 3] = x;
+      pos[vIdx * 3 + 1] = y;
+      pos[vIdx * 3 + 2] = z;
+
+      uvs[vIdx * 2] = u;
+      uvs[vIdx * 2 + 1] = t;
+      neckT[vIdx] = t;
+      vIdx++;
+    }
+  }
+
+  const bottomCenterIdx = vIdx;
+  pos[vIdx * 3] = 0;
+  pos[vIdx * 3 + 1] = yBot;
+  pos[vIdx * 3 + 2] = 0;
+  uvs[vIdx * 2] = 0.5;
+  uvs[vIdx * 2 + 1] = 0.5;
+  neckT[vIdx] = 0;
+  vIdx++;
+
+  const bottomRimStart = vIdx;
+  for (let ix = 0; ix <= radialSegs; ix++) {
+    const u = ix / radialSegs;
+    const theta = u * Math.PI * 2;
+    const r = p.neckBotR;
+    pos[vIdx * 3] = Math.cos(theta) * r;
+    pos[vIdx * 3 + 1] = yBot;
+    pos[vIdx * 3 + 2] = Math.sin(theta) * r;
+    uvs[vIdx * 2] = 0.5 + 0.5 * Math.cos(theta);
+    uvs[vIdx * 2 + 1] = 0.5 + 0.5 * Math.sin(theta);
+    neckT[vIdx] = 0;
+    vIdx++;
+  }
+
+  const topCenterIdx = vIdx;
+  pos[vIdx * 3] = 0;
+  pos[vIdx * 3 + 1] = yTop;
+  pos[vIdx * 3 + 2] = 0;
+  uvs[vIdx * 2] = 0.5;
+  uvs[vIdx * 2 + 1] = 0.5;
+  neckT[vIdx] = 1;
+  vIdx++;
+
+  const topRimStart = vIdx;
+  for (let ix = 0; ix <= radialSegs; ix++) {
+    const u = ix / radialSegs;
+    const theta = u * Math.PI * 2;
+    const r = p.neckTopR;
+    const front = Math.max(0, Math.sin(theta));
+    const larynxBulge = Math.exp(-Math.pow((1.0 - 0.58) / 0.18, 2)) * front * 0.042 * p.headW;
+    pos[vIdx * 3] = Math.cos(theta) * r;
+    pos[vIdx * 3 + 1] = yTop;
+    pos[vIdx * 3 + 2] = Math.sin(theta) * r + larynxBulge;
+    uvs[vIdx * 2] = 0.5 + 0.5 * Math.cos(theta);
+    uvs[vIdx * 2 + 1] = 0.5 + 0.5 * Math.sin(theta);
+    neckT[vIdx] = 1;
+    vIdx++;
+  }
+
+  const indices: number[] = [];
+
+  for (let iy = 0; iy < heightSegs; iy++) {
+    for (let ix = 0; ix < radialSegs; ix++) {
+      const a = iy * cols + ix;
+      const b = a + 1;
+      const c = a + cols;
+      const d = c + 1;
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+
+  for (let ix = 0; ix < radialSegs; ix++) {
+    const r0 = bottomRimStart + ix;
+    const r1 = bottomRimStart + ix + 1;
+    indices.push(bottomCenterIdx, r1, r0);
+  }
+
+  for (let ix = 0; ix < radialSegs; ix++) {
+    const r0 = topRimStart + ix;
+    const r1 = topRimStart + ix + 1;
+    indices.push(topCenterIdx, r0, r1);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setAttribute('aNeckT', new THREE.BufferAttribute(neckT, 1));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+
+  const norm = geo.attributes.normal as THREE.BufferAttribute;
+  for (let iy = 0; iy <= heightSegs; iy++) {
+    const i0 = iy * cols;
+    const i1 = i0 + radialSegs;
+    const nx = norm.getX(i0) + norm.getX(i1);
+    const ny = norm.getY(i0) + norm.getY(i1);
+    const nz = norm.getZ(i0) + norm.getZ(i1);
+    const len = Math.hypot(nx, ny, nz) || 1;
+    norm.setXYZ(i0, nx / len, ny / len, nz / len);
+    norm.setXYZ(i1, nx / len, ny / len, nz / len);
+  }
+  norm.needsUpdate = true;
+  return geo;
+}
+
 /** Build the proportion-matched humanoid. Feet rest on y=0, facing +Z. */
 export function buildProceduralBody(p: BodyProportions, c: PhotoColors, opts: { hairCap?: boolean } = {}): GeneratedBody {
   const group = new THREE.Group();
@@ -228,20 +431,19 @@ export function buildProceduralBody(p: BodyProportions, c: PhotoColors, opts: { 
   spine.add(chestCap);
 
   const neck = reg(bone('Neck', chest, 0, p.torso * 0.48, 0));
-  const neckMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(p.headW * 0.23, p.headW * 0.28, p.neck + p.headH * 0.3, 18), mat(c.skin));
-  neckMesh.position.y = p.neck * 0.4;
+  const neckMesh = new THREE.Mesh(buildSculptedNeckGeometry(p), mat(c.skin));
+  neckMesh.name = 'neck';
   neck.add(neckMesh);
 
-  const head = reg(bone('Head', neck, 0, p.neck + p.headH * 0.18, 0));
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.5, 36, 26), mat(c.skin));
+  const head = reg(bone('Head', neck, 0, p.neck + p.headH * 0.16, 0));
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.5, 48, 36), mat(c.skin));
   skull.name = 'head-skull';
-  skull.scale.set(p.headW, p.headH, p.headW * 1.08);
-  skull.position.y = p.headH * 0.32;
+  skull.scale.set(p.headW, p.headH, p.headW * 1.04);
+  skull.position.y = p.headH * 0.34;
   head.add(skull);
   // Hair cap: slightly larger partial sphere swept back.
   const hair = new THREE.Mesh(
-    new THREE.SphereGeometry(0.53, 36, 22, 0, Math.PI * 2, 0, Math.PI * 0.62), mat(c.hair));
+    new THREE.SphereGeometry(0.53, 40, 26, 0, Math.PI * 2, 0, Math.PI * 0.62), mat(c.hair));
   hair.name = 'hair-cap';
   hair.userData.generatedHair = true;
   hair.scale.copy(skull.scale);
@@ -315,9 +517,13 @@ export function poseGenerated(
     if (b && r) b.rotation.set(r.x + x, r.y + y, r.z + z);
   };
   const breath = Math.sin(time * 1.6);
+  const idleHeadX = Math.sin(time * 0.9) * 0.03;
+  const idleHeadY = Math.sin(time * 0.5) * 0.09;
+  const idleHeadZ = Math.sin(time * 0.6) * 0.02;
   set('Spine', breath * 0.012, 0, Math.sin(time * 0.7) * 0.02);
   set('Chest', breath * 0.014, Math.sin(time * 0.45) * 0.03, 0);
-  set('Head', Math.sin(time * 0.9) * 0.03, Math.sin(time * 0.5) * 0.09, Math.sin(time * 0.6) * 0.02);
+  set('Neck', idleHeadX * 0.25, idleHeadY * 0.25, idleHeadZ * 0.25);
+  set('Head', idleHeadX * 0.75, idleHeadY * 0.75, idleHeadZ * 0.75);
   set('LeftShoulder', Math.sin(time * 1.6) * 0.03, 0, -breath * 0.02);
   set('RightShoulder', -Math.sin(time * 1.6) * 0.03, 0, breath * 0.02);
   set('LeftElbow', -0.05 + Math.sin(time * 1.1) * 0.04);
@@ -329,10 +535,13 @@ export function poseGenerated(
     // Raise the right arm up-out, then oscillate the forearm.
     set('RightShoulder', -0.15 * env, 0, 2.55 * env + breath * 0.02);
     set('RightElbow', -0.1 * env, 0, Math.sin(animElapsed * Math.PI * 4.4) * 0.55 * env);
-    set('Head', 0, -0.18 * env, 0.08 * env);
+    set('Neck', 0, -0.05 * env, 0.02 * env);
+    set('Head', 0, -0.13 * env, 0.06 * env);
   } else if (anim === 'nod') {
     const env = smooth(animElapsed / 0.3) * (1 - smooth((animElapsed - 1.9) / 0.45));
-    set('Head', Math.abs(Math.sin(animElapsed * Math.PI * 1.7)) * 0.38 * env, 0, 0);
+    const nodX = Math.abs(Math.sin(animElapsed * Math.PI * 1.7)) * 0.38 * env;
+    set('Neck', nodX * 0.22, 0, 0);
+    set('Head', nodX * 0.78, 0, 0);
     set('Chest', 0.1 * env, 0, 0);
   }
 }

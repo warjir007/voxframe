@@ -10,7 +10,7 @@ export const OUTER_RING_FRACS = [0.34, 0.68, 1.0] as const;
 export const OUTER_RING_MIX_SEG = [0.55, 0.92, 1.0] as const;
 export const OUTER_RING_MIX_ELLIPSE = [0.68, 0.94, 1.0] as const;
 export const OUTER_RING_ALPHA_SEG = [1.0, 1.0, 1.0] as const;
-export const OUTER_RING_ALPHA_ELLIPSE = [1.0, 0.96, 0.78] as const;
+export const OUTER_RING_ALPHA_ELLIPSE = [1.0, 0.98, 0.88] as const;
 
 export interface OuterRingPoint3D {
   x: number;
@@ -202,7 +202,7 @@ export function computeFaceOuterRings(params: ComputeFaceOuterRingParams): FaceO
   const rx = Math.max(12, sphere.rx);
   const ry = Math.max(12, sphere.ry);
   const rz = Math.max(8, sphere.rz);
-  const outerScale = hasSegMask ? 1.48 : 1.24;
+  const outerScale = hasSegMask ? 1.62 : 1.45;
   const outerRx = rx * outerScale;
   const outerRy = ry * outerScale;
   const ringAlphas = hasSegMask ? OUTER_RING_ALPHA_SEG : OUTER_RING_ALPHA_ELLIPSE;

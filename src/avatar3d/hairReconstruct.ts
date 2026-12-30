@@ -221,7 +221,10 @@ export function buildHairMesh(
   };
 
   const SEG = 72, ROWS = 26;
-  const pos: number[] = [], idx: number[] = [];
+  const pos: number[] = [], col: number[] = [], idx: number[] = [];
+  const base = new THREE.Color(profile.color);
+  const dark = base.clone().multiplyScalar(0.55);
+  const light = base.clone().lerp(new THREE.Color('#ffffff'), 0.28);
 
   for (let j = 0; j <= ROWS; j++) {
     const v = j / ROWS; // 0 crown .. 1 hem
@@ -245,6 +248,15 @@ export function buildHairMesh(
       let y = cy + ry * Math.cos(phi) - drop;
       if (j === ROWS) y += Math.sin(az * 14) * size.y * 0.012; // uneven tips
       pos.push(x, y, z);
+      // Strand shading: fine azimuth stripes flowing crown->hem, darker
+      // roots/tips, a soft highlight band offset toward the parting.
+      const strand = 0.5 + 0.5 * Math.sin(az * 90 + Math.sin(v * 5 + az * 3) * 2.2);
+      const highlight = Math.exp(-Math.pow((Math.sin(thetaF) - profile.parting * 0.55) * 2.4, 2))
+        * Math.sin(Math.min(1, v * 1.15) * Math.PI) * 0.5;
+      const shade = clamp(0.62 + strand * 0.52 + highlight - v * v * 0.14, 0, 1.3);
+      const c = dark.clone().lerp(base, clamp(shade, 0, 1));
+      if (shade > 1) c.lerp(light, (shade - 1) * 2.2);
+      col.push(c.r, c.g, c.b);
     }
   }
   for (let j = 0; j < ROWS; j++) {
@@ -255,11 +267,11 @@ export function buildHairMesh(
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   geo.setIndex(idx);
   geo.computeVertexNormals();
-  // Strand detail comes from a texture (dressHair): per-vertex stripes alias at this resolution.
   const shell = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
-    color: profile.color, roughness: 0.58, metalness: 0.04, side: THREE.DoubleSide,
+    vertexColors: true, roughness: 0.58, metalness: 0.04, side: THREE.DoubleSide,
   }));
   shell.renderOrder = 3;
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deriveProportions, samplePatch } from './proceduralBody';
+import { buildProceduralBody, buildSculptedNeckGeometry, DEFAULT_COLORS, deriveProportions, samplePatch } from './proceduralBody';
 import type { BodyRigState, FaceLandmarks } from '../core/types';
 
 const lm = (eyeD: number): FaceLandmarks => ({
@@ -65,4 +65,67 @@ test('samplePatch averages a colour patch in 0..1000 space', () => {
   const w = 100, h = 100, data = new Uint8ClampedArray(w * h * 4);
   for (let i = 0; i < w * h; i++) { data[i * 4] = 200; data[i * 4 + 1] = 100; data[i * 4 + 2] = 50; data[i * 4 + 3] = 255; }
   assert.equal(samplePatch(data, w, h, { x: 500, y: 500 }), '#c86432');
+});
+
+test('3D head and neck proportions match measured 2D portrait face & jaw width', () => {
+  const mkLm = (faceW: number, faceH: number, jawW: number): FaceLandmarks => {
+    const verts = new Array(468 * 3).fill(0);
+    verts[234 * 3] = 500 - faceW / 2;
+    verts[454 * 3] = 500 + faceW / 2;
+    verts[10 * 3 + 1] = 220;
+    verts[152 * 3 + 1] = 220 + faceH;
+    verts[172 * 3] = 500 - jawW / 2;
+    verts[397 * 3] = 500 + jawW / 2;
+    return {
+      ...lm(faceW * 0.42),
+      headSphere: { enabled: true, rx: faceW * 0.56, ry: faceH * 0.66, cx: 500, cy: 220 + faceH * 0.45, meshData: { verts } },
+    } as FaceLandmarks;
+  };
+  const slim = deriveProportions(mkLm(120, 200, 82), null);
+  const wide = deriveProportions(mkLm(180, 190, 138), null);
+  assert.ok(wide.headW / wide.headH > slim.headW / slim.headH * 1.35, 'wider 2D face produces wider 3D head');
+  assert.ok(wide.neckTopR > slim.neckTopR * 1.35, 'wider 2D jaw produces thicker 3D neck');
+  assert.ok(wide.neckBotR > wide.neckTopR, 'neck tapers gently from jaw to collar');
+});
+
+test('solid cylinder neck geometry with throat protrusion and closed caps', () => {
+  const p = deriveProportions(lm(90), null);
+  const geo = buildSculptedNeckGeometry(p);
+  const pos = geo.attributes.position;
+  const norm = geo.attributes.normal;
+  const neckT = geo.attributes.aNeckT;
+  assert.ok(pos && norm && neckT, 'neck exposes position, normal, and aNeckT attributes');
+
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let frontZ = 0;
+  let backZ = 0;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const t = neckT.getX(i);
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+    if (t > 0.5 && t < 0.7) {
+      frontZ = Math.max(frontZ, z);
+      backZ = Math.min(backZ, z);
+    }
+  }
+
+  assert.ok(minY <= -p.headH * 0.18, 'neck bottom reaches base');
+  assert.ok(maxY >= p.neck + p.headH * 0.20, 'neck top reaches skull base');
+  assert.ok(frontZ > backZ, 'throat area protrudes forward at the front');
+
+  const cols = 37;
+  for (let iy = 0; iy <= 20; iy++) {
+    const i0 = iy * cols;
+    const i1 = i0 + 36;
+    assert.ok(Math.abs(norm.getX(i0) - norm.getX(i1)) < 1e-5);
+    assert.ok(Math.abs(norm.getY(i0) - norm.getY(i1)) < 1e-5);
+    assert.ok(Math.abs(norm.getZ(i0) - norm.getZ(i1)) < 1e-5);
+  }
+
+  const body = buildProceduralBody(p, DEFAULT_COLORS);
+  const neckMesh = body.group.getObjectByName('neck');
+  assert.ok(neckMesh, 'procedural body attaches solid cylinder neck mesh');
 });

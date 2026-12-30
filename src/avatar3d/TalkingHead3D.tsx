@@ -4,11 +4,11 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { BodyRigState, FaceLandmarks, MouthStyle } from '../core/types';
 import { applyImageCorsPolicy } from '../core/helpers/portraitImage';
+import { deriveThroatAnchor, getThroatConfigFast } from '../core/anchorStorage';
 import { getLastRenderedHeadTexture, preparePortraitBuffer, renderLipSyncFrame } from '../player/api/lipSyncRenderer';
 import { harmonizeFace } from './harmonizeFace';
-import { projectFace, type ProjectedFace } from './projectFace';
-import { createStrandTexture, dressHair, paintPhotoHair } from './hairTexture';
 import { buildFace, DEFAULT_FIT, findHead, headBox, type BuiltFaceMesh, type FaceFit } from './faceOnModel';
+import { projectFace, type HeadAlphaMask, type ProjectedFace, type SpeechThroatInput } from './projectFace';
 import {
   applyFaceDrive, idleFaceDrive, mirrorFaceParams, sharedHeadPose,
   type FaceDrive, type SharedFaceFrame,
@@ -17,7 +17,23 @@ import {
   ANIM_SECONDS, buildProceduralBody, DEFAULT_COLORS, deriveProportions,
   poseGenerated, samplePhotoColors, type TestAnim,
 } from './proceduralBody';
-import { analyzeHairstyle, buildHairMesh, type HairMaskAlpha } from './hairReconstruct';
+import { analyzeHairstyle, type HairMaskAlpha } from './hairReconstruct';
+import {
+  buildHairFromGroom,
+  generateGroomFromProfile,
+  type BuiltHairGroom,
+  type HairGroomData,
+  type HairHeadBounds,
+} from './hairStrandEngine';
+import { HairGroomStudioModal } from './HairGroomStudioModal';
+import {
+  buildExternalAiHairPrompt,
+  exportHairJson,
+  extractSkullGeometrySpec,
+  parseHairParamFile,
+  type ParametricHairRecipe,
+  type SkullGeometrySpec,
+} from './parametricHair';
 
 interface Props {
   portraitSrc: string;
@@ -129,11 +145,39 @@ export function TalkingHead3D(props: Props) {
   const [talking, setTalking] = useState(false);
   const talkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [manualMouth, setManualMouth] = useState(0);
-  // Hairstyle reconstructed from the photo (segmentation mask + hair anchors).
-  const [hairOn, setHairOn] = useState(true);
+  // Project the 2D portrait's real hair, temples, and ears directly onto the 3D head.
+  const [photoHairEars, setPhotoHairEars] = useState(true);
+  // Optional 3D volumetric hair card layer (overlays cleanly when enabled or after JSON/studio apply).
+  const [hairOn, setHairOn] = useState(false);
   const [hairVolume, setHairVolume] = useState(1);
   const [hairLength, setHairLength] = useState(1);
   const [hairStyle, setHairStyle] = useState('');
+  // Professional 3D hair grooming studio state (updates in-place without rebuilding WebGL).
+  const [groomOpen, setGroomOpen] = useState(false);
+  const [customGroom, setCustomGroom] = useState<HairGroomData | null>(null);
+  const [customRecipe, setCustomRecipe] = useState<ParametricHairRecipe | null>(null);
+  const [hairImportNote, setHairImportNote] = useState('');
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteJson, setPasteJson] = useState('');
+  const hairFileInputRef = useRef<HTMLInputElement>(null);
+  const skullSpecRef = useRef<SkullGeometrySpec | null>(null);
+  const [hairSheen, setHairSheen] = useState(0.35);
+  const [hairSway, setHairSway] = useState(true);
+  const photoHairEarsRef = useRef(true);
+  const hairOnRef = useRef(false);
+  const customGroomRef = useRef<HairGroomData | null>(null);
+  const hairSheenRef = useRef(0.35);
+  const hairSwayRef = useRef(true);
+  const hairMaskRef = useRef<HairMaskAlpha | null>(null);
+  const defaultHairColorRef = useRef(DEFAULT_COLORS.hair);
+  const rebuildHairRef = useRef<(() => void) | null>(null);
+  const updateHairShaderRef = useRef<((sheen: number, sway: boolean) => void) | null>(null);
+  const updatePhotoHairEarsRef = useRef<((enabled: boolean) => void) | null>(null);
+  photoHairEarsRef.current = photoHairEars;
+  hairOnRef.current = hairOn;
+  customGroomRef.current = customGroom;
+  hairSheenRef.current = hairSheen;
+  hairSwayRef.current = hairSway;
   const faceDrive = useRef<FaceDrive>(idleFaceDrive());
   const mouthStatusRef = useRef<HTMLSpanElement>(null);
   const animRef = useRef<{ name: TestAnim; start: number }>({ name: 'idle', start: 0 });
@@ -259,52 +303,76 @@ export function TalkingHead3D(props: Props) {
     let lastFaceSig = '';
     let lastStatusTs = 0;
     let tonePending = false;
-    let projected: ProjectedFace | null = null;
-    const strands = createStrandTexture();
-    const hairCanvas = document.createElement('canvas');
-    hairCanvas.width = hairCanvas.height = 720;
-    const photoHair = new THREE.CanvasTexture(hairCanvas);
-    photoHair.colorSpace = THREE.NoColorSpace;
-    let hairPainted = false;
     const dirtyOut = { x: 0, y: 0, w: 0, h: 0 };
-    const subCanvas = document.createElement('canvas');
-    const subCtx = subCanvas.getContext('2d');
 
-    const uploadFaceRegion = (rect: { x: number; y: number; w: number; h: number } | null) => {
-      if (!texAllocated) {
+    // Zero-stall WebGL2 sub-region upload directly from `srcCanvas` into `texture`:
+    //  - No `gl.getParameter` (which forces a synchronous CPU<->GPU pipeline flush).
+    //  - No intermediate `subCanvas` allocation or `ctx.drawImage` CPU copy.
+    //  - Uses `renderer.resetState()` (pure JS cache reset) so Three.js stays consistent.
+    const uploadFaceRegion = (
+      srcCanvas: HTMLCanvasElement,
+      rect: { x: number; y: number; w: number; h: number } | null,
+    ) => {
+      const sameSize = srcCanvas.width === SIZE && srcCanvas.height === SIZE;
+      if (!sameSize) {
+        ctx.clearRect(0, 0, SIZE, SIZE);
+        ctx.drawImage(srcCanvas, 0, 0, SIZE, SIZE);
         texture.needsUpdate = true;
         texAllocated = true;
         return;
       }
-      if (!rect || rect.w <= 0 || rect.h <= 0 || rect.w * rect.h >= SIZE * SIZE * 0.8) {
+      if (!texAllocated) {
+        if (srcCanvas !== frame) {
+          ctx.clearRect(0, 0, SIZE, SIZE);
+          ctx.drawImage(srcCanvas, 0, 0, SIZE, SIZE);
+        }
+        texture.needsUpdate = true;
+        texAllocated = true;
+        return;
+      }
+      const fullUpload = !rect || rect.w <= 0 || rect.h <= 0 || rect.w * rect.h >= SIZE * SIZE * 0.78;
+      if (fullUpload && srcCanvas === frame) {
         texture.needsUpdate = true;
         return;
       }
       try {
-        const gl = renderer.getContext();
+        const gl = renderer.getContext() as WebGL2RenderingContext;
         const texProps = renderer.properties.get(texture) as { __webglTexture?: WebGLTexture };
         const glTex = texProps.__webglTexture;
-        if (!glTex || !subCtx) {
+        if (!glTex || gl.isContextLost() || typeof gl.texSubImage2D !== 'function') {
+          if (srcCanvas !== frame) {
+            ctx.clearRect(0, 0, SIZE, SIZE);
+            ctx.drawImage(srcCanvas, 0, 0, SIZE, SIZE);
+          }
           texture.needsUpdate = true;
           return;
         }
-        const dx = Math.max(0, rect.x | 0);
-        const dy = Math.max(0, rect.y | 0);
-        const dw = Math.min(SIZE - dx, rect.w | 0);
-        const dh = Math.min(SIZE - dy, rect.h | 0);
+        const dx = fullUpload ? 0 : Math.max(0, rect.x | 0);
+        const dy = fullUpload ? 0 : Math.max(0, rect.y | 0);
+        const dw = fullUpload ? SIZE : Math.min(SIZE - dx, rect.w | 0);
+        const dh = fullUpload ? SIZE : Math.min(SIZE - dy, rect.h | 0);
         if (dw <= 0 || dh <= 0) return;
-        if (subCanvas.width !== dw || subCanvas.height !== dh) {
-          subCanvas.width = dw;
-          subCanvas.height = dh;
-        }
-        subCtx.clearRect(0, 0, dw, dh);
-        subCtx.drawImage(frame, dx, dy, dw, dh, 0, 0, dw, dh);
-        const prevTex = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
+
+        gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, glTex);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, dx, dy, gl.RGBA, gl.UNSIGNED_BYTE, subCanvas);
-        gl.bindTexture(gl.TEXTURE_2D, prevTex);
+        if (!fullUpload && renderer.capabilities.isWebGL2) {
+          gl.pixelStorei(gl.UNPACK_ROW_LENGTH, SIZE);
+          gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, dx);
+          gl.pixelStorei(gl.UNPACK_SKIP_ROWS, dy);
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, dx, dy, dw, dh, gl.RGBA, gl.UNSIGNED_BYTE, srcCanvas);
+          gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+          gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+          gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+        } else {
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, srcCanvas);
+        }
+        renderer.resetState();
       } catch {
+        if (srcCanvas !== frame) {
+          ctx.clearRect(0, 0, SIZE, SIZE);
+          ctx.drawImage(srcCanvas, 0, 0, SIZE, SIZE);
+        }
         texture.needsUpdate = true;
       }
     };
@@ -314,58 +382,168 @@ export function TalkingHead3D(props: Props) {
     const clock = new THREE.Clock();
     let genBones: Map<string, THREE.Bone> | null = null;
     let headBone: THREE.Object3D | null = null;
-    let hairGroup: THREE.Group | null = null;
+    let builtGroom: BuiltHairGroom | null = null;
     let hairTarget: THREE.Object3D | null = null;
     let hairBox: THREE.Box3 | null = null;
     let hairMask: HairMaskAlpha | null = null;
+    let fullHeadMask: HeadAlphaMask | null = null;
+    let hairOnlyMask: HeadAlphaMask | null = null;
+    let hairCapMesh: THREE.Object3D | null = null;
     let hairColor = DEFAULT_COLORS.hair;
+    let restHeadInv: THREE.Matrix4 | null = null;
+    let faceMeta: {
+      landmarkFit: BuiltFaceMesh['landmarkFit'];
+      targetSurface: BuiltFaceMesh['targetSurface'];
+    } | null = null;
 
-    const rebuildHair = () => {
-      if (hairGroup) {
-        hairGroup.parent?.remove(hairGroup);
-        hairGroup.traverse((o) => {
-          const m = o as THREE.Mesh;
-          if (m.isMesh) {
-            m.geometry.dispose();
-            ([] as THREE.Material[]).concat(m.material).forEach((x) => x.dispose());
-          }
-        });
-        hairGroup = null;
+    const disposeHair = () => {
+      if (builtGroom) {
+        builtGroom.dispose();
+        builtGroom = null;
       }
-      if (!hairOn || !hairTarget || !hairBox || dead) return;
-      const profile = analyzeHairstyle(live.current.landmarks, { mask: hairMask, color: hairColor });
-      hairGroup = buildHairMesh(profile, hairBox, { volumeMul: hairVolume, lengthMul: hairLength });
-      if (faceHandle) dressHair(hairGroup, faceHandle.mesh, strands, photoHair, profile.color);
-      scene.add(hairGroup);
-      hairTarget.attach(hairGroup);
-      setHairStyle(`${profile.style} · 依据${profile.source}`);
     };
 
-    // Load the MediaPipe head/hair segmentation mask saved by autofit (or the
-    // painted hair-region mask) to measure the photo's actual hairstyle.
+    const targetFromBox = (b: THREE.Box3): HairHeadBounds => {
+      const sz = b.getSize(new THREE.Vector3());
+      const c = b.getCenter(new THREE.Vector3());
+      return {
+        centerX: c.x,
+        centerZ: c.z,
+        minY: b.min.y,
+        maxY: b.max.y,
+        width: Math.max(0.05, sz.x),
+        height: Math.max(0.05, sz.y),
+        depth: Math.max(0.05, sz.z),
+      };
+    };
+
+    const rebuildHair = () => {
+      disposeHair();
+      if (!hairOn || !hairTarget || !hairBox || dead) return;
+
+      const surface = faceMeta?.targetSurface ?? targetFromBox(hairBox);
+      skullSpecRef.current = extractSkullGeometrySpec(surface, live.current.landmarks);
+      const maxAniso = renderer.capabilities.getMaxAnisotropy();
+      const custom = customGroomRef.current;
+
+      if (custom && custom.strands.length > 0) {
+        const groomData: HairGroomData = {
+          ...custom,
+          sheen: hairSheenRef.current,
+        };
+        const built = buildHairFromGroom(groomData, surface, { maxAnisotropy: maxAniso });
+        if (restHeadInv) built.group.applyMatrix4(restHeadInv);
+        hairTarget.add(built.group);
+        builtGroom = built;
+        setHairStyle(`3D 精修 · ${built.strandCount} 束 / ${built.cardCount} 发片`);
+        return;
+      }
+
+      const profile = analyzeHairstyle(live.current.landmarks, { mask: hairMask, color: hairColor });
+      const baseGroom = generateGroomFromProfile(profile);
+      const scaledGroom: HairGroomData = {
+        ...baseGroom,
+        sheen: hairSheenRef.current,
+        volume: Math.min(0.32, baseGroom.volume * hairVolume),
+        strands: baseGroom.strands.map((s) => ({
+          ...s,
+          points: s.points.map((pt) => [
+            pt[0],
+            pt[1] < 0.2 ? pt[1] * (0.45 + 0.55 * hairLength) : pt[1],
+            pt[2],
+          ] as [number, number, number]),
+        })),
+      };
+      const built = buildHairFromGroom(scaledGroom, surface, { maxAnisotropy: maxAniso });
+      if (restHeadInv) {
+        built.group.applyMatrix4(restHeadInv);
+        hairTarget.add(built.group);
+      } else {
+        scene.add(built.group);
+        hairTarget.attach(built.group);
+      }
+      builtGroom = built;
+      setHairStyle(`${profile.style} · 立体发束`);
+    };
+    rebuildHairRef.current = rebuildHair;
+    updateHairShaderRef.current = (sheenVal: number, swayOn: boolean) => {
+      if (!builtGroom) return;
+      builtGroom.setSheen(sheenVal);
+      if (!swayOn) builtGroom.setSway(0, 0);
+    };
+
+    updatePhotoHairEarsRef.current = (enabled: boolean) => {
+      projected?.setPhotoHairEars(enabled);
+      if (hairCapMesh) hairCapMesh.visible = !hairOnRef.current && !enabled;
+    };
+
+    // Load BOTH masks separately:
+    //  - `fullMaskSrc` (MediaPipe multiclass head silhouette): includes face + EARS + hair!
+    //  - `hairOnlySrc` (dedicated hair segmenter / painted mask): refines wispy hair strands.
     const lm0 = live.current.landmarks;
-    const maskSrc = (lm0.hairRegionMaskEnabled !== false && lm0.hairRegionMaskDataUrl)
-      || lm0.headSphere?.meshData?.hairMaskDataUrl;
-    const hairOnly = Boolean(lm0.hairRegionMaskDataUrl && maskSrc === lm0.hairRegionMaskDataUrl);
-    if (maskSrc) {
+    const fullMaskSrc = lm0.headSphere?.meshData?.hairMaskDataUrl ?? null;
+    const hairOnlySrc = (lm0.hairRegionMaskEnabled !== false && lm0.hairRegionMaskDataUrl)
+      ? lm0.hairRegionMaskDataUrl
+      : null;
+
+    const decodeMaskAlpha = (src: string, onReady: (alpha: Uint8ClampedArray) => void) => {
       const mImg = new Image();
       mImg.onload = () => {
         if (dead) return;
         try {
           const mc = document.createElement('canvas');
-          mc.width = 256; mc.height = 256;
+          mc.width = 512; mc.height = 512;
           const mctx = mc.getContext('2d', { willReadFrequently: true })!;
-          mctx.drawImage(mImg, 0, 0, 256, 256);
-          const data = mctx.getImageData(0, 0, 256, 256).data;
-          const alpha = new Uint8ClampedArray(256 * 256);
+          mctx.drawImage(mImg, 0, 0, 512, 512);
+          const data = mctx.getImageData(0, 0, 512, 512).data;
+          const alpha = new Uint8ClampedArray(512 * 512);
           for (let i = 0; i < alpha.length; i++) alpha[i] = data[i * 4 + 3];
-          hairMask = { width: 256, height: 256, alpha, hairOnly };
-          rebuildHair();
-        } catch { /* mask unreadable: anchors/default profile still applies */ }
+          onReady(alpha);
+        } catch { /* mask unreadable: anatomical fallback still applies */ }
       };
-      mImg.src = maskSrc;
+      mImg.src = src;
+    };
+
+    if (fullMaskSrc) {
+      decodeMaskAlpha(fullMaskSrc, (alpha) => {
+        fullHeadMask = { width: 512, height: 512, alpha };
+        if (!hairOnlySrc) {
+          hairMask = { width: 512, height: 512, alpha, hairOnly: false };
+          hairMaskRef.current = hairMask;
+          rebuildHair();
+        }
+        projected?.setHeadMask({ fullMask: fullHeadMask, hairOnlyMask });
+      });
+    }
+    if (hairOnlySrc) {
+      decodeMaskAlpha(hairOnlySrc, (alpha) => {
+        hairOnlyMask = { width: 512, height: 512, alpha };
+        hairMask = { width: 512, height: 512, alpha, hairOnly: true };
+        hairMaskRef.current = hairMask;
+        rebuildHair();
+        projected?.setHeadMask({ fullMask: fullHeadMask, hairOnlyMask });
+      });
     }
     let faceHandle: BuiltFaceMesh | null = null;
+    let projected: ProjectedFace | null = null;
+    let lastThroatLm: FaceLandmarks | null = null;
+    let cachedThroatAnchor: { x: number; y: number } | null = null;
+    let lastThroatAnchorX = Number.NaN;
+    let lastThroatAnchorY = Number.NaN;
+    let lastThroatRadiusScale = Number.NaN;
+    const throatInput: SpeechThroatInput = {
+      openness: 0,
+      lipPress: 0,
+      labiodental: 0,
+      peakHz: 0,
+      timeSec: 0,
+      enabled: true,
+      intensity: 1,
+      radiusScale: 1,
+      submentalPull: 0.85,
+      pitchFollow: 1,
+      anchor: null,
+    };
     let fitNote = '';
     let genRest: Map<string, THREE.Euler> | null = null;
     let url: string | null = null;
@@ -422,24 +600,51 @@ export function TalkingHead3D(props: Props) {
       headBone = head;
       hairTarget = head ?? model;
       hairBox = box;
-      if (!verts) { rebuildHair(); return; }
-      // Attach face while avatarRoot is at unit scale so headBox coordinates match 1:1.
-      faceHandle = buildFace(verts, texture, model, box, fit, null, head);
-      const fr = faceHandle.fitReport;
-      fitNote = ` · 地标对齐残差 ${fr.meanPx.toFixed(1)}px（旧 ${fr.legacyMeanPx.toFixed(1)}px，${fr.detected}）`;
-      scene.add(faceHandle.mesh);
-      (head ?? model).attach(faceHandle.mesh);
-      tonePending = true;
+      hairTarget.updateMatrixWorld(true);
+      restHeadInv = hairTarget.matrixWorld.clone().invert();
+      faceMeta = null;
+      fitNote = '';
+      if (verts) {
+        // Register landmarks onto the bare head surface BEFORE adding reconstructed hair.
+        faceHandle = buildFace(verts, texture, model, box, fit, head);
+        faceMeta = {
+          landmarkFit: faceHandle.landmarkFit,
+          targetSurface: faceHandle.targetSurface,
+        };
+        scene.add(faceHandle.mesh);
+        (head ?? model).attach(faceHandle.mesh);
+        // Project the live talking texture (face + optional hair/ears) directly into the 3D
+        // head's own smooth material so there is zero floating step or protruding corner.
+        const initThroatCfg = getThroatConfigFast(live.current.landmarks);
+        const initThroatAnchor = live.current.landmarks.throat ?? deriveThroatAnchor(live.current.landmarks);
+        lastThroatLm = null;
+        lastThroatAnchorX = Number.NaN;
+        lastThroatAnchorY = Number.NaN;
+        lastThroatRadiusScale = Number.NaN;
+        projected = projectFace(model, head, box, faceHandle, texture, 384, {
+          photoHairEars: photoHairEarsRef.current,
+          headMask: { fullMask: fullHeadMask, hairOnlyMask },
+          hairColor,
+          throatAnchor: initThroatAnchor,
+          throatRadiusScale: initThroatCfg.radiusScale,
+        });
+        if (projected) {
+          faceHandle.mesh.visible = false;
+        }
+        fitNote = ` · 原图等比保真 0% 畸变`
+          + (projected ? ' · 面部/头发/耳朵直投网格' : ' · 平滑曲面贴合');
+        tonePending = true;
+      }
       rebuildHair();
-      projected = projectFace(model, head, box, faceHandle.mesh, texture);
-      faceHandle.mesh.visible = !projected;
     };
 
     const buildGenerated = (colors = DEFAULT_COLORS) => {
       if (dead || genBones) return;
       const p = deriveProportions(live.current.landmarks, live.current.bodyRig);
       hairColor = colors.hair;
-      const body = buildProceduralBody(p, colors, { hairCap: !hairOn });
+      const body = buildProceduralBody(p, colors, { hairCap: true });
+      hairCapMesh = body.group.getObjectByName('hair-cap') ?? null;
+      if (hairCapMesh) hairCapMesh.visible = !hairOnRef.current && !photoHairEarsRef.current;
       // Hide the body's built-in flat disc so our fixed-scale studio floor stays clean.
       body.group.children.forEach((child) => {
         const mesh = child as THREE.Mesh;
@@ -472,7 +677,7 @@ export function TalkingHead3D(props: Props) {
       });
       setMsg(`已按照片生成 · 约 ${p.headsTall.toFixed(1)} 头身 · 依据${p.source}`
         + `${p.estimated ? '（照片未拍到的部位按标准比例）' : ''}`
-        + `${verts ? `，脸已贴合，可拖动旋转${fitNote}` : '；先运行 MediaPipe 3D 头可贴上真人脸'}`);
+        + `${verts ? fitNote : '；先运行 MediaPipe 3D 头可贴上真人脸'}`);
     };
 
     const img = new Image();
@@ -489,6 +694,8 @@ export function TalkingHead3D(props: Props) {
       texture.needsUpdate = true;
       const colors = samplePhotoColors(source, live.current.landmarks, live.current.bodyRig);
       hairColor = colors.hair;
+      defaultHairColorRef.current = colors.hair;
+      projected?.setHairColor(colors.hair);
       if (mode === 'generated') {
         buildGenerated(colors);
       } else {
@@ -545,7 +752,7 @@ export function TalkingHead3D(props: Props) {
         });
         setMsg(head
           ? `已贴到头部${fitNote}。动画：${api.clips().join('、') || '无'}；控制台可用 window.avatar3d`
-          : '没找到头部骨骼，脸是静态放置的');
+          : `没找到头部骨骼，脸是静态放置的${fitNote}`);
       }, undefined, () => setMsg('模型读取失败，请用单文件 .glb 或 .vrm'));
     }
 
@@ -565,33 +772,62 @@ export function TalkingHead3D(props: Props) {
           now < drive.expressionUntil ||
           (drive.blinkStart >= 0 && now - drive.blinkStart < 0.36);
 
+        const tCfg = getThroatConfigFast(p.landmarks);
+        if (p.landmarks !== lastThroatLm) {
+          lastThroatLm = p.landmarks;
+          cachedThroatAnchor = p.landmarks.throat ?? deriveThroatAnchor(p.landmarks);
+        }
+        const curThroatAnchor = p.landmarks.throat ?? cachedThroatAnchor;
+        if (
+          curThroatAnchor &&
+          (curThroatAnchor.x !== lastThroatAnchorX || curThroatAnchor.y !== lastThroatAnchorY)
+        ) {
+          lastThroatAnchorX = curThroatAnchor.x;
+          lastThroatAnchorY = curThroatAnchor.y;
+          throatInput.anchor = curThroatAnchor;
+        } else {
+          throatInput.anchor = undefined;
+        }
+        if (tCfg.radiusScale !== lastThroatRadiusScale) {
+          lastThroatRadiusScale = tCfg.radiusScale;
+          throatInput.radiusScale = tCfg.radiusScale;
+        } else {
+          throatInput.radiusScale = undefined;
+        }
+
         // Fast path 1: when no local test drive is overriding and the main stage
-        // already rendered a fresh neutral-space headTexBuf for this frame, copy its
-        // pixels directly with zero duplicate renderLipSyncFrame CPU work.
+        // already rendered a fresh neutral-space headTexBuf for this frame, upload
+        // directly from `snap.canvas` with zero duplicate renderLipSyncFrame CPU work.
         const snap = !testActive ? getLastRenderedHeadTexture() : null;
         const snapFresh = Boolean(
           snap &&
           snap.canvas &&
-          snap.width === SIZE &&
-          snap.height === SIZE &&
           snap.seq > 0 &&
           shared &&
-          Math.abs(snap.timeSec - shared.timeSec) < 0.05,
+          Math.abs(snap.timeSec - shared.timeSec) < 0.12,
         );
         if (snapFresh && snap && snap.canvas) {
           if (snap.seq !== lastHeadSnapSeq) {
+            const missedFrame = lastHeadSnapSeq < 0 || snap.seq !== lastHeadSnapSeq + 1;
             lastHeadSnapSeq = snap.seq;
-            const r = snap.rect;
-            if (r && r.w > 0 && r.h > 0) {
-              ctx.drawImage(snap.canvas, r.x, r.y, r.w, r.h, r.x, r.y, r.w, r.h);
-              uploadFaceRegion(r);
-            } else {
-              ctx.drawImage(snap.canvas, 0, 0, SIZE, SIZE);
-              uploadFaceRegion(null);
-            }
+            // Sync full frame on first paint or after a skipped frame so no eye/mouth pixels lag.
+            const r = !missedFrame && snap.rect && snap.rect.w > 0 && snap.rect.h > 0 ? snap.rect : null;
+            uploadFaceRegion(snap.canvas, r);
           }
           const openNow = shared?.openness ?? 0;
           faceHandle?.setJawOpen(openNow);
+          if (projected) {
+            throatInput.openness = openNow;
+            throatInput.lipPress = shared?.lipPress ?? 0;
+            throatInput.labiodental = shared?.labiodental ?? 0;
+            throatInput.peakHz = shared?.peakHz ?? 0;
+            throatInput.timeSec = now;
+            throatInput.enabled = tCfg.enabled;
+            throatInput.intensity = tCfg.intensity;
+            throatInput.submentalPull = tCfg.submentalPull;
+            throatInput.pitchFollow = tCfg.pitchFollow;
+            projected.setSpeechThroat(throatInput);
+          }
           if (mouthStatusRef.current && now - lastStatusTs > 0.14) {
             lastStatusTs = now;
             const blink = Math.max(shared?.ocular?.blinkLeft ?? 0, shared?.photoBlinkLeft ?? 0);
@@ -599,6 +835,8 @@ export function TalkingHead3D(props: Props) {
               `口型 ${Math.round(openNow * 100)}% · 眨眼 ${Math.round(blink * 100)}% · 零延迟直传`;
           }
         } else {
+          // Force full sync if switching back from fast path 1 later.
+          lastHeadSnapSeq = -1;
           const params = mirrorFaceParams(shared, {
             ctx, sourceCanvas: source, width: SIZE, height: SIZE,
             landmarks: p.landmarks, mouthStyle: p.mouthStyle, timeSec: now,
@@ -629,13 +867,25 @@ export function TalkingHead3D(props: Props) {
           if (testActive || sig !== lastFaceSig) {
             lastFaceSig = sig;
             // Fast path 2: skip body/backdrop/head-sphere passes and redraw + upload
-            // only the compact face dirty rect via gl.texSubImage2D.
+            // only the compact face dirty rect directly to the GPU.
             params.faceOnly = true;
             params.faceOnlyRect = dirtyOut;
             renderLipSyncFrame(params);
-            uploadFaceRegion(dirtyOut.w > 0 && dirtyOut.h > 0 ? dirtyOut : null);
+            uploadFaceRegion(frame, dirtyOut.w > 0 && dirtyOut.h > 0 ? dirtyOut : null);
           }
           faceHandle?.setJawOpen(params.openness);
+          if (projected) {
+            throatInput.openness = params.openness;
+            throatInput.lipPress = params.lipPress ?? 0;
+            throatInput.labiodental = params.labiodental ?? 0;
+            throatInput.peakHz = params.peakHz ?? 0;
+            throatInput.timeSec = now;
+            throatInput.enabled = tCfg.enabled;
+            throatInput.intensity = tCfg.intensity;
+            throatInput.submentalPull = tCfg.submentalPull;
+            throatInput.pitchFollow = tCfg.pitchFollow;
+            projected.setSpeechThroat(throatInput);
+          }
           if (mouthStatusRef.current && now - lastStatusTs > 0.14) {
             lastStatusTs = now;
             const blink = Math.max(oc?.blinkLeft ?? 0, params.photoBlinkLeft ?? 0);
@@ -679,11 +929,18 @@ export function TalkingHead3D(props: Props) {
       // in mirrorFaceParams, the 3D head bone carries it instead.
       const pose = sharedHeadPose(p.faceFrameRef.current);
       if (genBones) {
+        const neckB = genBones.get('Neck');
         const head = genBones.get('Head');
+        if (neckB) {
+          neckB.rotation.x += -pose.pitch * 0.28;
+          neckB.rotation.y += pose.yaw * 0.28;
+          neckB.rotation.z += -pose.roll * 0.28;
+        }
         if (head) {
-          head.rotation.x += -pose.pitch;
-          head.rotation.y += pose.yaw;
-          head.rotation.z += -pose.roll;
+          const k = neckB ? 0.72 : 1.0;
+          head.rotation.x += -pose.pitch * k;
+          head.rotation.y += pose.yaw * k;
+          head.rotation.z += -pose.roll * k;
         }
       } else if (headBone && p.faceFrameRef.current?.isLive) {
         const r = rest.get(headBone.name);
@@ -694,21 +951,13 @@ export function TalkingHead3D(props: Props) {
         }
       }
       controls.update();
-      // The portrait and its hair mask load independently of the model.
-      if (!hairPainted && source && hairMask && live.current.landmarks.headSphere?.meshData?.verts) {
-        hairPainted = true;
-        const lm = live.current.landmarks;
-        const v = lm.headSphere!.meshData!.verts;
-        paintPhotoHair(hairCanvas, source, hairMask, {
-          cx: (v[234 * 3] + v[454 * 3]) / 2, cy: (v[10 * 3 + 1] + v[152 * 3 + 1]) / 2,
-          rx: Math.abs(v[454 * 3] - v[234 * 3]) * 0.54, ry: (v[152 * 3 + 1] - v[10 * 3 + 1]) * 0.56,
-        });
-        photoHair.needsUpdate = true;
+      if (builtGroom && hairSwayRef.current) {
+        builtGroom.setSway(now);
       }
       if (tonePending && source && faceHandle) {
         tonePending = false;
         if (projected) {
-          projected.setColors(ctx, samplePhotoColors(source, live.current.landmarks, live.current.bodyRig).hair);
+          projected.setColors(ctx, hairColor);
         } else {
           harmonizeFace(renderer, scene, camera, faceHandle.mesh, ctx);
         }
@@ -724,9 +973,14 @@ export function TalkingHead3D(props: Props) {
       ro.disconnect();
       cancelAnimationFrame(raf);
       resetViewRef.current = null;
+      rebuildHairRef.current = null;
+      updateHairShaderRef.current = null;
+      updatePhotoHairEarsRef.current = null;
       if (url) URL.revokeObjectURL(url);
       delete (window as unknown as { avatar3d?: Avatar3DApi }).avatar3d;
+      disposeHair();
       controls.dispose();
+      projected?.dispose();
       texture.dispose();
       floorTex.dispose();
       shadowTex.dispose();
@@ -734,16 +988,30 @@ export function TalkingHead3D(props: Props) {
         const m = o as THREE.Mesh;
         if (!m.isMesh) return;
         m.geometry.dispose();
-        ([] as THREE.Material[]).concat(m.material).forEach((x) => x.dispose());
+        ([] as THREE.Material[]).concat(m.material).forEach((x) => {
+          const std = x as THREE.MeshStandardMaterial;
+          if (std.map && m.userData?.generatedHair) std.map.dispose();
+          x.dispose();
+        });
       });
-      strands.dispose();
-      photoHair.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
       renderer.domElement.remove();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, file, fit, flip, verts, props.portraitSrc, regen, hairOn, hairVolume, hairLength]);
+
+  useEffect(() => {
+    rebuildHairRef.current?.();
+  }, [customGroom]);
+
+  useEffect(() => {
+    updateHairShaderRef.current?.(hairSheen, hairSway);
+  }, [hairSheen, hairSway]);
+
+  useEffect(() => {
+    updatePhotoHairEarsRef.current?.(photoHairEars);
+  }, [photoHairEars]);
 
   useEffect(() => {
     const id = requestAnimationFrame(() => resetViewRef.current?.());
@@ -845,31 +1113,198 @@ export function TalkingHead3D(props: Props) {
       )}
       <div className="mb-1 rounded-xl border border-slate-700/70 bg-slate-800/70 px-3 py-1.5">
         <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm">
+          <input type="checkbox" className="h-5 w-5 shrink-0 accent-sky-400" checked={photoHairEars}
+            onChange={(e) => setPhotoHairEars(e.target.checked)} />
+          <span className="font-semibold text-slate-100">贴合原图头发与耳朵</span>
+          <span className="min-w-0 truncate text-[11px] text-sky-300">零畸变 · 零延迟</span>
+        </label>
+        <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm">
           <input type="checkbox" className="h-5 w-5 shrink-0 accent-amber-500" checked={hairOn}
             onChange={(e) => setHairOn(e.target.checked)} />
-          <span className="font-semibold text-slate-100">💇 按照片重建发型</span>
+          <span className="font-semibold text-slate-100">叠加 3D 立体发束</span>
           {hairOn && hairStyle && (
             <span className="min-w-0 truncate text-xs text-amber-300">{hairStyle}</span>
           )}
         </label>
-        {hairOn && (
-          <>
-            <label className="flex min-h-9 items-center gap-2 text-xs">
-              <span className="w-12 shrink-0 whitespace-nowrap text-slate-200">发量</span>
-              <input type="range" className="h-9 min-w-0 flex-1 accent-amber-500" min={0.6} max={1.6} step={0.05}
-                value={hairVolume} aria-label="发量"
-                onChange={(e) => setHairVolume(Number(e.target.value))} />
-              <span className="w-10 shrink-0 text-right text-xs tabular-nums text-slate-400">{hairVolume.toFixed(2)}</span>
-            </label>
-            <label className="flex min-h-9 items-center gap-2 text-xs">
-              <span className="w-12 shrink-0 whitespace-nowrap text-slate-200">发长</span>
-              <input type="range" className="h-9 min-w-0 flex-1 accent-amber-500" min={0.4} max={1.8} step={0.05}
-                value={hairLength} aria-label="发长"
-                onChange={(e) => setHairLength(Number(e.target.value))} />
-              <span className="w-10 shrink-0 text-right text-xs tabular-nums text-slate-400">{hairLength.toFixed(2)}</span>
-            </label>
+        <>
+            <div className="mb-1 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setGroomOpen(true)}
+                className="min-h-9 flex-1 rounded-lg bg-amber-500/20 px-2 text-xs font-semibold text-amber-200 border border-amber-500/40 hover:bg-amber-500/30 active:bg-amber-500/35"
+              >
+                {customGroom ? '✨ 打开 3D 发束造型室（继续精修）' : '✨ 打开专业 3D 发束造型室'}
+              </button>
+              {customGroom && (
+                <button
+                  type="button"
+                  onClick={() => { setCustomGroom(null); setCustomRecipe(null); setHairImportNote(''); }}
+                  className="min-h-9 rounded-lg bg-slate-700/80 px-2.5 text-xs font-semibold text-slate-200 hover:bg-slate-600"
+                >
+                  重置
+                </button>
+              )}
+            </div>
+            <input
+              ref={hairFileInputRef}
+              type="file"
+              accept=".json,.txt,application/json"
+              className="sr-only"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (!f) return;
+                const reader = new FileReader();
+                reader.onload = () => {
+                  try {
+                    const parsed = parseHairParamFile(String(reader.result ?? ''));
+                    setHairOn(true);
+                    setHairSheen(parsed.groom.sheen);
+                    setCustomRecipe(parsed.recipe ?? null);
+                    setCustomGroom(parsed.groom);
+                    setHairImportNote(`已导入：${parsed.label}`);
+                  } catch (err) {
+                    setHairImportNote(`导入失败：${(err as Error).message}`);
+                  }
+                };
+                reader.readAsText(f);
+              }}
+            />
+            <div className="mb-1 flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => hairFileInputRef.current?.click()}
+                className="min-h-8 flex-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
+              >
+                导入文件
+              </button>
+              <button
+                type="button"
+                aria-expanded={pasteOpen}
+                onClick={() => setPasteOpen((prev) => !prev)}
+                className={`min-h-8 flex-1 rounded-lg px-2 text-[11px] font-semibold transition-colors ${
+                  pasteOpen
+                    ? 'border border-sky-400 bg-sky-500/30 text-white'
+                    : 'border border-sky-500/40 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
+                }`}
+              >
+                粘贴 JSON
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const spec = skullSpecRef.current ?? extractSkullGeometrySpec(null, live.current.landmarks);
+                  const promptText = buildExternalAiHairPrompt(spec);
+                  try {
+                    await navigator.clipboard.writeText(promptText);
+                    setHairImportNote('已复制含头颅几何参数的 v2 AI 提示词');
+                  } catch {
+                    setPasteOpen(true);
+                    setPasteJson(promptText);
+                    setHairImportNote('剪贴板受限，已将含头颅参数的提示词填入下方框供手动复制');
+                  }
+                }}
+                className="min-h-8 flex-1 rounded-lg bg-slate-700/80 px-2 text-[11px] font-semibold text-slate-200 hover:bg-slate-600"
+              >
+                复制 AI 提示词
+              </button>
+              {customGroom && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const json = exportHairJson(customGroom, customRecipe);
+                    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `${(customRecipe?.meta?.name ?? customGroom.presetName ?? 'hairstyle').replace(/[^\w\u4e00-\u9fa5-]+/g, '_')}.hair.json`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                  className="min-h-8 rounded-lg bg-slate-700/80 px-2 text-[11px] font-semibold text-slate-200 hover:bg-slate-600"
+                >
+                  导出
+                </button>
+              )}
+            </div>
+            {pasteOpen && (
+              <div className="mb-1.5 rounded-lg border border-sky-500/35 bg-slate-900/90 p-2">
+                <textarea
+                  rows={4}
+                  value={pasteJson}
+                  onChange={(e) => setPasteJson(e.target.value)}
+                  placeholder='直接粘贴 AI 输出的 avatar3d.hair.v2 / v1 JSON（支持 ```json 代码块）...'
+                  className="w-full resize-y rounded-md border border-slate-700 bg-slate-950 p-2 font-mono text-[11px] leading-snug text-slate-200 placeholder:text-slate-500 focus:border-sky-400 focus:outline-none"
+                />
+                <div className="mt-1.5 flex gap-1.5">
+                  <button
+                    type="button"
+                    disabled={!pasteJson.trim()}
+                    onClick={() => {
+                      try {
+                        const parsed = parseHairParamFile(pasteJson);
+                        setHairOn(true);
+                        setHairSheen(parsed.groom.sheen);
+                        setCustomRecipe(parsed.recipe ?? null);
+                        setCustomGroom(parsed.groom);
+                        const warn = parsed.warnings.length > 0 ? `（${parsed.warnings[0]}）` : '';
+                        setHairImportNote(`已从粘贴文本生成：${parsed.label}${warn}`);
+                      } catch (err) {
+                        setHairImportNote(`解析失败：${(err as Error).message}`);
+                      }
+                    }}
+                    className="min-h-8 flex-1 rounded-md bg-sky-500 px-2 text-[11px] font-bold text-slate-950 hover:bg-sky-400 disabled:opacity-40"
+                  >
+                    解析生成 3D 头发
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPasteJson('')}
+                    className="min-h-8 rounded-md bg-slate-800 px-2.5 text-[11px] font-semibold text-slate-300 hover:bg-slate-700"
+                  >
+                    清空
+                  </button>
+                </div>
+              </div>
+            )}
+            {hairImportNote && (
+              <p className="mb-1 text-[11px] leading-snug text-sky-300">{hairImportNote}</p>
+            )}
+            {hairOn && (
+              <>
+                <label className="flex min-h-9 items-center gap-2 text-xs">
+                  <span className="w-12 shrink-0 whitespace-nowrap text-slate-200">发丝光泽</span>
+                  <input type="range" className="h-9 min-w-0 flex-1 accent-amber-500" min={0.1} max={1.5} step={0.05}
+                    value={hairSheen} aria-label="发丝各向异性光泽"
+                    onChange={(e) => setHairSheen(Number(e.target.value))} />
+                  <span className="w-10 shrink-0 text-right text-xs tabular-nums text-slate-400">{hairSheen.toFixed(2)}</span>
+                </label>
+                <label className="flex min-h-8 cursor-pointer items-center gap-2 text-xs text-slate-200">
+                  <input type="checkbox" className="h-4 w-4 accent-amber-500" checked={hairSway}
+                    onChange={(e) => setHairSway(e.target.checked)} />
+                  <span>自然发梢微风飘动</span>
+                </label>
+                {!customGroom && (
+                  <>
+                    <label className="flex min-h-9 items-center gap-2 text-xs">
+                      <span className="w-12 shrink-0 whitespace-nowrap text-slate-200">发量</span>
+                      <input type="range" className="h-9 min-w-0 flex-1 accent-amber-500" min={0.6} max={1.6} step={0.05}
+                        value={hairVolume} aria-label="发量"
+                        onChange={(e) => setHairVolume(Number(e.target.value))} />
+                      <span className="w-10 shrink-0 text-right text-xs tabular-nums text-slate-400">{hairVolume.toFixed(2)}</span>
+                    </label>
+                    <label className="flex min-h-9 items-center gap-2 text-xs">
+                      <span className="w-12 shrink-0 whitespace-nowrap text-slate-200">发长</span>
+                      <input type="range" className="h-9 min-w-0 flex-1 accent-amber-500" min={0.4} max={1.8} step={0.05}
+                        value={hairLength} aria-label="发长"
+                        onChange={(e) => setHairLength(Number(e.target.value))} />
+                      <span className="w-10 shrink-0 text-right text-xs tabular-nums text-slate-400">{hairLength.toFixed(2)}</span>
+                    </label>
+                  </>
+                )}
+              </>
+            )}
           </>
-        )}
       </div>
       <div className="mb-1 flex items-center gap-2">
         <button type="button" aria-pressed={talking}
@@ -1133,6 +1568,26 @@ export function TalkingHead3D(props: Props) {
           </div>
         </div>
       </section>
+      {groomOpen && (
+        <HairGroomStudioModal
+          portraitSrc={props.portraitSrc}
+          landmarks={props.landmarks}
+          initialGroom={customGroom}
+          initialRecipe={customRecipe}
+          defaultHairColor={defaultHairColorRef.current}
+          hairMask={hairMaskRef.current}
+          skullSpec={skullSpecRef.current ?? extractSkullGeometrySpec(null, props.landmarks)}
+          onApply={(nextGroom, nextRecipe) => {
+            setHairOn(true);
+            setHairSheen(nextGroom.sheen);
+            setCustomRecipe(nextRecipe);
+            setCustomGroom(nextGroom);
+            setHairImportNote(nextRecipe?.meta?.name ? `已应用参数化发型：${nextRecipe.meta.name}` : '');
+            setGroomOpen(false);
+          }}
+          onClose={() => setGroomOpen(false)}
+        />
+      )}
     </div>
   );
 }
