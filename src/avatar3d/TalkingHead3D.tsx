@@ -3,11 +3,10 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { BodyRigState, FaceLandmarks, MouthStyle } from '../core/types';
-import type { DepthMapRaster } from '../player/lib/renderer/depthMap';
 import { applyImageCorsPolicy } from '../core/helpers/portraitImage';
 import { getLastRenderedHeadTexture, preparePortraitBuffer, renderLipSyncFrame } from '../player/api/lipSyncRenderer';
-import { buildFace, DEFAULT_FIT, findHead, headBox, getOrCreateDefaultFaceVerts, type BuiltFaceMesh, type FaceFit } from './faceOnModel';
-import { resolveDepthMapRaster } from './depthHead';
+import { harmonizeFace } from './harmonizeFace';
+import { buildFace, DEFAULT_FIT, findHead, headBox, type BuiltFaceMesh, type FaceFit } from './faceOnModel';
 import {
   applyFaceDrive, idleFaceDrive, mirrorFaceParams, sharedHeadPose,
   type FaceDrive, type SharedFaceFrame,
@@ -16,6 +15,7 @@ import {
   ANIM_SECONDS, buildProceduralBody, DEFAULT_COLORS, deriveProportions,
   poseGenerated, samplePhotoColors, type TestAnim,
 } from './proceduralBody';
+import { analyzeHairstyle, buildHairMesh, type HairMaskAlpha } from './hairReconstruct';
 
 interface Props {
   portraitSrc: string;
@@ -127,44 +127,16 @@ export function TalkingHead3D(props: Props) {
   const [talking, setTalking] = useState(false);
   const talkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [manualMouth, setManualMouth] = useState(0);
+  // Hairstyle reconstructed from the photo (segmentation mask + hair anchors).
+  const [hairOn, setHairOn] = useState(true);
+  const [hairVolume, setHairVolume] = useState(1);
+  const [hairLength, setHairLength] = useState(1);
+  const [hairStyle, setHairStyle] = useState('');
   const faceDrive = useRef<FaceDrive>(idleFaceDrive());
   const mouthStatusRef = useRef<HTMLSpanElement>(null);
   const animRef = useRef<{ name: TestAnim; start: number }>({ name: 'idle', start: 0 });
   const [msg, setMsg] = useState('正在按照片比例生成 3D 模型…');
-  const verts = getOrCreateDefaultFaceVerts(props.landmarks);
-
-  const [depthInferring, setDepthInferring] = useState(false);
-  const [depthStatus, setDepthStatus] = useState('');
-  const [showDepthPreview, setShowDepthPreview] = useState(false);
-  const depthCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const sourceRef = useRef<HTMLCanvasElement | null>(null);
-
-  const handleRunDepthAnything = async () => {
-    if (depthInferring) return;
-    const canvas = sourceRef.current;
-    if (!canvas) {
-      setDepthStatus('等待头像载入完成…');
-      return;
-    }
-    setDepthInferring(true);
-    setDepthStatus('正在加载 Depth Anything V2 深度模型…');
-    try {
-      const { estimatePortraitDepthWithDepthAnything } = await import(
-        '../editor/lib/depthAnythingBrowser'
-      );
-      const res = await estimatePortraitDepthWithDepthAnything(canvas, (msg) => {
-        setDepthStatus(msg);
-      });
-      props.landmarks.depthMapDataUrl = res.depthMapDataUrl;
-      props.landmarks.depthMapEnabled = true;
-      setDepthStatus('Depth Anything V2 深度图已计算，正在更新 3D 头模…');
-      setRegen((n) => n + 1);
-    } catch (err) {
-      setDepthStatus(err instanceof Error ? err.message : '深度图生成失败');
-    } finally {
-      setDepthInferring(false);
-    }
-  };
+  const verts = props.landmarks.headSphere?.meshData?.verts;
 
   const setHeightScale = (next: number) => {
     const clamped = clampHeightScale(next);
@@ -284,6 +256,7 @@ export function TalkingHead3D(props: Props) {
     let lastHeadSnapSeq = -1;
     let lastFaceSig = '';
     let lastStatusTs = 0;
+    let tonePending = false;
     const dirtyOut = { x: 0, y: 0, w: 0, h: 0 };
     const subCanvas = document.createElement('canvas');
     const subCtx = subCanvas.getContext('2d');
@@ -332,6 +305,56 @@ export function TalkingHead3D(props: Props) {
     const clock = new THREE.Clock();
     let genBones: Map<string, THREE.Bone> | null = null;
     let headBone: THREE.Object3D | null = null;
+    let hairGroup: THREE.Group | null = null;
+    let hairTarget: THREE.Object3D | null = null;
+    let hairBox: THREE.Box3 | null = null;
+    let hairMask: HairMaskAlpha | null = null;
+    let hairColor = DEFAULT_COLORS.hair;
+
+    const rebuildHair = () => {
+      if (hairGroup) {
+        hairGroup.parent?.remove(hairGroup);
+        hairGroup.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (m.isMesh) {
+            m.geometry.dispose();
+            ([] as THREE.Material[]).concat(m.material).forEach((x) => x.dispose());
+          }
+        });
+        hairGroup = null;
+      }
+      if (!hairOn || !hairTarget || !hairBox || dead) return;
+      const profile = analyzeHairstyle(live.current.landmarks, { mask: hairMask, color: hairColor });
+      hairGroup = buildHairMesh(profile, hairBox, { volumeMul: hairVolume, lengthMul: hairLength });
+      scene.add(hairGroup);
+      hairTarget.attach(hairGroup);
+      setHairStyle(`${profile.style} · 依据${profile.source}`);
+    };
+
+    // Load the MediaPipe head/hair segmentation mask saved by autofit (or the
+    // painted hair-region mask) to measure the photo's actual hairstyle.
+    const lm0 = live.current.landmarks;
+    const maskSrc = (lm0.hairRegionMaskEnabled !== false && lm0.hairRegionMaskDataUrl)
+      || lm0.headSphere?.meshData?.hairMaskDataUrl;
+    const hairOnly = Boolean(lm0.hairRegionMaskDataUrl && maskSrc === lm0.hairRegionMaskDataUrl);
+    if (maskSrc) {
+      const mImg = new Image();
+      mImg.onload = () => {
+        if (dead) return;
+        try {
+          const mc = document.createElement('canvas');
+          mc.width = 256; mc.height = 256;
+          const mctx = mc.getContext('2d', { willReadFrequently: true })!;
+          mctx.drawImage(mImg, 0, 0, 256, 256);
+          const data = mctx.getImageData(0, 0, 256, 256).data;
+          const alpha = new Uint8ClampedArray(256 * 256);
+          for (let i = 0; i < alpha.length; i++) alpha[i] = data[i * 4 + 3];
+          hairMask = { width: 256, height: 256, alpha, hairOnly };
+          rebuildHair();
+        } catch { /* mask unreadable: anchors/default profile still applies */ }
+      };
+      mImg.src = maskSrc;
+    }
     let faceHandle: BuiltFaceMesh | null = null;
     let genRest: Map<string, THREE.Euler> | null = null;
     let url: string | null = null;
@@ -384,30 +407,24 @@ export function TalkingHead3D(props: Props) {
       return api;
     };
 
-    let depthRaster: DepthMapRaster | null = null;
-    const getActiveDepthRaster = () => {
-      if (!depthRaster) {
-        depthRaster = resolveDepthMapRaster(live.current.landmarks, source ?? sourceRef.current);
-        depthCanvasRef.current = depthRaster.canvas;
-      }
-      return depthRaster;
-    };
-
     const attachFace = (model: THREE.Object3D, head: THREE.Object3D | null, box: THREE.Box3) => {
       headBone = head;
+      hairTarget = head ?? model;
+      hairBox = box;
+      rebuildHair();
       if (!verts) return;
-      const dr = getActiveDepthRaster();
       // Attach face while avatarRoot is at unit scale so headBox coordinates match 1:1.
-      faceHandle = buildFace(verts, texture, model, box, fit, dr);
+      faceHandle = buildFace(verts, texture, model, box, fit);
       scene.add(faceHandle.mesh);
       (head ?? model).attach(faceHandle.mesh);
+      tonePending = true;
     };
 
     const buildGenerated = (colors = DEFAULT_COLORS) => {
       if (dead || genBones) return;
       const p = deriveProportions(live.current.landmarks, live.current.bodyRig);
-      const dr = getActiveDepthRaster();
-      const body = buildProceduralBody(p, colors, dr, live.current.landmarks);
+      hairColor = colors.hair;
+      const body = buildProceduralBody(p, colors, { hairCap: !hairOn });
       // Hide the body's built-in flat disc so our fixed-scale studio floor stays clean.
       body.group.children.forEach((child) => {
         const mesh = child as THREE.Mesh;
@@ -438,10 +455,9 @@ export function TalkingHead3D(props: Props) {
       setupApi(['idle', 'wave', 'nod'], (name) => {
         if (name === 'idle' || name === 'wave' || name === 'nod') playAnim(name);
       });
-      const hasDepthAnything = Boolean(live.current.landmarks.depthMapDataUrl);
-      setMsg(`已基于深度图构建 3D 头模 · ${hasDepthAnything ? 'Depth Anything V2 深度增强' : '3D 深度网格'} · 约 ${p.headsTall.toFixed(1)} 头身 · 依据${p.source}`
-        + `${p.estimated ? '（未拍到部位按标准比例）' : ''}`
-        + '，面部特征与深度已贴合，可拖动旋转');
+      setMsg(`已按照片生成 · 约 ${p.headsTall.toFixed(1)} 头身 · 依据${p.source}`
+        + `${p.estimated ? '（照片未拍到的部位按标准比例）' : ''}`
+        + `${verts ? '，脸已贴合，可拖动旋转' : '；先运行 MediaPipe 3D 头可贴上真人脸'}`);
     };
 
     const img = new Image();
@@ -449,9 +465,6 @@ export function TalkingHead3D(props: Props) {
     img.onload = () => {
       if (dead) return;
       source = preparePortraitBuffer(img, SIZE).buffer;
-      sourceRef.current = source;
-      depthRaster = resolveDepthMapRaster(live.current.landmarks, source);
-      depthCanvasRef.current = depthRaster.canvas;
       // Pre-seed the face canvas once with the full portrait so faceOnly updates
       // only ever need to redraw and upload the small animated face dirty rect.
       ctx.clearRect(0, 0, SIZE, SIZE);
@@ -459,8 +472,12 @@ export function TalkingHead3D(props: Props) {
       texAllocated = false;
       lastFaceSig = '';
       texture.needsUpdate = true;
+      const colors = samplePhotoColors(source, live.current.landmarks, live.current.bodyRig);
+      hairColor = colors.hair;
       if (mode === 'generated') {
-        buildGenerated(samplePhotoColors(source, live.current.landmarks, live.current.bodyRig));
+        buildGenerated(colors);
+      } else {
+        rebuildHair(); // uploaded model may already be attached
       }
     };
     img.onerror = () => {
@@ -662,6 +679,10 @@ export function TalkingHead3D(props: Props) {
         }
       }
       controls.update();
+      if (tonePending && source && faceHandle) {
+        tonePending = false;
+        harmonizeFace(renderer, scene, camera, faceHandle.mesh, ctx);
+      }
       renderer.render(scene, camera);
       raf = requestAnimationFrame(loop);
     };
@@ -690,7 +711,7 @@ export function TalkingHead3D(props: Props) {
       renderer.domElement.remove();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, file, fit, flip, verts, props.portraitSrc, regen, props.landmarks.depthMapDataUrl]);
+  }, [mode, file, fit, flip, verts, props.portraitSrc, regen, hairOn, hairVolume, hairLength]);
 
   useEffect(() => {
     const id = requestAnimationFrame(() => resetViewRef.current?.());
@@ -783,37 +804,6 @@ export function TalkingHead3D(props: Props) {
   const controlsBody = (
     <>
       {heightControl}
-      <div className="mb-1.5 rounded-xl border border-sky-800/60 bg-sky-950/40 p-2.5">
-        <div className="flex items-center justify-between text-xs font-semibold text-sky-200">
-          <div className="flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-emerald-400" />
-            <span>3D 深度贴合头模</span>
-          </div>
-          <span className="rounded bg-sky-900/60 px-1.5 py-0.5 text-[10px] text-sky-300">
-            {props.landmarks.depthMapDataUrl ? 'Depth Anything V2' : '3D 深度网格'}
-          </span>
-        </div>
-        <div className="mt-2 flex gap-1.5">
-          <button
-            type="button"
-            onClick={handleRunDepthAnything}
-            disabled={depthInferring}
-            className="flex-1 rounded-lg bg-sky-600 px-2 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 disabled:opacity-50 transition-colors"
-          >
-            {depthInferring ? '⚡ 正在计算深度图…' : '⚡ AI 深度增强 (Depth Anything)'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowDepthPreview((p) => !p)}
-            className="rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700 active:bg-slate-700 transition-colors"
-          >
-            {showDepthPreview ? '隐藏深度图' : '查看深度图'}
-          </button>
-        </div>
-        {depthStatus && (
-          <p className="mt-1.5 text-[11px] text-sky-300 truncate">{depthStatus}</p>
-        )}
-      </div>
       {mode === 'generated' && (
         <div className="mb-1 flex gap-2" role="group" aria-label="动作测试">
           {animBtn('idle', '待机')}
@@ -821,6 +811,34 @@ export function TalkingHead3D(props: Props) {
           {animBtn('nod', '点头')}
         </div>
       )}
+      <div className="mb-1 rounded-xl border border-slate-700/70 bg-slate-800/70 px-3 py-1.5">
+        <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm">
+          <input type="checkbox" className="h-5 w-5 shrink-0 accent-amber-500" checked={hairOn}
+            onChange={(e) => setHairOn(e.target.checked)} />
+          <span className="font-semibold text-slate-100">💇 按照片重建发型</span>
+          {hairOn && hairStyle && (
+            <span className="min-w-0 truncate text-xs text-amber-300">{hairStyle}</span>
+          )}
+        </label>
+        {hairOn && (
+          <>
+            <label className="flex min-h-9 items-center gap-2 text-xs">
+              <span className="w-12 shrink-0 whitespace-nowrap text-slate-200">发量</span>
+              <input type="range" className="h-9 min-w-0 flex-1 accent-amber-500" min={0.6} max={1.6} step={0.05}
+                value={hairVolume} aria-label="发量"
+                onChange={(e) => setHairVolume(Number(e.target.value))} />
+              <span className="w-10 shrink-0 text-right text-xs tabular-nums text-slate-400">{hairVolume.toFixed(2)}</span>
+            </label>
+            <label className="flex min-h-9 items-center gap-2 text-xs">
+              <span className="w-12 shrink-0 whitespace-nowrap text-slate-200">发长</span>
+              <input type="range" className="h-9 min-w-0 flex-1 accent-amber-500" min={0.4} max={1.8} step={0.05}
+                value={hairLength} aria-label="发长"
+                onChange={(e) => setHairLength(Number(e.target.value))} />
+              <span className="w-10 shrink-0 text-right text-xs tabular-nums text-slate-400">{hairLength.toFixed(2)}</span>
+            </label>
+          </>
+        )}
+      </div>
       <div className="mb-1 flex items-center gap-2">
         <button type="button" aria-pressed={talking}
           onClick={() => {
@@ -869,7 +887,7 @@ export function TalkingHead3D(props: Props) {
       {slider('x', '左右', -0.3, 0.3)}
       {slider('y', '上下', -0.5, 0.5)}
       {slider('z', '前后', -0.3, 0.3)}
-      {slider('relief', '3D立体深度', 0, 1.8)}
+      {slider('relief', '立体', 0, 1.2)}
       {mode === 'upload' && (
         <label className="flex min-h-10 cursor-pointer items-center gap-3 text-sm">
           <input type="checkbox" className="h-5 w-5 shrink-0 accent-blue-500" checked={flip}
@@ -1029,26 +1047,6 @@ export function TalkingHead3D(props: Props) {
             }
           >
             <div ref={hostRef} className="absolute inset-0" />
-            {showDepthPreview && depthCanvasRef.current && (
-              <div className="pointer-events-auto absolute top-3 left-3 z-20 overflow-hidden rounded-xl border border-sky-500/50 bg-slate-900/95 p-2 shadow-2xl backdrop-blur-md">
-                <div className="mb-1 flex items-center justify-between gap-3 text-[11px] font-semibold text-sky-200">
-                  <span>3D 深度图 (Depth Map)</span>
-                  <button
-                    type="button"
-                    onClick={() => setShowDepthPreview(false)}
-                    className="rounded px-1 text-slate-400 hover:text-white"
-                  >
-                    ×
-                  </button>
-                </div>
-                <img
-                  src={depthCanvasRef.current.toDataURL()}
-                  alt="深度图预览"
-                  className="h-28 w-28 rounded-lg border border-slate-700 bg-black object-cover"
-                />
-                <p className="mt-1 text-[10px] text-slate-400">白=近(凸起) · 黑=远(后退)</p>
-              </div>
-            )}
             {mode === 'upload' && !file && (
               <div className="pointer-events-none absolute inset-0 grid place-items-center px-6 text-center text-sm text-slate-300">
                 上传带骨骼的人形模型后<br />在这里预览，拖动可旋转、滚轮或双指缩放

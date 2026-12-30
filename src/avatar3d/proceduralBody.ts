@@ -1,7 +1,5 @@
 import * as THREE from 'three';
 import type { BodyRigState, FaceLandmarks, Point2D } from '../core/types';
-import type { DepthMapRaster } from '../player/lib/renderer/depthMap';
-import { buildDepthSculptedHead } from './depthHead';
 
 /**
  * Procedural test body generated from the photo's own proportions.
@@ -143,7 +141,13 @@ export function samplePhotoColors(
     const a = rig?.detected ? rig.anchors : null;
     const skin = samplePatch(data, W, H, { x: cheek.x - head.w * 0.22, y: cheek.y })
       ?? samplePatch(data, W, H, cheek);
-    const hair = samplePatch(data, W, H, lm.faceTop ?? { x: faceC.x, y: faceC.y - head.h * 0.52 });
+    // Hair colour must come from above the hairline (faceTop itself is
+    // forehead skin) or from the side hair anchors.
+    const hairPt = lm.hairTop && lm.faceTop
+      ? { x: (lm.hairTop.x + lm.faceTop.x) / 2, y: (lm.hairTop.y + lm.faceTop.y) / 2 }
+      : lm.hairLeft ?? { x: faceC.x, y: (lm.faceTop?.y ?? faceC.y - head.h * 0.52) - head.h * 0.16 };
+    const hair = samplePatch(data, W, H, hairPt)
+      ?? (lm.hairRight ? samplePatch(data, W, H, lm.hairRight) : null);
     const top = samplePatch(data, W, H, a?.chestCenter ?? { x: faceC.x, y: faceC.y + head.h * 1.15 });
     const pants = a ? samplePatch(data, W, H, { x: a.pelvis.x, y: a.pelvis.y + head.h * 0.5 }) : null;
     // Reject grey/blue "skin" (background or cartoon shading sampled by mistake).
@@ -196,12 +200,7 @@ function limb(parent: THREE.Object3D, len: number, r: number, color: string, tap
 }
 
 /** Build the proportion-matched humanoid. Feet rest on y=0, facing +Z. */
-export function buildProceduralBody(
-  p: BodyProportions,
-  c: PhotoColors,
-  depthRaster?: DepthMapRaster | null,
-  landmarks?: FaceLandmarks | null,
-): GeneratedBody {
+export function buildProceduralBody(p: BodyProportions, c: PhotoColors, opts: { hairCap?: boolean } = {}): GeneratedBody {
   const group = new THREE.Group();
   const bones = new Map<string, THREE.Bone>();
   const reg = (b: THREE.Bone) => { bones.set(b.name, b); return b; };
@@ -235,22 +234,18 @@ export function buildProceduralBody(
   neck.add(neckMesh);
 
   const head = reg(bone('Head', neck, 0, p.neck + p.headH * 0.18, 0));
-  if (depthRaster && landmarks) {
-    const depthHead = buildDepthSculptedHead(p, c, depthRaster, landmarks);
-    head.add(depthHead.headGroup);
-  } else {
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.5, 36, 26), mat(c.skin));
-    skull.scale.set(p.headW, p.headH, p.headW * 1.08);
-    skull.position.y = p.headH * 0.32;
-    head.add(skull);
-    // Hair cap: slightly larger partial sphere swept back.
-    const hair = new THREE.Mesh(
-      new THREE.SphereGeometry(0.53, 36, 22, 0, Math.PI * 2, 0, Math.PI * 0.62), mat(c.hair));
-    hair.scale.copy(skull.scale);
-    hair.position.set(0, p.headH * 0.35, -p.headW * 0.045);
-    hair.rotation.x = -0.22;
-    head.add(hair);
-  }
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.5, 36, 26), mat(c.skin));
+  skull.scale.set(p.headW, p.headH, p.headW * 1.08);
+  skull.position.y = p.headH * 0.32;
+  head.add(skull);
+  // Hair cap: slightly larger partial sphere swept back.
+  const hair = new THREE.Mesh(
+    new THREE.SphereGeometry(0.53, 36, 22, 0, Math.PI * 2, 0, Math.PI * 0.62), mat(c.hair));
+  hair.scale.copy(skull.scale);
+  hair.position.set(0, p.headH * 0.35, -p.headW * 0.045);
+  hair.rotation.x = -0.22;
+  // The reconstructed hairstyle shell replaces this generic cap when on.
+  if (opts.hairCap !== false) head.add(hair);
 
   for (const side of ['Left', 'Right'] as const) {
     const s = side === 'Left' ? -1 : 1;
