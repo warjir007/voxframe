@@ -88,7 +88,7 @@ test('3D head and neck proportions match measured 2D portrait face & jaw width',
   assert.ok(wide.neckBotR > wide.neckTopR, 'neck tapers gently from jaw to collar');
 });
 
-test('solid cylinder neck geometry with throat protrusion and closed caps', () => {
+test('carved solid cylinder neck geometry hollows front throat junction with outward normals', () => {
   const p = deriveProportions(lm(90), null);
   const geo = buildSculptedNeckGeometry(p);
   const pos = geo.attributes.position;
@@ -98,23 +98,41 @@ test('solid cylinder neck geometry with throat protrusion and closed caps', () =
 
   let minY = Infinity;
   let maxY = -Infinity;
-  let frontZ = 0;
-  let backZ = 0;
+  let throatFrontZ = 0;
+  let throatBackZ = 0;
+  let frontNzSum = 0;
+  let backNzSum = 0;
+  let frontCnt = 0;
+  let backCnt = 0;
   for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
     const y = pos.getY(i);
     const z = pos.getZ(i);
+    const nz = norm.getZ(i);
     const t = neckT.getX(i);
     if (y < minY) minY = y;
     if (y > maxY) maxY = y;
     if (t > 0.5 && t < 0.7) {
-      frontZ = Math.max(frontZ, z);
-      backZ = Math.min(backZ, z);
+      if (Math.abs(x) < p.neckTopR * 0.25) {
+        if (z >= 0) throatFrontZ = Math.max(throatFrontZ, z);
+        if (z < 0) throatBackZ = Math.min(throatBackZ, z);
+      }
+      if (z > 0.01 && Math.abs(x) < p.neckTopR * 0.6) { frontNzSum += nz; frontCnt++; }
+      if (z < -p.neckTopR * 0.5) { backNzSum += nz; backCnt++; }
     }
   }
 
   assert.ok(minY <= -p.headH * 0.18, 'neck bottom reaches base');
   assert.ok(maxY >= p.neck + p.headH * 0.20, 'neck top reaches skull base');
-  assert.ok(frontZ > backZ, 'throat area protrudes forward at the front');
+  assert.ok(throatFrontZ > 0 && throatFrontZ < Math.abs(throatBackZ) * 0.45,
+    'front throat junction is carved smoothly inward compared to cylinder back');
+  assert.ok(frontCnt > 0 && frontNzSum / frontCnt > 0.5, 'carved front throat wall normals point outward (+Z)');
+  assert.ok(backCnt > 0 && backNzSum / backCnt < -0.5, 'back cylinder wall normals point outward (-Z)');
+
+  // Bottom cap center (y = yBot) must point -Y, top cap center (y = yTop) must point +Y.
+  const sideCount = 21 * 37;
+  assert.ok(norm.getY(sideCount) < -0.9, 'bottom cap normal points downward (-Y)');
+  assert.ok(norm.getY(sideCount + 38) > 0.9, 'top cap normal points upward (+Y)');
 
   const cols = 37;
   for (let iy = 0; iy <= 20; iy++) {
@@ -127,5 +145,5 @@ test('solid cylinder neck geometry with throat protrusion and closed caps', () =
 
   const body = buildProceduralBody(p, DEFAULT_COLORS);
   const neckMesh = body.group.getObjectByName('neck');
-  assert.ok(neckMesh, 'procedural body attaches solid cylinder neck mesh');
+  assert.ok(neckMesh, 'procedural body attaches carved solid cylinder neck mesh');
 });

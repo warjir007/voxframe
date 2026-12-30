@@ -254,10 +254,9 @@ function limb(parent: THREE.Object3D, len: number, r: number, color: string, tap
  *    and rear views have zero air gap at any head turn/nod angle.
  */
 /**
- * Build a solid cylinder neck BufferGeometry in `Neck` bone space:
- *  - Straight cylindrical profile interpolating linearly from bottom to top.
- *  - Slight outward laryngeal protrusion (Adam's apple / throat bump) on the front (+Z).
- *  - Closed top and bottom end caps for a fully solid 3D cylinder.
+ * Build a solid cylinder neck BufferGeometry in `Neck` bone space with the front
+ * throat/chin-junction section carved inward so it tucks cleanly behind the 2D
+ * portrait throat & chin projection without any protruding front lump.
  */
 export function buildSculptedNeckGeometry(p: BodyProportions): THREE.BufferGeometry {
   const heightSegs = 20;
@@ -276,9 +275,21 @@ export function buildSculptedNeckGeometry(p: BodyProportions): THREE.BufferGeome
   const yTop = p.neck + p.headH * 0.20;
   const neckH = yTop - yBot;
 
+  const ss = (a: number, b: number, v: number) => {
+    const k = clamp((v - a) / Math.max(1e-6, b - a), 0, 1);
+    return k * k * (3 - 2 * k);
+  };
+
+  // Carve away the front cylinder arc facing the 2D throat/chin junction (t >= 0.18, sinT > 0).
+  const frontThroatCarveZ = (t: number, r: number, sinT: number) => {
+    const front = Math.max(0, sinT);
+    const carveW = ss(0.18, 0.45, t) * Math.pow(front, 1.5);
+    return sinT * r * (1.0 - 0.72 * carveW);
+  };
+
   let vIdx = 0;
 
-  // 1. Side walls of the solid cylinder
+  // 1. Side walls of the carved solid cylinder
   for (let iy = 0; iy <= heightSegs; iy++) {
     const t = iy / heightSegs;
     const y = yBot + neckH * t;
@@ -290,16 +301,9 @@ export function buildSculptedNeckGeometry(p: BodyProportions): THREE.BufferGeome
       const cosT = Math.cos(theta);
       const sinT = Math.sin(theta);
 
-      // Throat (front, sinT > 0) slight protrusion (Adam's apple / larynx bump)
-      const front = Math.max(0, sinT);
-      const larynxBulge = Math.exp(-Math.pow((t - 0.58) / 0.18, 2)) * front * 0.042 * p.headW;
-
-      const x = cosT * r;
-      const z = sinT * r + larynxBulge;
-
-      pos[vIdx * 3] = x;
+      pos[vIdx * 3] = cosT * r;
       pos[vIdx * 3 + 1] = y;
-      pos[vIdx * 3 + 2] = z;
+      pos[vIdx * 3 + 2] = frontThroatCarveZ(t, r, sinT);
 
       uvs[vIdx * 2] = u;
       uvs[vIdx * 2 + 1] = t;
@@ -308,6 +312,7 @@ export function buildSculptedNeckGeometry(p: BodyProportions): THREE.BufferGeome
     }
   }
 
+  // 2. Bottom cap (outward normal -Y)
   const bottomCenterIdx = vIdx;
   pos[vIdx * 3] = 0;
   pos[vIdx * 3 + 1] = yBot;
@@ -321,22 +326,25 @@ export function buildSculptedNeckGeometry(p: BodyProportions): THREE.BufferGeome
   for (let ix = 0; ix <= radialSegs; ix++) {
     const u = ix / radialSegs;
     const theta = u * Math.PI * 2;
+    const cosT = Math.cos(theta);
+    const sinT = Math.sin(theta);
     const r = p.neckBotR;
-    pos[vIdx * 3] = Math.cos(theta) * r;
+    pos[vIdx * 3] = cosT * r;
     pos[vIdx * 3 + 1] = yBot;
-    pos[vIdx * 3 + 2] = Math.sin(theta) * r;
-    uvs[vIdx * 2] = 0.5 + 0.5 * Math.cos(theta);
-    uvs[vIdx * 2 + 1] = 0.5 + 0.5 * Math.sin(theta);
+    pos[vIdx * 3 + 2] = frontThroatCarveZ(0, r, sinT);
+    uvs[vIdx * 2] = 0.5 + 0.5 * cosT;
+    uvs[vIdx * 2 + 1] = 0.5 + 0.5 * sinT;
     neckT[vIdx] = 0;
     vIdx++;
   }
 
+  // 3. Top cap (outward normal +Y), centered cleanly inside the carved rim
   const topCenterIdx = vIdx;
   pos[vIdx * 3] = 0;
   pos[vIdx * 3 + 1] = yTop;
-  pos[vIdx * 3 + 2] = 0;
+  pos[vIdx * 3 + 2] = -p.neckTopR * 0.35;
   uvs[vIdx * 2] = 0.5;
-  uvs[vIdx * 2 + 1] = 0.5;
+  uvs[vIdx * 2 + 1] = 0.325;
   neckT[vIdx] = 1;
   vIdx++;
 
@@ -344,40 +352,43 @@ export function buildSculptedNeckGeometry(p: BodyProportions): THREE.BufferGeome
   for (let ix = 0; ix <= radialSegs; ix++) {
     const u = ix / radialSegs;
     const theta = u * Math.PI * 2;
+    const cosT = Math.cos(theta);
+    const sinT = Math.sin(theta);
     const r = p.neckTopR;
-    const front = Math.max(0, Math.sin(theta));
-    const larynxBulge = Math.exp(-Math.pow((1.0 - 0.58) / 0.18, 2)) * front * 0.042 * p.headW;
-    pos[vIdx * 3] = Math.cos(theta) * r;
+    pos[vIdx * 3] = cosT * r;
     pos[vIdx * 3 + 1] = yTop;
-    pos[vIdx * 3 + 2] = Math.sin(theta) * r + larynxBulge;
-    uvs[vIdx * 2] = 0.5 + 0.5 * Math.cos(theta);
-    uvs[vIdx * 2 + 1] = 0.5 + 0.5 * Math.sin(theta);
+    pos[vIdx * 3 + 2] = frontThroatCarveZ(1, r, sinT);
+    uvs[vIdx * 2] = 0.5 + 0.5 * cosT;
+    uvs[vIdx * 2 + 1] = 0.5 + 0.5 * sinT;
     neckT[vIdx] = 1;
     vIdx++;
   }
 
   const indices: number[] = [];
 
+  // Outward CCW winding on cylinder wall: (a, c, b), (b, c, d) -> +Z normal on front
   for (let iy = 0; iy < heightSegs; iy++) {
     for (let ix = 0; ix < radialSegs; ix++) {
       const a = iy * cols + ix;
       const b = a + 1;
       const c = a + cols;
       const d = c + 1;
-      indices.push(a, b, c, b, d, c);
+      indices.push(a, c, b, b, c, d);
     }
   }
 
+  // Bottom cap outward (-Y): (center, r0, r1)
   for (let ix = 0; ix < radialSegs; ix++) {
     const r0 = bottomRimStart + ix;
     const r1 = bottomRimStart + ix + 1;
-    indices.push(bottomCenterIdx, r1, r0);
+    indices.push(bottomCenterIdx, r0, r1);
   }
 
+  // Top cap outward (+Y): (center, r1, r0)
   for (let ix = 0; ix < radialSegs; ix++) {
     const r0 = topRimStart + ix;
     const r1 = topRimStart + ix + 1;
-    indices.push(topCenterIdx, r0, r1);
+    indices.push(topCenterIdx, r1, r0);
   }
 
   const geo = new THREE.BufferGeometry();
@@ -385,6 +396,7 @@ export function buildSculptedNeckGeometry(p: BodyProportions): THREE.BufferGeome
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geo.setAttribute('aNeckT', new THREE.BufferAttribute(neckT, 1));
   geo.setIndex(indices);
+  geo.userData.neckGrid = { heightSegs, radialSegs };
   geo.computeVertexNormals();
 
   const norm = geo.attributes.normal as THREE.BufferAttribute;
@@ -522,8 +534,8 @@ export function poseGenerated(
   const idleHeadZ = Math.sin(time * 0.6) * 0.02;
   set('Spine', breath * 0.012, 0, Math.sin(time * 0.7) * 0.02);
   set('Chest', breath * 0.014, Math.sin(time * 0.45) * 0.03, 0);
-  set('Neck', idleHeadX * 0.25, idleHeadY * 0.25, idleHeadZ * 0.25);
-  set('Head', idleHeadX * 0.75, idleHeadY * 0.75, idleHeadZ * 0.75);
+  set('Neck', idleHeadX, idleHeadY, idleHeadZ);
+  set('Head', 0, 0, 0);
   set('LeftShoulder', Math.sin(time * 1.6) * 0.03, 0, -breath * 0.02);
   set('RightShoulder', -Math.sin(time * 1.6) * 0.03, 0, breath * 0.02);
   set('LeftElbow', -0.05 + Math.sin(time * 1.1) * 0.04);
@@ -535,13 +547,13 @@ export function poseGenerated(
     // Raise the right arm up-out, then oscillate the forearm.
     set('RightShoulder', -0.15 * env, 0, 2.55 * env + breath * 0.02);
     set('RightElbow', -0.1 * env, 0, Math.sin(animElapsed * Math.PI * 4.4) * 0.55 * env);
-    set('Neck', 0, -0.05 * env, 0.02 * env);
-    set('Head', 0, -0.13 * env, 0.06 * env);
+    set('Neck', 0, -0.18 * env, 0.08 * env);
+    set('Head', 0, 0, 0);
   } else if (anim === 'nod') {
     const env = smooth(animElapsed / 0.3) * (1 - smooth((animElapsed - 1.9) / 0.45));
     const nodX = Math.abs(Math.sin(animElapsed * Math.PI * 1.7)) * 0.38 * env;
-    set('Neck', nodX * 0.22, 0, 0);
-    set('Head', nodX * 0.78, 0, 0);
+    set('Neck', nodX, 0, 0);
+    set('Head', 0, 0, 0);
     set('Chest', 0.1 * env, 0, 0);
   }
 }

@@ -430,7 +430,10 @@ export function buildHeadMaskAlpha(
   const chinV = source.y.chin / 1000;
   const faceHU = Math.max(0.08, (source.y.chin - source.y.top) / 1000);
   const cheekHalfWU = Math.max(0.05, source.cheekHalfW / 1000);
-  const { neckHalfWU, neckLenU } = computeNeckEnvelope(source);
+  const { neckLenU } = computeNeckEnvelope(source);
+  const measuredNeck = measurePortraitNeckFromMask(source, input);
+  const maskNeckCxU = measuredNeck.neckCxU;
+  const maskNeckHalfWU = measuredNeck.neckHalfWU;
 
   // Inner face core center & radii (guarantees eyes/nose/mouth/cheeks never clip).
   const coreCy = (topV + chinV) * 0.5;
@@ -495,10 +498,10 @@ export function buildHeadMaskAlpha(
       const coreD = Math.sqrt(ndx * ndx + ndy * ndy);
       const coreA = 1 - smoothstep(0.92, 1.03, coreD);
 
-      // Tapered anatomical neck column strictly beneath the chin.
+      // Tapered anatomical neck column smoothly bridging the chin downward.
       const tNeck = clamp((v - (chinV - faceHU * 0.08)) / Math.max(0.04, neckLenU + faceHU * 0.08), 0, 1);
-      const curNeckHalfW = neckHalfWU * (1.0 + 0.16 * tNeck);
-      const neckSideA = 1 - smoothstep(curNeckHalfW * 0.90, curNeckHalfW * 1.04, Math.abs(u - cxU));
+      const curNeckHalfW = maskNeckHalfWU * (1.0 + 0.16 * tNeck);
+      const neckSideA = 1 - smoothstep(curNeckHalfW * 0.90, curNeckHalfW * 1.04, Math.abs(u - maskNeckCxU));
       const neckTopA = smoothstep(chinV - faceHU * 0.14, chinV - faceHU * 0.02, v);
       const neckBotA = 1 - smoothstep(chinV + neckLenU * 0.88, chinV + neckLenU, v);
       const neckA = neckSideA * neckTopA * neckBotA;
@@ -618,6 +621,7 @@ function buildPhotoHairEarShell(
     throatMotion: { value: THREE.Vector4 };
     throatJaw: { value: THREE.Vector4 };
   },
+  fittedNeck?: { halfW: number; frontZ: number } | null,
 ): THREE.Mesh {
   const src = face.landmarkFit.source;
   const target = face.targetSurface;
@@ -632,7 +636,9 @@ function buildPhotoHairEarShell(
   const { neckHalfWU } = computeNeckEnvelope(src);
   const pNeckL = face.landmarkFit.mapPoint((src.cx - neckHalfWU * 1000), src.y.chin);
   const pNeckR = face.landmarkFit.mapPoint((src.cx + neckHalfWU * 1000), src.y.chin);
-  const neckCylR = Math.max(rx * 0.44, Math.abs(pNeckR.x - pNeckL.x) * 0.54);
+  const fallbackNeckR = Math.max(rx * 0.44, Math.abs(pNeckR.x - pNeckL.x) * 0.54);
+  const neckCylRx = Math.max(fallbackNeckR, fittedNeck?.halfW ?? 0);
+  const neckCylFrontZ = Math.max(fallbackNeckR, fittedNeck?.frontZ ?? 0) + rz * 0.022;
   const seg = 56;
   const cols = seg + 1;
   const vertsCount = cols * cols;
@@ -654,8 +660,8 @@ function buildPhotoHairEarShell(
       const ny = (y - midY) / ry;
       const r = Math.hypot(nx, ny);
 
-      // Smooth C¹ dome curve for head/hair/ears, seamlessly transitioning into a
-      // curved neck arc beneath the chin (front 3D neck cylinder is discarded -> zero occlusion).
+      // Smooth C¹ dome curve for head/hair/ears, seamlessly transitioning to hug
+      // the solid 3D neck cylinder & slight throat bump so head + neck form ONE piece.
       let zHead: number;
       if (r <= 0.82) {
         zHead = midZ + rz * Math.sqrt(Math.max(0.0, 1.0 - r * r)) + rz * 0.024;
@@ -665,8 +671,15 @@ function buildPhotoHairEarShell(
         const decay = Math.exp(-tOut * 2.15);
         zHead = midZ + rz * (edgeZ * decay - 0.16 * (1 - decay)) + rz * 0.024 * decay;
       }
-      const nkx = clamp((x - target.centerX) / neckCylR, -0.99, 0.99);
-      const zNeck = midZ + neckCylR * Math.sqrt(Math.max(0.0, 1.0 - nkx * nkx)) + rz * 0.024;
+      const absNeckRatio = Math.abs(x - target.centerX) / Math.max(1e-4, neckCylRx);
+      let zNeck: number;
+      if (absNeckRatio <= 1.0) {
+        const arc = Math.sqrt(Math.max(0.0, 1.0 - absNeckRatio * absNeckRatio));
+        zNeck = midZ + neckCylFrontZ * arc - rz * 0.004 * (1.0 - arc);
+      } else {
+        const tOutN = Math.min(1.5, absNeckRatio - 1.0);
+        zNeck = midZ - rz * (0.004 + 0.14 * (1.0 - Math.exp(-tOutN * 2.0)));
+      }
       const z = zHead * (1 - neckBlend) + zNeck * neckBlend;
 
       const idx = iy * cols + ix;
@@ -707,7 +720,7 @@ function buildPhotoHairEarShell(
     polygonOffsetUnits: -2,
     side: THREE.DoubleSide,
   });
-  mat.customProgramCacheKey = () => 'avatar3d-photo-hair-ear-shell-v7';
+  mat.customProgramCacheKey = () => 'avatar3d-photo-hair-ear-shell-v8';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uLiveFace = { value: portrait };
     shader.uniforms.uHeadMask = { value: headMaskTex };
@@ -788,18 +801,12 @@ if (uPhotoHairEars > 0.001) {
   float mA = texture2D(uHeadMask, clamp(vShellUv, vec2(0.0), vec2(1.0))).a;
 
   // Leave the central animated face oval to the 3D head-skull shader (0% double-blending),
-  // while keeping crisp hairline, ears, sides, and long hair. When the dedicated sculpted 3D
-  // neck is present (uNeckSpan.z > 0.5), hand off the central neck column beneath the chin
-  // cleanly to the sculpted 3D neck mesh while keeping long hair strands beside the neck.
+  // while keeping forehead hair, ears, sides, chin transition, and the portrait neck
+  // as ONE completely unbroken continuous piece over the 3D head + solid neck cylinder.
   float fDx = (vShellUv.x - cxU) / max(0.02, cheekHalfWU * 0.88);
   float fDy = (vShellUv.y - (topV + chinV) * 0.5) / max(0.02, uFaceHU * 0.46);
   float fDist = sqrt(fDx * fDx + fDy * fDy);
   float outerOnly = smoothstep(0.76, 0.98, fDist);
-  if (uNeckSpan.z > 0.5) {
-    float inNeckCol = smoothstep(chinV - uFaceHU * 0.012, chinV + uFaceHU * 0.032, vShellUv.y)
-                    * (1.0 - smoothstep(uNeckSpan.x * 0.72, uNeckSpan.x * 1.12, abs(vShellUv.x - uNeckSpan.y)));
-    outerOnly *= (1.0 - inNeckCol);
-  }
 
   // Realistic speech larynx + hyoid + submental tissue micro-warp inside neck ROI (zero collar/chin distortion).
   vec2 sampleUv = vShellUv;
@@ -1181,6 +1188,7 @@ export function projectFace(
     value: new THREE.Vector4(initNeckMeasure.neckHalfWU, initNeckMeasure.neckCxU, 0, 0),
   };
   let applyNeckPortraitFit: ((mask?: HeadMaskInput | null) => void) | null = null;
+  let fittedNeck: { halfW: number; frontZ: number } | null = null;
 
   const skinMats: THREE.MeshStandardMaterial[] = [];
   let meshCount = 0;
@@ -1270,12 +1278,14 @@ export function projectFace(
           pAttr.needsUpdate = true;
           nextNeckGeo.computeVertexNormals();
 
-          // Weld seam normals across u=0 / u=1 if ring grid matches (heightSegs=24, radialSegs=40).
+          // Weld seam normals across u=0 / u=1 using grid metadata from buildSculptedNeckGeometry.
           const nAttr = nextNeckGeo.attributes.normal as THREE.BufferAttribute;
-          if (posN.count === 25 * 41) {
-            for (let iy = 0; iy <= 24; iy++) {
-              const i0 = iy * 41;
-              const i1 = i0 + 40;
+          const grid = geoN.userData?.neckGrid as { heightSegs: number; radialSegs: number } | undefined;
+          if (grid && posN.count >= (grid.heightSegs + 1) * (grid.radialSegs + 1)) {
+            const cols = grid.radialSegs + 1;
+            for (let iy = 0; iy <= grid.heightSegs; iy++) {
+              const i0 = iy * cols;
+              const i1 = i0 + grid.radialSegs;
               const nx = nAttr.getX(i0) + nAttr.getX(i1);
               const ny = nAttr.getY(i0) + nAttr.getY(i1);
               const nz = nAttr.getZ(i0) + nAttr.getZ(i1);
@@ -1287,6 +1297,7 @@ export function projectFace(
           }
 
           const vN = new THREE.Vector3();
+          let maxNeckFrontZ = 0;
           for (let i = 0; i < posN.count; i++) {
             tmpV.fromBufferAttribute(pAttr, i).applyMatrix4(restNeckWorld);
             vN.fromBufferAttribute(nAttr, i).applyMatrix3(restNeckNMat).normalize();
@@ -1294,18 +1305,30 @@ export function projectFace(
             aRestN[i * 4 + 1] = tmpV.y;
             aRestN[i * 4 + 2] = vN.z;
             aRestN[i * 4 + 3] = vN.y;
+            const tVal = aNeckT ? aNeckT.getX(i) : 0.5;
+            if (tVal >= 0.35) {
+              maxNeckFrontZ = Math.max(maxNeckFrontZ, tmpV.z - face.targetSurface.centerZ);
+            }
           }
           restAttr.needsUpdate = true;
+          fittedNeck = {
+            halfW: targetWorldHalfW,
+            frontZ: maxNeckFrontZ,
+          };
         };
 
         applyNeckPortraitFit(opts.headMask ?? null);
 
         const origNeck = m.material as THREE.MeshStandardMaterial;
         const neckMat = origNeck.clone();
+        neckMat.transparent = false;
+        neckMat.opacity = 1.0;
+        neckMat.depthWrite = true;
+        neckMat.side = THREE.FrontSide;
         if (!neckMat.map) skinMats.push(neckMat);
-        // Solid 360-degree sculpted neck: front projects exact 2D portrait neck texture
+        // Solid 360-degree cylinder neck: front projects exact 2D portrait neck texture
         // + GPU speech larynx motion seamlessly into matched skin on the sides/back & base!
-        neckMat.customProgramCacheKey = () => 'avatar3d-neck-proj-v3';
+        neckMat.customProgramCacheKey = () => 'avatar3d-neck-proj-v4';
         neckMat.onBeforeCompile = (shader) => {
           shader.uniforms.uLiveFace = { value: portrait };
           shader.uniforms.uHeadMask = { value: headMaskTex };
@@ -1358,7 +1381,7 @@ if (uPhotoHairEars > 0.5 && aRestNeckXYN.z > 0.05) {
                   * frontG;
   if (tR2 < 1.0 && tTopGuard > 0.001) {
     float tBell = (1.0 - tR2) * (1.0 - tR2) * tTopGuard;
-    transformed.z += uThroatJaw.w * (uThroatMotion.z * 0.48 + abs(uThroatMotion.x) * 0.12) * tBell;
+    transformed.z += uThroatJaw.w * (uThroatMotion.z * 0.22 + abs(uThroatMotion.x) * 0.05) * tBell;
   }
   float subBand = smoothstep(chinV + uFaceHU * 0.005, chinV + uFaceHU * 0.045, rUv.y)
                 * (1.0 - smoothstep(chinV + uFaceHU * 0.05, chinV + uFaceHU * 0.16, rUv.y))
@@ -1393,19 +1416,13 @@ varying float vNeckT;`,
 float neckPhotoW = 0.0;
 {
   float chinV = uFaceAnchor.z;
-  float frontAo = smoothstep(-0.08, 0.45, vRestNeckXYN.z);
-  // Subtle natural chin ambient shadow on the upper neck for realistic head-to-neck depth.
-  float subChinAo = smoothstep(chinV - uFaceHU * 0.015, chinV + uFaceHU * 0.035, vNeckUv.y)
-                  * (1.0 - smoothstep(chinV + uFaceHU * 0.045, chinV + uFaceHU * 0.15, vNeckUv.y));
-  diffuseColor.rgb *= (1.0 - 0.11 * subChinAo * frontAo);
-
   if (uPhotoHairEars > 0.001 && vRestNeckXYN.z > -0.18 &&
       vNeckUv.x >= 0.0 && vNeckUv.x <= 1.0 &&
       vNeckUv.y >= 0.0 && vNeckUv.y <= 1.0) {
     float frontW = smoothstep(-0.18, 0.28, vRestNeckXYN.z);
     float mA = texture2D(uHeadMask, clamp(vNeckUv, vec2(0.0), vec2(1.0))).a;
     float maskW = smoothstep(0.14, 0.52, mA);
-    float baseFade = smoothstep(0.08, 0.26, vNeckT);
+    float baseFade = smoothstep(0.06, 0.22, vNeckT);
 
     vec2 sampleUv = vNeckUv;
     float throatShade = 1.0;
@@ -1431,7 +1448,7 @@ float neckPhotoW = 0.0;
 
     vec4 neckPhoto = texture2D(uLiveFace, sampleUv);
     neckPhotoW = clamp(frontW * maskW * baseFade * neckPhoto.a * uProjStrength * uPhotoHairEars, 0.0, 1.0);
-    vec3 neckLin = pow(max(neckPhoto.rgb, vec3(0.0)), vec3(2.2)) * throatShade * (1.0 - 0.08 * subChinAo * frontAo);
+    vec3 neckLin = pow(max(neckPhoto.rgb, vec3(0.0)), vec3(2.2)) * throatShade;
     diffuseColor.rgb = mix(diffuseColor.rgb, neckLin, neckPhotoW);
   }
 }`,
@@ -1657,17 +1674,23 @@ if (vFaceProj.z > 0.001 && vFaceProj.w > 0.001 &&
   // Build & attach the curved outer Hair + Ear silhouette shell directly to `head ?? root`
   // so 100% of tall crown hair, wide side hair, and BOTH full ears stay visible at 1:1 scale
   // and rotate rigidly with the head bone during speech & nodding!
-  const hairEarShell = buildPhotoHairEarShell(face, portrait, headMaskTex, {
-    photoHairEars: photoHairEarsUniform,
-    projStrength,
-    hairColor: hairColorUniform,
-    faceAnchor: faceAnchorUniform,
-    faceHU: faceHeightUniform,
-    neckSpan: neckSpanUniform,
-    throatBox: throatBoxUniform,
-    throatMotion: throatMotionUniform,
-    throatJaw: throatJawUniform,
-  });
+  const hairEarShell = buildPhotoHairEarShell(
+    face,
+    portrait,
+    headMaskTex,
+    {
+      photoHairEars: photoHairEarsUniform,
+      projStrength,
+      hairColor: hairColorUniform,
+      faceAnchor: faceAnchorUniform,
+      faceHU: faceHeightUniform,
+      neckSpan: neckSpanUniform,
+      throatBox: throatBoxUniform,
+      throatMotion: throatMotionUniform,
+      throatJaw: throatJawUniform,
+    },
+    fittedNeck,
+  );
   hairEarShell.visible = opts.photoHairEars !== false;
   // Attach via head bone's inverse world matrix so rest-pose shell coords align pixel-for-pixel.
   hairEarShell.applyMatrix4(invTarget);

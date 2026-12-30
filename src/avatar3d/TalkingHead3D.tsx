@@ -931,16 +931,11 @@ export function TalkingHead3D(props: Props) {
       if (genBones) {
         const neckB = genBones.get('Neck');
         const head = genBones.get('Head');
-        if (neckB) {
-          neckB.rotation.x += -pose.pitch * 0.28;
-          neckB.rotation.y += pose.yaw * 0.28;
-          neckB.rotation.z += -pose.roll * 0.28;
-        }
-        if (head) {
-          const k = neckB ? 0.72 : 1.0;
-          head.rotation.x += -pose.pitch * k;
-          head.rotation.y += pose.yaw * k;
-          head.rotation.z += -pose.roll * k;
+        const target = neckB ?? head;
+        if (target) {
+          target.rotation.x += -pose.pitch;
+          target.rotation.y += pose.yaw;
+          target.rotation.z += -pose.roll;
         }
       } else if (headBone && p.faceFrameRef.current?.isLive) {
         const r = rest.get(headBone.name);
