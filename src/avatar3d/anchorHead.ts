@@ -15,6 +15,8 @@
 // back reveals a flat plate, because a frontal photo has no back-of-head
 // texture. Landmark projection remains selectable for true-3D orbiting.
 import type { FaceLandmarks, MouthStyle } from '../core/types';
+import { DEFAULT_FACEMESH_DEPTH } from '../core/anchors/headSphere';
+import type { createAnchorMesh } from './anchorMesh';
 import { renderHeadFaceMesh3D } from '../player/lib/renderer/headFaceMesh3D';
 import { resolveRestingHeadSphereGeometry } from '../player/lib/renderer/headPose';
 import { getHeadLayerCache, type HeadLayerCache, type HeadSphereGeometry } from '../player/lib/renderer/headSphere3D';
@@ -212,6 +214,29 @@ export class AnchorHeadRenderer {
     g.fillRect(0, 0, this.size, this.size);
     this.underlay = c;
   }
+
+  /** Drive the 3D mesh with exactly what `render` would hand the editor renderer. */
+  updateMesh(mesh: ReturnType<typeof createAnchorMesh>, frame: AnchorHeadFrame): boolean {
+    const hs = frame.landmarks.headSphere;
+    if (!hs?.meshData || !this.ensureGeometry(frame) || !this.sphere || !this.layerCache) return false;
+    const depth = getDepthMapRaster(frame.landmarks);
+    mesh.update({
+      geometry: [hs.meshData, this.sphere, hs, this.size, this.size, false],
+      geometryKey: this.layerCache,
+      maskCanvas: this.layerCache.maskCanvas,
+      hairField: this.layerCache.hairFieldCanvas,
+      depth: depth?.canvas ?? null,
+      depthStrength: depth ? getDepthMapStrength(frame.landmarks) : 0,
+      crop: this.crop,
+      relief: Math.max(0.3, Math.min(1.8, hs.meshDepthScale ?? DEFAULT_FACEMESH_DEPTH)),
+      jawOpen: frame.jawOpen,
+      pose: anchorPoseBudget(frame.pose, this.portraitYawDeg),
+    });
+    return true;
+  }
+
+  /** Static photo hair below the jaw (null until loaded). */
+  get hairUnderlay() { return this.underlay; }
 
   /** Render one frame; returns false when no anchor mesh is saved. */
   render(frame: AnchorHeadFrame): boolean {

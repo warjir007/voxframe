@@ -8,6 +8,7 @@ import { deriveThroatAnchor, getThroatConfigFast } from '../core/anchorStorage';
 import { getLastRenderedHeadTexture, preparePortraitBuffer, renderLipSyncFrame } from '../player/api/lipSyncRenderer';
 import { harmonizeFace } from './harmonizeFace';
 import { AnchorHeadRenderer } from './anchorHead';
+import { createAnchorMesh } from './anchorMesh';
 import {
   effectiveFaceFitMode, faceFitModeNote, hasAnchorMesh, loadFaceFitMode, saveFaceFitMode,
   type FaceFitMode,
@@ -450,8 +451,9 @@ export function TalkingHead3D(props: Props) {
     // as a camera-facing plate on the body. 2.5D: front is pixel-consistent
     // with the anchor editor, orbiting to side/back reveals the flat plate.
     let anchorHead: AnchorHeadRenderer | null = null;
+    let anchorMesh: ReturnType<typeof createAnchorMesh> | null = null;
+    let underlayPlane: THREE.Mesh | null = null;
     let anchorPlane: THREE.Mesh | null = null;
-    let anchorTex: THREE.CanvasTexture | null = null;
     let anchorLocalCenter: THREE.Vector3 | null = null;
     let anchorHeadObj: THREE.Object3D | null = null;
     let anchorBoxSize = new THREE.Vector3(0.2, 0.26, 0.2);
@@ -686,19 +688,8 @@ export function TalkingHead3D(props: Props) {
           // Direct reuse (option A): no Three.js shell, no material paint —
           // the anchor editor's renderer draws the head, plate shows it.
           anchorHead = new AnchorHeadRenderer(SIZE);
-          anchorTex = new THREE.CanvasTexture(anchorHead.canvas);
-          anchorTex.colorSpace = THREE.SRGBColorSpace;
-          anchorTex.generateMipmaps = false;
-          anchorTex.minFilter = THREE.LinearFilter;
-          anchorTex.magFilter = THREE.LinearFilter;
-          anchorPlane = new THREE.Mesh(
-            new THREE.PlaneGeometry(1, 1),
-            new THREE.MeshBasicMaterial({
-              map: anchorTex, transparent: true, depthWrite: false, toneMapped: false,
-            }),
-          );
-          anchorPlane.renderOrder = 10;
-          anchorPlane.frustumCulled = false;
+          anchorMesh = createAnchorMesh(frame);
+          anchorPlane = anchorMesh.mesh;
           scene.add(anchorPlane);
           anchorHeadObj = head ?? model;
           anchorBoxSize = box.getSize(new THREE.Vector3());
@@ -709,7 +700,18 @@ export function TalkingHead3D(props: Props) {
           model.traverse((o) => {
             if (o.name === 'head-skull' || o.name === 'hair-cap') o.visible = false;
           });
-          fitNote = ' · 锚点编辑渲染器直复用（整头含头发耳朵，2.5D）';
+          // The editor mesh has no back of head: close it with a hair-coloured rear half.
+          if (model.getObjectByName('head-skull')) {
+            const rear = new THREE.Mesh(
+              new THREE.SphereGeometry(0.5, 32, 24, Math.PI, Math.PI),
+              new THREE.MeshStandardMaterial({ color: '#2a211d', roughness: 0.8 }),
+            );
+            rear.scale.copy(anchorBoxSize);
+            box.getCenter(rear.position);
+            scene.add(rear);
+            anchorHeadObj.attach(rear);
+          }
+          fitNote = ' · 锚点编辑同款 3D 网格';
         } else {
           // Register landmarks onto the bare head surface BEFORE adding reconstructed hair.
           faceHandle = buildFace(verts, texture, model, box, fit, head);
@@ -987,24 +989,29 @@ export function TalkingHead3D(props: Props) {
             params.faceOnlyRect = dirtyOut;
             renderLipSyncFrame(params);
             uploadFaceRegion(frame, dirtyOut.w > 0 && dirtyOut.h > 0 ? dirtyOut : null);
-            if (anchorHead && anchorTex && source) {
-              // Same live face texture, anchor editor's own head renderer,
-              // shared-frame pose (budgeted inside to anchor limits).
-              const sharedPose = resolveHeadPose(shared, headPoseDrive.current, now);
-              const ok = anchorHead.render({
+            if (anchorHead && anchorMesh && source) {
+              // Same live face, geometry and pose matrix as the anchor editor.
+              anchorHead.updateMesh(anchorMesh, {
                 source,
                 liveFace: frame,
                 landmarks: p.landmarks,
                 mouthStyle: p.mouthStyle,
-                pose: sharedPose,
+                pose: resolveHeadPose(shared, headPoseDrive.current, now),
                 jawOpen: params.openness,
                 timeSec: now,
               });
-              if (ok) {
+              const under = anchorHead.hairUnderlay;
+              if (under && !underlayPlane) {
+                const map = new THREE.CanvasTexture(under);
                 const c = anchorHead.crop;
-                anchorTex.repeat.set(c.w / SIZE, c.h / SIZE);
-                anchorTex.offset.set(c.x / SIZE, 1 - (c.y + c.h) / SIZE);
-                anchorTex.needsUpdate = true;
+                map.repeat.set(c.w / SIZE, c.h / SIZE);
+                map.offset.set(c.x / SIZE, 1 - (c.y + c.h) / SIZE);
+                underlayPlane = new THREE.Mesh(
+                  new THREE.PlaneGeometry(1, 1),
+                  new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }),
+                );
+                underlayPlane.position.z = -0.08;
+                anchorMesh.mesh.add(underlayPlane);
               }
             }
           }
@@ -1104,13 +1111,8 @@ export function TalkingHead3D(props: Props) {
         // c.h portrait px where 2*sphereRy px = the head envelope height.
         const plateH = anchorBoxSize.y * (c.h / Math.max(1, 2 * anchorHead.sphereRy)) * fit.scale * rootScale;
         const plateW = plateH * (c.w / Math.max(1, c.h));
-        const toCam = camera.position.clone().sub(center).normalize();
-        // Partial follow only: full billboard made the head look frontal
-        // from every camera angle. Offset toward body forward, plate yaw
-        // follows camera azimuth at 55% clamped, so orbiting visibly
-        // rotates the head relative to the body while staying readable.
         const fwd = new THREE.Vector3(0, 0, flip ? -1 : 1);
-        center.addScaledVector(fwd, anchorBoxSize.z * 0.62 * rootScale + fit.z * anchorBoxSize.y * rootScale);
+        center.addScaledVector(fwd, anchorBoxSize.z * 0.2 * rootScale + fit.z * anchorBoxSize.y * rootScale);
         // Keep the sphere centre on the model head centre even when the
         // crop extends further down for long hair.
         const pxToWorld = (anchorBoxSize.y / Math.max(1, 2 * anchorHead.sphereRy)) * fit.scale * rootScale;
@@ -1119,13 +1121,8 @@ export function TalkingHead3D(props: Props) {
         center.y -= ((c.y + c.h / 2) - anchorHead.sphereCy) * pxToWorld
           + fit.y * anchorBoxSize.y * rootScale;
         anchorPlane.position.copy(center);
-        const az = Math.atan2(toCam.x, toCam.z) - (flip ? Math.PI : 0);
-        const azWrapped = Math.atan2(Math.sin(az), Math.cos(az));
-        const plateYaw = (flip ? Math.PI : 0)
-          + Math.max(-0.62, Math.min(0.62, azWrapped * 0.55));
-        const platePitch = Math.max(-0.3, Math.min(0.3, Math.asin(Math.max(-1, Math.min(1, toCam.y))) * 0.4));
-        anchorPlane.quaternion.setFromEuler(new THREE.Euler(-platePitch, plateYaw, 0, 'YXZ'));
-        anchorPlane.scale.set(plateW, plateH, 1);
+        anchorPlane.rotation.set(0, flip ? Math.PI : 0, 0);
+        anchorPlane.scale.set(plateW, plateH, plateW);
       }
       renderer.render(scene, camera);
       raf = requestAnimationFrame(loop);
@@ -1138,6 +1135,7 @@ export function TalkingHead3D(props: Props) {
       ro.disconnect();
       cancelAnimationFrame(raf);
       resetViewRef.current = null;
+      anchorMesh?.dispose();
       rebuildHairRef.current = null;
       updateHairShaderRef.current = null;
       updatePhotoHairEarsRef.current = null;
@@ -1148,7 +1146,6 @@ export function TalkingHead3D(props: Props) {
       disposeHair();
       controls.dispose();
       projected?.dispose();
-      anchorTex?.dispose();
       texture.dispose();
       floorTex.dispose();
       shadowTex.dispose();

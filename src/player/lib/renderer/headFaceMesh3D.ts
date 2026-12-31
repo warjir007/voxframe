@@ -838,7 +838,7 @@ function initFaceMeshGl(width: number, height: number): FaceMeshGlState | null {
   return _glState;
 }
 
-function fillRotMat3(yaw: number, pitch: number, roll: number, out: Float32Array): void {
+export function fillRotMat3(yaw: number, pitch: number, roll: number, out: Float32Array): void {
   const cy = Math.cos(yaw);
   const sy = Math.sin(yaw);
   const cp = Math.cos(pitch);
@@ -880,17 +880,18 @@ function updateHairSprings(
   };
 }
 
-function uploadMeshGeometry(
-  state: FaceMeshGlState,
+/**
+ * Pure geometry of the anchor-editor head mesh (face + cranium + ears + hair rings), in canvas px.
+ * `verts` is [x, y, z, edgeAlpha, outerMix] per vertex. Views into shared scratch: copy to keep.
+ */
+export function buildHeadMeshGeometry(
   meshData: HeadFaceMeshData,
   sphere: HeadSphereGeometry,
   headSphere: HeadSphereConfig,
   width: number,
   height: number,
-  sphereKey: string,
   hasWeldedNeck: boolean
-): void {
-  const { gl } = state;
+) {
   const src = meshData.verts;
   const sx = width / 1000;
   const sy = height / 1000;
@@ -1004,8 +1005,6 @@ function uploadMeshGeometry(
   }
 
   const totalVerts = innerCount + ringCount * OUTER_RING_FRACS.length;
-  gl.bindBuffer(gl.ARRAY_BUFFER, state.vbo);
-  gl.bufferSubData(gl.ARRAY_BUFFER, 0, _vertScratch.subarray(0, totalVerts * FLOATS_PER_VERT));
 
   // Inner subdivided triangles + outer skull dome quads (2 tris each), all winding-normalized.
   const refined = _refinedTris!;
@@ -1053,6 +1052,30 @@ function uploadMeshGeometry(
       pushTri(i0, j1, j0);
     }
   }
+
+  return {
+    verts: _vertScratch.subarray(0, totalVerts * FLOATS_PER_VERT),
+    tris: _triScratch.subarray(0, triPtr),
+    innerCount, ringCount, ringBaseIds, jawSet, bLoop,
+  };
+}
+
+function uploadMeshGeometry(
+  state: FaceMeshGlState,
+  meshData: HeadFaceMeshData,
+  sphere: HeadSphereGeometry,
+  headSphere: HeadSphereConfig,
+  width: number,
+  height: number,
+  sphereKey: string,
+  hasWeldedNeck: boolean
+): void {
+  const { gl } = state;
+  const built = buildHeadMeshGeometry(meshData, sphere, headSphere, width, height, hasWeldedNeck);
+  const { innerCount, ringCount, ringBaseIds, jawSet, bLoop } = built;
+  const triPtr = built.tris.length;
+  gl.bindBuffer(gl.ARRAY_BUFFER, state.vbo);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, built.verts);
 
   state.triIndexCount = triPtr;
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, state.ibo);

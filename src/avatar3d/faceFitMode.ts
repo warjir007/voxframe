@@ -5,23 +5,21 @@
  *   into the model's own head materials (projectFace), patch mesh hidden.
  * - `anchor-mesh`: direct reuse of the anchor editor's head renderer
  *   (renderHeadFaceMesh3D) — same full-head dome geometry incl. hair/ears,
- *   same mask/pivot/pose budget, shown as a head plate on the 3D body.
- *   Front view is pixel-consistent with the anchor editor; it is 2.5D, so
- *   orbiting to the side/back reveals the flat plate.
+ *   same mask/pivot/pose budget, as a real 3D mesh on the body (default).
  */
 export type FaceFitMode = 'projection' | 'anchor-mesh';
 
 export const FACE_FIT_MODE_STORAGE_KEY = 'voxframe.avatar3d.faceFitMode';
 
 export function parseFaceFitMode(raw: string | null | undefined): FaceFitMode {
-  return raw === 'anchor-mesh' ? 'anchor-mesh' : 'projection';
+  return raw === 'projection' ? 'projection' : 'anchor-mesh';
 }
 
 export function loadFaceFitMode(): FaceFitMode {
   try {
     return parseFaceFitMode(window.localStorage.getItem(FACE_FIT_MODE_STORAGE_KEY));
   } catch {
-    return 'projection';
+    return 'anchor-mesh';
   }
 }
 
@@ -50,6 +48,6 @@ export function faceFitModeNote(mode: FaceFitMode, verts: number[] | undefined |
     return '还没有锚点 3D 网格：先到编辑锚点 → 转头/3D 头部运行 MediaPipe 自动拟合（facemesh），再回来选「锚点编辑渲染器」。';
   }
   return mode === 'anchor-mesh'
-    ? '锚点编辑渲染器：直接复用锚点编辑的 3D 网格渲染（整头含头发耳朵、转头效果与锚点里一致），眨眼/口型/表情与主图同步。2.5D：拖到侧面/背面会看到平面头牌。'
+    ? '锚点编辑网格：和锚点编辑里转头同一套 468 点 3D 网格、支点和旋转，眨眼/口型/表情与主图同步。单张正面照没有后脑贴图，后脑用纯色补齐。'
     : '地标投影：把实时人像按地标对齐投进模型头部材质，眨眼/口型/表情与主图同步。';
 }
