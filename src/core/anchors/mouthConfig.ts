@@ -318,6 +318,8 @@ export const DEFAULT_O_PUCKER_CONFIG: OPuckerConfig = {
 };
 
 export const DEFAULT_SPEECH_SKIN_CONFIG: SpeechSkinConfig = {
+  jawMobility: 1, lipElasticity: 1, sealPressure: 1, teethExposure: 1,
+  tongueMobility: 1, cornerBias: 0, articulation: 1,
   enabled: true,
   cornerCoupling: 1.0,
   cheekCoupling: 1.0,
@@ -413,6 +415,13 @@ export function clampMouthExpressiveConfig(raw: unknown): MouthExpressiveConfig 
       emotionCoupling: clampNum(rawPucker.emotionCoupling, 0, 1.5, DEFAULT_O_PUCKER_CONFIG.emotionCoupling, 100),
     },
     speechSkin: {
+      jawMobility: clampNum(rawSpeechSkin.jawMobility, 0.75, 1.2, 1),
+      lipElasticity: clampNum(rawSpeechSkin.lipElasticity, 0.5, 1.5, 1),
+      sealPressure: clampNum(rawSpeechSkin.sealPressure, 0.7, 1.3, 1),
+      teethExposure: clampNum(rawSpeechSkin.teethExposure, 0.6, 1.4, 1),
+      tongueMobility: clampNum(rawSpeechSkin.tongueMobility, 0.7, 1.3, 1),
+      cornerBias: clampNum(rawSpeechSkin.cornerBias, -0.2, 0.2, 0),
+      articulation: clampNum(rawSpeechSkin.articulation, 0.7, 1.3, 1),
       enabled:
         typeof rawSpeechSkin.enabled === 'boolean'
           ? rawSpeechSkin.enabled

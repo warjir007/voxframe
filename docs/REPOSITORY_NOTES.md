@@ -42,6 +42,9 @@ The architecture document describes dependency boundaries: Core should not depen
 - The inspected implementation includes language-specific English and Mandarin handling (`english.ts` and `mandarin.ts`).
 - Viseme parameters cover more than mouth opening: they include lip spread/rounding/press, tongue placement and motion, and labiodental articulation.
 - Audio feature extraction and phoneme timing feed the player’s facial animation schedule.
+- Precomputed speech prepares rounded vowels up to 80 ms ahead, stopping at silence, strong contacts and fully custom poses. This does not buffer microphone input.
+- In 'lips' mode, the rest mouth width anchors the dental arches. Jaw travel and the teeth-gap track set the bite; tongue reach and drawing order share that clearance. Check a smile-to-pucker transition and English "thin" at two portrait sizes when tuning this.
+- Oral Studio -> Speech Skin Dynamics -> Speaker profile (lips) adjusts jaw travel, lip elasticity, compression, tooth reveal, tongue lift, corner bias and articulation. The existing reset also resets these values. Disable Speech Skin or edit edge anchors to turn them off.
 
 ### AI chat and real-time sessions
 

@@ -675,6 +675,13 @@ export interface OPuckerConfig {
 }
 
 export interface SpeechSkinConfig {
+  jawMobility?: number;
+  lipElasticity?: number;
+  sealPressure?: number;
+  teethExposure?: number;
+  tongueMobility?: number;
+  cornerBias?: number;
+  articulation?: number;
   enabled: boolean;          // Speech-driven lip-corner <-> cheek muscle coupling (default true)
   cornerCoupling: number;    // 0.00..2.00 extra speech corner lift/tightening linked with spread & openness
   cheekCoupling: number;     // 0.00..2.00 extra malar/nasolabial/buccal linkage while speaking

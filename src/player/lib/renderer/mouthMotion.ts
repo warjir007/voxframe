@@ -3,13 +3,12 @@ export const JAW_DROP_HEADROOM = 1.36;
 
 // Projected crown separation in mouth-local pixels. A zero gap channel is
 // also used by legacy rigs with no dental track; fade into it continuously.
+// Jaw travel sets a floor even when the rig has no dental track.
 export function incisorGapPx(width: number, jawDrop: number, gap: number, overlap: number): number {
   const g = Math.max(0, Math.min(1, gap));
-  const tracking = Math.min(1, g / 0.08);
-  const travel = Math.max(0, jawDrop) * 0.78;
-  const target = width * g * 0.20;
-  return travel + (target - travel) * tracking * 0.65 -
-    overlap * Math.max(0, 1 - Math.max(g, travel / width) / 0.12);
+  const travel = Math.max(0, jawDrop) * 0.58;
+  const separation = travel + Math.max(0, width * g * 0.20 - travel) * 0.65;
+  return separation - overlap * Math.max(0, 1 - separation / (width * 0.06));
 }
 
 export function tongueClearance(gapPx: number, width: number): number {

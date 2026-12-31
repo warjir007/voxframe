@@ -25,7 +25,8 @@ export function drawTongueLocal(
   dentalConfig?: DentalArchConfig | null,
   spread: number = 0,
   tongueBack: number = 0,
-  tongue?: TongueArticulation
+  tongue?: TongueArticulation,
+  tipOnly = false
 ) {
   const tc = getTongueShapeConfigFast(dentalConfig);
   if (!tc.visible) return;
@@ -215,22 +216,22 @@ export function drawTongueLocal(
     mouthStyle !== 'beak' && (dentalConfig ? dentalConfig.upperShow : mouthStyle !== 'chibi');
   const hasLowerArch =
     mouthStyle !== 'beak' && (dentalConfig ? dentalConfig.lowerShow : mouthStyle !== 'bunny');
-  const safePalateY = palateY + (mouthStyle === 'beak' ? 0.9 : 0.45);
+  const unit = mouthStyle === 'lips' ? mouthSpan / 100 : 1;
+  const extension = mouthStyle === 'lips' ? smooth01(0.12, 0.32, effProt) : effProt > 0.18 ? 1 : 0;
+  const safePalateY = palateY + (mouthStyle === 'beak' ? 0.9 : 0.45 * unit);
   const dentalSafeTopY = hasUpperArch
-    ? Math.max(safePalateY, teethEdgeY - (upReach > 0.42 ? 0.85 : 0.15))
+    ? Math.max(safePalateY, teethEdgeY - unit * (upReach > 0.42 ? 0.85 : 0.15))
     : safePalateY;
   const dentalSafeBotY = hasLowerArch
-    ? Math.min(bottomY - 0.6, lowerTeethCrownY + (effProt > 0.18 ? 1.6 : 1.0))
-    : bottomY - 0.6;
+    ? Math.min(bottomY - 0.6 * unit, lowerTeethCrownY + unit * (1 + 0.6 * extension))
+    : bottomY - 0.6 * unit;
 
   
   // const safeClampTopY = effProt > 0.18 ? safePalateY : dentalSafeTopY;
-  const safeClampTopY = mouthStyle === 'lips'
-    ? dentalSafeTopY + (safePalateY - dentalSafeTopY) * smooth01(0.12, 0.32, effProt)
-    : effProt > 0.18 ? safePalateY : dentalSafeTopY;
-  const safeClampBotY = Math.max(safeClampTopY + 1.5, dentalSafeBotY);
+  const safeClampTopY = dentalSafeTopY + (safePalateY - dentalSafeTopY) * extension;
+  const safeClampBotY = Math.max(safeClampTopY + 1.5 * unit, dentalSafeBotY);
 
-  const cavSpanSafe = Math.max(3.0, safeClampBotY - safeClampTopY);
+  const cavSpanSafe = Math.max(3 * unit, safeClampBotY - safeClampTopY);
   const restHeightBias = Math.max(-0.65, Math.min(0.65, tc.restHeight));
   // Natural resting baseline leaves a dark palatal air gap on open vowels ("a/o/e") instead of filling up under upper incisors,
   // while remaining linearly tunable via user "舌位" (restHeight).
@@ -369,11 +370,20 @@ export function drawTongueLocal(
   const restBlend = 1 - raiseBlend;
 
   // Hard anatomical containment clip strictly bounded by upper/lower dental safe zone (except TH interdental)
-  const clipRoofY = effProt > 0.18 ? Math.min(palateY, teethEdgeY - 0.5) : Math.max(palateY - 0.2, safeClampTopY - 0.8);
-  const clipFloorY = Math.min(floorEdgeY + 0.8, safeClampBotY + (1.8 + 0.6 * raiseBlend));
+  const roof = Math.max(palateY - 0.2 * unit, safeClampTopY - 0.8 * unit);
+  const clipRoofY = roof + (Math.min(palateY, teethEdgeY - 0.5 * unit) - roof) * extension;
+  const clipFloorY = Math.min(floorEdgeY + 0.8 * unit, safeClampBotY + (1.8 + 0.6 * raiseBlend) * unit);
   ctx.beginPath();
-  ctx.rect(-mouthSpan * 0.62, clipRoofY, mouthSpan * 1.24, Math.max(2, clipFloorY - clipRoofY));
+  ctx.rect(-mouthSpan * 0.62, clipRoofY, mouthSpan * 1.24, Math.max(2 * unit, clipFloorY - clipRoofY));
   ctx.clip();
+  if (tipOnly) {
+    // Only the central tip can overlap the lower incisors, never the dorsum.
+    const depth = unit * (1.4 + 2.6 * effProt);
+    ctx.beginPath();
+    ctx.ellipse(tipMidX, lowerTeethCrownY, mouthSpan * 0.105 * tc.tipWidthScale, depth, 0, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.globalAlpha *= extension;
+  }
 
   // Mucosal palette calibrated to portrait luminance, custom color palette & recessed depth
   const retractShade = (1 - closedTeethFactor * 0.28) * depthAmbientScale;

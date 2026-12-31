@@ -12,6 +12,15 @@ export const SpeechSkinCard: React.FC<Pick<
   'mouthExpressiveConfig' | 'onChangeMouthExpressiveConfig'
 >> = ({ mouthExpressiveConfig, onChangeMouthExpressiveConfig }) => {
   const speechSkin = mouthExpressiveConfig.speechSkin;
+  const motion = [
+    ['jawMobility', '下颌活动 Jaw', 0.75, 1.2],
+    ['lipElasticity', '唇部弹性 Elasticity', 0.5, 1.5],
+    ['sealPressure', '闭唇压力 Compression', 0.7, 1.3],
+    ['teethExposure', '露齿程度 Teeth', 0.6, 1.4],
+    ['tongueMobility', '舌尖活动 Tongue', 0.7, 1.3],
+    ['cornerBias', '嘴角偏向 Corner bias', -0.2, 0.2],
+    ['articulation', '发音幅度 Articulation', 0.7, 1.3],
+  ] as const;
   const update = (patch: Partial<typeof speechSkin>) => {
     onChangeMouthExpressiveConfig({
       ...mouthExpressiveConfig,
@@ -125,6 +134,22 @@ export const SpeechSkinCard: React.FC<Pick<
           );
         })}
       </div>
+
+      <details className="col-span-full text-xs text-teal-950">
+        <summary className="cursor-pointer font-medium">真人唇形 · Speaker profile (lips)</summary>
+        {motion.map(([key, label, min, max]) => {
+          const value = speechSkin[key] ?? (key === 'cornerBias' ? 0 : 1);
+          return (
+            <label key={key} className="mt-3 block">
+              {label}<span className="float-right tabular-nums">{value.toFixed(2)}</span>
+              <input type="range" min={min} max={max} step={0.05} value={value}
+                disabled={!speechSkin.enabled}
+                onChange={(e) => update({ [key]: Number(e.target.value) })}
+                className="mt-1 w-full accent-teal-600 disabled:opacity-45" />
+            </label>
+          );
+        })}
+      </details>
     </div>
   );
 };

@@ -168,5 +168,23 @@ export function applyLipDynamics<T extends LipFrame>(
       }
     }
   }
+
+  // Preserve fast stop releases but let sustained, lighter contacts ease out.
+  // Use elapsed time rather than frame counts for the compression envelope.
+  let held = 0;
+  for (let i = 0; i < n; i++) {
+    const f = out[i];
+    const seal = smooth01(0.50, 0.80, f.lipPress);
+    const tuck = smooth01(0.45, 0.78, f.labiodental);
+    const compression = seal * (1 - tuck);
+    held = compression > 0 ? held + dt : 0;
+    const sustained = smooth01(0.035, 0.090, held);
+    f.openness *= 1 - compression * (1 - 0.05 * sustained);
+    f.openness += (Math.min(f.openness, 0.20) - f.openness) * tuck;
+    if (i + 1 < n && compression > 0) {
+      const release = smooth01(0.12, 0.55, (f.lipPress - out[i + 1].lipPress) * fps * 0.015);
+      f.lipPress += (1 - f.lipPress) * compression * release * (1 - sustained) * 0.35;
+    }
+  }
   return out;
 }
