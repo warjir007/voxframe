@@ -200,12 +200,17 @@ const FACE_FRAG_SRC = `
 precision mediump float;
 
 uniform sampler2D uHeadTex;
+uniform float uIsWire;
 
 varying vec2 vUv;
 varying float vEdgeAlpha;
 varying float vShade;
 
 void main() {
+  if (uIsWire > 0.5) {
+    gl_FragColor = vec4(0.18, 0.92, 0.80, 0.85);
+    return;
+  }
   vec4 col = texture2D(uHeadTex, clamp(vUv, vec2(0.0), vec2(1.0)));
   float alpha = col.a * vEdgeAlpha;
   if (alpha < 0.015) discard;
@@ -723,6 +728,7 @@ export function buildFace(
       uJawOpen: jawOpenUniform,
       uJaw: { value: jawUniform },
       uJawDepthScale: { value: 0.22 * k },
+      uIsWire: { value: 0 },
     },
     vertexShader: FACE_VERT_SRC,
     fragmentShader: FACE_FRAG_SRC,
