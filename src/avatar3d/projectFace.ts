@@ -560,6 +560,15 @@ export function buildHeadMaskAlpha(
         a = Math.max(coreA, fbA, earA, neckA);
       }
 
+      // Automatically clip any stray artifact on the lower-right side below the chin/jaw line.
+      const lowerChinV = chinV - faceHU * 0.04;
+      if (v > lowerChinV && u > cxU + cheekHalfWU * 0.48) {
+        const dx = (u - (cxU + cheekHalfWU * 0.52)) / (cheekHalfWU * 0.52);
+        const dy = (v - lowerChinV) / (faceHU * 0.32);
+        const rightArtifactD = dx * dx + dy * dy;
+        a *= smoothstep(0.0, 1.0, rightArtifactD);
+      }
+
       // Clean frame margin so border pixels never bleed.
       const frameSafe =
         smoothstep(0.004, 0.018, u) *
