@@ -45,7 +45,7 @@ export function effectiveFaceFitMode(
 
 export function faceFitModeNote(mode: FaceFitMode, verts: number[] | undefined | null): string {
   if (!hasAnchorMesh(verts)) {
-    return '还没有锚点 3D 网格：先到编辑锚点 → 转头/3D 头部运行 MediaPipe 自动拟合（facemesh），再回来选「锚点编辑渲染器」。';
+    return '还没有锚点 3D 网格：先到编辑锚点 → 转头/3D 头部运行 MediaPipe 自动拟合（facemesh），再回来选「锚点编辑网格」。';
   }
   return mode === 'anchor-mesh'
     ? '锚点编辑网格：和锚点编辑里转头同一套 468 点 3D 网格、支点和旋转，眨眼/口型/表情与主图同步。单张正面照没有后脑贴图，后脑用纯色补齐。'

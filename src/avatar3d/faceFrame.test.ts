@@ -1,7 +1,8 @@
 import assert from 'node:assert';
 import {
   applyFaceDrive, blinkPulse, defaultOcular, idleFaceDrive,
-  mirrorFaceParams, sharedHeadPose, type SharedFaceFrame,
+  mirrorFaceParams, sharedHeadPose, resolveHeadPose, idleHeadPoseDrive,
+  type SharedFaceFrame,
 } from './faceFrame';
 
 // A main-stage frame mid-blink, mid-speech, joy expression, head turned.
@@ -92,3 +93,22 @@ assert((expr.eyebrowRaise ?? 0) > 0.2, 'brows raise');
 assert((expr.ocular?.eyeLSmile ?? 0) > 0.4, 'eye smile');
 
 console.log('faceFrame ok', { maxOpen: +maxOpen.toFixed(2), maxBlink: +maxBlink.toFixed(2) });
+
+// Head-turn drive: non-Live shared pose is 0 (the frontal-head bug), so
+// auto demo must move; manual sliders win; Live shared pose mirrors.
+{
+  const still = { ...shared, isLive: false, ocular: { ...defaultOcular() } } as unknown as SharedFaceFrame;
+  let maxYaw = 0;
+  for (let i = 0; i < 600; i++) {
+    const p = resolveHeadPose(still, idleHeadPoseDrive(0), i / 60);
+    maxYaw = Math.max(maxYaw, Math.abs(p.yaw));
+    assert.equal(p.source, '自动转头演示');
+  }
+  assert(maxYaw > 0.3, `auto demo turns head ${maxYaw}`);
+  const manual = resolveHeadPose(shared, { yawDeg: -24, pitchDeg: 10, rollDeg: 0, auto: true, autoStart: 0 }, 3);
+  assert(Math.abs(manual.yaw - -24 * Math.PI / 180) < 1e-9 && manual.source === '手动转头');
+  const live = resolveHeadPose(shared, idleHeadPoseDrive(0), 3);
+  assert.equal(live.yaw, 0.2, 'Live pose mirrors exactly, auto yields');
+  const off = resolveHeadPose(still, { ...idleHeadPoseDrive(0), auto: false }, 3);
+  assert.equal(off.yaw, 0);
+}

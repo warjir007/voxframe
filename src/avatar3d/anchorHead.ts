@@ -216,7 +216,7 @@ export class AnchorHeadRenderer {
   }
 
   /** Drive the 3D mesh with exactly what `render` would hand the editor renderer. */
-  updateMesh(mesh: ReturnType<typeof createAnchorMesh>, frame: AnchorHeadFrame): boolean {
+  updateMesh(mesh: ReturnType<typeof createAnchorMesh>, frame: AnchorHeadFrame, faceDirty = true): boolean {
     const hs = frame.landmarks.headSphere;
     if (!hs?.meshData || !this.ensureGeometry(frame) || !this.sphere || !this.layerCache) return false;
     const depth = getDepthMapRaster(frame.landmarks);
@@ -231,7 +231,7 @@ export class AnchorHeadRenderer {
       relief: Math.max(0.3, Math.min(1.8, hs.meshDepthScale ?? DEFAULT_FACEMESH_DEPTH)),
       jawOpen: frame.jawOpen,
       pose: anchorPoseBudget(frame.pose, this.portraitYawDeg),
-    });
+    }, faceDirty);
     return true;
   }
 

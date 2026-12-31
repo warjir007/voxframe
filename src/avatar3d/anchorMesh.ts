@@ -92,7 +92,7 @@ export function createAnchorMesh(liveFace: HTMLCanvasElement) {
 
   return {
     mesh,
-    update(f: AnchorMeshFrame) {
+    update(f: AnchorMeshFrame, faceDirty = true) {
       const [meshData, sphere, , width, height] = f.geometry;
       if (key !== f.geometryKey) {
         key = f.geometryKey;
@@ -116,6 +116,7 @@ export function createAnchorMesh(liveFace: HTMLCanvasElement) {
           Math.abs(v[291 * 3] - v[61 * 3]) * 0.5 * kx);
         uniforms.uPivot.value.set(sphere.pivotX, sphere.pivotY, sphere.pivotZ);
         uniforms.uVol.value = sphere.rz * 0.15;
+        faceDirty = true;
       }
       uniforms.uDepthScale.value = f.depth ? sphere.rz * 0.42 * f.depthStrength : 0;
       uniforms.uCrop.value.set(f.crop.x + f.crop.w / 2, f.crop.y + f.crop.h / 2, f.crop.w, f.crop.h);
@@ -123,7 +124,7 @@ export function createAnchorMesh(liveFace: HTMLCanvasElement) {
       uniforms.uJawOpen.value = Math.max(0, Math.min(1, f.jawOpen || 0));
       fillRotMat3(f.pose.yaw, f.pose.pitch, f.pose.roll, rot);
       uniforms.uRot.value.fromArray(rot); // column-major, as uniformMatrix3fv reads it
-      face.needsUpdate = true;
+      if (faceDirty) face.needsUpdate = true;
     },
     dispose() {
       mesh.geometry.dispose();

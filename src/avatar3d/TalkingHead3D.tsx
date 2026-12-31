@@ -446,14 +446,13 @@ export function TalkingHead3D(props: Props) {
       targetSurface: BuiltFaceMesh['targetSurface'];
     } | null = null;
 
-    // Option A anchor mode: the anchor editor's own headFaceMesh3D renderer
-    // draws the whole head (hair/ears included) into an alpha canvas shown
-    // as a camera-facing plate on the body. 2.5D: front is pixel-consistent
-    // with the anchor editor, orbiting to side/back reveals the flat plate.
+    // Anchor-mesh mode: directly reuses the anchor editor's headFaceMesh3D
+    // geometry, mask, pivot, relief and rotation matrix as a real 3D mesh.
     let anchorHead: AnchorHeadRenderer | null = null;
     let anchorMesh: ReturnType<typeof createAnchorMesh> | null = null;
     let underlayPlane: THREE.Mesh | null = null;
     let anchorPlane: THREE.Mesh | null = null;
+    let anchorFaceUploaded = false;
     let anchorLocalCenter: THREE.Vector3 | null = null;
     let anchorHeadObj: THREE.Object3D | null = null;
     let anchorBoxSize = new THREE.Vector3(0.2, 0.26, 0.2);
@@ -981,7 +980,8 @@ export function TalkingHead3D(props: Props) {
                 Math.round((params.emotionIntensity ?? 0) * 20),
               ].join('|');
 
-          if (testActive || anchorPlane || sig !== lastFaceSig) {
+          const faceDirty = testActive || (Boolean(anchorMesh) && !anchorFaceUploaded) || sig !== lastFaceSig;
+          if (faceDirty) {
             lastFaceSig = sig;
             // Fast path 2: skip body/backdrop/head-sphere passes and redraw + upload
             // only the compact face dirty rect directly to the GPU.
@@ -989,30 +989,32 @@ export function TalkingHead3D(props: Props) {
             params.faceOnlyRect = dirtyOut;
             renderLipSyncFrame(params);
             uploadFaceRegion(frame, dirtyOut.w > 0 && dirtyOut.h > 0 ? dirtyOut : null);
-            if (anchorHead && anchorMesh && source) {
-              // Same live face, geometry and pose matrix as the anchor editor.
-              anchorHead.updateMesh(anchorMesh, {
-                source,
-                liveFace: frame,
-                landmarks: p.landmarks,
-                mouthStyle: p.mouthStyle,
-                pose: resolveHeadPose(shared, headPoseDrive.current, now),
-                jawOpen: params.openness,
-                timeSec: now,
-              });
-              const under = anchorHead.hairUnderlay;
-              if (under && !underlayPlane) {
-                const map = new THREE.CanvasTexture(under);
-                const c = anchorHead.crop;
-                map.repeat.set(c.w / SIZE, c.h / SIZE);
-                map.offset.set(c.x / SIZE, 1 - (c.y + c.h) / SIZE);
-                underlayPlane = new THREE.Mesh(
-                  new THREE.PlaneGeometry(1, 1),
-                  new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }),
-                );
-                underlayPlane.position.z = -0.08;
-                anchorMesh.mesh.add(underlayPlane);
-              }
+            if (anchorMesh && source) anchorFaceUploaded = true;
+          }
+          if (anchorHead && anchorMesh && source) {
+            // Same live face, geometry and pose matrix as the anchor editor.
+            // Uniforms update every frame on the GPU; texture re-uploads only when faceDirty.
+            anchorHead.updateMesh(anchorMesh, {
+              source,
+              liveFace: frame,
+              landmarks: p.landmarks,
+              mouthStyle: p.mouthStyle,
+              pose: resolveHeadPose(shared, headPoseDrive.current, now),
+              jawOpen: params.openness,
+              timeSec: now,
+            }, faceDirty);
+            const under = anchorHead.hairUnderlay;
+            if (under && !underlayPlane) {
+              const map = new THREE.CanvasTexture(under);
+              const c = anchorHead.crop;
+              map.repeat.set(c.w / SIZE, c.h / SIZE);
+              map.offset.set(c.x / SIZE, 1 - (c.y + c.h) / SIZE);
+              underlayPlane = new THREE.Mesh(
+                new THREE.PlaneGeometry(1, 1),
+                new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }),
+              );
+              underlayPlane.position.z = -0.08;
+              anchorMesh.mesh.add(underlayPlane);
             }
           }
           faceHandle?.setJawOpen(params.openness);
@@ -1135,6 +1137,9 @@ export function TalkingHead3D(props: Props) {
       ro.disconnect();
       cancelAnimationFrame(raf);
       resetViewRef.current = null;
+      if (underlayPlane) {
+        (underlayPlane.material as THREE.MeshBasicMaterial).map?.dispose();
+      }
       anchorMesh?.dispose();
       rebuildHairRef.current = null;
       updateHairShaderRef.current = null;
@@ -1739,7 +1744,7 @@ export function TalkingHead3D(props: Props) {
             aria-pressed={faceFitMode === 'anchor-mesh'}
             disabled={!hasAnchorMesh(verts)}
             onClick={() => setFaceFitMode('anchor-mesh')}>
-            锚点编辑渲染器
+            锚点编辑网格
           </button>
         </div>
         <p className="mt-1 text-xs leading-snug text-slate-400">
