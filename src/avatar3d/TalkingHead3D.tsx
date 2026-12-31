@@ -15,8 +15,8 @@ import {
 import { buildFace, DEFAULT_FIT, findHead, headBox, type BuiltFaceMesh, type FaceFit } from './faceOnModel';
 import { projectFace, type HeadAlphaMask, type ProjectedFace, type SpeechThroatInput } from './projectFace';
 import {
-  applyFaceDrive, idleFaceDrive, mirrorFaceParams, sharedHeadPose,
-  type FaceDrive, type SharedFaceFrame,
+  applyFaceDrive, idleFaceDrive, idleHeadPoseDrive, mirrorFaceParams, resolveHeadPose,
+  type FaceDrive, type HeadPoseDrive, type SharedFaceFrame,
 } from './faceFrame';
 import {
   ANIM_SECONDS, buildProceduralBody, DEFAULT_COLORS, DEFAULT_NECK_FRONT_FLAT_RATIO,
@@ -202,6 +202,16 @@ export function TalkingHead3D(props: Props) {
   hairSheenRef.current = hairSheen;
   hairSwayRef.current = hairSway;
   const faceDrive = useRef<FaceDrive>(idleFaceDrive());
+  // Head-turn drive: shared pose is 0 unless main stage is Live, so the
+  // panel needs its own auto/manual turn or the head sits frontal.
+  const [headPoseUi, setHeadPoseUi] = useState<HeadPoseDrive>(() => idleHeadPoseDrive(performance.now() / 1000));
+  const headPoseDrive = useRef<HeadPoseDrive>(headPoseUi);
+  const updateHeadPose = (patch: Partial<HeadPoseDrive>) => {
+    const next = { ...headPoseDrive.current, ...patch };
+    if (patch.auto && !headPoseDrive.current.auto) next.autoStart = performance.now() / 1000;
+    headPoseDrive.current = next;
+    setHeadPoseUi(next);
+  };
   const mouthStatusRef = useRef<HTMLSpanElement>(null);
   const animRef = useRef<{ name: TestAnim; start: number }>({ name: 'idle', start: 0 });
   const [msg, setMsg] = useState('正在按照片比例生成 3D 模型…');
@@ -935,8 +945,9 @@ export function TalkingHead3D(props: Props) {
           if (mouthStatusRef.current && now - lastStatusTs > 0.14) {
             lastStatusTs = now;
             const blink = Math.max(shared?.ocular?.blinkLeft ?? 0, shared?.photoBlinkLeft ?? 0);
+            const hp = resolveHeadPose(shared, headPoseDrive.current, now);
             mouthStatusRef.current.textContent =
-              `口型 ${Math.round(openNow * 100)}% · 眨眼 ${Math.round(blink * 100)}% · 零延迟直传`;
+              `口型 ${Math.round(openNow * 100)}% · 眨眼 ${Math.round(blink * 100)}% · 转头 ${Math.round(hp.yaw * 180 / Math.PI)}° ${hp.source}`;
           }
         } else {
           // Force full sync if switching back from fast path 1 later.
@@ -979,7 +990,7 @@ export function TalkingHead3D(props: Props) {
             if (anchorHead && anchorTex && source) {
               // Same live face texture, anchor editor's own head renderer,
               // shared-frame pose (budgeted inside to anchor limits).
-              const sharedPose = sharedHeadPose(shared);
+              const sharedPose = resolveHeadPose(shared, headPoseDrive.current, now);
               const ok = anchorHead.render({
                 source,
                 liveFace: frame,
@@ -1013,8 +1024,9 @@ export function TalkingHead3D(props: Props) {
           if (mouthStatusRef.current && now - lastStatusTs > 0.14) {
             lastStatusTs = now;
             const blink = Math.max(oc?.blinkLeft ?? 0, params.photoBlinkLeft ?? 0);
+            const hp = resolveHeadPose(shared, headPoseDrive.current, now);
             mouthStatusRef.current.textContent =
-              `口型 ${Math.round(params.openness * 100)}% · 眨眼 ${Math.round(blink * 100)}% · ${driveLabel}`;
+              `口型 ${Math.round(params.openness * 100)}% · 眨眼 ${Math.round(blink * 100)}% · 转头 ${Math.round(hp.yaw * 180 / Math.PI)}° ${hp.source}`;
           }
         }
       }
@@ -1051,7 +1063,7 @@ export function TalkingHead3D(props: Props) {
       }
       // Head pose mirrors the portrait too: texture head pose is zeroed
       // in mirrorFaceParams, the 3D head bone carries it instead.
-      const pose = sharedHeadPose(p.faceFrameRef.current);
+      const pose = resolveHeadPose(p.faceFrameRef.current, headPoseDrive.current, now);
       if (anchorPlane) {
         // Anchor renderer turns the head itself; bone stays neutral.
       } else if (genBones) {
@@ -1063,7 +1075,7 @@ export function TalkingHead3D(props: Props) {
           target.rotation.y += pose.yaw;
           target.rotation.z += -pose.roll;
         }
-      } else if (headBone && p.faceFrameRef.current?.isLive) {
+      } else if (headBone) {
         const r = rest.get(headBone.name);
         if (r) {
           headBone.quaternion.copy(r.q).multiply(
@@ -1093,7 +1105,12 @@ export function TalkingHead3D(props: Props) {
         const plateH = anchorBoxSize.y * (c.h / Math.max(1, 2 * anchorHead.sphereRy)) * fit.scale * rootScale;
         const plateW = plateH * (c.w / Math.max(1, c.h));
         const toCam = camera.position.clone().sub(center).normalize();
-        center.addScaledVector(toCam, anchorBoxSize.z * 0.62 * rootScale + fit.z * anchorBoxSize.y * rootScale);
+        // Partial follow only: full billboard made the head look frontal
+        // from every camera angle. Offset toward body forward, plate yaw
+        // follows camera azimuth at 55% clamped, so orbiting visibly
+        // rotates the head relative to the body while staying readable.
+        const fwd = new THREE.Vector3(0, 0, flip ? -1 : 1);
+        center.addScaledVector(fwd, anchorBoxSize.z * 0.62 * rootScale + fit.z * anchorBoxSize.y * rootScale);
         // Keep the sphere centre on the model head centre even when the
         // crop extends further down for long hair.
         const pxToWorld = (anchorBoxSize.y / Math.max(1, 2 * anchorHead.sphereRy)) * fit.scale * rootScale;
@@ -1102,7 +1119,12 @@ export function TalkingHead3D(props: Props) {
         center.y -= ((c.y + c.h / 2) - anchorHead.sphereCy) * pxToWorld
           + fit.y * anchorBoxSize.y * rootScale;
         anchorPlane.position.copy(center);
-        anchorPlane.quaternion.copy(camera.quaternion);
+        const az = Math.atan2(toCam.x, toCam.z) - (flip ? Math.PI : 0);
+        const azWrapped = Math.atan2(Math.sin(az), Math.cos(az));
+        const plateYaw = (flip ? Math.PI : 0)
+          + Math.max(-0.62, Math.min(0.62, azWrapped * 0.55));
+        const platePitch = Math.max(-0.3, Math.min(0.3, Math.asin(Math.max(-1, Math.min(1, toCam.y))) * 0.4));
+        anchorPlane.quaternion.setFromEuler(new THREE.Euler(-platePitch, plateYaw, 0, 'YXZ'));
         anchorPlane.scale.set(plateW, plateH, 1);
       }
       renderer.render(scene, camera);
@@ -1622,6 +1644,36 @@ export function TalkingHead3D(props: Props) {
           😊 表情
         </button>
       </div>
+      <div className="mb-1 flex gap-2" role="group" aria-label="转头">
+        <button type="button" aria-pressed={headPoseUi.auto}
+          onClick={() => updateHeadPose({ auto: !headPoseUi.auto, yawDeg: 0, pitchDeg: 0, rollDeg: 0 })}
+          className={`min-h-10 flex-1 rounded-lg px-2 text-sm font-semibold ${headPoseUi.auto ? 'bg-sky-600 text-white' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'}`}>
+          🔄 自动转头{headPoseUi.auto ? '开' : '关'}
+        </button>
+        <button type="button"
+          onClick={() => updateHeadPose({ yawDeg: 0, pitchDeg: 0, rollDeg: 0, auto: false })}
+          className="min-h-10 flex-1 rounded-lg bg-slate-800 px-2 text-sm font-semibold text-slate-200 hover:bg-slate-700">
+          回正
+        </button>
+      </div>
+      {([
+        ['yawDeg', '左右转', -28, 28],
+        ['pitchDeg', '上下点头', -16, 16],
+        ['rollDeg', '歪头', -12, 12],
+      ] as const).map(([key, label, min, max]) => (
+        <label key={key} className="flex min-h-9 items-center gap-2 text-xs">
+          <span className="w-16 shrink-0 whitespace-nowrap text-slate-200">{label}</span>
+          <input type="range" className="h-9 min-w-0 flex-1 accent-sky-500" min={min} max={max} step={1}
+            value={headPoseUi[key]} aria-label={label}
+            onChange={(e) => updateHeadPose({ [key]: Number(e.target.value), auto: false })} />
+          <span className="w-10 shrink-0 text-right text-xs tabular-nums text-slate-400">
+            {Math.round(headPoseUi[key])}°
+          </span>
+        </label>
+      ))}
+      <p className="mb-1 text-xs leading-snug text-slate-400">
+        拖动画面是绕相机看；头本身靠自动转头/滑杆转，主图 Live 时自动跟主图同步。
+      </p>
       <label className="flex min-h-9 items-center gap-2 text-xs">
         <span className="w-12 shrink-0 whitespace-nowrap text-slate-200">张嘴</span>
         <input type="range" className="h-9 min-w-0 flex-1 accent-rose-500" min={0} max={1} step={0.01}
