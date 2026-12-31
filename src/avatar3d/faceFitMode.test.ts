@@ -20,7 +20,8 @@ assert.equal(effectiveFaceFitMode('anchor-mesh', verts), 'anchor-mesh');
 assert.equal(effectiveFaceFitMode('anchor-mesh', undefined), 'projection');
 assert.equal(effectiveFaceFitMode('projection', verts), 'projection');
 
-assert.ok(faceFitModeNote('anchor-mesh', verts).includes('468'));
+assert.ok(faceFitModeNote('anchor-mesh', verts).includes('锚点编辑渲染器'));
+assert.ok(faceFitModeNote('anchor-mesh', verts).includes('2.5D'));
 assert.ok(faceFitModeNote('projection', verts).includes('地标投影'));
 assert.ok(faceFitModeNote('anchor-mesh', undefined).includes('MediaPipe'));
 

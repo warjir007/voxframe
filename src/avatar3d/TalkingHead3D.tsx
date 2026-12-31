@@ -7,6 +7,7 @@ import { applyImageCorsPolicy } from '../core/helpers/portraitImage';
 import { deriveThroatAnchor, getThroatConfigFast } from '../core/anchorStorage';
 import { getLastRenderedHeadTexture, preparePortraitBuffer, renderLipSyncFrame } from '../player/api/lipSyncRenderer';
 import { harmonizeFace } from './harmonizeFace';
+import { AnchorHeadRenderer } from './anchorHead';
 import {
   effectiveFaceFitMode, faceFitModeNote, hasAnchorMesh, loadFaceFitMode, saveFaceFitMode,
   type FaceFitMode,
@@ -434,6 +435,17 @@ export function TalkingHead3D(props: Props) {
       targetSurface: BuiltFaceMesh['targetSurface'];
     } | null = null;
 
+    // Option A anchor mode: the anchor editor's own headFaceMesh3D renderer
+    // draws the whole head (hair/ears included) into an alpha canvas shown
+    // as a camera-facing plate on the body. 2.5D: front is pixel-consistent
+    // with the anchor editor, orbiting to side/back reveals the flat plate.
+    let anchorHead: AnchorHeadRenderer | null = null;
+    let anchorPlane: THREE.Mesh | null = null;
+    let anchorTex: THREE.CanvasTexture | null = null;
+    let anchorLocalCenter: THREE.Vector3 | null = null;
+    let anchorHeadObj: THREE.Object3D | null = null;
+    let anchorBoxSize = new THREE.Vector3(0.2, 0.26, 0.2);
+
     const disposeHair = () => {
       if (builtGroom) {
         builtGroom.dispose();
@@ -457,6 +469,7 @@ export function TalkingHead3D(props: Props) {
 
     const rebuildHair = () => {
       disposeHair();
+      if (anchorPlane) return; // anchor renderer already draws the photo hair
       if (!hairOn || !hairTarget || !hairBox || dead) return;
 
       const surface = faceMeta?.targetSurface ?? targetFromBox(hairBox);
@@ -512,7 +525,7 @@ export function TalkingHead3D(props: Props) {
 
     updatePhotoHairEarsRef.current = (enabled: boolean) => {
       projected?.setPhotoHairEars(enabled);
-      if (hairCapMesh) hairCapMesh.visible = !hairOnRef.current && (!enabled || faceFitMode === 'anchor-mesh');
+      if (hairCapMesh) hairCapMesh.visible = !anchorPlane && !hairOnRef.current && !enabled;
     };
     updateAdamsAppleRef.current = (prominence: number) => {
       projected?.setAdamsApple(prominence);
@@ -659,47 +672,67 @@ export function TalkingHead3D(props: Props) {
       fitNote = '';
       if (verts) {
         const fitMode = effectiveFaceFitMode(faceFitMode, verts);
-        // Anchor-mesh mode uses the anchor editor's mesh relief depth setting.
-        const meshDepth = live.current.landmarks.headSphere?.meshDepthScale ?? 1;
-        const faceFit = fitMode === 'anchor-mesh'
-          ? { ...fit, relief: fit.relief * meshDepth }
-          : fit;
-        // Register landmarks onto the bare head surface BEFORE adding reconstructed hair.
-        faceHandle = buildFace(verts, texture, model, box, faceFit, head);
-        faceMeta = {
-          landmarkFit: faceHandle.landmarkFit,
-          targetSurface: faceHandle.targetSurface,
-        };
-        scene.add(faceHandle.mesh);
-        (head ?? model).attach(faceHandle.mesh);
-        // Project the live talking texture (face + optional hair/ears) directly into the 3D
-        // head's own smooth material so there is zero floating step or protruding corner.
-        const initThroatCfg = getThroatConfigFast(live.current.landmarks);
-        const initThroatAnchor = live.current.landmarks.throat ?? deriveThroatAnchor(live.current.landmarks);
-        lastThroatLm = null;
-        lastThroatAnchorX = Number.NaN;
-        lastThroatAnchorY = Number.NaN;
-        lastThroatRadiusScale = Number.NaN;
-        // Anchor-mesh mode: show the 468-pt mesh shell itself (same live
-        // texture, so blink/mouth/expression mirror identically) and skip
-        // painting into the model materials. Projection mode: paint in.
-        projected = fitMode === 'anchor-mesh' ? null : projectFace(model, head, box, faceHandle, texture, 384, {
-          photoHairEars: photoHairEarsRef.current,
-          headMask: { fullMask: fullHeadMask, hairOnlyMask },
-          hairColor,
-          throatAnchor: initThroatAnchor,
-          throatRadiusScale: initThroatCfg.radiusScale,
-          adamsApple: adamsAppleRef.current,
-          neckFrontFlatRatio: neckFrontFlatRef.current,
-        });
-        if (projected) {
-          faceHandle.mesh.visible = false;
-        }
-        fitNote = fitMode === 'anchor-mesh'
-          ? ' · 锚点编辑 468 点 3D 网格贴脸'
-          : ` · 原图等比保真 0% 畸变`
+        if (fitMode === 'anchor-mesh') {
+          // Direct reuse (option A): no Three.js shell, no material paint —
+          // the anchor editor's renderer draws the head, plate shows it.
+          anchorHead = new AnchorHeadRenderer(SIZE);
+          anchorTex = new THREE.CanvasTexture(anchorHead.canvas);
+          anchorTex.colorSpace = THREE.SRGBColorSpace;
+          anchorTex.generateMipmaps = false;
+          anchorTex.minFilter = THREE.LinearFilter;
+          anchorTex.magFilter = THREE.LinearFilter;
+          anchorPlane = new THREE.Mesh(
+            new THREE.PlaneGeometry(1, 1),
+            new THREE.MeshBasicMaterial({
+              map: anchorTex, transparent: true, depthWrite: false, toneMapped: false,
+            }),
+          );
+          anchorPlane.renderOrder = 10;
+          anchorPlane.frustumCulled = false;
+          scene.add(anchorPlane);
+          anchorHeadObj = head ?? model;
+          anchorBoxSize = box.getSize(new THREE.Vector3());
+          anchorHeadObj.updateMatrixWorld(true);
+          anchorLocalCenter = anchorHeadObj.worldToLocal(box.getCenter(new THREE.Vector3()));
+          // Generated body: hide its skull/hair cap — the plate is the head.
+          // Uploaded model: head geometry stays, plate covers it from front.
+          model.traverse((o) => {
+            if (o.name === 'head-skull' || o.name === 'hair-cap') o.visible = false;
+          });
+          fitNote = ' · 锚点编辑渲染器直复用（整头含头发耳朵，2.5D）';
+        } else {
+          // Register landmarks onto the bare head surface BEFORE adding reconstructed hair.
+          faceHandle = buildFace(verts, texture, model, box, fit, head);
+          faceMeta = {
+            landmarkFit: faceHandle.landmarkFit,
+            targetSurface: faceHandle.targetSurface,
+          };
+          scene.add(faceHandle.mesh);
+          (head ?? model).attach(faceHandle.mesh);
+          // Project the live talking texture (face + optional hair/ears) directly into the 3D
+          // head's own smooth material so there is zero floating step or protruding corner.
+          const initThroatCfg = getThroatConfigFast(live.current.landmarks);
+          const initThroatAnchor = live.current.landmarks.throat ?? deriveThroatAnchor(live.current.landmarks);
+          lastThroatLm = null;
+          lastThroatAnchorX = Number.NaN;
+          lastThroatAnchorY = Number.NaN;
+          lastThroatRadiusScale = Number.NaN;
+          projected = projectFace(model, head, box, faceHandle, texture, 384, {
+            photoHairEars: photoHairEarsRef.current,
+            headMask: { fullMask: fullHeadMask, hairOnlyMask },
+            hairColor,
+            throatAnchor: initThroatAnchor,
+            throatRadiusScale: initThroatCfg.radiusScale,
+            adamsApple: adamsAppleRef.current,
+            neckFrontFlatRatio: neckFrontFlatRef.current,
+          });
+          if (projected) {
+            faceHandle.mesh.visible = false;
+          }
+          fitNote = ' · 原图等比保真 0% 畸变'
             + (projected ? ' · 面部/头发/耳朵直投网格' : ' · 平滑曲面贴合');
-        tonePending = true;
+          tonePending = true;
+        }
       }
       rebuildHair();
     };
@@ -869,7 +902,7 @@ export function TalkingHead3D(props: Props) {
         // Fast path 1: when no local test drive is overriding and the main stage
         // already rendered a fresh neutral-space headTexBuf for this frame, upload
         // directly from `snap.canvas` with zero duplicate renderLipSyncFrame CPU work.
-        const snap = !testActive ? getLastRenderedHeadTexture() : null;
+        const snap = !testActive && !anchorPlane ? getLastRenderedHeadTexture() : null;
         const snapFresh = Boolean(
           snap &&
           snap.canvas &&
@@ -935,7 +968,7 @@ export function TalkingHead3D(props: Props) {
                 Math.round((params.emotionIntensity ?? 0) * 20),
               ].join('|');
 
-          if (testActive || sig !== lastFaceSig) {
+          if (testActive || anchorPlane || sig !== lastFaceSig) {
             lastFaceSig = sig;
             // Fast path 2: skip body/backdrop/head-sphere passes and redraw + upload
             // only the compact face dirty rect directly to the GPU.
@@ -943,6 +976,26 @@ export function TalkingHead3D(props: Props) {
             params.faceOnlyRect = dirtyOut;
             renderLipSyncFrame(params);
             uploadFaceRegion(frame, dirtyOut.w > 0 && dirtyOut.h > 0 ? dirtyOut : null);
+            if (anchorHead && anchorTex && source) {
+              // Same live face texture, anchor editor's own head renderer,
+              // shared-frame pose (budgeted inside to anchor limits).
+              const sharedPose = sharedHeadPose(shared);
+              const ok = anchorHead.render({
+                source,
+                liveFace: frame,
+                landmarks: p.landmarks,
+                mouthStyle: p.mouthStyle,
+                pose: sharedPose,
+                jawOpen: params.openness,
+                timeSec: now,
+              });
+              if (ok) {
+                const c = anchorHead.crop;
+                anchorTex.repeat.set(c.w / SIZE, c.h / SIZE);
+                anchorTex.offset.set(c.x / SIZE, 1 - (c.y + c.h) / SIZE);
+                anchorTex.needsUpdate = true;
+              }
+            }
           }
           faceHandle?.setJawOpen(params.openness);
           if (projected) {
@@ -999,7 +1052,9 @@ export function TalkingHead3D(props: Props) {
       // Head pose mirrors the portrait too: texture head pose is zeroed
       // in mirrorFaceParams, the 3D head bone carries it instead.
       const pose = sharedHeadPose(p.faceFrameRef.current);
-      if (genBones) {
+      if (anchorPlane) {
+        // Anchor renderer turns the head itself; bone stays neutral.
+      } else if (genBones) {
         const neckB = genBones.get('Neck');
         const head = genBones.get('Head');
         const target = neckB ?? head;
@@ -1028,6 +1083,28 @@ export function TalkingHead3D(props: Props) {
           harmonizeFace(renderer, scene, camera, faceHandle.mesh, ctx);
         }
       }
+      if (anchorPlane && anchorHead && anchorHeadObj && anchorLocalCenter) {
+        anchorHeadObj.updateMatrixWorld(true);
+        const center = anchorHeadObj.localToWorld(anchorLocalCenter.clone());
+        const rootScale = avatarRoot.scale.x || 1;
+        const c = anchorHead.crop;
+        // Plate height maps the crop onto the model head box: crop spans
+        // c.h portrait px where 2*sphereRy px = the head envelope height.
+        const plateH = anchorBoxSize.y * (c.h / Math.max(1, 2 * anchorHead.sphereRy)) * fit.scale * rootScale;
+        const plateW = plateH * (c.w / Math.max(1, c.h));
+        const toCam = camera.position.clone().sub(center).normalize();
+        center.addScaledVector(toCam, anchorBoxSize.z * 0.62 * rootScale + fit.z * anchorBoxSize.y * rootScale);
+        // Keep the sphere centre on the model head centre even when the
+        // crop extends further down for long hair.
+        const pxToWorld = (anchorBoxSize.y / Math.max(1, 2 * anchorHead.sphereRy)) * fit.scale * rootScale;
+        center.x += ((c.x + c.w / 2) - anchorHead.sphereCx) * pxToWorld
+          + fit.x * anchorBoxSize.y * rootScale;
+        center.y -= ((c.y + c.h / 2) - anchorHead.sphereCy) * pxToWorld
+          + fit.y * anchorBoxSize.y * rootScale;
+        anchorPlane.position.copy(center);
+        anchorPlane.quaternion.copy(camera.quaternion);
+        anchorPlane.scale.set(plateW, plateH, 1);
+      }
       renderer.render(scene, camera);
       raf = requestAnimationFrame(loop);
     };
@@ -1049,6 +1126,7 @@ export function TalkingHead3D(props: Props) {
       disposeHair();
       controls.dispose();
       projected?.dispose();
+      anchorTex?.dispose();
       texture.dispose();
       floorTex.dispose();
       shadowTex.dispose();
@@ -1612,7 +1690,7 @@ export function TalkingHead3D(props: Props) {
             aria-pressed={faceFitMode === 'anchor-mesh'}
             disabled={!hasAnchorMesh(verts)}
             onClick={() => setFaceFitMode('anchor-mesh')}>
-            锚点3D网格
+            锚点编辑渲染器
           </button>
         </div>
         <p className="mt-1 text-xs leading-snug text-slate-400">

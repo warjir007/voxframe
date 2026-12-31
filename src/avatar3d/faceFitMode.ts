@@ -3,11 +3,11 @@
  *
  * - `projection`: landmark texture projection — the live portrait is painted
  *   into the model's own head materials (projectFace), patch mesh hidden.
- * - `anchor-mesh`: the anchor editor's 3D mesh routine — the saved 468-point
- *   facemesh (headSphere.meshData.verts + FACE_MESH_TRIANGLES, 4x subdivided,
- *   feather skirt, relief from the mesh Z / meshDepthScale, jaw Z-recession)
- *   is shown as its own shell on the head, textured by the same live portrait
- *   canvas, so blink / mouth / expression mirror the main image identically.
+ * - `anchor-mesh`: direct reuse of the anchor editor's head renderer
+ *   (renderHeadFaceMesh3D) — same full-head dome geometry incl. hair/ears,
+ *   same mask/pivot/pose budget, shown as a head plate on the 3D body.
+ *   Front view is pixel-consistent with the anchor editor; it is 2.5D, so
+ *   orbiting to the side/back reveals the flat plate.
  */
 export type FaceFitMode = 'projection' | 'anchor-mesh';
 
@@ -47,9 +47,9 @@ export function effectiveFaceFitMode(
 
 export function faceFitModeNote(mode: FaceFitMode, verts: number[] | undefined | null): string {
   if (!hasAnchorMesh(verts)) {
-    return '还没有锚点 3D 网格：先到编辑锚点 → 转头/3D 头部运行 MediaPipe 自动拟合（facemesh），再回来选「锚点3D网格」。';
+    return '还没有锚点 3D 网格：先到编辑锚点 → 转头/3D 头部运行 MediaPipe 自动拟合（facemesh），再回来选「锚点编辑渲染器」。';
   }
   return mode === 'anchor-mesh'
-    ? '锚点3D网格：用锚点编辑里保存的 468 点网格套路贴脸（网格浮雕+羽化裙边），眨眼/口型/表情与主图同步。'
+    ? '锚点编辑渲染器：直接复用锚点编辑的 3D 网格渲染（整头含头发耳朵、转头效果与锚点里一致），眨眼/口型/表情与主图同步。2.5D：拖到侧面/背面会看到平面头牌。'
     : '地标投影：把实时人像按地标对齐投进模型头部材质，眨眼/口型/表情与主图同步。';
 }
