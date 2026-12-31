@@ -1573,6 +1573,7 @@ export function applyPhonemesToAudioTimeline(
   const fOpen = new Float32Array(frameCount);
   const fSpread = new Float32Array(frameCount);
   const fRound = new Float32Array(frameCount);
+  const anticipation = new Float32Array(frameCount);
   const fLift = new Float32Array(frameCount);
   const fCurl = new Float32Array(frameCount);
   const fBlade = new Float32Array(frameCount);
@@ -1749,6 +1750,8 @@ export function applyPhonemesToAudioTimeline(
     fProt[idx] = targetProt * effFade;
     fPress[idx] = fusedLipPress;
     fLabio[idx] = fusedLabio;
+    anticipation[idx] = effFade * (1 - customMix) *
+      (1 - smooth01(0.16, 0.55, Math.max(fusedLipPress, fusedLabio, targetProt)))
     fSens[idx] = fusedSoundSens;
     fTeethGap[idx] = Math.max(0, Math.min(1, resolveTeethGap(phon) * (0.35 + 0.65 * effFade) * (phonLipPress >= 0.5 ? 1 : Math.min(1.15, blendedOpen / Math.max(0.2, phonOpenness)))));
     fTongueBack[idx] = resolveTongueBack(phon) * effFade;
@@ -1773,6 +1776,7 @@ export function applyPhonemesToAudioTimeline(
     }
   }
 
+  anticipateRounding(fRound, fSpread, anticipation, timeline.fps)
   // Post-fusion zero-phase speech-rate-adaptive temporal smoothing (single output object allocation per frame)
   const lastN = frameCount - 1;
   const updatedFrames: VisemeState[] = new Array(frameCount);
@@ -1921,4 +1925,22 @@ export function applyPhonemesToAudioTimeline(
     ...timeline,
     frames: applyLipDynamics(updatedFrames, timeline.fps, true),
   };
+}
+
+export function anticipateRounding(
+  rounding: Float32Array, spread: Float32Array, freedom: Float32Array, fps: number
+): void {
+  const horizon = fps * 0.080;
+  for (let i = 0; i < rounding.length; i++) {
+    let room = freedom[i];
+    let gain = 0;
+    for (let j = i + 1; j < rounding.length && j - i < horizon && room > 0; j++) {
+      room = Math.min(room, freedom[j]);
+      const target = rounding[j];
+      const weight = room * smooth01(0.35, 0.75, target) * (1 - (j - i) / horizon);
+      gain = Math.max(gain, (target - rounding[i]) * weight);
+    }
+    rounding[i] += 0.30 * gain;
+    spread[i] -= Math.max(0, spread[i]) * 0.35 * gain;
+  }
 }

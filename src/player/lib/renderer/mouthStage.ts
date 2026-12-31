@@ -9,7 +9,10 @@ import { resolveOralPaletteFast } from '../../../core/dentalConfig';
 import { getChinProtectMaskRaster, sampleChinProtectMask01 } from './chinProtectMask';
 import { getGlassesProtectMask } from './eye';
 import { evalPchipN, evalPchipZeroAlloc, sampleBellLut, sampleCrispBicubicInto, smoothstep } from './math';
-import { JAW_DROP_HEADROOM, jawDropGain } from './mouthMotion';
+
+// import { JAW_DROP_HEADROOM, jawDropGain } from './mouthMotion';
+import { JAW_DROP_HEADROOM, incisorGapPx, jawDropGain, lipVolumeScale, tongueClearance } from './mouthMotion'; 
+
 import { samplePerioralCreaseShade } from './mouthSkin';
 import { CHEEK_GRID_NX, CHEEK_GRID_NY, CHEEK_GRID_STRIDE, CHEEK_VERTS, LIP_LUT_N, LUT_COS_BELL, LUT_JAW_ARCH, LUT_SIN_BELL, MAX_EDGE_RIM_PTS, MOUTH_EDGE_CURVE_SAMPLES, _edgePtsBotU, _edgePtsBotV, _edgePtsTopU, _edgePtsTopV, _liveMouthEdgeContour, _lowerRevealScratch, _meshMouthLive, _rgbScratch, _rimPtsDv, _rimPtsNom, _rimPtsU, cheekVertDispU, cheekVertDispV, cheekVertShade, computeLowerTeethExposureInto, drawLowerTeethLocal, drawTongueLocal, drawUpperTeethLocal, lutChinDropW, lutEdgeBotDv, lutEdgeBotU01, lutEdgeTopDv, lutEdgeTopU01, lutLowerArch, lutRestChinV, lutRestInnerBot, lutRestInnerTop, lutRestTop, lutRestBot, lutRestThickBot, lutRestThickTop, lutUpperArch, sampleLipLut, stepCheekSoftTissueInto, stepJawSilhouette } from './mouth';
 import type { WeightedEdgeViseme } from './expressivePose';
@@ -575,10 +578,14 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       let cavSubH = 2;
       let cavData: Uint8ClampedArray | null = null;
 
+
       // Dental arch tracks the (clamped) mouth width modulation so teeth
       // narrow with a pucker and widen with a laugh instead of staying put.
-      const oralWidthScale = Math.max(0.55, Math.min(1.25, widthMod));
-      const teethSpreadScale = Math.max(
+      // const oralWidthScale = Math.max(0.55, Math.min(1.25, widthMod));
+      // const teethSpreadScale = Math.max(
+      const anatomical = mouthStyle === 'lips';
+      const oralWidthScale = anatomical ? 1 : Math.max(0.55, Math.min(1.25, widthMod));
+      const teethSpreadScale = anatomical ? 1 : Math.max(
         0.65,
         Math.min(1.52, (1 + posSpreadVal * 0.32 * expressiveCfg.bigLaugh.widthBoost) * (1 + (tunedWidthScale - 1) * 0.35))
       ) * oralWidthScale;
@@ -591,8 +598,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             (1 - Math.max(0, effectiveOpenness - 0.68) * 1.15)
         )
       );
-      const laughTeethReveal = laughStrength * expressiveCfg.bigLaugh.upperTeethReveal;
-
+      // const laughTeethReveal = laughStrength * expressiveCfg.bigLaugh.upperTeethReveal;
+      const laughTeethReveal = anatomical ? 0 : laughStrength * expressiveCfg.bigLaugh.upperTeethReveal;
       const jawShearSlope = cg.jawShearSlope;
       const sideProfileMix = cg.sideProfileMix;
       const perspTeethYaw = perspEnabled ? perspYawDeg * perspCfg.teethTongueSync : 0;
@@ -1010,7 +1017,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             laughTeethReveal * upperToothH * 0.14;
           // Match central incisor crown extension (1.045x in mouthUpperTeeth for 'lips')
           const upperTeethEdgeY =
-            upperTeethAnchorY + upperToothH * (mouthStyle === 'lips' ? 1.03 : 1.0);
+            // upperTeethAnchorY + upperToothH * (mouthStyle === 'lips' ? 1.03 : 1.0);
+            upperTeethAnchorY + upperToothH * (anatomical ? 1.045 : 1.0);
           // Match lower central incisor edge offset (-0.96 * toothH in mouthLowerTeeth)
           const lowerCrownOffset = lowerToothH * 0.96;
           // Natural Class I overbite clamp prevents lower incisors from crashing up past upper gumline
@@ -1031,24 +1039,38 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             !hasCustomUnderbite && upperToothH > 0
               ? upperTeethEdgeY - upperToothH * (mouthStyle === 'lips' ? 0.32 : 0.22)
               : -1e6;
-          const lowerTeethCrownY = Math.max(minLowerCrownY, rawLowerBottomY - lowerCrownOffset);
+          // const lowerTeethCrownY = Math.max(minLowerCrownY, rawLowerBottomY - lowerCrownOffset);
+          const lowerTeethCrownY = anatomical
+            ? upperTeethEdgeY + incisorGapPx(
+                 mouthWidth, jawDropCenter, jawTeethGap, hasCustomUnderbite ? 0 : upperToothH * 0.24
+            )
+            : Math.max(minLowerCrownY, rawLowerBottomY - lowerCrownOffset);
+
           const lowerTeethBottomY = lowerTeethCrownY + lowerCrownOffset;
           const interDentalGapPx = lowerTeethCrownY - upperTeethEdgeY;
 
-          const palateContactY =
+          // const palateContactY =
+          const palateContactY = anatomical ? ulInnerRestC :
             mouthStyle === 'beak'
               ? cavityMidV - upLiftCenter + 1.2
               : Math.min(
                   topEdgeCenter + 1.8,
                   cavityMidV - upLiftCenter + 2.0
                 );
-          const tongueFloorY = botEdgeCenter + 1.6;
+          // const tongueFloorY = botEdgeCenter + 1.6;
+          const tongueFloorY = anatomical ? lowerTeethBottomY: botEdgeCenter + 1.6;
           cavCtx.restore();
 
-          const isInterdentalLayer =
-            tongueProtrusion > 0.20 &&
-            effectiveOpenness >= 0.05 &&
-            (mouthStyle !== 'lips' || interDentalGapPx > 0.8);
+          // const isInterdentalLayer =
+          //   tongueProtrusion > 0.20 &&
+          //   effectiveOpenness >= 0.05 &&
+          //   (mouthStyle !== 'lips' || interDentalGapPx > 0.8);
+
+          const tipReach = anatomical
+            ? tongueProtrusion * tongueClearance(interDentalGapPx, mouthWidth)
+            : tongueProtrusion;
+          const isInterdentalLayer = tipReach > 0.20 && effectiveOpenness >= 0.05;
+        
 
           // Note: callers default unset jawTeethGap to 0, so treat <= 0.001 as unset (-1)
           const lowerReveal = computeLowerTeethExposureInto(
@@ -1087,7 +1109,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
               lowerReveal.upperShadowGain,
               lowerReveal.exposure,
               lowerReveal.lipCover,
-              lowerReveal.recessFrac
+              // lowerReveal.recessFrac
+              anatomical ? 0 : lowerReveal.recessFrac
             );
             targetCtx.restore();
           };
@@ -1107,7 +1130,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
               tongueLift,
               tongueCurl,
               tongueBlade,
-              tongueProtrusion,
+              // tongueProtrusion,
+              tipReach,
               roundness,
               mouthStyle,
               lumScale,
@@ -1126,6 +1150,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             cavCtx.save();
             cavCtx.translate(localOriginX + cavAnchorShiftU * cosT - cavSubX, localOriginY + cavAnchorShiftU * sinT - cavSubY);
             cavCtx.rotate(theta);
+            if (anatomical && perspEnabled) cavCtx.translate(-jawShearSlope * jawDropCenter * 0.25, 0);
             drawUpperTeethLocal(
               cavCtx,
               upperTeethAnchorY,
@@ -2089,13 +2114,19 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       const pressThinGain = Math.min(0.30, pressFactor * 0.26);
       const labioThinTop = Math.min(0.08, labioTuck * 0.06);
       const labioThinBot = Math.min(0.30, labioTuck * 0.26);
+      const tissueScale = anatomical ? lipVolumeScale(widthMod) : 1;
+      const shapeWeight = anatomical ? 0.55: 1;
       const thickScaleTop = Math.max(
         0.58,
-        Math.min(1.98, (1 + 0.58 * poutThickGain) * (1 - smileThinGain - pressThinGain - labioThinTop))
+        //Math.min(1.98, (1 + 0.58 * poutThickGain) * (1 - smileThinGain - pressThinGain - labioThinTop))
+        Math.min(1.98, tissueScale * (1 + 0.58 * poutThickGain * shapeWeight) *
+            (1 - smileThinGain * shapeWeight - pressThinGain - labioThinTop))
       );
       const thickScaleBot = Math.max(
         0.58,
-        Math.min(2.04, (1 + 0.66 * poutThickGain) * (1 - smileThinGain * 1.05 - pressThinGain - labioThinBot))
+        //Math.min(2.04, (1 + 0.66 * poutThickGain) * (1 - smileThinGain * 1.05 - pressThinGain - labioThinBot))
+        Math.min(2.04, tissueScale * (1 + 0.66 * poutThickGain * shapeWeight) *
+            (1 - smileThinGain * 1.05 * shapeWeight - pressThinGain - labioThinBot))
       );
       const zBulgePinch = Math.min(0.16, puckerRollGain * 0.085);
       const lipCheekMarginTop = Math.max(6, mouthWidth * 0.10);

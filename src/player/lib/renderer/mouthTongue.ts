@@ -96,9 +96,9 @@ export function drawTongueLocal(
   // preserving crisp alveolar (d/t/n/l) and retroflex (zh/ch/sh/r) posture at natural Chinese openings,
   // while keeping interdental protrusion strictly gated behind wider clearance.
   const interDentalGapPx = lowerTeethCrownY - teethEdgeY;
-  const closedTeethFactor = mouthStyle === 'lips' ? smooth01(1.3, -1.4, interDentalGapPx) : 0;
-  const closedProtFactor = mouthStyle === 'lips' ? smooth01(2.2, 0.25, interDentalGapPx) : 0;
-
+  // const closedTeethFactor = mouthStyle === 'lips' ? smooth01(1.3, -1.4, interDentalGapPx) : 0;
+  // const closedProtFactor = mouthStyle === 'lips' ? smooth01(2.2, 0.25, interDentalGapPx) : 0;
+  const closedTeethFactor = mouthStyle === 'lips' ? smooth01(0.013, -0.014, interDentalGapPx / mouthSpan) : 0;
   // Responsive reach curves with balanced intra-oral clearance
   const rawUp = Math.max(lift, curlUp * 0.94);
   const lengthReachBoost = 0.85 + 0.15 * tc.lengthScale;
@@ -106,7 +106,8 @@ export function drawTongueLocal(
   const curlDrive = smooth01(0.18, 0.84, curlUp) * (1 - closedTeethFactor * 0.48);
   const bladeDominance = Math.max(0, blade - rawUp * 0.48) * (1 - prot);
   const bladeReach = smooth01(0.14, 0.86, bladeDominance) * (1 - closedTeethFactor * 0.32);
-  const effProt = prot * (1 - closedProtFactor);
+  // const effProt = prot * (1 - closedProtFactor);
+  const effProt = prot;
 
   // Staged initial depth emergence: initial jaw opening reveals dark cavity depth first, then tongue emerges smoothly
   const depthEmergence = smooth01(0.08, 0.26, openness);
@@ -221,7 +222,12 @@ export function drawTongueLocal(
   const dentalSafeBotY = hasLowerArch
     ? Math.min(bottomY - 0.6, lowerTeethCrownY + (effProt > 0.18 ? 1.6 : 1.0))
     : bottomY - 0.6;
-  const safeClampTopY = effProt > 0.18 ? safePalateY : dentalSafeTopY;
+
+  
+  // const safeClampTopY = effProt > 0.18 ? safePalateY : dentalSafeTopY;
+  const safeClampTopY = mouthStyle === 'lips'
+    ? dentalSafeTopY + (safePalateY - dentalSafeTopY) * smooth01(0.12, 0.32, effProt)
+    : effProt > 0.18 ? safePalateY : dentalSafeTopY;
   const safeClampBotY = Math.max(safeClampTopY + 1.5, dentalSafeBotY);
 
   const cavSpanSafe = Math.max(3.0, safeClampBotY - safeClampTopY);
