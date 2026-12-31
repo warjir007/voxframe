@@ -308,6 +308,7 @@ export function computeFaceOuterRings(params: ComputeFaceOuterRingParams): FaceO
 
   const finalOutX = new Array<number>(n);
   const finalOutY = new Array<number>(n);
+  const radialReach = new Array<number>(n);
   const finalOutZ = new Array<number>(n);
   const rawAlphas: number[][] = Array.from({ length: ringCount }, () => new Array<number>(n));
   const rawMixes: number[][] = Array.from({ length: ringCount }, () => new Array<number>(n));
@@ -372,6 +373,7 @@ export function computeFaceOuterRings(params: ComputeFaceOuterRingParams): FaceO
     const outPt = fromLocal(locB.u + offU, locB.v + offV);
     finalOutX[k] = clampScalar(outPt.x, 0, width);
     finalOutY[k] = clampScalar(outPt.y, 0, height);
+    radialReach[k] = (offU * dirU + offV * dirV) / Math.max(1, radLen);
     finalOutZ[k] = bp.z + smoothedOffZ[k];
 
     // Continuous vertex alpha & mask mix (no threshold discontinuities across jaw/collar boundaries).
@@ -404,12 +406,16 @@ export function computeFaceOuterRings(params: ComputeFaceOuterRingParams): FaceO
   // Stage 4: Circularly smooth per-ring vertex alpha & outerMix along the cyclic ring.
   const smoothAlphas = rawAlphas.map((arr) => circularSmoothRing(arr, 5));
   const smoothMixes = rawMixes.map((arr) => circularSmoothRing(arr, 4));
+  // The collar limits can reintroduce kinks. Smooth distance, not positions:
+  // each strip stays on the original oval rays, so spokes cannot cross.
+  const reach = circularSmoothRing(radialReach, 4);
 
   // Enforce inward-to-outward monotonic alpha (`ring[r] >= ring[r+1]`) & populate output rings.
   for (let k = 0; k < n; k++) {
     const bp = boundaryPoints[k];
-    const dx = finalOutX[k] - bp.x;
-    const dy = finalOutY[k] - bp.y;
+    const outPt = fromLocal(locBs[k].u + dus[k] * reach[k], locBs[k].v + dvs[k] * reach[k]);
+    const dx = clampScalar(outPt.x, 0, width) - bp.x;
+    const dy = clampScalar(outPt.y, 0, height) - bp.y;
     const dz = finalOutZ[k] - bp.z;
     let prevAlpha = 1.0;
     for (let r = 0; r < ringCount; r++) {

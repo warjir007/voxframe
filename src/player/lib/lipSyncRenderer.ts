@@ -42,7 +42,7 @@ import { renderBodyComposite } from './renderer/bodyComposite';
 import { resolveHeadPose, resolveRestingHeadSphereGeometry, renderThroatMicroLayer } from './renderer/headPose';
 import { getHeadTextureCanvas, renderHeadSphere3D, type HeadDirtyRect } from './renderer/headSphere3D';
 import { renderHeadFaceMesh3D } from './renderer/headFaceMesh3D';
-import { renderJawContactShadow } from './renderer/neckContinuity3D';
+import { renderJawContactShadow, renderNeckTransitionLayer } from './renderer/neckContinuity3D';
 import { getChinProtectMaskRaster } from './renderer/chinProtectMask';
 import { getDepthMapRaster, getDepthMapStrength } from './renderer/depthMap';
 import { getHairRegionMaskRaster, getHairWindConfig } from './renderer/hairRegionMask';
@@ -243,6 +243,12 @@ export function renderLipSyncFrame({
 
   // 1d-2. Stationary neck & collar lock: do not warp or rotate the neck/collar
   // mesh during head turns so neck skin and surrounding collars remain 100% still.
+  // One neck layer beneath the head; the mesh's optional second neck stays off.
+  const neckPose = headPose.hasHeadPose && headPose.sphere && headPose.layerCache
+    ? { outCtx: ctx, sourceCanvas, layerCache: headPose.layerCache, sphere: headPose.sphere,
+        width, height, yaw: headPose.yaw, pitch: headPose.pitch, roll: headPose.roll, isMiniature, effScale }
+    : null;
+  if (neckPose) renderNeckTransitionLayer(neckPose);
   const depthMap = faceOnly ? null : getDepthMapRaster(landmarks);
   const depthStrength = depthMap ? getDepthMapStrength(landmarks) : 0;
 
@@ -252,23 +258,7 @@ export function renderLipSyncFrame({
   }
 
   // 1f. Dynamic jaw-neck ambient occlusion contact shadow beneath the rotating 3D head
-  if (!faceOnly && headPose.hasHeadPose && headPose.sphere && headPose.layerCache) {
-    renderJawContactShadow({
-      outCtx: ctx,
-      sourceCanvas,
-      layerCache: headPose.layerCache,
-      sphere: headPose.sphere,
-      width,
-      height,
-      yaw: headPose.yaw,
-      pitch: headPose.pitch,
-      roll: headPose.roll,
-      isMiniature,
-      effScale,
-      depthMap,
-      depthStrength,
-    });
-  }
+  if (neckPose) renderJawContactShadow(neckPose);
 
   // When head pose is active, render all neutral-space facial stages (mouth,
   // brows, eyes, photo blink, face VFX) into an offscreen head texture canvas

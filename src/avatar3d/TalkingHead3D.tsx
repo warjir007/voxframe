@@ -1056,6 +1056,7 @@ export function TalkingHead3D(props: Props) {
           }
         }
       }
+      const pose = resolveHeadPose(p.faceFrameRef.current, headPoseDrive.current, now);
       if (genBones && genRest) {
         const a = animRef.current;
         const elapsed = now - a.start;
@@ -1063,7 +1064,8 @@ export function TalkingHead3D(props: Props) {
           animRef.current = { name: 'idle', start: now };
           setAnim('idle');
         }
-        poseGenerated(genBones, genRest, now, animRef.current.name, now - animRef.current.start);
+        poseGenerated(genBones, genRest, now, animRef.current.name, now - animRef.current.start,
+          anchorPlane ? null : pose);
       }
       mixer?.update(dt);
       // Smoothly damp uniform character scale at 60fps with zero WebGL rebuilds.
@@ -1089,18 +1091,10 @@ export function TalkingHead3D(props: Props) {
       }
       // Head pose mirrors the portrait too: texture head pose is zeroed
       // in mirrorFaceParams, the 3D head bone carries it instead.
-      const pose = resolveHeadPose(p.faceFrameRef.current, headPoseDrive.current, now);
       if (anchorPlane) {
         // Anchor renderer turns the head itself; bone stays neutral.
       } else if (genBones) {
-        const neckB = genBones.get('Neck');
-        const head = genBones.get('Head');
-        const target = neckB ?? head;
-        if (target) {
-          target.rotation.x += -pose.pitch;
-          target.rotation.y += pose.yaw;
-          target.rotation.z += -pose.roll;
-        }
+        // Handled by poseGenerated above.
       } else if (headBone) {
         const r = rest.get(headBone.name);
         if (r) {
@@ -1168,6 +1162,7 @@ export function TalkingHead3D(props: Props) {
       disposeHair();
       controls.dispose();
       projected?.dispose();
+      if (genNeckMesh instanceof THREE.SkinnedMesh) genNeckMesh.skeleton.dispose();
       texture.dispose();
       floorTex.dispose();
       shadowTex.dispose();

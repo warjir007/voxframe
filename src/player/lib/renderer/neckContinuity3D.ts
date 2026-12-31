@@ -58,6 +58,7 @@ uniform float uYaw;
 uniform float uPitch;
 uniform float uRoll;
 
+varying vec2 vScreen;
 varying vec2 vUv;
 varying float vWeight;
 varying float vNx;
@@ -94,6 +95,7 @@ void main() {
   gl_Position = vec4(ndcX, ndcY, 0.0, 1.0);
 
   vUv = aRest.xy / uViewport;
+  vScreen = pos / uViewport;
   vWeight = w;
   vNx = nx;
 
@@ -114,6 +116,7 @@ uniform sampler2D uNeckTex;
 uniform float uPoseAlpha;
 uniform float uDebugWeights;
 
+varying vec2 vScreen;
 varying vec2 vUv;
 varying float vWeight;
 varying float vNx;
@@ -122,7 +125,9 @@ varying float vShade;
 void main() {
   vec2 uv = clamp(vUv, vec2(0.0), vec2(1.0));
   vec4 col = texture2D(uNeckTex, uv);
-  float alpha = col.a * uPoseAlpha;
+  // Also respect the stationary silhouette so displaced skin cannot cover hair or clothes.
+  float coverage = texture2D(uNeckTex, clamp(vScreen, vec2(0.0), vec2(1.0))).a;
+  float alpha = min(col.a, coverage) * uPoseAlpha;
   if (alpha < 0.004) discard;
   if (uDebugWeights > 0.5) {
     float wgt = clamp(vWeight, 0.0, 1.0);
@@ -177,6 +182,7 @@ let _rowHalfW: Float32Array | null = null;
 let _shadowCanvas: HTMLCanvasElement | null = null;
 let _shadowCtx: CanvasRenderingContext2D | null = null;
 let _cachedCompositeKey = '';
+let _cachedSource: HTMLCanvasElement | null = null;
 let _cachedPlugTopY = 0;
 let _cachedCollarY = 0;
 
@@ -359,7 +365,7 @@ function computeProjectedJawPoint(
   height: number
 ): { x: number; y: number; dx: number; dy: number } {
   fillRotMat3(yaw, pitch, roll, _rotMat3);
-  const jawZ = Math.max(sphere.pivotZ + sphere.rz * 0.28, Math.min(sphere.rz * 0.16, sphere.pivotZ + sphere.rz * 0.42));
+  const jawZ = jawDepth(sphere);
   const relX = neck.centerX - sphere.pivotX;
   const relY = neck.chinY - sphere.pivotY;
   const relZ = jawZ - sphere.pivotZ;
@@ -397,7 +403,13 @@ function ensureNeckCompositeCache(
   width: number,
   height: number
 ): boolean {
-  const key = layerCache.maskVersion + ':NM' + (neck.maskVersion ?? 0) + ':' + width + 'x' + height + ':' + Math.round(neck.edgeL) + ':' + Math.round(neck.edgeR) + ':' + Math.round(neck.collarY);
+  const key = [layerCache.maskVersion, neck.maskVersion, width, height, neck.edgeL,
+    neck.edgeR, neck.collarY, neck.chinY, neck.faceH, neck.featherX].join(':');
+  if (_cachedSource !== sourceCanvas) {
+    _cachedSource = sourceCanvas;
+    _cachedCompositeKey = '';
+    if (_glState) _glState.lastTexKey = '';
+  }
   if (key === _cachedCompositeKey && _neckTexCanvas && _neckMaskAlphaCanvas && _rowCenterX && _rowHalfW) {
     return true;
   }
@@ -518,10 +530,10 @@ function ensureNeckCompositeCache(
   const fallbackCx = neck.centerX;
   const fallbackHw = Math.max(12, (neck.edgeR - neck.edgeL) * 0.5);
   try {
-    const mData = mCtx.getImageData(0, 0, width, height).data;
+    const mData = mCtx.getImageData(x0, y0, wSpan, y1 - y0).data;
     for (let r = 0; r <= GRID_ROWS; r++) {
       const py = Math.max(0, Math.min(height - 1, Math.round(y0 + (y1 - y0) * (r / GRID_ROWS))));
-      const rowOff = py * width;
+      const rowOff = (Math.min(y1 - 1, py) - y0) * wSpan - x0;
       let minX = width;
       let maxX = -1;
       for (let x = x0; x < x1; x++) {
@@ -559,12 +571,19 @@ function ensureNeckCompositeCache(
 
 /**
  * Populate the 32x36 skinned neck vertex buffer.
- *   - w = 1.0 strictly across the chin/submental seam (rigid with the head, exactly
- *     like the under-chin band of the head 3D mesh), then one C1 smoothstep down to
- *     0.0 at the effective weight collar max(collarY, chin + 0.55 * faceH). The
- *     texture alpha fade at the real collarY keeps clothing distortion at zero.
  *   - restZ blends smoothly from mandible underside curvature into the torso plane.
  */
+function jawDepth(sphere: HeadSphereGeometry): number {
+  return Math.max(sphere.pivotZ + sphere.rz * 0.28,
+    Math.min(sphere.rz * 0.16, sphere.pivotZ + sphere.rz * 0.44));
+}
+
+export function neckFollow(y: number, chin: number, collar: number, faceH: number): number {
+  // On short necks start the blend behind the jaw instead of twisting the shirt.
+  const top = Math.min(chin + faceH * 0.02, collar - faceH * 0.28);
+  return 1 - smoothstep(top, collar, y);
+}
+
 function buildNeckMeshVerts(
   sphere: HeadSphereGeometry,
   neck: NeckRegionMeta,
@@ -577,19 +596,14 @@ function buildNeckMeshVerts(
   const y0 = _cachedPlugTopY;
   const y1 = _cachedCollarY;
 
-  const wTopY = neck.chinY + neck.faceH * 0.02;
-  const wCollarY = Math.max(y1, neck.chinY + neck.faceH * 0.55);
-  const jawFrontZ = Math.max(
-    sphere.pivotZ + sphere.rz * 0.28,
-    Math.min(sphere.rz * 0.16, sphere.pivotZ + sphere.rz * 0.44)
-  );
+  const jawFrontZ = jawDepth(sphere);
   const torsoZ = sphere.pivotZ;
 
   let vp = 0;
   for (let r = 0; r <= GRID_ROWS; r++) {
     const tv = r / GRID_ROWS;
     const py = y0 + (y1 - y0) * tv;
-    const baseW = 1 - smoothstep(wTopY, wCollarY, py);
+    const baseW = neckFollow(py, neck.chinY, neck.collarY, neck.faceH);
 
     const rowCx = _rowCenterX ? _rowCenterX[r] : neck.centerX;
     const rowHw = _rowHalfW ? _rowHalfW[r] : Math.max(10, (neck.edgeR - neck.edgeL) * 0.5);

@@ -621,12 +621,14 @@ export function buildProceduralBody(
   torso.position.y = p.torso * 0.34;
   spine.add(torso);
   const chestCap = new THREE.Mesh(new THREE.SphereGeometry(p.shoulderW * 0.45, 28, 18), mat(c.top));
-  chestCap.scale.set(1, 0.42, 0.58);
-  chestCap.position.y = p.torso * 0.34 + p.torso / 2;
-  spine.add(chestCap);
+  // Keep the collar above the neck's bottom even on tall, narrow torsos.
+  const capHeight = Math.max(p.shoulderW * 0.45 * 0.42, p.torso * 0.16);
+  chestCap.scale.set(1, capHeight / (p.shoulderW * 0.45), 0.58);
+  chestCap.position.y = p.torso * 0.32;
+  chest.add(chestCap);
 
   const neck = reg(bone('Neck', chest, 0, p.torso * 0.48, 0));
-  const neckMesh = new THREE.Mesh(
+  const neckMesh = new THREE.SkinnedMesh(
     buildSculptedNeckGeometry(p, {
       adamsApple: opts.adamsApple,
       neckFrontFlatRatio: opts.neckFrontFlatRatio,
@@ -637,6 +639,22 @@ export function buildProceduralBody(
   neck.add(neckMesh);
 
   const head = reg(bone('Head', neck, 0, p.neck + p.headH * 0.16, 0));
+  // Weight both caps and the shaft by height, independent of live profile edits.
+  const heights = neckMesh.geometry.getAttribute('aNeckT');
+  const indices = new Uint16Array(heights.count * 4);
+  const weights = new Float32Array(heights.count * 4);
+  for (let i = 0; i < heights.count; i++) {
+    const t = heights.getX(i);
+    const lower = 1 - smooth((t - 0.15) / 0.4);
+    const upper = smooth((t - 0.55) / 0.45);
+    indices[i * 4 + 1] = 1;
+    indices[i * 4 + 2] = 2;
+    weights[i * 4] = lower;
+    weights[i * 4 + 1] = 1 - lower - upper;
+    weights[i * 4 + 2] = upper;
+  }
+  neckMesh.geometry.setAttribute('skinIndex', new THREE.BufferAttribute(indices, 4));
+  neckMesh.geometry.setAttribute('skinWeight', new THREE.BufferAttribute(weights, 4));
   const skull = new THREE.Mesh(buildProceduralHeadGeometry(), mat(c.skin));
   skull.name = 'head-skull';
   skull.scale.set(p.headW, p.headH, p.headW * 1.04);
@@ -688,6 +706,7 @@ export function buildProceduralBody(
   group.add(ground);
 
   group.updateMatrixWorld(true);
+  neckMesh.bind(new THREE.Skeleton([chest, neck, head]));
   const headWorld = new THREE.Vector3();
   head.getWorldPosition(headWorld);
   const box = new THREE.Box3(
@@ -712,6 +731,7 @@ export function poseGenerated(
   time: number,
   anim: TestAnim,
   animElapsed: number,
+  pose?: { pitch: number; yaw: number; roll: number } | null,
 ) {
   const set = (name: string, x = 0, y = 0, z = 0) => {
     const b = bones.get(name), r = rest.get(name);
@@ -724,7 +744,7 @@ export function poseGenerated(
   set('Spine', breath * 0.012, 0, Math.sin(time * 0.7) * 0.02);
   set('Chest', breath * 0.014, Math.sin(time * 0.45) * 0.03, 0);
   set('Neck', idleHeadX, idleHeadY, idleHeadZ);
-  set('Head', 0, 0, 0);
+  let x = idleHeadX, y = idleHeadY, z = idleHeadZ;
   set('LeftShoulder', Math.sin(time * 1.6) * 0.03, 0, -breath * 0.02);
   set('RightShoulder', -Math.sin(time * 1.6) * 0.03, 0, breath * 0.02);
   set('LeftElbow', -0.05 + Math.sin(time * 1.1) * 0.04);
@@ -737,12 +757,32 @@ export function poseGenerated(
     set('RightShoulder', -0.15 * env, 0, 2.55 * env + breath * 0.02);
     set('RightElbow', -0.1 * env, 0, Math.sin(animElapsed * Math.PI * 4.4) * 0.55 * env);
     set('Neck', 0, -0.18 * env, 0.08 * env);
-    set('Head', 0, 0, 0);
+    x = 0; y = -0.18 * env; z = 0.08 * env;
   } else if (anim === 'nod') {
     const env = smooth(animElapsed / 0.3) * (1 - smooth((animElapsed - 1.9) / 0.45));
     const nodX = Math.abs(Math.sin(animElapsed * Math.PI * 1.7)) * 0.38 * env;
     set('Neck', nodX, 0, 0);
-    set('Head', 0, 0, 0);
+    x = nodX; y = 0; z = 0;
     set('Chest', 0.1 * env, 0, 0);
   }
+
+  // Always rebuild from rest. Null keeps the anchor plane's original animation pivot.
+  set('Neck', x, y, z);
+  set('Head');
+  if (pose === null) return;
+  const neck = bones.get('Neck'), head = bones.get('Head');
+  const target = neck ?? head;
+  if (pose && target) {
+    target.rotation.x += pose.pitch;
+    target.rotation.y += pose.yaw;
+    target.rotation.z += pose.roll;
+  }
+  if (!neck || !head) return;
+  // Split the original combined XYZ turn, not each Euler axis independently.
+  const neckRest = rest.get('Neck');
+  if (!neckRest) return;
+  const scratch = new THREE.Quaternion().setFromEuler(neckRest);
+  head.quaternion.premultiply(neck.quaternion);
+  neck.quaternion.slerp(scratch, 0.6); // retain 40% at the neck
+  head.quaternion.premultiply(scratch.copy(neck.quaternion).invert());
 }
