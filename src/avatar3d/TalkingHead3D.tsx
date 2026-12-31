@@ -7,6 +7,10 @@ import { applyImageCorsPolicy } from '../core/helpers/portraitImage';
 import { deriveThroatAnchor, getThroatConfigFast } from '../core/anchorStorage';
 import { getLastRenderedHeadTexture, preparePortraitBuffer, renderLipSyncFrame } from '../player/api/lipSyncRenderer';
 import { harmonizeFace } from './harmonizeFace';
+import {
+  effectiveFaceFitMode, faceFitModeNote, hasAnchorMesh, loadFaceFitMode, saveFaceFitMode,
+  type FaceFitMode,
+} from './faceFitMode';
 import { buildFace, DEFAULT_FIT, findHead, headBox, type BuiltFaceMesh, type FaceFit } from './faceOnModel';
 import { projectFace, type HeadAlphaMask, type ProjectedFace, type SpeechThroatInput } from './projectFace';
 import {
@@ -134,6 +138,10 @@ export function TalkingHead3D(props: Props) {
   const [mode, setMode] = useState<'generated' | 'upload'>('generated');
   const [file, setFile] = useState<File | null>(null);
   const [fit, setFit] = useState<FaceFit>(DEFAULT_FIT);
+  // How the 2D face goes onto the 3D head: landmark texture projection into
+  // the model materials, or the anchor editor's saved 468-pt 3D mesh shell.
+  const [faceFitMode, setFaceFitModeState] = useState<FaceFitMode>(() => loadFaceFitMode());
+  const setFaceFitMode = (m: FaceFitMode) => { saveFaceFitMode(m); setFaceFitModeState(m); };
   const [flip, setFlip] = useState(false);
   const [regen, setRegen] = useState(0);
   const [anim, setAnim] = useState<TestAnim>('idle');
@@ -504,7 +512,7 @@ export function TalkingHead3D(props: Props) {
 
     updatePhotoHairEarsRef.current = (enabled: boolean) => {
       projected?.setPhotoHairEars(enabled);
-      if (hairCapMesh) hairCapMesh.visible = !hairOnRef.current && !enabled;
+      if (hairCapMesh) hairCapMesh.visible = !hairOnRef.current && (!enabled || faceFitMode === 'anchor-mesh');
     };
     updateAdamsAppleRef.current = (prominence: number) => {
       projected?.setAdamsApple(prominence);
@@ -650,8 +658,14 @@ export function TalkingHead3D(props: Props) {
       faceMeta = null;
       fitNote = '';
       if (verts) {
+        const fitMode = effectiveFaceFitMode(faceFitMode, verts);
+        // Anchor-mesh mode uses the anchor editor's mesh relief depth setting.
+        const meshDepth = live.current.landmarks.headSphere?.meshDepthScale ?? 1;
+        const faceFit = fitMode === 'anchor-mesh'
+          ? { ...fit, relief: fit.relief * meshDepth }
+          : fit;
         // Register landmarks onto the bare head surface BEFORE adding reconstructed hair.
-        faceHandle = buildFace(verts, texture, model, box, fit, head);
+        faceHandle = buildFace(verts, texture, model, box, faceFit, head);
         faceMeta = {
           landmarkFit: faceHandle.landmarkFit,
           targetSurface: faceHandle.targetSurface,
@@ -666,7 +680,10 @@ export function TalkingHead3D(props: Props) {
         lastThroatAnchorX = Number.NaN;
         lastThroatAnchorY = Number.NaN;
         lastThroatRadiusScale = Number.NaN;
-        projected = projectFace(model, head, box, faceHandle, texture, 384, {
+        // Anchor-mesh mode: show the 468-pt mesh shell itself (same live
+        // texture, so blink/mouth/expression mirror identically) and skip
+        // painting into the model materials. Projection mode: paint in.
+        projected = fitMode === 'anchor-mesh' ? null : projectFace(model, head, box, faceHandle, texture, 384, {
           photoHairEars: photoHairEarsRef.current,
           headMask: { fullMask: fullHeadMask, hairOnlyMask },
           hairColor,
@@ -678,8 +695,10 @@ export function TalkingHead3D(props: Props) {
         if (projected) {
           faceHandle.mesh.visible = false;
         }
-        fitNote = ` · 原图等比保真 0% 畸变`
-          + (projected ? ' · 面部/头发/耳朵直投网格' : ' · 平滑曲面贴合');
+        fitNote = fitMode === 'anchor-mesh'
+          ? ' · 锚点编辑 468 点 3D 网格贴脸'
+          : ` · 原图等比保真 0% 畸变`
+            + (projected ? ' · 面部/头发/耳朵直投网格' : ' · 平滑曲面贴合');
         tonePending = true;
       }
       rebuildHair();
@@ -696,7 +715,7 @@ export function TalkingHead3D(props: Props) {
       });
       genNeckMesh = (body.group.getObjectByName('neck') as THREE.Mesh | undefined) ?? null;
       hairCapMesh = body.group.getObjectByName('hair-cap') ?? null;
-      if (hairCapMesh) hairCapMesh.visible = !hairOnRef.current && !photoHairEarsRef.current;
+      if (hairCapMesh) hairCapMesh.visible = !hairOnRef.current && (!photoHairEarsRef.current || faceFitMode === 'anchor-mesh');
       // Hide the body's built-in flat disc so our fixed-scale studio floor stays clean.
       body.group.children.forEach((child) => {
         const mesh = child as THREE.Mesh;
@@ -1048,7 +1067,7 @@ export function TalkingHead3D(props: Props) {
       renderer.domElement.remove();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, file, fit, flip, verts, props.portraitSrc, regen, hairOn, hairVolume, hairLength]);
+  }, [mode, file, fit, flip, verts, props.portraitSrc, regen, hairOn, hairVolume, hairLength, faceFitMode]);
 
   useEffect(() => {
     rebuildHairRef.current?.();
@@ -1581,6 +1600,25 @@ export function TalkingHead3D(props: Props) {
           ? '请先在编辑器里运行 MediaPipe 自动拟合 3D 头部（facemesh），再上传模型。'
           : msg}
       </p>
+      <div className="mt-2">
+        <div className="mb-1 text-xs font-semibold text-slate-200">贴脸方式</div>
+        <div className="flex gap-2" role="group" aria-label="贴脸方式">
+          <button type="button" className={segBtn(faceFitMode === 'projection')}
+            aria-pressed={faceFitMode === 'projection'}
+            onClick={() => setFaceFitMode('projection')}>
+            地标投影
+          </button>
+          <button type="button" className={segBtn(faceFitMode === 'anchor-mesh')}
+            aria-pressed={faceFitMode === 'anchor-mesh'}
+            disabled={!hasAnchorMesh(verts)}
+            onClick={() => setFaceFitMode('anchor-mesh')}>
+            锚点3D网格
+          </button>
+        </div>
+        <p className="mt-1 text-xs leading-snug text-slate-400">
+          {faceFitModeNote(faceFitMode, verts)}
+        </p>
+      </div>
     </>
   );
 
