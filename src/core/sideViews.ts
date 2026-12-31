@@ -6,6 +6,8 @@ export interface SideView {
   dataUrl: string;
   /** MediaPipe 468 points as x,y pairs, normalized 0..1 in that photo. */
   points: number[];
+  /** Photo width / height. */
+  aspect?: number;
   yawDeg: number;
   aiGenerated: boolean;
 }

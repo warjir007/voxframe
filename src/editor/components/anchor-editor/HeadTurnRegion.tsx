@@ -1,3 +1,4 @@
+import { SideViewsPanel } from './SideViewsPanel';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
@@ -500,6 +501,9 @@ export const HeadTurnRegion: React.FC<AnchorEditorRegionProps> = (props) => {
                     </div>
                   )}
 
+                  {hsEnabled && hs?.meshData && onLandmarksChange && (
+                    <SideViewsPanel landmarks={landmarks} onChange={onLandmarksChange} />
+                  )}
                   {hsEnabled && hs?.meshData && onToggleEditingHeadMask && (
                     editingHeadMask ? (
                       <button

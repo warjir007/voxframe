@@ -229,6 +229,7 @@ export class AnchorHeadRenderer {
       depthStrength: depth ? getDepthMapStrength(frame.landmarks) : 0,
       crop: this.crop,
       relief: Math.max(0.3, Math.min(1.8, hs.meshDepthScale ?? DEFAULT_FACEMESH_DEPTH)),
+      sideViews: frame.landmarks.sideViews,
       jawOpen: frame.jawOpen,
       pose: anchorPoseBudget(frame.pose, this.portraitYawDeg),
     }, faceDirty);

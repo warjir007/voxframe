@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { refineDepth } from '../../../core/sideDepth';
 import type { FaceLandmarks } from '../../../core/types';
 import { checkSideView, SIDE_SLOTS, sidePrompt, type SideSlot, type SideView } from '../../../core/sideViews';
 import { analyzeSidePhoto } from '../../lib/sideViewAnalyze';
@@ -16,6 +17,21 @@ export function SideViewsPanel({ landmarks, onChange }: Props) {
   const views = landmarks.sideViews ?? [];
   const front = landmarks.headSphere?.meshData?.verts;
   const note = (slot: SideSlot, text: string) => setNotes((n) => ({ ...n, [slot]: text }));
+
+  // Redo mesh depth whenever the photos change or the mesh is re-fitted.
+  useEffect(() => {
+    const hs = landmarks.headSphere;
+    const mesh = hs?.meshData;
+    if (!hs || !mesh) return;
+    const key = views.map((v) => `${v.slot}:${v.yawDeg.toFixed(1)}:${v.dataUrl.length}`).join('|');
+    if ((mesh.sideDepthKey ?? '') === key) return;
+    const baseZ = mesh.baseZ ?? mesh.verts.filter((_, i) => i % 3 === 2);
+    const base = mesh.verts.map((n, i) => (i % 3 === 2 ? baseZ[(i - 2) / 3] : n));
+    onChange({
+      ...landmarks,
+      headSphere: { ...hs, meshData: { ...mesh, baseZ, sideDepthKey: key, verts: refineDepth(base, views) } },
+    });
+  }, [landmarks, views, onChange]);
 
   const upload = async (slot: SideSlot, file: File) => {
     if (!front) return;

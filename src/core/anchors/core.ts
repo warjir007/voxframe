@@ -190,6 +190,7 @@ export function resolveFullLandmarks(
   const hairSub = deriveHairAnchors(lm);
   const faceSub = deriveFaceContourAnchors(lm);
   return {
+    sideViews: lm.sideViews ?? [],
     leftEye: { ...lm.leftEye },
     rightEye: { ...lm.rightEye },
     leftEyeRadius: getEyeNormalizedRadius(lm, 'left'),

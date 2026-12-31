@@ -1,7 +1,7 @@
 import { getOrCreateFaceLandmarker } from './mediapipeHeadFit';
 
 /** Downscales an uploaded photo and reads its face points and head yaw. */
-export async function analyzeSidePhoto(file: File): Promise<{ dataUrl: string; points: number[]; yawDeg: number } | null> {
+export async function analyzeSidePhoto(file: File): Promise<{ dataUrl: string; points: number[]; yawDeg: number; aspect: number } | null> {
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(1, 768 / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement('canvas');
@@ -15,7 +15,8 @@ export async function analyzeSidePhoto(file: File): Promise<{ dataUrl: string; p
   if (!face || !m) return null;
   return {
     dataUrl: canvas.toDataURL('image/jpeg', 0.9),
-    points: face.slice(0, 468).flatMap((p) => [p.x, p.y]),
+    points: face.slice(0, 468).flatMap((p: { x: number; y: number }) => [p.x, p.y]),
+    aspect: canvas.width / canvas.height,
     yawDeg: (Math.atan2(m[8], m[10]) * 180) / Math.PI,
   };
 }

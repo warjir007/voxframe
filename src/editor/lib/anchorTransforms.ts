@@ -14,6 +14,7 @@ export type AnchorOrganTab = 'mouth' | 'eyes' | 'eyebrows' | 'face' | 'hair' | '
 
 export type LandmarkKey = Exclude<
   keyof Required<FaceLandmarks>,
+  | 'sideViews'
   | 'leftEyeRadius'
   | 'rightEyeRadius'
   | 'leftIrisScale'

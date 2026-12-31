@@ -314,10 +314,14 @@ export interface FaceLandmarks {
   mouthPerspective?: MouthPerspectiveConfig; // Optional off-axis/side camera perspective sync for speaking
   throat?: Point2D;            // Optional larynx / Adam's apple / upper-throat micro-motion center (0..1000)
   throatConfig?: ThroatMotionConfig; // Subtle speech-coupled throat/hyoid micro-motion parameters
+  sideViews?: import('./sideViews').SideView[];
   headSphere?: HeadSphereConfig; // Optional user-fitted 3D head sphere bounds & mask anchors (0..1000)
 }
 
 export interface HeadFaceMeshData {
+  /** MediaPipe's own z, kept so side-photo depth can be redone or undone. */
+  baseZ?: number[];
+  sideDepthKey?: string;
   /** Flat 468 * 3 coordinates [x0, y0, z0, ...] in 0..1000 space (+z protrudes toward viewer). */
   verts: number[];
   /** Optional 256x256 (or 512x512 painted) PNG alpha mask covering head + hair + ears, no collar/shoulders. */
