@@ -451,6 +451,8 @@ export function TalkingHead3D(props: Props) {
     let anchorHead: AnchorHeadRenderer | null = null;
     let anchorMesh: ReturnType<typeof createAnchorMesh> | null = null;
     let underlayPlane: THREE.Mesh | null = null;
+    let lastUnderlayCanvas: HTMLCanvasElement | null = null;
+    let lastUnderlayCropKey = '';
     let anchorPlane: THREE.Mesh | null = null;
     let anchorFaceUploaded = false;
     let anchorLocalCenter: THREE.Vector3 | null = null;
@@ -699,14 +701,17 @@ export function TalkingHead3D(props: Props) {
           model.traverse((o) => {
             if (o.name === 'head-skull' || o.name === 'hair-cap') o.visible = false;
           });
-          // The editor mesh has no back of head: close it with a hair-coloured rear half.
+          // The editor mesh has no back of head: close it with a hair-coloured rear half
+          // inset and shifted backward so it never pokes through the curved ears, temples, or hair.
           if (model.getObjectByName('head-skull')) {
             const rear = new THREE.Mesh(
               new THREE.SphereGeometry(0.5, 32, 24, Math.PI, Math.PI),
-              new THREE.MeshStandardMaterial({ color: '#2a211d', roughness: 0.8 }),
+              new THREE.MeshStandardMaterial({ color: hairColor || '#2a211d', roughness: 0.85 }),
             );
-            rear.scale.copy(anchorBoxSize);
+            rear.scale.set(anchorBoxSize.x * 0.88, anchorBoxSize.y * 0.90, anchorBoxSize.z * 0.82);
             box.getCenter(rear.position);
+            rear.position.z -= anchorBoxSize.z * 0.16;
+            rear.renderOrder = 1;
             scene.add(rear);
             anchorHeadObj.attach(rear);
           }
@@ -1004,17 +1009,29 @@ export function TalkingHead3D(props: Props) {
               timeSec: now,
             }, faceDirty);
             const under = anchorHead.hairUnderlay;
-            if (under && !underlayPlane) {
+            const c = anchorHead.crop;
+            const cropKey = `${Math.round(c.x)}:${Math.round(c.y)}:${Math.round(c.w)}:${Math.round(c.h)}`;
+            if (under && (under !== lastUnderlayCanvas || cropKey !== lastUnderlayCropKey)) {
+              if (underlayPlane) {
+                (underlayPlane.material as THREE.MeshBasicMaterial).map?.dispose();
+                (underlayPlane.material as THREE.Material).dispose();
+                underlayPlane.geometry.dispose();
+                underlayPlane.removeFromParent();
+              }
               const map = new THREE.CanvasTexture(under);
-              const c = anchorHead.crop;
+              map.colorSpace = THREE.SRGBColorSpace;
               map.repeat.set(c.w / SIZE, c.h / SIZE);
               map.offset.set(c.x / SIZE, 1 - (c.y + c.h) / SIZE);
               underlayPlane = new THREE.Mesh(
                 new THREE.PlaneGeometry(1, 1),
                 new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }),
               );
-              underlayPlane.position.z = -0.08;
+              // Keep safely behind the backward-curving outer ear/hair rings so it never clips them.
+              underlayPlane.position.z = -0.38;
+              underlayPlane.renderOrder = 4;
               anchorMesh.mesh.add(underlayPlane);
+              lastUnderlayCanvas = under;
+              lastUnderlayCropKey = cropKey;
             }
           }
           faceHandle?.setJawOpen(params.openness);

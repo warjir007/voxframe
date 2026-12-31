@@ -90,10 +90,12 @@ void main() {
   vec4 col = texture2D(uFace, vUv);
   float mask = smoothstep(0.10, 0.74, texture2D(uMask, vUv).a);
   float alpha = col.a * mix(1.0, mask, vOuter) * vEdge;
-  if (alpha < 0.02) discard;
+  if (alpha < 0.004) discard;
   vec3 rgb = col.rgb;
-  rgb = mix(rgb, texture2D(uSideA, vSideA.xy).rgb * uGainA, clamp(vSideA.z * vTurn, 0.0, 1.0));
-  rgb = mix(rgb, texture2D(uSideB, vSideB.xy).rgb * uGainB, clamp(vSideB.z * vTurn, 0.0, 1.0));
+  vec4 sA = texture2D(uSideA, vSideA.xy);
+  rgb = mix(rgb, sA.rgb * uGainA, clamp(vSideA.z * vTurn * sA.a, 0.0, 1.0));
+  vec4 sB = texture2D(uSideB, vSideB.xy);
+  rgb = mix(rgb, sB.rgb * uGainB, clamp(vSideB.z * vTurn * sB.a, 0.0, 1.0));
   gl_FragColor = vec4(rgb * vShade, alpha);
 }`;
 
@@ -101,8 +103,11 @@ export interface AnchorMeshFrame {
   geometry: Parameters<typeof buildHeadMeshGeometry>;
   geometryKey: object;
   maskCanvas: HTMLCanvasElement;
+  maskVersion?: number;
   hairField: HTMLCanvasElement | null;
+  hairFieldVersion?: number;
   depth: HTMLCanvasElement | null;
+  depthVersion?: number;
   depthStrength: number;
   crop: { x: number; y: number; w: number; h: number };
   relief: number;
@@ -136,12 +141,26 @@ export function createAnchorMesh(liveFace: HTMLCanvasElement) {
     uDepthScale: { value: 0 }, uSize: { value: liveFace.width },
   };
   const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
-    uniforms, vertexShader: VERT, fragmentShader: FRAG, transparent: true, toneMapped: false,
+    uniforms,
+    vertexShader: VERT,
+    fragmentShader: FRAG,
+    transparent: true,
+    depthTest: true,
+    // Open single-shell face/hair mesh relies on DEPTH_TEST rather than CULL_FACE
+    // so steep cheek, temple, ear, hair, and inner-lip triangles never vanish as holes.
+    side: THREE.DoubleSide,
+    toneMapped: false,
   }));
   mesh.frustumCulled = false;
   mesh.renderOrder = 10;
   let key: object | null = null;
   let builtFrom: object | null = null;
+  let lastMaskCanvas: HTMLCanvasElement | null = null;
+  let lastMaskVersion = -1;
+  let lastHairFieldCanvas: HTMLCanvasElement | null = null;
+  let lastHairFieldVersion = -1;
+  let lastDepthCanvas: HTMLCanvasElement | null = null;
+  let lastDepthVersion = -1;
 
   return {
     mesh,
@@ -185,18 +204,35 @@ export function createAnchorMesh(liveFace: HTMLCanvasElement) {
         }
         mesh.geometry.dispose();
         mesh.geometry = g;
-        for (const [u, c, d] of [
-          [uniforms.uMask, f.maskCanvas, 0], [uniforms.uHairField, f.hairField, 0], [uniforms.uDepth, f.depth, 133],
-        ] as const) {
-          u.value.dispose();
-          u.value = data(c, d);
-        }
         const v = meshData.verts, kx = width / 1000, ky = height / 1000;
         uniforms.uJaw.value.set(v[13 * 3] * kx, v[13 * 3 + 1] * ky, v[152 * 3 + 1] * ky,
           Math.abs(v[291 * 3] - v[61 * 3]) * 0.5 * kx);
         uniforms.uPivot.value.set(sphere.pivotX, sphere.pivotY, sphere.pivotZ);
         uniforms.uVol.value = sphere.rz * 0.15;
         faceDirty = true;
+      }
+      // headSphere3D mutates the same maskCanvas/hairFieldCanvas in place while bumping
+      // version counters, so check versions independently of geometryKey.
+      const mVer = f.maskVersion ?? 0;
+      if (f.maskCanvas !== lastMaskCanvas || mVer !== lastMaskVersion) {
+        lastMaskCanvas = f.maskCanvas;
+        lastMaskVersion = mVer;
+        uniforms.uMask.value.dispose();
+        uniforms.uMask.value = data(f.maskCanvas, 0);
+      }
+      const hfVer = f.hairFieldVersion ?? 0;
+      if (f.hairField !== lastHairFieldCanvas || hfVer !== lastHairFieldVersion) {
+        lastHairFieldCanvas = f.hairField;
+        lastHairFieldVersion = hfVer;
+        uniforms.uHairField.value.dispose();
+        uniforms.uHairField.value = data(f.hairField, 0);
+      }
+      const dVer = f.depthVersion ?? 0;
+      if (f.depth !== lastDepthCanvas || dVer !== lastDepthVersion) {
+        lastDepthCanvas = f.depth;
+        lastDepthVersion = dVer;
+        uniforms.uDepth.value.dispose();
+        uniforms.uDepth.value = data(f.depth, 133);
       }
       // Match each side photo's skin tone to the portrait (cached once the photo decodes).
       const views = pickSideViews(f.sideViews);

@@ -19,7 +19,10 @@ import { DEFAULT_FACEMESH_DEPTH } from '../core/anchors/headSphere';
 import type { createAnchorMesh } from './anchorMesh';
 import { renderHeadFaceMesh3D } from '../player/lib/renderer/headFaceMesh3D';
 import { resolveRestingHeadSphereGeometry } from '../player/lib/renderer/headPose';
-import { getHeadLayerCache, type HeadLayerCache, type HeadSphereGeometry } from '../player/lib/renderer/headSphere3D';
+import {
+  getHeadLayerCache, primeHeadMaskImage,
+  type HeadLayerCache, type HeadSphereGeometry,
+} from '../player/lib/renderer/headSphere3D';
 import { resolveMouthGeometry } from '../player/lib/renderer/mouthGeometry';
 import { applyCombinedPoseBudget, computeHeadSafeLimits, softSaturateRange } from '../player/lib/renderer/headProxy';
 import { getDepthMapRaster, getDepthMapStrength } from '../player/lib/renderer/depthMap';
@@ -97,8 +100,27 @@ export class AnchorHeadRenderer {
     const hs = frame.landmarks.headSphere;
     if (!hs?.meshData) return false;
     const key = `${frame.source.width}x${frame.source.height}`;
+    const maskUrl = hs.meshData.hairMaskDataUrl ?? '';
+    if (maskUrl && maskUrl !== this.segMaskUrl) {
+      this.segMaskUrl = maskUrl;
+      this.segMaskLoaded = false;
+      primeHeadMaskImage(maskUrl, frame.source);
+      const img = new Image();
+      img.onload = () => {
+        this.segMaskLoaded = true;
+        // Let headSphere3D's own onload mark its cache dirty first, then refresh.
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(() => { this.cachedLandmarks = null; });
+        } else {
+          this.cachedLandmarks = null;
+        }
+      };
+      img.src = maskUrl;
+      if (img.complete && img.naturalWidth > 0) this.segMaskLoaded = true;
+    }
     if (this.sphere && this.layerCache && this.cacheKey === key
-      && this.cachedLandmarks === frame.landmarks && this.cachedSource === frame.source) {
+      && this.cachedLandmarks === frame.landmarks && this.cachedSource === frame.source
+      && this.lastMaskVersion === this.layerCache.maskVersion) {
       return true;
     }
     const { cg, chin, le, re, mouthCenterX, throat } = resolveMouthGeometry({
@@ -169,6 +191,7 @@ export class AnchorHeadRenderer {
     this.sphereRy = geo.sphere.ry;
     this.sphereCx = geo.sphere.cx;
     this.sphereCy = geo.sphere.cy;
+    this.lastMaskVersion = this.layerCache.maskVersion;
     this.cacheKey = key;
     this.cachedLandmarks = frame.landmarks;
     this.cachedSource = frame.source;
@@ -177,6 +200,9 @@ export class AnchorHeadRenderer {
 
   private cachedLandmarks: FaceLandmarks | null = null;
   private cachedSource: HTMLCanvasElement | null = null;
+  private segMaskUrl = '';
+  private segMaskLoaded = false;
+  private lastMaskVersion = -1;
   // Static photo-hair underlay below the jaw: the anchor mesh dome ends at
   // the chin and the anchor editor's base portrait shows shoulder-length
   // hair underneath; the plate needs that layer or long hair is cut off.
@@ -224,8 +250,11 @@ export class AnchorHeadRenderer {
       geometry: [hs.meshData, this.sphere, hs, this.size, this.size, false],
       geometryKey: this.layerCache,
       maskCanvas: this.layerCache.maskCanvas,
+      maskVersion: this.layerCache.maskVersion,
       hairField: this.layerCache.hairFieldCanvas,
+      hairFieldVersion: this.layerCache.hairFieldVersion,
       depth: depth?.canvas ?? null,
+      depthVersion: depth?.version ?? 0,
       depthStrength: depth ? getDepthMapStrength(frame.landmarks) : 0,
       crop: this.crop,
       relief: Math.max(0.3, Math.min(1.8, hs.meshDepthScale ?? DEFAULT_FACEMESH_DEPTH)),

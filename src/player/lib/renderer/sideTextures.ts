@@ -1,110 +1,177 @@
-import { pickSideViews, type SideView } from '../../../core/sideViews';
+/**
+ * Color-matching helper for blending side-view photos onto the 3D head mesh.
+ *
+ * Samples the same visible facial skin landmarks (forehead, nose bridge, and
+ * near-camera cheek) from both the frontal portrait canvas and each decoded
+ * side photo, computing a clamped per-channel RGB gain so the seam between
+ * views stays natural. Results are cached per photo URL so per-frame calls in
+ * the render loop are O(1) with zero allocations.
+ */
+import { showsImageLeft, type SideView } from '../../../core/sideViews';
 
-interface Slot { url: string; tex: WebGLTexture; image: HTMLImageElement; ready: boolean; }
-const cache = new WeakMap<WebGLRenderingContext, { left?: Slot; right?: Slot }>();
+export type RgbGain = [number, number, number];
 
-/** Binds the left / right side photos to units 6 and 7 once their images decode. */
-export function bindSideTextures(gl: WebGLRenderingContext, program: WebGLProgram, views: SideView[] | undefined): void {
-  const picked = pickSideViews(views);
-  let slots = cache.get(gl);
-  if (!slots) cache.set(gl, (slots = {}));
-  (['left', 'right'] as const).forEach((side, i) => {
-    const view = picked[side];
-    let slot = slots[side];
-    gl.activeTexture(gl.TEXTURE6 + i);
-    if (view && slot?.url !== view.dataUrl) {
-      if (slot) gl.deleteTexture(slot.tex);
-      const image = new Image();
-      const next: Slot = { url: view.dataUrl, tex: gl.createTexture()!, image, ready: false };
-      image.src = view.dataUrl;
-      slot = slots[side] = next;
+const IDENTITY_GAIN: RgbGain = [1, 1, 1];
+const SAMPLE_SIZE = 128;
+
+// Stable, non-occluded skin landmarks (MediaPipe 468 topology).
+const CENTER_SKIN_INDICES = [10, 151, 9, 8, 168, 6, 197, 195];
+const IMAGE_LEFT_CHEEK_INDICES = [50, 101, 118, 119, 123, 147, 187, 205, 206];
+const IMAGE_RIGHT_CHEEK_INDICES = [280, 330, 347, 348, 352, 376, 411, 425, 426];
+
+interface SideGainEntry {
+  status: 'loading' | 'ready' | 'error';
+  gain: RgbGain;
+  frontKey: string;
+}
+
+const gainCache = new Map<string, SideGainEntry>();
+const MAX_CACHE_ENTRIES = 16;
+
+function clamp(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+function medianChannel(values: number[]): number {
+  if (values.length === 0) return 0;
+  values.sort((a, b) => a - b);
+  return values[values.length >> 1];
+}
+
+function sampleMedianRgb(
+  data: Uint8ClampedArray,
+  w: number,
+  h: number,
+  indices: number[],
+  getXY: (idx: number) => [number, number],
+): [number, number, number] | null {
+  const rs: number[] = [];
+  const gs: number[] = [];
+  const bs: number[] = [];
+  for (const idx of indices) {
+    const [nx, ny] = getXY(idx);
+    if (!Number.isFinite(nx) || !Number.isFinite(ny)) continue;
+    const cx = Math.round(clamp(nx, 0, 1) * (w - 1));
+    const cy = Math.round(clamp(ny, 0, 1) * (h - 1));
+    for (let dy = -1; dy <= 1; dy++) {
+      const py = cy + dy;
+      if (py < 0 || py >= h) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        const px = cx + dx;
+        if (px < 0 || px >= w) continue;
+        const off = (py * w + px) * 4;
+        const a = data[off + 3];
+        if (a < 200) continue;
+        const r = data[off];
+        const g = data[off + 1];
+        const b = data[off + 2];
+        // Skip near-black hair/shadow pixels and blown-out highlights.
+        const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        if (luma < 24 || luma > 248) continue;
+        rs.push(r);
+        gs.push(g);
+        bs.push(b);
+      }
     }
-    if (slot && view && !slot.ready && slot.image.complete && slot.image.naturalWidth > 0) {
-      gl.bindTexture(gl.TEXTURE_2D, slot.tex);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, slot.image);
-      slot.ready = true;
-    }
-    const ready = Boolean(view && slot?.ready);
-    if (ready) gl.bindTexture(gl.TEXTURE_2D, slot!.tex);
-    gl.uniform1i(gl.getUniformLocation(program, side === 'left' ? 'uSideL' : 'uSideR'), 6 + i);
-    gl.uniform1f(gl.getUniformLocation(program, side === 'left' ? 'uHasSideL' : 'uHasSideR'), ready ? 1 : 0);
-  });
+  }
+  if (rs.length < 6) return null;
+  return [medianChannel(rs), medianChannel(gs), medianChannel(bs)];
+}
+
+function computeGainFromImage(
+  img: HTMLImageElement,
+  view: SideView,
+  frontVerts: ArrayLike<number>,
+  liveFace: HTMLCanvasElement,
+  width: number,
+  height: number,
+): RgbGain {
+  try {
+    if (typeof document === 'undefined') return IDENTITY_GAIN;
+    if (frontVerts.length < 468 * 3 || view.points.length < 468 * 2) return IDENTITY_GAIN;
+
+    const sideCanvas = document.createElement('canvas');
+    sideCanvas.width = SAMPLE_SIZE;
+    sideCanvas.height = SAMPLE_SIZE;
+    const sCtx = sideCanvas.getContext('2d', { willReadFrequently: true });
+    if (!sCtx) return IDENTITY_GAIN;
+    sCtx.drawImage(img, 0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
+    const sideData = sCtx.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE).data;
+
+    const frontCanvas = document.createElement('canvas');
+    frontCanvas.width = SAMPLE_SIZE;
+    frontCanvas.height = SAMPLE_SIZE;
+    const fCtx = frontCanvas.getContext('2d', { willReadFrequently: true });
+    if (!fCtx) return IDENTITY_GAIN;
+    fCtx.drawImage(liveFace, 0, 0, SAMPLE_SIZE, SAMPLE_SIZE);
+    const frontData = fCtx.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE).data;
+
+    const cheek = showsImageLeft(view.points) ? IMAGE_LEFT_CHEEK_INDICES : IMAGE_RIGHT_CHEEK_INDICES;
+    const indices = [...CENTER_SKIN_INDICES, ...cheek];
+
+    const fw = Math.max(1, width);
+    const fh = Math.max(1, height);
+    const frontRgb = sampleMedianRgb(frontData, SAMPLE_SIZE, SAMPLE_SIZE, indices, (i) => [
+      (frontVerts[i * 3] / 1000) * (fw / Math.max(1, liveFace.width || fw)),
+      (frontVerts[i * 3 + 1] / 1000) * (fh / Math.max(1, liveFace.height || fh)),
+    ]);
+    const sideRgb = sampleMedianRgb(sideData, SAMPLE_SIZE, SAMPLE_SIZE, indices, (i) => [
+      view.points[i * 2],
+      view.points[i * 2 + 1],
+    ]);
+    if (!frontRgb || !sideRgb) return IDENTITY_GAIN;
+
+    return [
+      clamp(frontRgb[0] / Math.max(12, sideRgb[0]), 0.72, 1.38),
+      clamp(frontRgb[1] / Math.max(12, sideRgb[1]), 0.72, 1.38),
+      clamp(frontRgb[2] / Math.max(12, sideRgb[2]), 0.72, 1.38),
+    ];
+  } catch {
+    return IDENTITY_GAIN;
+  }
 }
 
 /**
- * Per-vertex (u, v, weight) into the side photo of that vertex's half; weight is
- * positive for the left photo and negative for the right. Zero near the eyes,
- * mouth and centre line so blinking and lip sync keep using the portrait.
+ * Returns per-channel RGB gain `[r, g, b]` to match a side photo's skin tone
+ * to the frontal portrait canvas. Returns `[1, 1, 1]` while decoding or on error.
  */
-export function buildSideAttributes(
-  verts: Float32Array,
-  stride: number,
-  total: number,
-  midpoints: ReadonlyArray<readonly [number, number, number]>,
-  views: SideView[] | undefined
-): Float32Array {
-  const picked = pickSideViews(views);
-  const out = new Float32Array(total * 3);
-  const X = (i: number) => verts[i * stride];
-  const Y = (i: number) => verts[i * stride + 1];
-  const cx = (X(234) + X(454)) / 2;
-  const half = Math.max(1, Math.abs(X(454) - X(234)) / 2);
-  const keep = [[33, 133], [362, 263], [61, 61], [291, 291]].map(([a, b]) => [(X(a) + X(b)) / 2, (Y(a) + Y(b)) / 2]);
-  const smooth = (a: number, b: number, v: number) => {
-    const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
-    return t * t * (3 - 2 * t);
-  };
-  for (let i = 0; i < 468; i++) {
-    const view = X(i) < cx ? picked.left : picked.right;
-    if (!view) continue;
-    let w = smooth(0.45, 0.78, Math.abs(X(i) - cx) / half);
-    for (const [kx, ky] of keep) w *= smooth(0.28, 0.5, Math.hypot(X(i) - kx, Y(i) - ky) / half);
-    out.set([view.points[i * 2], view.points[i * 2 + 1], X(i) < cx ? w : -w], i * 3);
-  }
-  for (const [a, b, id] of midpoints) {
-    const wa = out[a * 3 + 2];
-    const wb = out[b * 3 + 2];
-    if (wa * wb <= 0) continue; // unmatched halves keep the portrait
-    for (let k = 0; k < 3; k++) out[id * 3 + k] = (out[a * 3 + k] + out[b * 3 + k]) / 2;
-  }
-  return out;
-}
-
-const gains = new Map<string, [number, number, number]>();
-
-/** Matches the side photo's skin tone to the portrait (cheeks and forehead). */
 export function sideColorGain(
   view: SideView,
-  front: ArrayLike<number>,
-  portrait: HTMLCanvasElement,
+  frontVerts: ArrayLike<number>,
+  liveFace: HTMLCanvasElement,
   width: number,
-  height: number
-): [number, number, number] {
-  const cached = gains.get(view.dataUrl);
-  if (cached) return cached;
-  const image = new Image();
-  image.src = view.dataUrl;
-  if (!image.complete || !image.naturalWidth) return [1, 1, 1];
-  const probe = document.createElement('canvas');
-  probe.width = probe.height = 1;
-  const ctx = probe.getContext('2d', { willReadFrequently: true })!;
-  const mean = (src: CanvasImageSource, pts: [number, number][], r: number) => {
-    const sum = [0, 0, 0];
-    for (const [x, y] of pts) {
-      ctx.clearRect(0, 0, 1, 1);
-      ctx.drawImage(src, x - r, y - r, r * 2, r * 2, 0, 0, 1, 1);
-      const d = ctx.getImageData(0, 0, 1, 1).data;
-      for (let k = 0; k < 3; k++) sum[k] += d[k];
-    }
-    return sum;
+  height: number,
+): RgbGain {
+  if (!view?.dataUrl || typeof Image === 'undefined') return IDENTITY_GAIN;
+  const frontKey = `${Math.round(frontVerts[10 * 3] ?? 0)}:${Math.round(frontVerts[152 * 3 + 1] ?? 0)}:${width}x${height}`;
+  const cached = gainCache.get(view.dataUrl);
+  if (cached && cached.frontKey === frontKey) {
+    return cached.gain;
+  }
+
+  if (gainCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = gainCache.keys().next().value;
+    if (oldestKey !== undefined) gainCache.delete(oldestKey);
+  }
+
+  const entry: SideGainEntry = { status: 'loading', gain: IDENTITY_GAIN, frontKey };
+  gainCache.set(view.dataUrl, entry);
+
+  const img = new Image();
+  img.onload = () => {
+    entry.gain = computeGainFromImage(img, view, frontVerts, liveFace, width, height);
+    entry.status = 'ready';
   };
-  const ids = [50, 280, 151];
-  const a = mean(portrait, ids.map((i) => [(front[i * 3] / 1000) * width, (front[i * 3 + 1] / 1000) * height]), width * 0.02);
-  const b = mean(image, ids.map((i) => [view.points[i * 2] * image.naturalWidth, view.points[i * 2 + 1] * image.naturalHeight]), image.naturalWidth * 0.02);
-  const gain = a.map((v, k) => Math.max(0.8, Math.min(1.25, v / Math.max(1, b[k])))) as [number, number, number];
-  if (a[0] + a[1] + a[2] > 0) gains.set(view.dataUrl, gain);
-  return gain;
+  img.onerror = () => {
+    entry.gain = IDENTITY_GAIN;
+    entry.status = 'error';
+  };
+  img.src = view.dataUrl;
+
+  if (img.complete && img.naturalWidth > 0) {
+    entry.gain = computeGainFromImage(img, view, frontVerts, liveFace, width, height);
+    entry.status = 'ready';
+  }
+
+  return entry.gain;
 }
