@@ -277,7 +277,11 @@ export function stepMouthTemporalPredictor(
       buf.filtered[0] = rawOpenness;
     }
     for (let c = 1; c < TEMPORAL_CHANNELS; c++) {
-      buf.filtered[c] += (buf.samples[base + c] - buf.filtered[c]) * restChanAlpha;
+      // Corners/pucker settle back to rest through cheek tissue (~60ms tau),
+      // far slower than the 52/s snap other channels use.
+      const chanAlpha =
+        c === 1 ? 1 - Math.exp(-dt * 15.0) : c === 2 ? 1 - Math.exp(-dt * 17.0) : restChanAlpha;
+      buf.filtered[c] += (buf.samples[base + c] - buf.filtered[c]) * chanAlpha;
       buf.velocities[c] *= restVelDecay;
     }
     buf.velocities[0] *= restVelDecay;
@@ -376,7 +380,9 @@ export function stepMouthTemporalPredictor(
     // 2) Smooth zero-overshoot predictive lead (only when coherent & non-oscillatory)
     const cutMult = safeResp / (0.62 + 0.78 * safeDamp);
     let leadOffset = 0;
-    if (hfCrispness > 0.12 && flips === 0 && coherence >= 0.8 && instStep * buf.velocities[c] > 0) {
+    // Horizontal channels get no predictive lead: extrapolating corner
+    // velocity made spread lurch ahead of the phoneme and stop dead.
+    if (c !== 1 && c !== 2 && hfCrispness > 0.12 && flips === 0 && coherence >= 0.8 && instStep * buf.velocities[c] > 0) {
       const stepTaper = Math.min(1, Math.abs(instStep) / 0.022);
       const peakTaper = c === 0 ? Math.max(0, 1 - Math.max(0, rawVal - 0.58) / 0.35) : 1;
       const leadSec = Math.min(
@@ -395,11 +401,23 @@ export function stepMouthTemporalPredictor(
     const tongueCutScale = c >= 5 ? (1 - safeTongueSmooth * 0.56) * tongueChannelMult : 1;
     // Biomechanical asymmetry: active syllable onset/shaping attacks crisply while trailing releases settle smoothly
     const isAttacking = Math.abs(predTarget) > Math.abs(buf.filtered[c]);
-    const asymScale = isAttacking ? 1.0 + 0.14 * cohLeadGate : 0.90 + 0.10 * cohLeadGate;
+    const isHorizontal = c === 1 || c === 2;
+    // Horizontal: attack gently, release slower still (elastic settle).
+    const asymScale = isHorizontal
+      ? isAttacking
+        ? 0.98
+        : 0.78
+      : isAttacking
+        ? 1.0 + 0.14 * cohLeadGate
+        : 0.90 + 0.10 * cohLeadGate;
     const baseCutoff =
-      (isShapeChannel
-        ? 18 + 26 * coherence + (1 - hfCrispness) * 8
-        : 24 + 30 * coherence + (1 - hfCrispness) * 10) *
+      (c === 1
+        ? 12 + 8 * coherence + (1 - hfCrispness) * 3
+        : c === 2
+          ? 14 + 9 * coherence + (1 - hfCrispness) * 3
+          : isShapeChannel
+            ? 18 + 26 * coherence + (1 - hfCrispness) * 8
+            : 24 + 30 * coherence + (1 - hfCrispness) * 10) *
       cutMult *
       tongueCutScale *
       asymScale;
@@ -417,6 +435,12 @@ export function stepMouthTemporalPredictor(
     }
 
     let delta = (predTarget - buf.filtered[c]) * alpha;
+    if (c === 1 || c === 2) {
+      // Soft corner-speed ceiling; bilabial seal speed lives on lipPress /
+      // openness, which keep their fast paths above.
+      const maxStep = (c === 1 ? 4.6 : 5.2) * cutMult * dt;
+      delta = maxStep * Math.tanh(delta / maxStep);
+    }
     if (c === 0) {
       const maxOpenRatePerSec =
         (flips > 0 || coherence < 0.72 ? 18 + 8 * coherence : 34) * cutMult;

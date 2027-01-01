@@ -31,6 +31,7 @@ import { getParamValue } from '../../core/params/tuningStore';
 import { sampleSubtitleAt, drawCanvasSubtitles } from '../api/subtitleEngine';
 import { useEffect } from 'react';
 import { REST_TONGUE } from '../lib/phoneme/tongueModel';
+import { stepHorizontalSpring, SPREAD_SPRING, ROUND_SPRING, type HorizontalSpringState } from '../lib/horizontalSpring';
 import { liveTurnClock } from '../lib/live/turnClock';
 import { parseEmotionMarker } from '../lib/emotion/appraisal';
 import type { TongueArticulation } from '../../core/phoneme/types';
@@ -38,6 +39,8 @@ import type { AfterPortraitBufferAudioLogic } from './usePortraitBufferAudioLogi
 
 // Module-level zero-allocation helpers for the 60fps render loop
 const _oneEuroOut = { next: 0, vel: 0 };
+const _spreadSpring: HorizontalSpringState = { x: 0, v: 0 };
+const _roundSpring: HorizontalSpringState = { x: 0, v: 0 };
 // Smoothed jaw teeth separation / tongue-root raise (single stage loop)
 let _smoothJawTeethGap = 0;
 let _smoothTongueBack = 0;
@@ -949,14 +952,6 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             smoothGain *
             precompCutoffBoost *
             (1.0 - 0.15 * softCloseW);
-          const shapeMaxStep =
-            ((isPrecomputedSource ? 0.20 : 0.19) + 0.055 * cappedStepRate) *
-            (0.68 + 0.40 * resp) *
-            (1 - fastJitterMix * 0.08);
-          const spreadMaxStep =
-            ((isPrecomputedSource ? 0.255 : 0.245) + 0.07 * cappedStepRate) *
-            (0.68 + 0.40 * resp) *
-            (1 - fastJitterMix * 0.09);
 
           // Anatomically staggered tongue responsiveness: tip (lift/protrusion) > curl > blade/dorsum
           const tongueUpW = smooth01(-0.04, 0.04, targetTongueLift - smoothTongueLiftRef.current);
@@ -1049,45 +1044,40 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               smoothOpenOutRef.current +=
                 (smoothOpenRef.current - smoothOpenOutRef.current) * openStage2Alpha;
 
-              const cornerCutoffMul = isPrecomputedSource ? 1.04 : 0.96;
-              const cornerBeta = (isPrecomputedSource ? 2.05 : 1.72) * fastVelDamp;
-              stepOneEuroInto(
-                smoothSpreadRef.current,
-                adjTargetSpread,
-                prevTgt.spread,
-                velState.spread,
-                smoothedVelDtSec,
-                dtSec,
-                dtFrames,
-                dAlpha,
-                reversalVelScale,
-                shapeMinCut * (0.95 + 0.23 * bilabCloseW) * cornerCutoffMul,
-                cornerBeta,
-                spreadMaxStep,
-                reversalBoost
-              );
-              smoothSpreadRef.current = _oneEuroOut.next;
-              velState.spread = _oneEuroOut.vel;
+              // Horizontal channels use a critically-damped spring instead of
+              // One-Euro: corner travel accelerates gradually, is speed-capped
+              // softly, settles without overshoot, and carried velocity picks
+              // up the next phoneme mid-stroke. Bilabial closure boosts the
+              // spring so spread still returns to neutral fast enough to seal.
+              const horizScale =
+                (isPrecomputedSource ? 1.15 : 0.95) *
+                (0.72 + 0.38 * resp) *
+                (1 - 0.22 * damp) *
+                (1 - 0.25 * effS) *
+                (0.9 + 0.18 * Math.min(rateGain, 1.6));
+              const horizLeadSec = isPrecomputedSource ? 0.016 : 0.012;
+              _spreadSpring.x = smoothSpreadRef.current;
+              _spreadSpring.v = velState.spread;
+              stepHorizontalSpring(_spreadSpring, adjTargetSpread, dtSec, {
+                ...SPREAD_SPRING,
+                omegaScale: horizScale * (1 + 1.1 * bilabCloseW),
+                targetVel: (adjTargetSpread - prevTgt.spread) / smoothedVelDtSec,
+                leadSec: horizLeadSec,
+              });
+              smoothSpreadRef.current = _spreadSpring.x;
+              velState.spread = _spreadSpring.v;
               prevTgt.spread = adjTargetSpread;
 
-              const unroundW = smooth01(0.01, 0.09, smoothRoundRef.current - adjTargetRound);
-              stepOneEuroInto(
-                smoothRoundRef.current,
-                adjTargetRound,
-                prevTgt.round,
-                velState.round,
-                smoothedVelDtSec,
-                dtSec,
-                dtFrames,
-                dAlpha,
-                reversalVelScale,
-                shapeMinCut * cornerCutoffMul * (1 + 0.16 * unroundW),
-                cornerBeta * (1 + 0.2 * unroundW),
-                shapeMaxStep * (1 + 0.14 * unroundW),
-                reversalBoost
-              );
-              smoothRoundRef.current = _oneEuroOut.next;
-              velState.round = _oneEuroOut.vel;
+              _roundSpring.x = smoothRoundRef.current;
+              _roundSpring.v = velState.round;
+              stepHorizontalSpring(_roundSpring, adjTargetRound, dtSec, {
+                ...ROUND_SPRING,
+                omegaScale: horizScale * (1 + 0.7 * bilabCloseW),
+                targetVel: (adjTargetRound - prevTgt.round) / smoothedVelDtSec,
+                leadSec: horizLeadSec,
+              });
+              smoothRoundRef.current = _roundSpring.x;
+              velState.round = _roundSpring.v;
               prevTgt.round = adjTargetRound;
 
               const maxTongueOeStep = Math.min(0.42, (0.24 + 0.06 * rateGain) * (0.68 + 0.42 * resp));

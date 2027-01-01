@@ -11,11 +11,16 @@ interface LipFrame {
   labiodental: number;
 }
 
-// halfLife (s), max speed (units/s), max acceleration (units/s^2)
+// halfLife (s), max speed (units/s), max acceleration (units/s^2).
+// Horizontal channels (spread/roundness) move far slower than the jaw:
+// lip corners are dragged through cheek soft tissue, so a spread stroke
+// takes ~120-160ms, not the ~60ms the old 19ms half-life produced (which
+// read as abrupt/stiff). Roundness leads spread slightly so pucker forms
+// before the corners finish travelling. Openness/closure stay fast.
 const CHANNELS = {
   openness: { halfLife: 0.0135, vMax: 10.6, aMax: 255 },
-  spread: { halfLife: 0.019, vMax: 8.4, aMax: 195 },
-  roundness: { halfLife: 0.022, vMax: 7.8, aMax: 175 },
+  spread: { halfLife: 0.034, vMax: 7.0, aMax: 108 },
+  roundness: { halfLife: 0.025, vMax: 7.8, aMax: 142 },
   lipPress: { halfLife: 0.008, vMax: 24, aMax: 750 },
   labiodental: { halfLife: 0.009, vMax: 22, aMax: 680 },
 } as const;
@@ -24,6 +29,15 @@ function smooth01(edge0: number, edge1: number, x: number): number {
   const t = (x - edge0) / (edge1 - edge0);
   const c = t <= 0 ? 0 : t >= 1 ? 1 : t;
   return c * c * (3 - 2 * c);
+}
+
+/** Identity below the knee, tanh-saturating above: no hard-clamp jerk spike. */
+function softCapMag(v: number, cap: number, kneeFrac: number): number {
+  const a = v < 0 ? -v : v;
+  const knee = cap * kneeFrac;
+  if (a <= knee) return v;
+  const sat = knee + (cap - knee) * Math.tanh((a - knee) / (cap - knee));
+  return v < 0 ? -sat : sat;
 }
 
 function followInPlace(
@@ -45,12 +59,11 @@ function followInPlace(
     for (let i = 0; i < n; i++) {
       const ti = target[i];
       for (let k = 0; k < sub; k++) {
-        let a = omegaSq * (ti - x) - twoOmega * v;
-        if (a > aMax) a = aMax;
-        else if (a < -aMax) a = -aMax;
-        v += a * h;
-        if (v > vMax) v = vMax;
-        else if (v < -vMax) v = -vMax;
+        // Soft (tanh) accel/velocity caps: hard clamps switch on/off in one
+        // substep and spike jerk; tanh saturates gradually, so the stroke
+        // eases into its speed limit instead of hitting a wall.
+        const a = softCapMag(omegaSq * (ti - x) - twoOmega * v, aMax, 0.5);
+        v = softCapMag(v + a * h, vMax, 0.65);
         x += v * h;
       }
       out[i] = x;
@@ -61,12 +74,11 @@ function followInPlace(
     for (let i = n - 1; i >= 0; i--) {
       const ti = target[i];
       for (let k = 0; k < sub; k++) {
-        let a = omegaSq * (ti - x) - twoOmega * v;
-        if (a > aMax) a = aMax;
-        else if (a < -aMax) a = -aMax;
-        v += a * h;
-        if (v > vMax) v = vMax;
-        else if (v < -vMax) v = -vMax;
+        // Soft (tanh) accel/velocity caps: hard clamps switch on/off in one
+        // substep and spike jerk; tanh saturates gradually, so the stroke
+        // eases into its speed limit instead of hitting a wall.
+        const a = softCapMag(omegaSq * (ti - x) - twoOmega * v, aMax, 0.5);
+        v = softCapMag(v + a * h, vMax, 0.65);
         x += v * h;
       }
       out[i] = x;
