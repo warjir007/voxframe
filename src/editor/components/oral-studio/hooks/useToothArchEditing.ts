@@ -1,14 +1,13 @@
-/** Tooth-arch selection state and per-tooth editing actions. */
+/** 牙弓选择状态与单颗牙齿编辑动作（只管牙齿，不再混入口型选择状态）。 */
 import React, { useState } from 'react';
 import { makeDefaultTooth } from '../../../../core/dentalConfig';
-import type { ToothSpec, ToothType, VisemeTuningId } from '../../../../core/types';
+import type { ToothSpec, ToothType } from '../../../../core/types';
 import type { OralStudioViewModel } from '../types';
 
 export function useToothArchEditing(input: Pick<OralStudioViewModel, 'mouthStyle' | 'dentalConfig' | 'onChangeDentalConfig'>) {
   const { mouthStyle, dentalConfig, onChangeDentalConfig } = input;
   const [activeArch, setActiveArch] = useState<'upper' | 'lower'>('upper');
   const [selectedIndex, setSelectedIndex] = useState<number>(2);
-  const [selectedVisemeTune, setSelectedVisemeTune] = useState<VisemeTuningId>('oh');
 
   const activeRow = activeArch === 'upper' ? dentalConfig.upper : dentalConfig.lower;
   const safeIndex = Math.max(0, Math.min(activeRow.length - 1, selectedIndex));
@@ -156,5 +155,5 @@ export function useToothArchEditing(input: Pick<OralStudioViewModel, 'mouthStyle
     updateRow(activeArch, nextRow);
   };
 
-  return { activeArch, setActiveArch, setSelectedIndex, selectedVisemeTune, setSelectedVisemeTune, activeRow, safeIndex, selectedTooth, updateSelectedTooth, handleSelectToothType, handleMoveTooth, handleAddTooth, handleRemoveTooth, handleMirrorToPair, handleApplyTypeToArch };
+  return { activeArch, setActiveArch, setSelectedIndex, activeRow, safeIndex, selectedTooth, updateSelectedTooth, handleSelectToothType, handleMoveTooth, handleAddTooth, handleRemoveTooth, handleMirrorToPair, handleApplyTypeToArch };
 }

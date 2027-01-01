@@ -1,0 +1,63 @@
+/** 外观页签：牙龈/口腔/舌头外观 + 舌形舌动 + 折叠表达专项（大笑/O嘟嘴/唇周联动）。 */
+import React from 'react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
+import type { OralStudioViewModel } from '../types';
+import { Section } from '../shell/Section';
+import { AppearanceHeader } from '../panels/AppearanceHeader';
+import { GumsCard } from '../panels/GumsCard';
+import { OralCavityCard } from '../panels/OralCavityCard';
+import { TongueCard } from '../panels/TongueCard';
+import { TongueShapeMotionPanel } from '../panels/TongueShapeMotionPanel';
+import { BigLaughCard } from '../panels/BigLaughCard';
+import { OPuckerCard } from '../panels/OPuckerCard';
+import { SpeechSkinCard } from '../panels/SpeechSkinCard';
+
+export interface AppearanceTabProps extends Pick<OralStudioViewModel,
+  'dentalConfig' | 'onChangeDentalConfig' | 'mouthExpressiveConfig' | 'onChangeMouthExpressiveConfig' |
+  'onToggleOralDebugActive' | 'onToggleOralDebugAutoCycle' | 'onChangeOralParams' | 'onPreviewExpression'> {
+  showExpressionCards: boolean;
+  onToggleExpressionCards: () => void;
+}
+
+export const AppearanceTab: React.FC<AppearanceTabProps> = (p) => {
+  const expressive = {
+    mouthExpressiveConfig: p.mouthExpressiveConfig,
+    onChangeMouthExpressiveConfig: p.onChangeMouthExpressiveConfig,
+    onToggleOralDebugActive: p.onToggleOralDebugActive,
+    onToggleOralDebugAutoCycle: p.onToggleOralDebugAutoCycle,
+    onChangeOralParams: p.onChangeOralParams,
+    onPreviewExpression: p.onPreviewExpression,
+  };
+  return (
+    <div className="space-y-3.5">
+      <AppearanceHeader dentalConfig={p.dentalConfig} onChangeDentalConfig={p.onChangeDentalConfig} />
+      <div className="grid min-w-0 grid-cols-1 xl:grid-cols-3 gap-3 [&>*]:min-w-0">
+        <Section id="gums"><GumsCard dentalConfig={p.dentalConfig} onChangeDentalConfig={p.onChangeDentalConfig} /></Section>
+        <Section id="oral-cavity"><OralCavityCard dentalConfig={p.dentalConfig} onChangeDentalConfig={p.onChangeDentalConfig} /></Section>
+        <Section id="tongue"><TongueCard dentalConfig={p.dentalConfig} onChangeDentalConfig={p.onChangeDentalConfig} /></Section>
+      </div>
+      <Section id="tongue-motion">
+        <TongueShapeMotionPanel dentalConfig={p.dentalConfig} onChangeDentalConfig={p.onChangeDentalConfig} />
+      </Section>
+      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+        <button type="button" onClick={p.onToggleExpressionCards} aria-expanded={p.showExpressionCards}
+          className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left hover:bg-slate-50 cursor-pointer">
+          <span>
+            <span className="text-xs font-semibold text-slate-800">表达专项与唇周皮肤联动</span>
+            <span className="ml-2 text-[10.5px] text-slate-400">大笑、O 型嘟嘴、说话时嘴角与脸颊联动</span>
+          </span>
+          {p.showExpressionCards ? <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" /> : <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />}
+        </button>
+        {p.showExpressionCards && (
+          <div className="border-t border-slate-100 p-3.5 space-y-3.5">
+            <div className="grid min-w-0 grid-cols-1 xl:grid-cols-2 gap-3.5 [&>*]:min-w-0">
+              <Section id="big-laugh"><BigLaughCard {...expressive} /></Section>
+              <Section id="o-pucker"><OPuckerCard {...expressive} /></Section>
+            </div>
+            <Section id="speech-skin"><SpeechSkinCard {...expressive} /></Section>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
