@@ -691,6 +691,10 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
                     <SpeechSkinCard
                       mouthExpressiveConfig={mouthExpressiveConfig}
                       onChangeMouthExpressiveConfig={onChangeMouthExpressiveConfig}
+                      onToggleOralDebugActive={onToggleOralDebugActive}
+                      onToggleOralDebugAutoCycle={onToggleOralDebugAutoCycle}
+                      onChangeOralParams={onChangeOralParams}
+                      onPreviewExpression={onPreviewExpression}
                     />
                   </div>
                 )}

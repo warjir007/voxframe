@@ -9,8 +9,20 @@ import type { OralStudioViewModel } from '../types';
  */
 export const SpeechSkinCard: React.FC<Pick<
   OralStudioViewModel,
-  'mouthExpressiveConfig' | 'onChangeMouthExpressiveConfig'
->> = ({ mouthExpressiveConfig, onChangeMouthExpressiveConfig }) => {
+  | 'mouthExpressiveConfig'
+  | 'onChangeMouthExpressiveConfig'
+  | 'onToggleOralDebugActive'
+  | 'onToggleOralDebugAutoCycle'
+  | 'onChangeOralParams'
+  | 'onPreviewExpression'
+>> = ({
+  mouthExpressiveConfig,
+  onChangeMouthExpressiveConfig,
+  onToggleOralDebugActive,
+  onToggleOralDebugAutoCycle,
+  onChangeOralParams,
+  onPreviewExpression,
+}) => {
   const speechSkin = mouthExpressiveConfig.speechSkin;
   const motion = [
     ['jawMobility', '下颌活动 Jaw', 0.75, 1.2],
@@ -21,6 +33,19 @@ export const SpeechSkinCard: React.FC<Pick<
     ['cornerBias', '嘴角偏向 Corner bias', -0.2, 0.2],
     ['articulation', '发音幅度 Articulation', 0.7, 1.3],
   ] as const;
+  const muscleSensitivity = speechSkin.muscleCouplingSensitivity ?? 1;
+  // Dragging 横纵肌肉关联敏感度 auto-enters a speaking pose with spread +
+  // openness so corner lift / cheek / nasolabial coupling is visible at once
+  // (at idle those channels are 0 and the slider would look dead).
+  const previewMuscleCoupling = () => {
+    onToggleOralDebugActive(true);
+    onToggleOralDebugAutoCycle(false);
+    onChangeOralParams({
+      openness: 0.38, spread: 0.55, roundness: 0.15, lipPress: 0, labiodental: 0,
+      tongueLift: 0.12, tongueCurl: 0, tongueBlade: 0, tongueProtrusion: 0,
+    });
+    onPreviewExpression?.('neutral');
+  };
   const update = (patch: Partial<typeof speechSkin>) => {
     onChangeMouthExpressiveConfig({
       ...mouthExpressiveConfig,
@@ -76,6 +101,32 @@ export const SpeechSkinCard: React.FC<Pick<
         >
           动态微褶皱（可选）：{speechSkin.microWrinkles ? '已开启' : '已关闭'}
         </button>
+      </div>
+
+      <div className="rounded-lg border border-teal-200/70 bg-white/60 px-3 py-2.5">
+        <div className="flex items-center justify-between text-[11.5px]">
+          <label htmlFor="expr-speechskin-muscleCouplingSensitivity" className="font-semibold text-teal-950">
+            横纵肌肉关联敏感度
+          </label>
+          <span className="font-mono tabular-nums text-slate-900">{muscleSensitivity.toFixed(2)}x</span>
+        </div>
+        <input
+          id="expr-speechskin-muscleCouplingSensitivity"
+          type="range"
+          min={0}
+          max={2}
+          step={0.05}
+          value={muscleSensitivity}
+          onChange={(e) => {
+            update({ muscleCouplingSensitivity: Number(e.target.value) });
+            previewMuscleCoupling();
+          }}
+          className="mt-1 h-1.5 w-full accent-teal-600 cursor-pointer"
+        />
+        <div className="mt-1 text-[10.5px] leading-relaxed text-teal-800/80">
+          控制展唇/圆拢带动嘴角上下、脸颊与法令纹、颊肌和下颌侧移的幅度与速度。1.00 为柔和自然档；
+          调小更收敛、更慢，0 关闭横纵关联（主口型不变），调大更明显、更快。拖动会自动预览说话口型。
+        </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-2.5">

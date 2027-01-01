@@ -73,3 +73,55 @@ test('大笑 factors: every slider range is monotonic and unsaturated', () => {
   assert.equal(laughBiasSoftCap(0), 0);
   assert.equal(laughBiasSoftCap(1), 1);
 });
+
+import { muscleCouplingFactors, stepCheekSoftTissueInto, stepJawSilhouette } from './mouthTemporal';
+import { DEFAULT_SPEECH_SKIN_CONFIG } from '../../../core/anchors/mouthConfig';
+
+test('横纵肌肉关联敏感度: default 1 is gentler than previous behaviour', () => {
+  assert.equal(DEFAULT_SPEECH_SKIN_CONFIG.muscleCouplingSensitivity, 1);
+  const f = muscleCouplingFactors(undefined);
+  assert.equal(f.sensitivity, 1);
+  assert.ok(Math.abs(f.gain - 0.65) < 1e-9);
+  assert.ok(Math.abs(f.rateScale - 0.72) < 1e-9);
+  assert.ok(Math.abs(f.tauScale - 1 / 0.72) < 1e-9);
+  // old profiles without the field default to 1; out-of-range clamps 0..2
+  assert.equal(clampMouthExpressiveConfig({ speechSkin: {} }).speechSkin.muscleCouplingSensitivity, 1);
+  assert.equal(clampMouthExpressiveConfig({ speechSkin: { muscleCouplingSensitivity: 9 } }).speechSkin.muscleCouplingSensitivity, 2);
+  assert.equal(clampMouthExpressiveConfig({ speechSkin: { muscleCouplingSensitivity: -1 } }).speechSkin.muscleCouplingSensitivity, 0);
+});
+
+test('横纵肌肉关联敏感度: gain and rate monotonic across 0..2', () => {
+  const rows = [0, 0.5, 1, 1.5, 2].map((s) => muscleCouplingFactors(s));
+  assert.equal(rows[0].gain, 0);
+  for (let i = 1; i < rows.length; i++) {
+    assert.ok(rows[i].gain > rows[i - 1].gain, `gain ${rows.map((r) => r.gain)}`);
+    assert.ok(rows[i].rateScale > rows[i - 1].rateScale, `rate ${rows.map((r) => r.rateScale)}`);
+  }
+  assert.ok(Math.abs(rows[4].gain - 1.3) < 1e-9);
+  assert.ok(Math.abs(rows[4].rateScale - 1.12) < 1e-9);
+});
+
+test('横纵肌肉关联敏感度: cheek soft-tissue step is slower at default, faster at 2', () => {
+  const spreadAfter100ms = (sens: number) => {
+    const ctx = {} as CanvasRenderingContext2D;
+    stepCheekSoftTissueInto(ctx, 0, true, false, 0, 0, 0, 0, 0, 0, sens);
+    return stepCheekSoftTissueInto(ctx, 0.1, true, false, 0.38, 0.55, 0.15, 5, 0, 0.6, sens).spread;
+  };
+  const oldRate = 0.55 * (1 - Math.exp(-11.8 * 0.1));
+  const gentle = spreadAfter100ms(1);
+  const strong = spreadAfter100ms(2);
+  assert.ok(Math.abs(gentle - 0.55 * (1 - Math.exp(-11.8 * 0.72 * 0.1))) < 1e-9);
+  assert.ok(gentle < oldRate && oldRate < strong, `${gentle} ${oldRate} ${strong}`);
+});
+
+test('横纵肌肉关联敏感度: jaw silhouette tau stretches at default', () => {
+  const dropAfter100ms = (sens: number) => {
+    const ctx = {} as CanvasRenderingContext2D;
+    stepJawSilhouette(ctx, 0, true, 0, sens);
+    return stepJawSilhouette(ctx, 0.1, true, 10, sens);
+  };
+  const gentle = dropAfter100ms(1);
+  const strong = dropAfter100ms(2);
+  assert.ok(Math.abs(gentle - 10 * (1 - Math.exp(-0.1 / (0.036 / 0.72)))) < 1e-9);
+  assert.ok(gentle < strong && strong < 10, `${gentle} ${strong}`);
+});

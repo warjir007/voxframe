@@ -45,6 +45,27 @@ export function getOrCreateTemporalBuffer(ctx: CanvasRenderingContext2D): MouthT
   return buf;
 }
 
+/**
+ * 横纵肌肉关联敏感度 factors. Sensitivity 1.00 is the gentle natural档:
+ * cross-axis coupling amplitude 0.65x and soft-tissue rates 0.72x of the
+ * previous behaviour (tau ~1.39x longer), so spread/roundness no longer
+ * yank the corners, cheeks and nasolabial folds vertically in one step.
+ * 0 disables cross-axis coupling (primary lip/jaw motion unchanged);
+ * 2.00 is stronger (1.30x) and slightly faster (1.12x) than before.
+ */
+export function muscleCouplingFactors(sensitivity: number | undefined): {
+  sensitivity: number;
+  gain: number;
+  rateScale: number;
+  tauScale: number;
+} {
+  const s = Number.isFinite(sensitivity)
+    ? Math.max(0, Math.min(2, sensitivity as number))
+    : 1;
+  const rateScale = 0.5 + 0.13 * s + 0.09 * s * s;
+  return { sensitivity: s, gain: 0.65 * s, rateScale, tauScale: 1 / rateScale };
+}
+
 export function stepCheekSoftTissueInto(
   ctx: CanvasRenderingContext2D,
   timeSec: number,
@@ -55,8 +76,10 @@ export function stepCheekSoftTissueInto(
   rawRoundness: number,
   rawCornerLift: number,
   rawLabioPress: number,
-  rawSmileGate: number
+  rawSmileGate: number,
+  muscleSensitivity = 1
 ): typeof _cheekSoftOut {
+  const rateScale = muscleCouplingFactors(muscleSensitivity).rateScale;
   const buf = getOrCreateTemporalBuffer(ctx);
   const dt = timeSec - buf.lastCheekTimeSec;
   if (!isLive || editingAnchors || buf.lastCheekTimeSec < 0 || dt < 0 || dt > 0.8) {
@@ -69,7 +92,7 @@ export function stepCheekSoftTissueInto(
     const hadPrevTime = buf.lastCheekTimeSec >= 0;
     buf.lastCheekTimeSec = timeSec;
     const hasPrev = hadPrevTime && dt >= 0 && dt <= 1.5;
-    const a = hasPrev ? 1 - Math.exp(-dt * 22.0) : 1;
+    const a = hasPrev ? 1 - Math.exp(-dt * 22.0 * rateScale) : 1;
     buf.cheekOpen = prevOpen + (rawOpenness - prevOpen) * a;
     buf.cheekSpread = prevSpread + (rawSpread - prevSpread) * a;
     buf.cheekRound = prevRound + (rawRoundness - prevRound) * a;
@@ -83,12 +106,12 @@ export function stepCheekSoftTissueInto(
       return cur + (tgt - cur) * (1 - Math.exp(-k * dt));
     };
     // Viscoelastic soft-tissue inertia (~55-120ms) prevents cheek vibration while keeping cheeks & lateral jaw coupled to mandible motion
-    buf.cheekOpen = dampAsym(buf.cheekOpen, rawOpenness, 18.5, 11.5);
-    buf.cheekSpread = dampAsym(buf.cheekSpread, rawSpread, 11.8, 8.6);
-    buf.cheekRound = dampAsym(buf.cheekRound, rawRoundness, 12.8, 9.0);
-    buf.cheekCornerLift = dampAsym(buf.cheekCornerLift, rawCornerLift, 11.2, 8.2);
-    buf.cheekLabioPress = dampAsym(buf.cheekLabioPress, rawLabioPress, 16.0, 10.5);
-    buf.cheekSmileGate = dampAsym(buf.cheekSmileGate, rawSmileGate, 9.2, 6.8);
+    buf.cheekOpen = dampAsym(buf.cheekOpen, rawOpenness, 18.5 * rateScale, 11.5 * rateScale);
+    buf.cheekSpread = dampAsym(buf.cheekSpread, rawSpread, 11.8 * rateScale, 8.6 * rateScale);
+    buf.cheekRound = dampAsym(buf.cheekRound, rawRoundness, 12.8 * rateScale, 9.0 * rateScale);
+    buf.cheekCornerLift = dampAsym(buf.cheekCornerLift, rawCornerLift, 11.2 * rateScale, 8.2 * rateScale);
+    buf.cheekLabioPress = dampAsym(buf.cheekLabioPress, rawLabioPress, 16.0 * rateScale, 10.5 * rateScale);
+    buf.cheekSmileGate = dampAsym(buf.cheekSmileGate, rawSmileGate, 9.2 * rateScale, 6.8 * rateScale);
   }
   _cheekSoftOut.openness = buf.cheekOpen;
   _cheekSoftOut.spread = buf.cheekSpread;
@@ -497,7 +520,8 @@ export function stepJawSilhouette(
   ctx: CanvasRenderingContext2D,
   timeSec: number,
   isLive: boolean,
-  jawDropCenter: number
+  jawDropCenter: number,
+  muscleSensitivity = 1
 ): number {
   let st = _jawSilhouette.get(ctx);
   if (!st) { st = { t: timeSec, v: jawDropCenter }; _jawSilhouette.set(ctx, st); return jawDropCenter; }
@@ -505,7 +529,7 @@ export function stepJawSilhouette(
   if (!isLive || dt < 0 || dt > 0.25) { st.t = timeSec; st.v = jawDropCenter; return jawDropCenter; }
   if (dt >= 0.0005) {
     st.t = timeSec;
-    const tau = jawDropCenter > st.v ? 0.036 : 0.062;
+    const tau = (jawDropCenter > st.v ? 0.036 : 0.062) * muscleCouplingFactors(muscleSensitivity).tauScale;
     st.v += (jawDropCenter - st.v) * (1 - Math.exp(-dt / tau));
   }
   return st.v;

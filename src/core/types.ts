@@ -688,6 +688,7 @@ export interface SpeechSkinConfig {
   cheekCoupling: number;     // 0.00..2.00 extra malar/nasolabial/buccal linkage while speaking
   microWrinkles: boolean;    // Opt-in dynamic perioral / nasolabial micro-creases (default false)
   wrinkleIntensity: number;  // 0.00..2.00 optional micro-crease strength
+  muscleCouplingSensitivity?: number; // 0.00..2.00 cross-axis (horizontal<->vertical) muscle coupling, default 1.00 = gentle
 }
 
 export interface MouthPerspectiveConfig {
