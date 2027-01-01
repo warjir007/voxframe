@@ -75,6 +75,14 @@ export const OPuckerCard: React.FC<Pick<
               {(
                 [
                   {
+                    key: 'roundSensitivity',
+                    label: '圆拢敏感度 Round Sensitivity',
+                    min: 0,
+                    max: 2.5,
+                    step: 0.05,
+                    fmt: (v: number) => `${v.toFixed(2)}x`,
+                  },
+                  {
                     key: 'pinchStrength',
                     label: '聚拢收窄 Pinch Width',
                     min: 0.4,
@@ -124,7 +132,7 @@ export const OPuckerCard: React.FC<Pick<
                   },
                 ] as const
               ).map((ctrl) => {
-                const val = mouthExpressiveConfig.oPucker[ctrl.key];
+                const val = mouthExpressiveConfig.oPucker[ctrl.key] ?? 1;
                 return (
                   <div key={ctrl.key}>
                     <div className="flex items-center justify-between text-[11.5px]">

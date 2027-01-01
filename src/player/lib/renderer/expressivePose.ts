@@ -128,13 +128,19 @@ export interface ExpressiveOralPoseResult {
   hasExtraEdgeAnchors: boolean;
 }
 
+/** Scale speaking roundness (o/u/ü) by the user 圆拢敏感度; default 1 = unchanged. */
+export function applyRoundSensitivity(rawRoundness: number, sensitivity: number | undefined): number {
+  const sens = Number.isFinite(sensitivity) ? Math.max(0, Math.min(2.5, sensitivity as number)) : 1;
+  return Math.max(0, Math.min(1.25, rawRoundness * sens));
+}
+
 /** Resolve the adjusted, temporally-predicted oral pose for one frame. */
 export function resolveExpressiveOralPose(frame: ExpressiveOralPoseContext): ExpressiveOralPoseResult {
   const { outCtx, rawOpenness, rawSpread, rawRoundness, rawTongueLift, rawTongueCurl, rawTongueBlade, rawTongueProtrusion, rawLipPress, rawLabiodental, speechRate, timeSec, isLive, expression, mouthResponse, mouthDamping, isPrecomputedTimeline, temporalFilterApplied, editingAnchors, previewSpeakingDeform, effEmotionIntensity, effIsLive, expressiveCfg, tongueCfg } = frame;
   // Expressive idle + emotion-coupled Big Laugh & O-Pucker blend + per-viseme fine-tuning (zero allocations)
   let adjRawOpen = rawOpenness;
   let adjRawSpread = rawSpread;
-  let adjRawRound = rawRoundness;
+  let adjRawRound = applyRoundSensitivity(rawRoundness, expressiveCfg.oPucker.roundSensitivity);
   let adjRawLipPress = rawLipPress;
   let adjRawLabiodental = rawLabiodental;
   let adjRawTongueLift = rawTongueLift;

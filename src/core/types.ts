@@ -672,6 +672,7 @@ export interface OPuckerConfig {
   teethRecession: number;   // 0.00..1.00 natural teeth recession/darkening inside tight O-pucker
   idleAmount: number;       // 0.00..1.00 resting O-pucker pout baseline
   emotionCoupling: number;  // 0.00..1.50 surprise/shy emotion -> O-mouth coupling
+  roundSensitivity?: number; // 0.00..2.50 speaking roundness (o/u) sensitivity, default 1.00
 }
 
 export interface SpeechSkinConfig {

@@ -315,6 +315,7 @@ export const DEFAULT_O_PUCKER_CONFIG: OPuckerConfig = {
   teethRecession: 0.78,
   idleAmount: 0.0,
   emotionCoupling: 0.40,
+  roundSensitivity: 1.0,
 };
 
 export const DEFAULT_SPEECH_SKIN_CONFIG: SpeechSkinConfig = {
@@ -413,6 +414,7 @@ export function clampMouthExpressiveConfig(raw: unknown): MouthExpressiveConfig 
       teethRecession: clampNum(rawPucker.teethRecession, 0, 1.0, DEFAULT_O_PUCKER_CONFIG.teethRecession, 100),
       idleAmount: clampNum(rawPucker.idleAmount, 0, 1.0, DEFAULT_O_PUCKER_CONFIG.idleAmount, 100),
       emotionCoupling: clampNum(rawPucker.emotionCoupling, 0, 1.5, DEFAULT_O_PUCKER_CONFIG.emotionCoupling, 100),
+      roundSensitivity: clampNum(rawPucker.roundSensitivity, 0, 2.5, 1.0, 100),
     },
     speechSkin: {
       jawMobility: clampNum(rawSpeechSkin.jawMobility, 0.75, 1.2, 1),
