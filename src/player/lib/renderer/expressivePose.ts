@@ -205,6 +205,16 @@ export function resolveExpressiveOralPose(frame: ExpressiveOralPoseContext): Exp
   let adjRawOpen = rawOpenness;
   let adjRawSpread = rawSpread;
   let adjRawRound = applyRoundSensitivity(rawRoundness, expressiveCfg.oPucker.roundSensitivity);
+  // Speaking O-pucker emphasis: a phonetically rounded target (o/u/ü/w/ao/ou)
+  // must read as an obvious pucker, not a mild gather. Nonlinear lift after
+  // the user 圆拢敏感度 (sensitivity 0 still disables it), gated off during
+  // bilabial/labiodental seals; corners pull in with it.
+  {
+    const puckerGate = (1 - smoothstep(0.30, 0.60, rawLipPress)) * (1 - smoothstep(0.30, 0.60, rawLabiodental));
+    const lift = smoothstep(0.40, 0.85, adjRawRound) * 0.17 * Math.max(0, 1 - adjRawRound / 1.25) * puckerGate;
+    adjRawRound += lift;
+    adjRawSpread -= lift * 0.85;
+  }
   let adjRawLipPress = rawLipPress;
   let adjRawLabiodental = rawLabiodental;
   let adjRawTongueLift = rawTongueLift;

@@ -28,8 +28,8 @@ assert.equal(MANDARIN_INITIAL_RULES.f.labiodental, 0.96, 'f labiodental intact')
 
 // Coarticulation: retroflex before rounded final, palatal before ü, apical -i.
 const shu = pinyinToVisemes('shu');
-assert.equal(shu[0].roundness, 0.66, 'sh before u anticipates rounder');
-assert.equal(shu[0].spread, -0.34);
+assert.equal(shu[0].roundness, 0.72, 'sh before u anticipates rounder');
+assert.equal(shu[0].spread, -0.40);
 const ju = pinyinToVisemes('ju');
 assert.equal(ju[0].roundness, 0.62, 'j before ü gathers forward');
 assert.equal(ju[0].spread, -0.42);

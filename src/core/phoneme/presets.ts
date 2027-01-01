@@ -609,7 +609,7 @@ export const PRESET_PINYIN_ZH_CN: PhonemePresetPack = {
     entry({
       id: 'o', symbol: 'o', ipa: '/o/', label: '韵母 o · 竖圆', category: 'vowel', prestonBlair: 'E',
       examples: ['哦', '波'], aliases: ['o'],
-      openness: 0.50, teethGap: 0.45, spread: -0.35, roundness: 0.75, tongueLift: 0.0, tongueCurl: 0.16, tongueBlade: 0.04, tongueBack: 0.30, weight: 1.08, sourcePreset: 'pinyin-zh-cn',
+      openness: 0.50, teethGap: 0.45, spread: -0.52, roundness: 0.90, tongueLift: 0.0, tongueCurl: 0.16, tongueBlade: 0.04, tongueBack: 0.30, weight: 1.08, sourcePreset: 'pinyin-zh-cn',
     }),
     entry({
       id: 'e', symbol: 'e', ipa: '/ɤ/', label: '韵母 e · 半开', category: 'vowel', prestonBlair: 'C',
@@ -651,7 +651,7 @@ export const PRESET_PINYIN_ZH_CN: PhonemePresetPack = {
     entry({
       id: 'ao', symbol: 'ao', ipa: '/ɑʊ/', label: '复韵母 ao', category: 'diphthong', prestonBlair: 'E',
       examples: ['好', '高'], aliases: ['ao'],
-      openness: 0.78, spread: -0.26, roundness: 0.48, tongueLift: 0.02, tongueBlade: 0.06, weight: 1.10, sourcePreset: 'pinyin-zh-cn',
+      openness: 0.78, spread: -0.40, roundness: 0.72, tongueLift: 0.02, tongueBlade: 0.06, weight: 1.10, sourcePreset: 'pinyin-zh-cn',
     }),
     entry({
       id: 'ou', symbol: 'ou', ipa: '/oʊ/', label: '复韵母 ou', category: 'diphthong', prestonBlair: 'E',
