@@ -1,14 +1,13 @@
 // Split from bodyRigEngine.ts (behaviour-preserving modularization): core responsibility.
 import { R } from './state';
 import { FingerGroup, HandJointAnglesDeg, Point2D } from '../../../core/types';
+import { clamp, lerp } from '../../../core/math';
+export { clamp, lerp };
 
 export const FINGER_GROUP_ORDER: FingerGroup[] = ['thumb', 'index', 'middle', 'ring', 'pinky'];
 
 export const SCALE = 1000;
 
-export function clamp(v: number, min: number, max: number): number {
-  return v < min ? min : v > max ? max : v;
-}
 
 export function roundSub(v: number): number {
   return Math.max(0, Math.min(1000, Math.round(v * 100) / 100));
@@ -95,9 +94,6 @@ export const prevProtectEmaMap = new Map<
   }
 >();
 
-export function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
 
 export function getLbsScratchCanvas(w: number, h: number): HTMLCanvasElement {
   if (!R.cachedLbsCanvas) R.cachedLbsCanvas = document.createElement('canvas');

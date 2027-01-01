@@ -1,3 +1,4 @@
+import { clamp01 } from '../../core/math';
 /**
  * faceRigMesh.ts — Unified full-face binding mesh (2D mesh-constrained warp).
  *
@@ -90,9 +91,6 @@ export function collectFaceRigHandles(lm: FaceLandmarks): FaceRigHandle[] {
   return out;
 }
 
-function clamp01(v: number): number {
-  return v < 0 ? 0 : v > 1 ? 1 : v;
-}
 
 /**
  * Build a fresh binding mesh from a rest landmark set.

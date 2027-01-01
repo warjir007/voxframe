@@ -5,29 +5,8 @@ import { extractSideArmRig } from './warp';
 import { R } from './state';
 import { FaceLandmarks } from '../../../core/types';
 import { getEyeNormalizedRadius, resolveFullLandmarks } from '../../../core/anchorStorage';
-
-export function computeSquareCoverCrop(
-  naturalWidth: number,
-  naturalHeight: number
-): { sx: number; sy: number; sw: number; sh: number } {
-  const w = Math.max(1, naturalWidth);
-  const h = Math.max(1, naturalHeight);
-  const imgAspect = w / h;
-  let sx = 0;
-  let sy = 0;
-  let sw = w;
-  let sh = h;
-
-  if (imgAspect > 1) {
-    sw = h;
-    sx = (w - sw) * 0.5;
-  } else if (imgAspect < 1) {
-    sh = w;
-    sy = Math.max(0, (h - sh) * 0.25);
-  }
-
-  return { sx, sy, sw, sh };
-}
+import { computeSquareCoverCrop } from '../../../core/helpers/portraitCrop';
+export { computeSquareCoverCrop };
 
 /**
  * Draws the loaded HTMLImageElement into an offscreen square canvas with cover fit,

@@ -6,6 +6,7 @@ import type {
   MouthStyle,
   Point2D,
 } from './types';
+import { clamp } from './math';
 
 export interface RefineOcclusionFlags {
   mouthOccluded?: boolean;
@@ -21,9 +22,6 @@ export interface RefineOcclusionFlags {
 
 const SCALE = 1000;
 
-function clamp(v: number, min: number, max: number): number {
-  return v < min ? min : v > max ? max : v;
-}
 
 function roundSub(v: number): number {
   return Math.max(10, Math.min(990, Math.round(v * 100) / 100));

@@ -1,3 +1,4 @@
+import { clamp } from '../../core/math';
 // Physiology: breathing rhythm + heartbeat with continuous phase.
 //
 // Breath/heartbeat plan (based on 67094eb):
@@ -95,9 +96,6 @@ function nextRandom(state: BreathPhaseState): number {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 
-function clamp(v: number, min: number, max: number): number {
-  return v < min ? min : v > max ? max : v;
-}
 
 function smooth01(x: number): number {
   const t = clamp(x, 0, 1);

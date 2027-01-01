@@ -1,3 +1,4 @@
+import { clamp01 } from '../../../core/math';
 // Pronunciation-driven lower dental arch reveal & lip-coverage kinematics.
 // Pure zero-allocation module shared by mouthStage, mouthLowerTeeth, and unit tests.
 
@@ -14,7 +15,6 @@ export interface LowerTeethExposure {
   upperShadowGain: number;
 }
 
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 function smooth01(edge0: number, edge1: number, x: number): number {
   const span = edge1 - edge0;

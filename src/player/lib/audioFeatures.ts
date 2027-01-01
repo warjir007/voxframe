@@ -1,5 +1,6 @@
 import type { VisemeEdgeAnchors } from '../../core/types';
 import { getParamValue } from '../../core/params/tuningStore';
+import { clamp, smoothstep } from '../../core/math';
 import type { TongueArticulation } from '../../core/phoneme/types';
 
 export type { TongueArticulation };
@@ -42,14 +43,7 @@ export interface PrecomputedAudioTimeline {
 export const VISUAL_AUDIO_LEAD_FRAMES_25FPS = 1.15;
 export const VISUAL_AUDIO_LEAD_SEC = VISUAL_AUDIO_LEAD_FRAMES_25FPS / 25;
 
-function clamp(v: number, min: number, max: number): number {
-  return v < min ? min : v > max ? max : v;
-}
 
-function smoothstep(edge0: number, edge1: number, x: number): number {
-  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
-  return t * t * (3 - 2 * t);
-}
 
 /**
  * Scales jaw opening by the user-configured Lip Sensitivity, with a gentle

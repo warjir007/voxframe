@@ -29,6 +29,18 @@ import {
   exitBenignTfliteLogFilter,
   withFilteredTfliteInfoSync,
 } from './tfliteLogFilter';
+import { avgNormPt, clampMp as clamp, percentile, round1, round2, toPt, type NormPt3 } from './mediapipeGeom';
+import { applyMouthAnchorsToLandmarks, extractMouthAnchorsFromRaw } from './mediapipeMouthAnchors';
+import { despikeMask, filterConnectedToSeeds, morphClose3x3, rasterizePolygonIntoMask } from './mediapipeMaskMorphology';
+export {
+  MOUTH_INNER_LOWER_IDX,
+  MOUTH_INNER_UPPER_IDX,
+  MOUTH_OUTER_LOWER_IDX,
+  MOUTH_OUTER_UPPER_IDX,
+  applyMouthAnchorsToLandmarks,
+  extractMouthAnchorsFromRaw,
+  type ExtractedMouthAnchors,
+} from './mediapipeMouthAnchors';
 
 export interface MediaPipeHighResSource {
   canvas: HTMLCanvasElement;
@@ -63,12 +75,6 @@ const FACE_OVAL_INDICES = [
   172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109,
 ];
 
-interface NormPt3 {
-  x: number;
-  y: number;
-  z: number;
-}
-
 interface CachedRuntime {
   faceLandmarker: FaceLandmarker;
   imageSegmenter: ImageSegmenter | null;
@@ -79,38 +85,6 @@ let _runtimePromise: Promise<CachedRuntime> | null = null;
 let _faceLandmarkerPromise: Promise<FaceLandmarker> | null = null;
 let _visionPromise: Promise<typeof import('@mediapipe/tasks-vision')> | null = null;
 let _filesetPromise: Promise<Awaited<ReturnType<typeof import('@mediapipe/tasks-vision').FilesetResolver.forVisionTasks>>> | null = null;
-
-function clamp(v: number, lo: number, hi: number): number {
-  return Math.max(lo, Math.min(hi, v));
-}
-
-function round1(v: number): number {
-  return Math.round(v * 10) / 10;
-}
-
-function round2(v: number): number {
-  return Math.round(v * 100) / 100;
-}
-
-function toPt(p: NormPt3): Point2D {
-  return {
-    x: round1(clamp(p.x * 1000, 10, 990)),
-    y: round1(clamp(p.y * 1000, 10, 990)),
-  };
-}
-
-function avgNormPt(a: NormPt3 | undefined, b: NormPt3 | undefined, fallback?: NormPt3): NormPt3 {
-  if (a && b) {
-    return { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5, z: (a.z + b.z) * 0.5 };
-  }
-  return a ?? b ?? fallback ?? { x: 0.5, y: 0.5, z: 0 };
-}
-
-function percentile(sorted: number[], p: number): number {
-  if (sorted.length === 0) return 0;
-  const idx = clamp(Math.floor((sorted.length - 1) * p), 0, sorted.length - 1);
-  return sorted[idx];
-}
 
 async function getOrCreateVisionAndFileset(onProgress?: (msg: string) => void) {
   if (!_visionPromise) {
@@ -456,8 +430,7 @@ function extractPreciseEyeContours(rawLm: NormPt3[]): ExtractedEyesPair {
     const rxSign = ux >= 0 ? 1 : -1;
     const rxUx = ux * rxSign;
     const rxUy = uy * rxSign;
-    const irisPts = spec.irisIndices.map((i) => rawLm[i])
-      .filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y)).map(toPt);
+    const irisPts = spec.irisIndices.map((i) => rawLm[i]).filter(Boolean).map(toPt);
     const fallbackR = eyeWidth * 0.25;
     let irisBounds: { top: Point2D; bottom: Point2D; left: Point2D; right: Point2D };
     if (irisPts.length >= 4) {
@@ -1738,16 +1711,16 @@ function buildRotatedCanvas(src: HTMLCanvasElement, angleDeg: number): {
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(src, -w * 0.5, -h * 0.5, w, h);
   }
-  // Canvas rotation is in pixels, not normalized coordinates.
+  // Inverse rotation around normalized (0.5, 0.5)
   return {
     canvas: out,
     mapBack: (lm: NormPt3[]) =>
       lm.map((p) => {
-        const dx = (p.x - 0.5) * w;
-        const dy = (p.y - 0.5) * h;
+        const dx = p.x - 0.5;
+        const dy = p.y - 0.5;
         return {
-          x: 0.5 + (dx * cos + dy * sin) / w,
-          y: 0.5 + (-dx * sin + dy * cos) / h,
+          x: 0.5 + dx * cos + dy * sin,
+          y: 0.5 - dx * sin + dy * cos,
           z: p.z,
         };
       }),
@@ -1854,15 +1827,8 @@ function detectBestFaceLandmarks(
   faceLandmarker: FaceLandmarker,
   onProgress?: (msg: string) => void
 ): BestFaceDetection | null {
-  const tryDetect = (target: HTMLCanvasElement) => {
-    const result = withFilteredTfliteInfoSync(() => faceLandmarker.detect(target));
-    const points = result.faceLandmarks?.[0];
-    if (points && (points.length < 468 || !points.every((p) =>
-      p && Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z)))) {
-      return { ...result, faceLandmarks: [] as typeof result.faceLandmarks };
-    }
-    return result;
-  };
+  const tryDetect = (target: HTMLCanvasElement) =>
+    withFilteredTfliteInfoSync(() => faceLandmarker.detect(target));
 
   const canvas = src.coarseCanvas;
   let usedContrast = false;
@@ -2222,231 +2188,6 @@ export async function detectBrowsWithMediaPipe(
 }
 
 
-// ---------------------------------------------------------------------------
-// Mouth-only one-click multi-anchor fit.
-// MediaPipe lip topology (478-pt FaceLandmarker):
-//   outer upper 61-185-40-39-37-0-267-269-270-409-291
-//   outer lower 61-146-91-181-84-17-314-405-321-375-291
-//   inner upper 78-191-80-81-82-13-312-311-310-415-308
-//   inner lower 78-95-88-178-87-14-317-402-318-324-308
-// Corners/inner-corners/midpoints map to the named anchors, the remaining
-// 6+6 outer and 8+8 inner points map to the *Extra arrays the renderer and
-// anchor overlay already consume/drag. 40 distinct anchors total.
-// ---------------------------------------------------------------------------
-export const MOUTH_OUTER_UPPER_IDX = [61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291];
-export const MOUTH_OUTER_LOWER_IDX = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291];
-export const MOUTH_INNER_UPPER_IDX = [78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308];
-export const MOUTH_INNER_LOWER_IDX = [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308];
-
-/**
- * Refine the outer vermilion border from real pixels.
- *
- * MediaPipe places the outer lip contour on a generic face-model guess. The
- * real lip edge is where the skin turns into vermilion, so we walk outwards
- * along the lip normal and look for the strongest red/green contrast (the
- * vermilion against the surrounding skin) inside a bounded search window.
- *
- * Only the outer contour moves: the inner wet line stays where the landmark
- * model put it, otherwise the lip would lose its thickness.
- */
-function refineOuterLipEdges(
-  raw: NormPt3[],
-  pix: PixelBufferView
-): NormPt3[] {
-  const result = raw.slice();
-  const step = 2;
-  // Local normal per landmark pair: from the inner wet line towards the
-  // outer vermilion border. Upper lip points up, lower lip points down.
-  const normalOf = (outer: NormPt3, inner: NormPt3, sign: number) => {
-    const dx = outer.x - inner.x;
-    const dy = outer.y - inner.y;
-    const span = Math.hypot(dx, dy) || 1;
-    return { nx: (dx / span) * sign, ny: (dy / span) * sign };
-  };
-  for (const [outer, inner, sign] of [
-    [MOUTH_OUTER_UPPER_IDX, MOUTH_INNER_UPPER_IDX, 1],
-    [MOUTH_OUTER_LOWER_IDX, MOUTH_INNER_LOWER_IDX, 1],
-  ] as const) {
-    const shifts: number[] = [];
-    for (let i = 0; i < outer.length; i++) {
-      if (i === 0 || i === outer.length - 1) { shifts[i] = 0; continue; }
-      const p = raw[outer[i]], q = raw[inner[i]];
-      const { nx, ny } = normalOf(p, q, sign);
-      // Lip thickness along the local normal, in 0..1000 units.
-      const thickness = Math.abs((p.x - q.x) * nx + (p.y - q.y) * ny) * 1000;
-      const limit = Math.min(35, thickness * 0.38);
-      if (limit < step) { shifts[i] = 0; continue; }
-      const sample = (s: number) =>
-        samplePixelBilinearRgb(pix, p.x * 1000 + nx * s, p.y * 1000 + ny * s);
-      let best = 12, shift = 0;
-      for (let k = -Math.floor(limit / step); k <= Math.floor(limit / step); k++) {
-        const s = k * step;
-        const [ri, gi, bi] = sample(s - step);
-        const [ro, go, bo] = sample(s + step);
-        const redness = (ri - gi) - (ro - go);
-        const brightness = (ro + 2 * go + bo - ri - 2 * gi - bi) / 4;
-        const score = (redness + 0.45 * brightness) * (1 - 0.35 * (s / limit) ** 2);
-        if (score > best && redness > 4) { best = score; shift = s; }
-      }
-      shifts[i] = shift;
-    }
-    for (let i = 1; i < outer.length - 1; i++) {
-      const s = shifts[i];
-      if (!s) continue;
-      // Require the neighbouring points to agree in direction, otherwise the
-      // border is noisy and we keep the landmark model position.
-      if (s * shifts[i - 1] <= 0 && s * shifts[i + 1] <= 0) continue;
-      const p = raw[outer[i]];
-      const { nx, ny } = normalOf(p, raw[inner[i]], sign);
-      const adjust = Math.sign(s) * 0.0008;
-      result[outer[i]] = { ...p, x: p.x + nx * adjust, y: p.y + ny * adjust };
-    }
-  }
-  return result;
-}
-
-/**
- * Refine the mouth landmarks against the original pixels, then hand the
- * refined set to the anchor extractor. Falls back to the raw landmarks when
- * the source crop is unavailable or too small to sample.
- */
-function refineMouthFromSource(src: ResolvedMediaPipeSource, raw: NormPt3[]): NormPt3[] {
-  const a = raw[61], b = raw[291];
-  const width = Math.hypot(b.x - a.x, b.y - a.y);
-  if (width * src.effectiveOrigWidth < 48) return raw;
-  const side = Math.min(1, width * 1.6);
-  const x = clamp((a.x + b.x - side) / 2, 0, 1 - side);
-  const y = clamp((a.y + b.y - side) / 2, 0, 1 - side);
-  const crop = src.cropNormalizedSquare(x, y, side, Math.min(512, Math.round(side * src.effectiveOrigWidth)));
-  const pixels = readCanvasPixels(crop, x * 1000, y * 1000, side * 1000);
-  return pixels ? refineOuterLipEdges(raw, pixels) : raw;
-}
-
-export interface ExtractedMouthAnchors {
-  mouthLeft: Point2D; mouthRight: Point2D;
-  innerCornerLeft: Point2D; innerCornerRight: Point2D;
-  upperLip: Point2D; lowerLip: Point2D;
-  upperLipLeft: Point2D; upperLipRight: Point2D;
-  lowerLipLeft: Point2D; lowerLipRight: Point2D;
-  upperLipExtra: Point2D[]; lowerLipExtra: Point2D[];
-  upperInnerLip: Point2D; lowerInnerLip: Point2D;
-  upperInnerLipExtra: Point2D[]; lowerInnerLipExtra: Point2D[];
-  mouthOpenCenter: Point2D;
-  anchorCount: number;
-  qualityNotes: string[];
-}
-
-/** Pure mapping raw MediaPipe landmarks -> mouth multi-anchor set (0..1000). */
-export function extractMouthAnchorsFromRaw(rawLm: NormPt3[]): ExtractedMouthAnchors {
-  const need = [...MOUTH_OUTER_UPPER_IDX, ...MOUTH_OUTER_LOWER_IDX,
-    ...MOUTH_INNER_UPPER_IDX, ...MOUTH_INNER_LOWER_IDX];
-  for (const idx of need) {
-    const p = rawLm[idx];
-    if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) {
-      throw new Error('嘴巴关键点不完整，请换一张正面清晰的照片重试');
-    }
-  }
-  // Head-local u axis from the eye line so left/right ordering survives tilt
-  // and mirrored photos.
-  const eyeL = avgNormPt(rawLm[33], rawLm[133], rawLm[468]);
-  const eyeR = avgNormPt(rawLm[263], rawLm[362], rawLm[473]);
-  let tilt = Math.atan2(eyeR.y - eyeL.y, eyeR.x - eyeL.x);
-  // Normalize axis direction viewer-left -> viewer-right (mirrored photos
-  // flip the raw eye-index axis by ~180deg; anchors are viewer-sided).
-  if (tilt > Math.PI / 2) tilt -= Math.PI;
-  if (tilt < -Math.PI / 2) tilt += Math.PI;
-  const cosT = Math.cos(tilt), sinT = Math.sin(tilt);
-  const uOf = (pt: Point2D) => pt.x * cosT + pt.y * sinT;
-  const vOf = (pt: Point2D) => -pt.x * sinT + pt.y * cosT;
-  const orderPair = (a: Point2D, b: Point2D): [Point2D, Point2D] =>
-    uOf(a) <= uOf(b) ? [a, b] : [b, a];
-  const sorted = (idxs: number[]) =>
-    idxs.map((i) => toPt(rawLm[i])).sort((a, b) => uOf(a) - uOf(b));
-
-  const [mouthLeft, mouthRight] = orderPair(toPt(rawLm[61]), toPt(rawLm[291]));
-  const [innerCornerLeft, innerCornerRight] = orderPair(toPt(rawLm[78]), toPt(rawLm[308]));
-  const upperLip = toPt(rawLm[0]);
-  const lowerLip = toPt(rawLm[17]);
-  const [upperLipLeft, upperLipRight] = orderPair(toPt(rawLm[37]), toPt(rawLm[267]));
-  const [lowerLipLeft, lowerLipRight] = orderPair(toPt(rawLm[84]), toPt(rawLm[314]));
-  const upperLipExtra = sorted([185, 40, 39, 269, 270, 409]);
-  const lowerLipExtra = sorted([146, 91, 181, 405, 321, 375]);
-  const upperInnerLipExtra = sorted([191, 80, 81, 82, 312, 311, 310, 415]);
-  const lowerInnerLipExtra = sorted([95, 88, 178, 87, 317, 402, 318, 324]);
-
-  let upperInnerLip = toPt(rawLm[13]);
-  let lowerInnerLip = toPt(rawLm[14]);
-  if (vOf(upperInnerLip) > vOf(lowerInnerLip)) {
-    const mid = {
-      x: round1((upperInnerLip.x + lowerInnerLip.x) * 0.5),
-      y: round1((upperInnerLip.y + lowerInnerLip.y) * 0.5),
-    };
-    upperInnerLip = mid;
-    lowerInnerLip = { ...mid };
-  }
-  const mouthOpenCenter = {
-    x: round1((upperInnerLip.x + lowerInnerLip.x) * 0.5),
-    y: round1((upperInnerLip.y + lowerInnerLip.y) * 0.5),
-  };
-
-  // Quality gate: flag, never silently bake suspect geometry.
-  const qualityNotes: string[] = [];
-  const mouthW = Math.hypot(mouthRight.x - mouthLeft.x, mouthRight.y - mouthLeft.y);
-  const eyeSpan = Math.hypot((eyeR.x - eyeL.x) * 1000, (eyeR.y - eyeL.y) * 1000);
-  if (mouthW < 24) qualityNotes.push('嘴巴在画面中太小，锚点精度有限');
-  if (eyeSpan > 0 && (mouthW / eyeSpan < 0.45 || mouthW / eyeSpan > 1.6)) {
-    qualityNotes.push(`嘴宽/眼距比 ${round2(mouthW / eyeSpan)} 异常，请检查锚点`);
-  }
-  const innerW = Math.hypot(innerCornerRight.x - innerCornerLeft.x, innerCornerRight.y - innerCornerLeft.y);
-  if (mouthW > 0 && innerW / mouthW > 0.98) qualityNotes.push('内唇宽度接近外唇，可能张口过大或识别偏差');
-  const midU = uOf(upperLip);
-  const cornerMidU = (uOf(mouthLeft) + uOf(mouthRight)) * 0.5;
-  if (mouthW > 0 && Math.abs(midU - cornerMidU) / mouthW > 0.22) {
-    qualityNotes.push('唇峰明显偏离嘴角中点（侧脸或歪头），请逐点核对');
-  }
-  const outerTopV = Math.min(vOf(upperLip), vOf(mouthLeft), vOf(mouthRight));
-  const outerBotV = Math.max(vOf(lowerLip), vOf(mouthLeft), vOf(mouthRight));
-  const innerPts = [upperInnerLip, lowerInnerLip, ...upperInnerLipExtra, ...lowerInnerLipExtra];
-  if (innerPts.some((pt) => vOf(pt) < outerTopV - mouthW * 0.08 || vOf(pt) > outerBotV + mouthW * 0.08)) {
-    qualityNotes.push('部分内唇点落在外唇范围外，请拖动修正');
-  }
-
-  const anchorCount =
-    2 + 2 + 2 + 4 + upperLipExtra.length + lowerLipExtra.length +
-    2 + upperInnerLipExtra.length + lowerInnerLipExtra.length; // + derived mouthOpenCenter, not counted
-  return {
-    mouthLeft, mouthRight, innerCornerLeft, innerCornerRight,
-    upperLip, lowerLip, upperLipLeft, upperLipRight, lowerLipLeft, lowerLipRight,
-    upperLipExtra, lowerLipExtra, upperInnerLip, lowerInnerLip,
-    upperInnerLipExtra, lowerInnerLipExtra, mouthOpenCenter,
-    anchorCount, qualityNotes,
-  };
-}
-
-export function applyMouthAnchorsToLandmarks(
-  base: FaceLandmarks,
-  m: ExtractedMouthAnchors
-): FaceLandmarks {
-  const updated = cloneLandmarks(base);
-  updated.mouthLeft = m.mouthLeft;
-  updated.mouthRight = m.mouthRight;
-  updated.innerCornerLeft = m.innerCornerLeft;
-  updated.innerCornerRight = m.innerCornerRight;
-  updated.upperLip = m.upperLip;
-  updated.lowerLip = m.lowerLip;
-  updated.upperLipLeft = m.upperLipLeft;
-  updated.upperLipRight = m.upperLipRight;
-  updated.lowerLipLeft = m.lowerLipLeft;
-  updated.lowerLipRight = m.lowerLipRight;
-  updated.upperLipExtra = m.upperLipExtra;
-  updated.lowerLipExtra = m.lowerLipExtra;
-  updated.upperInnerLip = m.upperInnerLip;
-  updated.lowerInnerLip = m.lowerInnerLip;
-  updated.upperInnerLipExtra = m.upperInnerLipExtra;
-  updated.lowerInnerLipExtra = m.lowerInnerLipExtra;
-  updated.mouthOpenCenter = m.mouthOpenCenter;
-  return updated;
-}
 
 /**
  * Mouth-only one-click MediaPipe fit: writes the full 40-anchor mouth set
@@ -2465,7 +2206,7 @@ export async function detectMouthWithMediaPipe(
   if (!best) {
     throw new Error('未检测到清晰的人脸嘴巴（卡通/动物头像请手动拖动嘴巴锚点；多人照片请裁剪到单人）');
   }
-  const mouth = extractMouthAnchorsFromRaw(refineMouthFromSource(srcInfo, best.rawLm));
+  const mouth = extractMouthAnchorsFromRaw(best.rawLm);
   const qualityNotes = [...mouth.qualityNotes];
   if (best.lowConfidence) qualityNotes.push(`人脸置信度偏低：${best.lowConfidence}`);
   const updated = applyMouthAnchorsToLandmarks(baseLandmarks, mouth);
@@ -2759,181 +2500,6 @@ function estimateHeadPoseDeg(
   };
 }
 
-/**
- * Scanline rasterize the 36-point face oval polygon into a binary mask buffer
- * so shadowed cheeks, beards, sunglasses, or lenses never leave holes in the 3D head mask.
- */
-function rasterizePolygonIntoMask(
-  mask: Uint8Array,
-  size: number,
-  polyNorm: Point2D[]
-): void {
-  const n = polyNorm.length;
-  if (n < 3) return;
-  let minY = size - 1;
-  let maxY = 0;
-  const px = new Float32Array(n);
-  const py = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    px[i] = (polyNorm[i].x / 1000) * size;
-    py[i] = (polyNorm[i].y / 1000) * size;
-    if (py[i] < minY) minY = Math.floor(py[i]);
-    if (py[i] > maxY) maxY = Math.ceil(py[i]);
-  }
-  minY = Math.max(0, minY);
-  maxY = Math.min(size - 1, maxY);
-  const xs: number[] = [];
-  for (let y = minY; y <= maxY; y++) {
-    const sy = y + 0.5;
-    xs.length = 0;
-    for (let i = 0, j = n - 1; i < n; j = i++) {
-      const y0 = py[i];
-      const y1 = py[j];
-      if ((y0 <= sy && y1 > sy) || (y1 <= sy && y0 > sy)) {
-        const t = (sy - y0) / (y1 - y0);
-        xs.push(px[i] + t * (px[j] - px[i]));
-      }
-    }
-    xs.sort((a, b) => a - b);
-    for (let k = 0; k + 1 < xs.length; k += 2) {
-      const xStart = Math.max(0, Math.floor(xs[k]));
-      const xEnd = Math.min(size - 1, Math.ceil(xs[k + 1]));
-      const row = y * size;
-      for (let x = xStart; x <= xEnd; x++) {
-        mask[row + x] = 1;
-      }
-    }
-  }
-}
-
-/**
- * Keep only candidate head/hair/accessory mask pixels connected to the core face oval
- * (removes stray background hands, second people, or noise speckles).
- */
-function filterConnectedToSeeds(
-  allowed: Uint8Array,
-  seed: Uint8Array,
-  size: number
-): Uint8Array {
-  const total = size * size;
-  const visited = new Uint8Array(total);
-  const queue = new Int32Array(total);
-  let head = 0;
-  let tail = 0;
-  for (let i = 0; i < total; i++) {
-    if (seed[i]) {
-      visited[i] = 1;
-      queue[tail++] = i;
-    }
-  }
-  while (head < tail) {
-    const idx = queue[head++];
-    const x = idx % size;
-    const y = (idx - x) / size;
-    if (x > 0) {
-      const n = idx - 1;
-      if (!visited[n] && allowed[n]) { visited[n] = 1; queue[tail++] = n; }
-    }
-    if (x + 1 < size) {
-      const n = idx + 1;
-      if (!visited[n] && allowed[n]) { visited[n] = 1; queue[tail++] = n; }
-    }
-    if (y > 0) {
-      const n = idx - size;
-      if (!visited[n] && allowed[n]) { visited[n] = 1; queue[tail++] = n; }
-    }
-    if (y + 1 < size) {
-      const n = idx + size;
-      if (!visited[n] && allowed[n]) { visited[n] = 1; queue[tail++] = n; }
-    }
-  }
-  return visited;
-}
-
-/**
- * Single fast 3x3 morphological closing (dilate then erode) to seal tiny pinholes
- * between hair strands, glasses frames, and ears.
- */
-function morphClose3x3(src: Uint8Array, size: number): Uint8Array {
-  const total = size * size;
-  const dil = new Uint8Array(total);
-  for (let y = 0; y < size; y++) {
-    const row = y * size;
-    for (let x = 0; x < size; x++) {
-      let on = 0;
-      for (let dy = -1; dy <= 1 && !on; dy++) {
-        const ny = y + dy;
-        if (ny < 0 || ny >= size) continue;
-        const nrow = ny * size;
-        for (let dx = -1; dx <= 1; dx++) {
-          const nx = x + dx;
-          if (nx >= 0 && nx < size && src[nrow + nx]) {
-            on = 1;
-            break;
-          }
-        }
-      }
-      dil[row + x] = on;
-    }
-  }
-  const out = new Uint8Array(total);
-  for (let y = 0; y < size; y++) {
-    const row = y * size;
-    for (let x = 0; x < size; x++) {
-      let all = 1;
-      for (let dy = -1; dy <= 1 && all; dy++) {
-        const ny = y + dy;
-        if (ny < 0 || ny >= size) { all = 0; break; }
-        const nrow = ny * size;
-        for (let dx = -1; dx <= 1; dx++) {
-          const nx = x + dx;
-          if (nx < 0 || nx >= size || !dil[nrow + nx]) {
-            all = 0;
-            break;
-          }
-        }
-      }
-      out[row + x] = all;
-    }
-  }
-  return out;
-}
-
-/**
- * Remove 1px staircase teeth / fill 1px notches left by nearest-neighbour
- * upsampling the 256px category mask to the 512px bake grid. A set pixel
- * with <=2 set neighbours is a tooth tip; an unset pixel with >=7 set
- * neighbours is a notch. Two passes; genuine hair strands (long, >=3
- * neighbours along their length) survive.
- */
-function despikeMask(src: Uint8Array, size: number): Uint8Array {
-  let cur = src;
-  for (let pass = 0; pass < 2; pass++) {
-    const out = new Uint8Array(cur);
-    for (let y = 0; y < size; y++) {
-      const row = y * size;
-      for (let x = 0; x < size; x++) {
-        let n = 0;
-        for (let dy = -1; dy <= 1; dy++) {
-          const ny = y + dy;
-          if (ny < 0 || ny >= size) continue;
-          const nrow = ny * size;
-          for (let dx = -1; dx <= 1; dx++) {
-            if (dx === 0 && dy === 0) continue;
-            const nx = x + dx;
-            if (nx >= 0 && nx < size && cur[nrow + nx]) n++;
-          }
-        }
-        const idx = row + x;
-        if (cur[idx] && n <= 2) out[idx] = 0;
-        else if (!cur[idx] && n >= 7) out[idx] = 1;
-      }
-    }
-    cur = out;
-  }
-  return cur;
-}
-
 interface ResolvedMediaPipeSource {
   coarseCanvas: HTMLCanvasElement;
   effectiveOrigWidth: number;
@@ -3122,23 +2688,21 @@ export async function detectHeadCapsuleWithMediaPipe(
     throw new Error('未检测到清晰的人脸（卡通/动物头像请继续使用手动球体锚点贴合）');
   }
 
-  const rawLm = refineMouthFromSource(srcInfo, best.rawLm);
+  const rawLm = best.rawLm;
 
   // Extract viewer-left vs viewer-right 16-pt eye contours, upper lid creases & lossless HD pixel-refined eyeball bounds.
   const extractedEyes = extractPreciseEyeContours(rawLm);
   refineExtractedEyesFromSource(srcInfo, extractedEyes);
   const { swapEyes } = extractedEyes;
-  // Looking sideways must not change the skull's pivot or roll.
-  const a = toPt(avgNormPt(rawLm[33], rawLm[133]));
-  const b = toPt(avgNormPt(rawLm[263], rawLm[362]));
-  const [vLeftCenter, vRightCenter] = swapEyes ? [b, a] : [a, b];
+  const vLeftCenter = extractedEyes.left.center;
+  const vRightCenter = extractedEyes.right.center;
 
   // Eye-axis head roll angle (tilt) first so ALL paired anchors order cleanly in head-local u frame.
   const eyeMidX = (vLeftCenter.x + vRightCenter.x) * 0.5;
   const eyeMidY = (vLeftCenter.y + vRightCenter.y) * 0.5;
   const rawTiltDeg =
     (Math.atan2(vRightCenter.y - vLeftCenter.y, vRightCenter.x - vLeftCenter.x) * 180) / Math.PI;
-  const headTiltDeg = round1(clamp(rawTiltDeg, -28, 28));
+  const headTiltDeg = Math.abs(rawTiltDeg) < 2.2 ? 0 : round1(clamp(rawTiltDeg, -28, 28));
   const tiltRad = (headTiltDeg * Math.PI) / 180;
   const cosT = Math.cos(tiltRad);
   const sinT = Math.sin(tiltRad);

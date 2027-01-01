@@ -4,15 +4,14 @@ import { EMOTION_EYE_PROFILES, EMOTION_HEAD_PROFILES, activeEmotionOcularMap } f
 import { _blinkScratch, _microSaccadeScratch, computeMicroSaccadeInto, computeNaturalBlinkInto, evalBlinkEnvelope, sampleWanderEpisode } from './blink';
 import { AvatarExpression } from '../../../core/types';
 import { DEFAULT_EYE_MOTION_CONFIG } from '../../../core/anchorStorage';
+import { clamp } from '../../../core/math';
+export { clamp };
 
 export function approach(cur: number, tgt: number, k: number, dt: number): number {
   const step = 1 - Math.exp(-Math.max(0, k) * Math.max(0, dt));
   return cur + (tgt - cur) * step;
 }
 
-export function clamp(v: number, min: number, max: number): number {
-  return v < min ? min : v > max ? max : v;
-}
 
 export function hash01(seed: number): number {
   return Math.abs(Math.sin(seed * 12.9898 + 4.1414) * 43758.5453) % 1;

@@ -6,6 +6,7 @@ import type {
   HandPoseClass,
   Point2D,
 } from '../../core/types';
+import { lerp } from '../../core/math';
 
 export interface GestureCue {
   text: string;
@@ -543,9 +544,6 @@ export function getTargetForIntent(
   }
 }
 
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
 
 function lerpCurls(a: FingerCurls, b: FingerCurls, t: number): FingerCurls {
   return {

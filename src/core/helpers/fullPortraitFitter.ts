@@ -1,4 +1,4 @@
-import { computeSquareCoverCrop } from '../../player/lib/renderer/portrait';
+import { computeSquareCoverCrop } from './portraitCrop';
 
 export type PortraitFitFillMode =
   | 'ambient-blur'

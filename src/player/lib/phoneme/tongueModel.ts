@@ -3,6 +3,7 @@
 // Plan: tongue-articulation-plan (English-focused, American pronunciation).
 import type { TongueArticulation } from '../../../core/phoneme/types';
 import type { PhonemeViseme } from './types';
+import { clamp01 } from '../../../core/math';
 
 export type { TongueArticulation };
 
@@ -17,7 +18,6 @@ export const REST_TONGUE: TongueArticulation = {
   lateral: 0,
 };
 
-const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 /**
  * Derive the four-point model from legacy fields (old data / Mandarin /

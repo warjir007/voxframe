@@ -12,6 +12,7 @@ import {
   ChoreographyPlayer, type ChoreographyContext, type ChoreographyHandle,
   type ChoreographyId, type ChoreographyTrigger, type PlayOptions,
 } from './choreography';
+import { clamp } from '../../../core/math';
 import { createBehaviorState, updateState } from './state';
 import {
   DEFAULT_BEHAVIOR_CONFIG, ZERO_OFFSETS,
@@ -245,9 +246,6 @@ export class BehaviorEngine {
   }
 }
 
-function clamp(v: number, min: number, max: number): number {
-  return v < min ? min : v > max ? max : v;
-}
 
 // ---- debug publish (panel reads; render loop writes) ----
 export interface BehaviorDebugSnapshot {
