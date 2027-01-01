@@ -1,66 +1,14 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
-  Check,
-  Crosshair,
-  Eye,
-  FileUp,
   Glasses,
-  Grid3x3,
-  Hand,
-  Lock,
-  Mic,
-  Pause,
-  PersonStanding,
   Play,
-  Redo2,
-  Repeat,
-  RotateCcw,
-  RotateCw,
   Save,
-  Shield,
-  Smile,
-  Sparkles,
-  Square,
-  Undo2,
-  Unlock,
 } from 'lucide-react';
 import {
-  BASE_LIP_CONTOUR_ANCHORS,
-  DEFAULT_PERSPECTIVE_OCCLUSION,
-  DEFAULT_THROAT_CONFIG,
-  DEFAULT_VISEME_TUNING_ENTRY,
-  formatLipAnchorKeyString,
-  getBrowAnchorCount,
   getCoincidentLipPairsSummary,
-  getEyeContourAnchorCount,
-  getEyeCustomConfig,
-  getEyeIrisScale,
-  getEyeNormalizedRadius,
-  getHiddenLidAnchorCount,
-  getMouthPerspectiveConfig,
-  getThroatConfig,
-  getTotalLipContourAnchorCount,
-  MAX_BROW_ANCHORS_PER_BROW,
-  MAX_EYE_CONTOUR_ANCHORS_PER_EYE,
-  MAX_FACE_EXTRA,
-  MAX_HAIR_EXTRA,
-  MAX_HIDDEN_LID_ANCHORS_PER_EYE,
-  MAX_IRIS_SCALE,
-  MAX_LIP_CONTOUR_ANCHORS,
-  MIN_IRIS_SCALE,
-  resolveContourPointByKey,
   resolveFullLandmarks,
-  VISEME_TUNING_IDS,
 } from '../../../core/anchorStorage';
-import {
-  deriveDefaultArmpitPoint,
-  deriveDefaultUpperArmEdgePoint,
-} from '../../../player/api/bodyRigEngine';
-import { ORAL_VISEME_PRESETS, type OralDebugPoseParams } from '../../../core/oralPresets';
+import { type OralDebugPoseParams } from '../../../core/oralPresets';
 import { ANCHOR_META, type AnchorOrganTab } from '../../lib/anchorTransforms';
 import type {
   BodyRigState,
@@ -70,16 +18,12 @@ import type {
   EyeCustomConfig,
   EyePerspectiveOcclusion,
   FaceLandmarks,
-  HandKeypoints21,
   HeadSphereConfig,
   MouthExpressiveConfig,
   Point2D,
   ThroatMotionConfig,
-  VisemeTuningEntry,
   VisemeTuningId,
 } from '../../../core/types';
-import { clampTongueShapeConfig } from '../../../core/dentalConfig';
-
 export interface AnchorEditorPanelProps {
   landmarks: FaceLandmarks;
   anchorOrganTab: AnchorOrganTab;
@@ -356,3 +300,18 @@ export interface AnchorEditorDerived {
 
 /** Single props contract every region section receives. */
 export type AnchorEditorRegionProps = AnchorEditorPanelProps & AnchorEditorDerived;
+
+/** 各部位 region 的窄 props 契约：只声明实际用到的字段（高内聚低耦合）。
+ *  面板壳仍以 {...props} {...derived} 注入，类型层面 region 互不耦合。 */
+export type AnchorChipsProps = Pick<AnchorEditorRegionProps, 'anchorNudgeTarget' | 'anchorOrganTab' | 'bodyDragMode' | 'bodyRig' | 'fullLm' | 'landmarks' | 'lipPairSummary' | 'onChangeNudgeTarget' | 'onSelectAnchorKey' | 'onSelectBodyAnchorId' | 'selectedAnchorKey' | 'selectedBodyAnchorId' | 'setEyeEditSide' | 'showDetailedLipAnchors' | 'showFineEyeContour'>;
+export type AnchorFadeStripProps = Pick<AnchorEditorRegionProps, 'anchorAutoFade' | 'anchorAutoFadeDelayMs' | 'anchorFadeOpacity' | 'anchorPreviewHold' | 'autoFocusAnchor' | 'fadeEyes' | 'fadeMode' | 'fadeMouth' | 'freezeImageSway' | 'onChangeAnchorFadeOpacity' | 'onChangeProtagonistOpacity' | 'onSetAnchorAutoFadeDelayMs' | 'onSetAnchorPreviewHold' | 'onSetFadeMode' | 'onToggleAnchorAutoFade' | 'onToggleAutoFocus' | 'onToggleFadeEyes' | 'onToggleFadeMouth' | 'onToggleFreezeImageSway' | 'onTogglePreviewSpeakingDeform' | 'onToggleShowMeshOverlay' | 'previewSpeakingDeform' | 'protagonistOpacity' | 'showMeshOverlay'>;
+export type AnchorNudgePadProps = Pick<AnchorEditorRegionProps, 'anchorNudgeTarget' | 'anchorOrganTab' | 'compatibleSecondaryKeys' | 'maxMultiInsertable' | 'mouthEdgeEditMode' | 'mouthExpressiveConfig' | 'multiInsertCount' | 'nudgeStep' | 'onChangeMultiInsertCount' | 'onFocusActiveTarget' | 'onInsertMultipleBetweenPoints' | 'onNudgeSelected' | 'onResetSelectedAnchorToOrigin' | 'onRotateSelected' | 'onSelectSecondaryAnchorKey' | 'onSetNudgeStep' | 'onTogglePickingSecondaryMode' | 'onToggleSelectionLocked' | 'pickingSecondaryMode' | 'secondaryAnchorKey' | 'selectedAnchorKey' | 'selectedBodyAnchorId' | 'selectedBodyPt' | 'selectedPt' | 'selectedVisemeInEditor' | 'selectionLocked'>;
+export type BodyRegionProps = Pick<AnchorEditorRegionProps, 'anchorOrganTab' | 'bodyDragMode' | 'bodyRig' | 'hoveredBodyAnchorId' | 'onOpenHandStudio' | 'onResetBodyIk' | 'onResetBodyRigToFace' | 'onSelectBodyAnchorId' | 'onSetBodyDragMode' | 'onToggleBodyMuscleOverlay' | 'selectedBodyAnchorId' | 'showBodyMuscleOverlay'>;
+export type BrowsRegionProps = Pick<AnchorEditorRegionProps, 'anchorOrganTab' | 'browEditSide' | 'eyebrowRaise' | 'insertBrowPointMode' | 'landmarks' | 'leftBrowCnt' | 'mediaPipeBrowFitting' | 'mediaPipeBrowStatus' | 'onAddBrowContourAnchor' | 'onApplyEyebrowPreset' | 'onAutoDetectBrowsMediaPipe' | 'onChangeEyebrowRaise' | 'onFocusBrowsZoom' | 'onRemoveBrowContourAnchor' | 'onToggleFineBrowContour' | 'onToggleInsertBrowPointMode' | 'onUpdateEyebrowConfig' | 'rightBrowCnt' | 'setBrowEditSide' | 'showFineBrowContour'>;
+export type ChinRegionProps = Pick<AnchorEditorRegionProps, 'anchorOrganTab' | 'editingChinProtectMask' | 'editingNeckRegionMask' | 'landmarks' | 'mediaPipeNeckFitting' | 'mediaPipeNeckStatus' | 'onAutoDetectNeckMediaPipe' | 'onLandmarksChange' | 'onToggleEditingChinProtectMask' | 'onToggleEditingNeckRegionMask' | 'onUpdateThroatConfig'>;
+export type EyesRegionProps = Pick<AnchorEditorRegionProps, 'activeEyeCfg' | 'anchorNudgeTarget' | 'anchorOrganTab' | 'editingEyeIrisMask' | 'effectiveEyeSide' | 'eyeEditSide' | 'eyeRadiusNorm' | 'eyeSizeSide' | 'insertEyePointMode' | 'insertHiddenLidPointMode' | 'irisHex' | 'irisPickerVal' | 'irisScaleVal' | 'isNativeLid' | 'landmarks' | 'leftEyeCnt' | 'leftHiddenLidCnt' | 'lidHex' | 'lidPickerVal' | 'mediaPipeEyeFitting' | 'mediaPipeEyeStatus' | 'occlusionEditSide' | 'onAddEyeContourAnchor' | 'onAddHiddenLidAnchor' | 'onAutoAdaptEyeOcclusionFromPerspective' | 'onAutoDetectEyesMediaPipe' | 'onAutoDetectPupilsMediaPipe' | 'onChangeNudgeTarget' | 'onChangeOcclusionEditSide' | 'onChangePupilSymmetry' | 'onFocusEyesZoom' | 'onHoldPreviewBlink' | 'onLandmarksChange' | 'onNudgeSelected' | 'onRemoveEyeContourAnchor' | 'onRemoveHiddenLidAnchor' | 'onResetEyeFineContour' | 'onSamplePortraitHexAt' | 'onScaleEyes' | 'onSelectAnchorKey' | 'onSetEyeRadius' | 'onSetIrisScale' | 'onStartPlaceEyes' | 'onStartPlaceLeftEye' | 'onStartPlaceRightEye' | 'onToggleEditingEyeIrisMask' | 'onToggleEyeRigAnchors' | 'onToggleFineEyeContour' | 'onToggleInsertEyePointMode' | 'onToggleInsertHiddenLidPointMode' | 'onToggleOcclusionInEditor' | 'onToggleSyncBothEyes' | 'onToggleSyncBrowWithEyes' | 'onUnifyScleraColor' | 'onUpdateEyeCustomConfig' | 'onUpdateEyePerspectiveOcclusion' | 'onUpdateSymmetricPupilPosition' | 'placingEyeStep' | 'previewBlinkHold' | 'pupilSymmetry' | 'rightEyeCnt' | 'rightHiddenLidCnt' | 'scleraHex' | 'scleraPickerVal' | 'setEyeEditSide' | 'showEyeRigAnchors' | 'showFineEyeContour' | 'showOcclusionInEditor' | 'syncBrowWithEyes'>;
+export type FaceContourRegionProps = Pick<AnchorEditorRegionProps, 'anchorOrganTab' | 'fullLm' | 'insertFacePointMode' | 'landmarks' | 'onAddFaceAnchor' | 'onRemoveFaceAnchor' | 'onResetFaceAnchors' | 'onScaleFace' | 'onToggleInsertFacePointMode' | 'onUpdateFaceWarpParams'>;
+export type GlassesRegionProps = Pick<AnchorEditorRegionProps, 'anchorOrganTab' | 'glassesSymmetric' | 'isolateGlassesLayer' | 'onScaleEyes' | 'onToggleGlassesSymmetric' | 'onToggleIsolateGlassesLayer'>;
+export type HairRegionProps = Pick<AnchorEditorRegionProps, 'anchorOrganTab' | 'editingHairRegionMask' | 'fullLm' | 'landmarks' | 'mediaPipeHairFitting' | 'mediaPipeHairStatus' | 'onAddHairAnchor' | 'onAutoDetectHairMediaPipe' | 'onLandmarksChange' | 'onRemoveHairAnchor' | 'onResetHairAnchors' | 'onToggleEditingHairRegionMask' | 'onUpdateHairSway'>;
+export type HeadTurnRegionProps = Pick<AnchorEditorRegionProps, 'depthAnythingRunning' | 'depthAnythingStatus' | 'editingChinProtectMask' | 'editingHairRegionMask' | 'editingHeadMask' | 'editingNeckRegionMask' | 'headTurnDebug' | 'landmarks' | 'mediaPipeFitting' | 'mediaPipeHairFitting' | 'mediaPipeNeckFitting' | 'mediaPipeNeckStatus' | 'mediaPipeStatus' | 'onAutoDetectHairMediaPipe' | 'onAutoDetectNeckMediaPipe' | 'onAutoFitHeadCapsuleMediaPipe' | 'onEstimateDepthAnything' | 'onLandmarksChange' | 'onToggleEditingChinProtectMask' | 'onToggleEditingHairRegionMask' | 'onToggleEditingHeadMask' | 'onToggleEditingNeckRegionMask' | 'onUpdateHeadSphere' | 'onUpdateHeadTurnDebug'>;
+export type MouthRegionProps = Pick<AnchorEditorRegionProps, 'anchorOrganTab' | 'dentalConfig' | 'fullLm' | 'insertLipPointMode' | 'isLive' | 'landmarks' | 'mediaPipeMouthFitting' | 'mediaPipeMouthStatus' | 'mouthEdgeEditMode' | 'mouthExpressiveConfig' | 'onAddLipAnchorPair' | 'onAddPresetOuterLipAnchors' | 'onAddSingleLipAnchor' | 'onAlignLipSingleLine' | 'onAutoDetectMouthMediaPipe' | 'onAutoEstimateMouthPerspective' | 'onFocusMouthZoom' | 'onPushUndoSnapshot' | 'onRemoveLipAnchorPair' | 'onResetOuterLipContour' | 'onScaleMouth' | 'onSelectVisemeInEditor' | 'onSeparateCoincidentLips' | 'onSetMouthEdgeEditMode' | 'onSetOralDebugActive' | 'onSetOralDebugAutoCycle' | 'onSetOralDebugParams' | 'onToggleDetailedLipAnchors' | 'onToggleInsertLipPointMode' | 'onToggleMouthPerspective' | 'onToggleSyncJawWithMouth' | 'onToggleVisemeTuneInEditor' | 'onUpdateDentalConfig' | 'onUpdateMouthExpressiveConfig' | 'onUpdateMouthPerspective' | 'oralDebugActive' | 'selectedVisemeInEditor' | 'showDetailedLipAnchors' | 'showVisemeTuneInEditor' | 'syncJawWithMouth'>;

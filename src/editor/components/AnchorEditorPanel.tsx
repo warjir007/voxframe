@@ -1,91 +1,31 @@
-import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useEffect } from 'react';
 import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
   Check,
   Crosshair,
-  Eye,
   FileUp,
-  Glasses,
-  Hand,
   Lock,
-  PersonStanding,
   Play,
   Redo2,
   Repeat,
   RotateCcw,
-  RotateCw,
   Save,
-  Shield,
-  Smile,
-  Sparkles,
   Square,
   Undo2,
-  Unlock,
   Volume2,
 } from 'lucide-react';
-import {
-  BASE_LIP_CONTOUR_ANCHORS,
-  DEFAULT_PERSPECTIVE_OCCLUSION,
-  DEFAULT_THROAT_CONFIG,
-  DEFAULT_VISEME_TUNING_ENTRY,
-  formatLipAnchorKeyString,
-  getBrowAnchorCount,
-  getCoincidentLipPairsSummary,
-  getEyeContourAnchorCount,
-  getEyeCustomConfig,
-  getEyeIrisScale,
-  getEyeNormalizedRadius,
-  getHiddenLidAnchorCount,
-  getMouthPerspectiveConfig,
-  getThroatConfig,
-  getTotalLipContourAnchorCount,
-  MAX_BROW_ANCHORS_PER_BROW,
-  MAX_EYE_CONTOUR_ANCHORS_PER_EYE,
-  MAX_FACE_EXTRA,
-  MAX_HAIR_EXTRA,
-  MAX_HIDDEN_LID_ANCHORS_PER_EYE,
-  MAX_IRIS_SCALE,
-  MAX_LIP_CONTOUR_ANCHORS,
-  MIN_IRIS_SCALE,
-  resolveContourPointByKey,
-  resolveFullLandmarks,
-  VISEME_EDGE_ANCHOR_LABELS,
-  VISEME_TUNING_IDS,
-} from '../../core/anchorStorage';
-import {
-  deriveDefaultArmpitPoint,
-  deriveDefaultUpperArmEdgePoint,
-} from '../../player/api/bodyRigEngine';
-import { ORAL_VISEME_PRESETS, type OralDebugPoseParams } from '../../core/oralPresets';
-import { ANCHOR_META, type AnchorOrganTab } from '../lib/anchorTransforms';
-import type {
-  BodyRigState,
-  DentalArchConfig,
-  EyebrowStylePreset,
-  EyeCustomConfig,
-  EyePerspectiveOcclusion,
-  FaceLandmarks,
-  HandKeypoints21,
-  MouthExpressiveConfig,
-  Point2D,
-  ThroatMotionConfig,
-  VisemeTuningEntry,
-  VisemeTuningId,
-} from '../../core/types';
-import { clampTongueShapeConfig } from '../../core/dentalConfig';
-import type { AnchorEditorPanelProps, AnchorEditorDerived } from './anchor-editor/types';
+import { VISEME_EDGE_ANCHOR_LABELS } from '../../core/anchorStorage';
+import type { AnchorEditorPanelProps } from './anchor-editor/types';
 import { AnchorChips, AnchorNudgePad, AnchorFadeStrip } from './anchor-editor';
 import { AnchorBeginnerPanel } from './anchor-editor/AnchorBeginnerPanel';
-import { MobileSheet } from './anchor-editor/MobileSheet';
+import { AnchorEditorNav } from './anchor-editor/shell/AnchorEditorNav';
+import { useAnchorEditorNav } from './anchor-editor/hooks/useAnchorEditorNav';
+import { useAnchorEditorDerived } from './anchor-editor/hooks/useAnchorEditorDerived';
+import { anchorRegionLabel } from './anchor-editor/catalog';
 import { PhonemeAnchorWorkspace } from './anchor-editor/PhonemeAnchorWorkspace';
 import {
   flushSharedPhonemeStore,
   useSharedPhonemeLibrary,
 } from '../hooks/useSharedPhonemeLibrary';
-import { ChevronDown } from 'lucide-react';
 import {
   MouthRegion,
   FaceContourRegion,
@@ -97,13 +37,10 @@ import {
   GlassesRegion,
   BodyRegion,
   RegionSkeleton,
-  preloadAnchorRegion,
 } from './anchor-editor/lazyRegions';
 import {
   BODY_JOINT_LABELS,
   getAnchorDisplayLabel,
-  resolveAnySelectedAnchorPoint,
-  resolveBodyJointPoint,
   useDragScroll,
 } from './anchor-editor/shared';
 
@@ -117,133 +54,12 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
     anchorOrganTab,
     onSelectOrganTab,
     anchorNudgeTarget,
-    onChangeNudgeTarget,
     selectedAnchorKey,
     onSelectAnchorKey,
-    onNudgeSelected,
-    onRotateSelected,
-    onFocusActiveTarget,
-    onFocusMouthZoom,
-    onFocusEyesZoom,
-    onFocusBrowsZoom,
-    autoFocusAnchor,
-    onToggleAutoFocus,
-    fadeMode,
-    onSetFadeMode,
-    protagonistOpacity,
-    onChangeProtagonistOpacity,
-    anchorFadeOpacity,
-    onChangeAnchorFadeOpacity,
-    fadeEyes,
-    onToggleFadeEyes,
-    fadeMouth,
-    onToggleFadeMouth,
-    syncJawWithMouth,
-    onToggleSyncJawWithMouth,
-    onScaleMouth,
-    showDetailedLipAnchors,
-    onToggleDetailedLipAnchors,
-    insertLipPointMode,
-    onToggleInsertLipPointMode,
-    onAddLipAnchorPair,
-    onRemoveLipAnchorPair,
-    onAlignLipSingleLine,
-    onSeparateCoincidentLips,
-    onAddSingleLipAnchor,
-    onAddPresetOuterLipAnchors,
-    onResetOuterLipContour,
-    onToggleMouthPerspective,
-    onUpdateMouthPerspective,
-    onAutoEstimateMouthPerspective,
-    showVisemeTuneInEditor,
-    onToggleVisemeTuneInEditor,
-    selectedVisemeInEditor,
-    onSelectVisemeInEditor,
-    mouthExpressiveConfig,
-    onUpdateMouthExpressiveConfig,
-    oralDebugActive,
-    onSetOralDebugActive,
-    onSetOralDebugAutoCycle,
-    onSetOralDebugParams,
-    onUpdateThroatConfig,
-    syncBrowWithEyes,
-    onToggleSyncBrowWithEyes,
-    onScaleEyes,
-    onScaleIris,
-    onSetIrisScale,
-    onSetEyeRadius,
-    showEyeRigAnchors,
-    onToggleEyeRigAnchors,
-    placingEyeStep,
-    onStartPlaceEyes,
-    onStartPlaceLeftEye,
-    onStartPlaceRightEye,
-    showFineEyeContour,
-    onToggleFineEyeContour,
-    insertEyePointMode,
-    onToggleInsertEyePointMode,
-    insertHiddenLidPointMode = false,
-    onToggleInsertHiddenLidPointMode,
-    onAddEyeContourAnchor,
-    onRemoveEyeContourAnchor,
-    onAddHiddenLidAnchor,
-    onRemoveHiddenLidAnchor,
-    previewBlinkHold = false,
-    onHoldPreviewBlink,
-    onResetEyeFineContour,
-    onUpdateEyeCustomConfig,
-    onToggleSyncBothEyes,
-    showOcclusionInEditor,
-    onToggleOcclusionInEditor,
-    occlusionEditSide,
-    onChangeOcclusionEditSide,
-    onUpdateEyePerspectiveOcclusion,
-    onAutoAdaptEyeOcclusionFromPerspective,
-    eyebrowRaise,
-    onChangeEyebrowRaise,
-    onApplyEyebrowPreset,
-    showFineBrowContour,
-    onToggleFineBrowContour,
-    insertBrowPointMode,
-    onToggleInsertBrowPointMode,
-    onAddBrowContourAnchor,
-    onRemoveBrowContourAnchor,
-    glassesSymmetric,
-    onToggleGlassesSymmetric,
-    isolateGlassesLayer,
-    onToggleIsolateGlassesLayer,
     bodyRig,
-    bodyDragMode,
-    onSetBodyDragMode,
-    onResetBodyIk,
-    onResetBodyRigToFace,
-    onOpenHandStudio,
     selectedBodyAnchorId = null,
     onSelectBodyAnchorId,
     selectionLocked = false,
-    onToggleSelectionLocked,
-    secondaryAnchorKey = null,
-    onSelectSecondaryAnchorKey,
-    pickingSecondaryMode = false,
-    onTogglePickingSecondaryMode,
-    multiInsertCount = 3,
-    onChangeMultiInsertCount,
-    onInsertMultipleBetweenPoints,
-    compatibleSecondaryKeys,
-    maxMultiInsertable = 0,
-    onAddHairAnchor,
-    onRemoveHairAnchor,
-    onResetHairAnchors,
-    onUpdateHairSway,
-    insertFacePointMode = false,
-    onToggleInsertFacePointMode,
-    onAddFaceAnchor,
-    onRemoveFaceAnchor,
-    onResetFaceAnchors,
-    onScaleFace,
-    onUpdateFaceWarpParams,
-    headTurnDebug,
-    onUpdateHeadTurnDebug,
     onImportAvatarJson,
     isLive,
     liveCallStatus,
@@ -252,10 +68,8 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
     onPlayStopSampleVoice,
     onToggleLoopAudio,
     onSaveAnchorConfig,
-    selectedPresetId,
     onResetPresetAnchors,
     onResetToOrigin,
-    onResetSelectedAnchorToOrigin,
     canUndo = false,
     canRedo = false,
     onUndo,
@@ -263,118 +77,29 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
     onDoneEditing,
   } = props;
 
-  const [regionSheetOpen, setRegionSheetOpen] = useState(false);
-  const [eyeEditSide, setEyeEditSide] = useState<'left' | 'right'>('left');
-  const [browEditSide, setBrowEditSide] = useState<'left' | 'right'>('left');
-
-  // Beginner-first UI by default; the full existing workbench lives behind
-  // "专业模式". The choice is remembered across sessions.
-  const [uiMode, setUiMode] = useState<'simple' | 'pro'>(() => {
-    try {
-      return window.localStorage.getItem('voxframe-anchor-ui-mode') === 'pro' ? 'pro' : 'simple';
-    } catch {
-      return 'simple';
-    }
-  });
-  useEffect(() => {
-    try {
-      window.localStorage.setItem('voxframe-anchor-ui-mode', uiMode);
-    } catch {
-      // Ignore private-mode / quota failures
-    }
-  }, [uiMode]);
+  const { uiMode, setUiMode, selectRegion, jumpToEntry } = useAnchorEditorNav(onSelectOrganTab);
 
   useEffect(() => {
     if (props.mouthEdgeEditMode && props.mouthEdgeEditMode !== 'off') {
       setUiMode('pro');
     }
-  }, [props.mouthEdgeEditMode]);
+  }, [props.mouthEdgeEditMode, setUiMode]);
 
   const sharedPhoneme = useSharedPhonemeLibrary();
 
-  const fullLm = useMemo(() => resolveFullLandmarks(landmarks), [landmarks]);
-  const lipPairSummary = useMemo(() => getCoincidentLipPairsSummary(fullLm), [fullLm]);
-  const effectiveEyeSide: 'both' | 'left' | 'right' =
-    landmarks.syncBothEyes !== false
-      ? 'both'
-      : anchorNudgeTarget === 'leftEye'
-        ? 'left'
-        : anchorNudgeTarget === 'rightEye'
-          ? 'right'
-          : 'both';
-  const activeEyeCfg = getEyeCustomConfig(
+  const derived = useAnchorEditorDerived({
     landmarks,
-    effectiveEyeSide === 'right' ? 'right' : 'left'
-  );
-  const isNativeLid = (activeEyeCfg.eyeRenderMode ?? 'overlay') === 'native-lid';
-
-  const selectedPt = selectedAnchorKey ? resolveAnySelectedAnchorPoint(landmarks, selectedAnchorKey) : undefined;
-  const selectedMeta = selectedAnchorKey
-    ? ANCHOR_META.find((m) => m.key === selectedAnchorKey)
-    : undefined;
-  const selectedBodyPt =
-    anchorOrganTab === 'body' && selectedBodyAnchorId
-      ? resolveBodyJointPoint(bodyRig, selectedBodyAnchorId)
-      : undefined;
-
-  const organTabs: Array<{
-    id: AnchorOrganTab;
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-  }> = [
-    { id: 'mouth', label: '嘴巴', icon: Smile },
-    { id: 'eyes', label: '眼睛', icon: Eye },
-    { id: 'eyebrows', label: '眉毛', icon: Sparkles },
-    { id: 'face', label: '脸部轮廓', icon: Shield },
-    { id: 'hair', label: '头发', icon: Sparkles },
-    { id: 'chin', label: '下巴/喉咙', icon: PersonStanding },
-    { id: 'glasses', label: '眼镜', icon: Glasses },
-    { id: 'body', label: '身体', icon: Hand },
-    { id: 'all', label: '全部', icon: Crosshair },
-  ];
-
-  const scleraHex = activeEyeCfg.scleraColor ?? 'auto';
-  const lidHex = activeEyeCfg.eyelidColor ?? 'auto';
-  const irisHex = activeEyeCfg.irisColor ?? 'auto';
-  const scleraPickerVal =
-    scleraHex !== 'auto' && /^#[0-9a-fA-F]{6}$/.test(scleraHex) ? scleraHex : '#ffffff';
-  const lidPickerVal =
-    lidHex !== 'auto' && /^#[0-9a-fA-F]{6}$/.test(lidHex) ? lidHex : '#e4b398';
-  const irisPickerVal =
-    irisHex !== 'auto' && /^#[0-9a-fA-F]{6}$/.test(irisHex) ? irisHex : '#3d2419';
-
-  const leftEyeCnt = getEyeContourAnchorCount(landmarks, 'left');
-  const rightEyeCnt = getEyeContourAnchorCount(landmarks, 'right');
-  const leftHiddenLidCnt = getHiddenLidAnchorCount(landmarks, 'left');
-  const rightHiddenLidCnt = getHiddenLidAnchorCount(landmarks, 'right');
-  const leftBrowCnt = getBrowAnchorCount(landmarks, 'left');
-  const rightBrowCnt = getBrowAnchorCount(landmarks, 'right');
-
-  const eyeSizeSide: 'both' | 'left' | 'right' =
-    landmarks.syncBothEyes !== false
-      ? 'both'
-      : anchorNudgeTarget === 'leftEye'
-        ? 'left'
-        : anchorNudgeTarget === 'rightEye'
-          ? 'right'
-          : 'both';
-  const eyeRadiusNorm =
-    anchorNudgeTarget === 'leftEye'
-      ? getEyeNormalizedRadius(landmarks, 'left')
-      : anchorNudgeTarget === 'rightEye'
-        ? getEyeNormalizedRadius(landmarks, 'right')
-        : (getEyeNormalizedRadius(landmarks, 'left') + getEyeNormalizedRadius(landmarks, 'right')) * 0.5;
-  const irisScaleVal =
-    anchorNudgeTarget === 'leftEye'
-      ? getEyeIrisScale(landmarks, 'left')
-      : anchorNudgeTarget === 'rightEye'
-        ? getEyeIrisScale(landmarks, 'right')
-        : (getEyeIrisScale(landmarks, 'left') + getEyeIrisScale(landmarks, 'right')) * 0.5;
+    anchorOrganTab,
+    anchorNudgeTarget,
+    selectedAnchorKey,
+    bodyRig,
+    selectedBodyAnchorId,
+  });
+  const { selectedMeta } = derived;
 
   const desktopHeaderDrag = useDragScroll<HTMLDivElement>();
-  const subAnchorChipsDrag = useDragScroll<HTMLDivElement>();
 
-  const activeTabLabel = organTabs.find((t) => t.id === anchorOrganTab)?.label ?? '';
+  const activeTabLabel = anchorRegionLabel(anchorOrganTab);
   const isPhonemeWorkspace =
     (anchorOrganTab === 'mouth' || anchorOrganTab === 'all') &&
     props.mouthEdgeEditMode === 'phoneme';
@@ -432,14 +157,6 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
     }
   };
 
-  const derived: AnchorEditorDerived = {
-    fullLm, lipPairSummary, effectiveEyeSide, activeEyeCfg, isNativeLid,
-    selectedPt, selectedMeta, selectedBodyPt,
-    scleraHex, lidHex, irisHex, scleraPickerVal, lidPickerVal, irisPickerVal,
-    leftEyeCnt, rightEyeCnt, leftHiddenLidCnt, rightHiddenLidCnt,
-    leftBrowCnt, rightBrowCnt, eyeSizeSide, eyeRadiusNorm, irisScaleVal,
-    eyeEditSide, setEyeEditSide, browEditSide, setBrowEditSide, subAnchorChipsDrag,
-  };
 
   return (
     <div
@@ -658,126 +375,13 @@ export const AnchorEditorPanel: React.FC<AnchorEditorPanelProps> = React.memo((p
       )}
 
       {!isPhonemeWorkspace && (
-        <>
-          {/* Beginner / Professional mode switch (visible on every screen size) */}
-          <div
-            style={{
-              paddingLeft: 'max(0.5rem, env(safe-area-inset-left))',
-              paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
-            }}
-            className="flex items-center justify-between gap-1.5 border-b border-white/10 bg-slate-950/80 py-1 sm:py-2 shrink-0"
-          >
-            <div className="flex items-center gap-1 sm:gap-1.5">
-              <span className="hidden sm:inline text-[10.5px] text-slate-400">界面</span>
-              <button
-                type="button"
-                onClick={() => setUiMode('simple')}
-                aria-pressed={uiMode === 'simple'}
-                className={`min-h-[28px] sm:min-h-[36px] rounded-md sm:rounded-lg px-2 sm:px-3 text-[10.5px] sm:text-[11.5px] font-semibold cursor-pointer touch-manipulation ${
-                  uiMode === 'simple'
-                    ? 'bg-sky-500 text-white shadow-sm shadow-sky-500/30'
-                    : 'bg-white/10 text-slate-300 hover:bg-white/20'
-                }`}
-              >
-                新手模式
-              </button>
-              <button
-                type="button"
-                onClick={() => setUiMode('pro')}
-                aria-pressed={uiMode === 'pro'}
-                className={`min-h-[28px] sm:min-h-[36px] rounded-md sm:rounded-lg px-2 sm:px-3 text-[10.5px] sm:text-[11.5px] font-semibold cursor-pointer touch-manipulation ${
-                  uiMode === 'pro'
-                    ? 'bg-sky-500 text-white shadow-sm shadow-sky-500/30'
-                    : 'bg-white/10 text-slate-300 hover:bg-white/20'
-                }`}
-              >
-                专业模式
-              </button>
-            </div>
-            <span className="hidden sm:block min-w-0 truncate text-right text-[10.5px] text-slate-500">
-              {uiMode === 'simple' ? '常用操作，一步步来' : '按部位编辑锚点'}
-            </span>
-            <button
-              type="button"
-              onClick={() => setRegionSheetOpen(true)}
-              aria-haspopup="dialog"
-              className="ml-auto inline-flex min-h-[28px] shrink-0 items-center gap-1 rounded-md bg-sky-500/20 px-2 text-[11px] font-bold text-sky-200 cursor-pointer touch-manipulation sm:hidden"
-            >
-              {activeTabLabel}
-              <ChevronDown className="h-3 w-3" />
-            </button>
-          </div>
-          <MobileSheet open={regionSheetOpen} title="选择编辑部位" onClose={() => setRegionSheetOpen(false)}>
-            <div className="grid grid-cols-3 gap-1.5 py-1" role="tablist" aria-label="编辑部位">
-              {organTabs.map((tab) => {
-                const active = anchorOrganTab === tab.id;
-                const Icon = tab.icon;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    data-organ-tab={tab.id}
-                    onClick={() => { onSelectOrganTab(tab.id); setRegionSheetOpen(false); }}
-                    onTouchStart={() => preloadAnchorRegion(tab.id)}
-                    className={`flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-lg border px-1 py-1.5 text-[11px] font-semibold cursor-pointer touch-manipulation ${active ? 'border-sky-300/70 bg-sky-500 text-white' : 'border-white/10 bg-white/5 text-slate-200'}`}
-                  >
-                    <Icon className="h-3.5 w-3.5 shrink-0" />
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </div>
-          </MobileSheet>
-
-          {uiMode === 'simple' && (
-            <div
-              style={{ paddingLeft: 'max(0.5rem, env(safe-area-inset-left))' }}
-              className="hidden sm:block shrink-0 pt-2 text-[10.5px] font-medium text-slate-400"
-            >
-              ① 先选你想改的部位
-            </div>
-          )}
-
-          {/* Organ tabs as a compact 5-col wrapped grid */}
-          <div
-            role="tablist"
-            aria-label="编辑部位"
-            style={{
-              paddingLeft: 'max(0.5rem, env(safe-area-inset-left))',
-              paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
-            }}
-            className="hidden sm:grid grid-cols-5 gap-1.5 border-b border-white/10 bg-slate-950/70 py-2 shrink-0"
-          >
-            {organTabs.map((tab) => {
-              const active = anchorOrganTab === tab.id;
-              const Icon = tab.icon;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  data-organ-tab={tab.id}
-                  title={`编辑${tab.label}锚点`}
-                  onClick={() => onSelectOrganTab(tab.id)}
-                  onPointerEnter={() => preloadAnchorRegion(tab.id)}
-                  onTouchStart={() => preloadAnchorRegion(tab.id)}
-                  onFocus={() => preloadAnchorRegion(tab.id)}
-                  className={`flex min-h-[36px] sm:min-h-[46px] w-full flex-col items-center justify-center gap-0.5 rounded-lg sm:rounded-xl border px-0.5 py-1 sm:px-1.5 sm:py-1.5 text-center text-[9.5px] sm:text-[11.5px] font-semibold leading-tight transition-colors cursor-pointer touch-manipulation active:scale-[0.98] ${
-                    active
-                      ? 'border-sky-300/70 bg-sky-500 text-white shadow-sm shadow-sky-500/30'
-                      : 'border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white active:bg-white/15'
-                  }`}
-                >
-                  <Icon className={`h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0 ${active ? 'opacity-100' : 'text-slate-400'}`} />
-                  <span className="truncate max-w-full">{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </>
+        <AnchorEditorNav
+          uiMode={uiMode}
+          onSetUiMode={setUiMode}
+          region={anchorOrganTab}
+          onSelectRegion={selectRegion}
+          onJumpToEntry={jumpToEntry}
+        />
       )}
 
       {isPhonemeWorkspace ? (
