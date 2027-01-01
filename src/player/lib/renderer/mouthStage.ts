@@ -15,7 +15,7 @@ import { JAW_DROP_HEADROOM, incisorGapPx, jawDropGain, lipVolumeScale, tongueCle
 
 import { warpMouthPixels, type MouthWarpParams } from './mouthWarpKernel';
 import { CHEEK_GRID_NX, CHEEK_GRID_NY, CHEEK_GRID_STRIDE, CHEEK_VERTS, LIP_LUT_N, LUT_COS_BELL, LUT_JAW_ARCH, LUT_SIN_BELL, MAX_EDGE_RIM_PTS, MOUTH_EDGE_CURVE_SAMPLES, _edgePtsBotU, _edgePtsBotV, _edgePtsTopU, _edgePtsTopV, _liveMouthEdgeContour, _lowerRevealScratch, _meshMouthLive, _rgbScratch, _rimPtsDv, _rimPtsNom, _rimPtsU, cheekVertDispU, cheekVertDispV, cheekVertShade, computeLowerTeethExposureInto, drawLowerTeethLocal, drawTongueLocal, drawUpperTeethLocal, lutChinDropW, lutEdgeBotDv, lutEdgeBotU01, lutEdgeTopDv, lutEdgeTopU01, lutLowerArch, lutRestChinV, lutRestInnerBot, lutRestInnerTop, lutRestTop, lutRestBot, lutRestThickBot, lutRestThickTop, lutUpperArch, sampleLipLut, stepCheekSoftTissueInto, stepJawSilhouette } from './mouth';
-import type { WeightedEdgeViseme } from './expressivePose';
+import { oPuckerFactors, type WeightedEdgeViseme } from './expressivePose';
 import { R } from './state';
 import { getReusableRoiBuffers } from './warp';
 import type { CachedMouthGeometry } from './types';
@@ -476,7 +476,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
   // term instead of summing (the sum double-counted and over-pinched width).
   const puckerPinch =
     Math.max(roundness * 0.44, negSpreadVal * 0.28) *
-      Math.min(1.22, expressiveCfg.oPucker.pinchStrength) +
+      Math.min(2.2, expressiveCfg.oPucker.pinchStrength) +
     openPerimeterNarrowCheek;
   const widthModForCheek = Math.max(
     0.42,
@@ -530,7 +530,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
     } = getReusableRoiBuffers(roiW, roiH);
 
     if (roiCtx && cavCtx && outImageData && outImageU32) {
-      const oRingBoost = roundness * 0.048 * Math.min(1.5, expressiveCfg.oPucker.ringRoundness);
+      const oRingBoost = roundness * 0.048 * Math.min(2.2, expressiveCfg.oPucker.ringRoundness);
       const laughUpperBoost = laughStrength * 0.025 * Math.min(1.5, expressiveCfg.bigLaugh.upperTeethReveal);
       const baseMaxUpLift = mouthWidth * 0.132;
       const maxUpLift = mouthWidth * Math.min(0.17, 0.132 + oRingBoost + laughUpperBoost);
@@ -591,7 +591,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         effectiveOpenness *
         mouthWidth *
         0.024 *
-        Math.min(1.35, expressiveCfg.oPucker.ringRoundness) *
+        Math.min(2.2, expressiveCfg.oPucker.ringRoundness) *
         (1 - pressFactor);
       const upLiftCenter = Math.min(
         mouthWidth * 0.17,
@@ -644,19 +644,30 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         0.28,
         Math.min(0.68, (vertAperturePx * 0.68) / Math.max(8, mouthWidth))
       );
-      const oAspectMix =
+      const oFactors = oPuckerFactors(expressiveCfg.oPucker);
+      const oAspectMix = Math.min(
+        0.96,
         oShapeWeight *
-        smoothstep(0.04, 0.26, effectiveOpenness + roundness * 0.14) *
-        (mouthStyle === 'beak' ? 0.35 : 0.90);
+          smoothstep(0.04, 0.26, effectiveOpenness + roundness * 0.14) *
+          (mouthStyle === 'beak' ? 0.35 : 0.90) *
+          oFactors.ringAspectScale
+      );
       const openPerimeterAdjust =
         (openness - effectiveOpenness) * 0.08 * (1 - Math.min(1, posSpreadVal * 1.15));
       // Human mouths do not purse below about two thirds of their resting width.
+      // Pinch applies after the anatomical width floor (gated by O shape
+      // weight) so 聚拢收窄 stays visible across its whole range instead of
+      // being masked by the 0.66 floor; default 1.35 gives scale 1.
+      const pinchWidthFactor = 1 + (oFactors.pinchWidthScale - 1) * oShapeWeight;
       const widthMod = Math.max(
-        anatomical ? 0.66 : 0.42,
+        0.38,
         Math.min(
           1.72,
-          ((widthModForCheek + openPerimeterAdjust) * (1 - oAspectMix) + targetOWidthMod * oAspectMix) *
-            (1 + (tunedWidthScale - 1) * 0.55)
+          Math.max(
+            anatomical ? 0.66 : 0.42,
+            ((widthModForCheek + openPerimeterAdjust) * (1 - oAspectMix) + targetOWidthMod * oAspectMix) *
+              (1 + (tunedWidthScale - 1) * 0.55)
+          ) * pinchWidthFactor
         )
       );
       const effectiveHalfW = halfW * widthMod;
@@ -664,7 +675,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
 
       const upperReach = Math.min(
         cheekTopReach * 0.86,
-        mouthWidth * (0.34 + roundness * 0.065 * Math.min(1.3, expressiveCfg.oPucker.lipProtrusion))
+        mouthWidth * (0.34 + roundness * 0.065 * oPuckerFactors(expressiveCfg.oPucker).protrusionGain)
       );
       const jawHalfW = Math.max(effectiveHalfW * 1.66, mouthWidth * 1.44, eyeSpan * 0.88);
       const cornerReachV = mouthWidth * (0.64 + roundness * 0.16);
@@ -775,15 +786,16 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         0.65,
         Math.min(1.52, (1 + posSpreadVal * 0.32 * expressiveCfg.bigLaugh.widthBoost) * (1 + (tunedWidthScale - 1) * 0.35))
       ) * oralWidthScale;
-      const puckerTeethHide = Math.max(
-        0,
-        Math.min(
-          1,
-          ((roundness - 0.28) / 0.50) *
-            expressiveCfg.oPucker.teethRecession *
-            (1 - Math.max(0, effectiveOpenness - 0.68) * 1.15)
-        )
-      );
+      // Soft saturation: 牙齿内隐 stays monotonic across 0..1 (the old
+      // linear form already hit the cap at the 0.78 default).
+      const puckerTeethHide =
+        (1 -
+          Math.exp(
+            -Math.max(0, (roundness - 0.28) / 0.50) *
+              oFactors.teethHide *
+              1.6
+          )) *
+        Math.max(0, 1 - Math.max(0, effectiveOpenness - 0.68) * 1.15);
       // const laughTeethReveal = laughStrength * expressiveCfg.bigLaugh.upperTeethReveal;
       const laughTeethReveal = anatomical ? 0 : laughStrength * expressiveCfg.bigLaugh.upperTeethReveal;
       const jawShearSlope = cg.jawShearSlope;
@@ -1932,7 +1944,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           ? 0.048 *
             smoothstep(0.08, 0.30, cRound) *
             cRound *
-            Math.min(1.45, expressiveCfg.oPucker.lipProtrusion * 0.85)
+            Math.min(1.87, expressiveCfg.oPucker.lipProtrusion * 0.85)
           : 0;
       const buccalShadeGain =
         buccalHollowDrive +
@@ -2294,13 +2306,13 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         buccalShadeGain > 0.0005;
 
       const vol3DGain = mouthStyle === 'lips' ? 1.0 : mouthStyle === 'beak' ? 0.28 : 0.58;
-      const puckerRollGain = Math.min(1.65, roundness * expressiveCfg.oPucker.lipProtrusion);
+      const puckerRollGain = Math.min(2.2, roundness * expressiveCfg.oPucker.lipProtrusion);
       const puckerPuffBand = Math.max(8, mouthWidth * (0.172 + 0.022 * Math.min(1, puckerRollGain)));
       const invPuckerPuffBand = 1 / puckerPuffBand;
       const puckerBotBand = puckerPuffBand * 1.18;
       const invPuckerBotBand = 1 / puckerBotBand;
       const poutThickGain = Math.min(
-        1.65,
+        2.2,
         roundness * expressiveCfg.oPucker.lipProtrusion + negSpreadVal * 0.35
       );
       const smileThinGain = Math.min(

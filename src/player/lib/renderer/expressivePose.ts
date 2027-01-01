@@ -10,7 +10,7 @@ import {
 } from '../phoneme/customLibrary';
 import { smoothstep } from './math';
 import { stepMouthTemporalPredictor } from './mouth';
-import type { AvatarExpression, MouthExpressiveConfig, TongueShapeConfig, VisemeEdgeAnchors, VisemeTuningEntry } from '../../../core/types';
+import type { AvatarExpression, MouthExpressiveConfig, OPuckerConfig, TongueShapeConfig, VisemeEdgeAnchors, VisemeTuningEntry } from '../../../core/types';
 
 export interface WeightedEdgeViseme {
   weight: number;
@@ -126,6 +126,31 @@ export interface ExpressiveOralPoseResult {
   activeEdgeVisemes: WeightedEdgeViseme[];
   activeEdgeVisemeCount: number;
   hasExtraEdgeAnchors: boolean;
+}
+
+/**
+ * Unsaturated O-pucker geometry factors, normalised so the shipped defaults
+ * (pinch 1.35 / ring 1.35) reproduce the previous geometry exactly while the
+ * full slider ranges stay visibly effective. Previously pinch was capped at
+ * 1.22, ring aspect saturated near 0.55 and the anatomical width floor masked
+ * both, so dragging those sliders past the default changed nothing.
+ */
+export function oPuckerFactors(cfg: OPuckerConfig): {
+  pinchWidthScale: number;
+  ringAspectScale: number;
+  protrusionGain: number;
+  teethHide: number;
+} {
+  const pinch = Number.isFinite(cfg.pinchStrength) ? cfg.pinchStrength : 1.35;
+  const ring = Number.isFinite(cfg.ringRoundness) ? cfg.ringRoundness : 1.35;
+  const protrusion = Number.isFinite(cfg.lipProtrusion) ? cfg.lipProtrusion : 1.3;
+  const teeth = Number.isFinite(cfg.teethRecession) ? cfg.teethRecession : 0.78;
+  return {
+    pinchWidthScale: Math.max(0.78, Math.min(1.22, 1 - 0.22 * (pinch - 1.35))),
+    ringAspectScale: Math.max(0.68, Math.min(1.28, 0.55 + ring / 3)),
+    protrusionGain: Math.max(0, Math.min(2.2, protrusion)),
+    teethHide: Math.max(0, Math.min(1, teeth)),
+  };
 }
 
 /** Scale speaking roundness (o/u/ü) by the user 圆拢敏感度; default 1 = unchanged. */

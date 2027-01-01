@@ -9,14 +9,39 @@ export const OPuckerCard: React.FC<Pick<
     'onChangeMouthExpressiveConfig' |
     'onToggleOralDebugActive' |
     'onToggleOralDebugAutoCycle' |
-    'onChangeOralParams'
+    'onChangeOralParams' |
+    'onPreviewExpression'
   >> = ({
   mouthExpressiveConfig,
   onChangeMouthExpressiveConfig,
   onToggleOralDebugActive,
   onToggleOralDebugAutoCycle,
   onChangeOralParams,
+  onPreviewExpression,
 }) => {
+  // Every slider auto-enters the pose that makes it visible. Previously the
+  // sliders only multiplied the speaking roundness channel, so at idle
+  // (roundness 0, neutral expression) dragging them changed nothing on
+  // screen and the whole card looked dead.
+  const previewFor = (key: string) => {
+    onToggleOralDebugActive(true);
+    onToggleOralDebugAutoCycle(false);
+    const oPose = ORAL_VISEME_PRESETS.find((p) => p.id === 'o-pucker')?.pose;
+    if (key === 'idleAmount' || key === 'emotionCoupling') {
+      onChangeOralParams({
+        openness: 0, spread: 0, roundness: 0, lipPress: 0, labiodental: 0,
+        tongueLift: 0.04, tongueCurl: 0, tongueBlade: 0, tongueProtrusion: 0,
+      });
+      onPreviewExpression?.(key === 'emotionCoupling' ? 'surprise' : 'neutral');
+    } else if (key === 'roundSensitivity' && oPose) {
+      // Mid roundness so 0..2.5x stays visible instead of saturating at 1.
+      onChangeOralParams({ ...oPose, openness: 0.35, spread: -0.25, roundness: 0.55 });
+      onPreviewExpression?.('neutral');
+    } else if (oPose) {
+      onChangeOralParams(oPose);
+      onPreviewExpression?.('neutral');
+    }
+  };
   return (
     <>
           <div className="rounded-xl border border-rose-200/80 bg-rose-50/40 p-3.5 space-y-3">
@@ -24,7 +49,7 @@ export const OPuckerCard: React.FC<Pick<
               <div>
                 <div className="text-xs font-semibold text-rose-950">O 型嘟嘴配置（O-Pucker）</div>
                 <div className="text-[10.5px] text-rose-800/80">
-                  突破横向最小限制实现紧缩圆孔，增强唇瓣前凸高光圈、收角褶皱与齿列内退
+                  拖动任意滑杆会自动预览对应口型；说话时 o/u/ü/zh/ch/sh 自动生效
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
@@ -148,15 +173,16 @@ export const OPuckerCard: React.FC<Pick<
                       max={ctrl.max}
                       step={ctrl.step}
                       value={val}
-                      onChange={(e) =>
+                      onChange={(e) => {
                         onChangeMouthExpressiveConfig({
                           ...mouthExpressiveConfig,
                           oPucker: {
                             ...mouthExpressiveConfig.oPucker,
                             [ctrl.key]: Number(e.target.value),
                           },
-                        })
-                      }
+                        });
+                        previewFor(ctrl.key);
+                      }}
                       className="mt-1 h-1.5 w-full accent-rose-600 cursor-pointer"
                     />
                   </div>

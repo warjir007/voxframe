@@ -104,6 +104,7 @@ export interface OralStudioViewModel {
   handleRemoveTooth: () => void;
   handleMirrorToPair: () => void;
   handleApplyTypeToArch: () => void;
+  onPreviewExpression?: OralDebugStudioProps['onPreviewExpression'];
   oralPal: OralPalette;
   schematic: OralSchematic;
   enamelHex: string;
