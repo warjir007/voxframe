@@ -12,6 +12,8 @@ import {
 import {
   buildExternalAiAvatarPrompt,
   detectProfilePromptContexts,
+} from '../lib/profile/prompt';
+import {
   parseAvatarProfileJson,
   type AvatarCoordSpace,
   type AvatarProfileJson,

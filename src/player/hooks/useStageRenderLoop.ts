@@ -2207,9 +2207,14 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
                 liveBpmTextRef.current.textContent = `${heartbeat.bpm} BPM`;
               }
             }
-            if (autoExpressionRef.current) {
-              const currAutoExpr = rigExpression;
-              setAvatarExpression((prev) => (prev === currAutoExpr ? prev : currAutoExpr));
+            // Guard before setState: a functional update returning prev
+            // still renders App+AppShell, so unguarded this was a 10 Hz
+            // full-tree render even when the expression never changed.
+            // (avatarExpressionRef is overwritten with rigExpression every
+            // tick above, so track the last pushed state in uiCache.)
+            if (autoExpressionRef.current && uiCache.pushedExpression !== rigExpression) {
+              uiCache.pushedExpression = rigExpression;
+              setAvatarExpression(rigExpression);
             }
             const nextGestureText = gesturesEnabledRef.current
               ? isLiveRef.current

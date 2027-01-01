@@ -16,7 +16,6 @@ import { normalizeDetectedBodyRig, buildDefaultBodyRigFromFace, getFingerCurlsFo
 import { preparePortraitBuffer, computeSquareCoverCrop } from '../../player/api/lipSyncRenderer';
 import { type SubtitleStyle } from '../../player/api/subtitleEngine';
 import { fitClosedEyeAlignment, warpClosedEyeCanvas } from '../closedEyeAlign';
-import { detectAndBindSkeletonAuto } from '../lib/autoSkeletonRig';
 import { DEFAULT_MANUAL_LANDMARKS } from '../lib/defaults';
 import { renderFittedCompletePortrait, type FitPortraitOptions } from '../../core/helpers/fullPortraitFitter';
 import { flushSharedPhonemeStore } from './useSharedPhonemeLibrary';
@@ -246,6 +245,7 @@ export function usePortraitAnchorHandlers(appCtx: AfterLiveCallLogic) {
 
       // Stage 3: Hybrid one-click skeleton detection, 21-keypoint hand refinement, and arm boundary mask binding
       try {
+        const { detectAndBindSkeletonAuto } = await import('../lib/autoSkeletonRig');
         const autoRig = await detectAndBindSkeletonAuto({
           squareCanvas,
           landmarks: finalLandmarks,
@@ -285,6 +285,7 @@ export function usePortraitAnchorHandlers(appCtx: AfterLiveCallLogic) {
     try {
       const highResImg = await loadHighResPortraitImage(portraitSrc);
       const currentLm = landmarksRef.current;
+      const { detectAndBindSkeletonAuto } = await import('../lib/autoSkeletonRig');
       const result = await detectAndBindSkeletonAuto({
         squareCanvas: prepared.buffer,
         landmarks: currentLm,
