@@ -441,6 +441,11 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       const jawDropRef = maxJawDrop / JAW_DROP_HEADROOM * (speaker?.jawMobility ?? 1);
       const openJawGain = jawDropGain(effectiveOpenness, Math.max(oShapeWeight * 0.85, laughStrength * 0.5));
       let jawDropCenter = Math.max(0, tmjJawDropCurve * jawDropRef * openJawGain - pressOffset);
+      // Speech rarely parts human lips past ~0.4 mouth widths: approach that limit smoothly.
+      if (anatomical) {
+        const dropLimit = mouthWidth * 0.4;
+        jawDropCenter = dropLimit * Math.tanh(jawDropCenter / dropLimit);
+      }
 
       const localOriginX = mouthCenterX - roiX;
       const localOriginY = mouthCenterY - roiY;
@@ -476,8 +481,9 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         (mouthStyle === 'beak' ? 0.35 : 0.90);
       const openPerimeterAdjust =
         (openness - effectiveOpenness) * 0.08 * (1 - Math.min(1, posSpreadVal * 1.15));
+      // Human mouths do not purse below about two thirds of their resting width.
       const widthMod = Math.max(
-        0.42,
+        anatomical ? 0.66 : 0.42,
         Math.min(
           1.72,
           ((widthModForCheek + openPerimeterAdjust) * (1 - oAspectMix) + targetOWidthMod * oAspectMix) *
@@ -1500,8 +1506,12 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           let lArchVal = 0;
           if (uSample <= uMidBot) {
             const t = Math.max(0, Math.min(1, (uMidBot - uSample) / spanBotL));
-            const hxSide = Math.pow(t, powBotL);
-            const rawCos = hxSide < 1 ? Math.pow(Math.cos(Math.PI * 0.5 * hxSide), lowerArchExp) : 0;
+            // Human lips open as a broad, flat-bottomed U. The per-photo exponent and side drop
+            // bend that into a pointed, notched triangle, so they only shape stylised mouths.
+            const hxSide = anatomical ? t : Math.pow(t, powBotL);
+            const rawCos = hxSide >= 1 ? 0 : anatomical
+              ? Math.pow(1 - Math.pow(hxSide, 2.4), 0.62)
+              : Math.pow(Math.cos(Math.PI * 0.5 * hxSide), lowerArchExp);
             const rawBase = blendRoundCircle(hxSide, rawCos);
             let base = shapeAnimalLower(hxSide, rawBase);
             if (hasPhonemeRimSculpt && hxSide < 1) {
@@ -1511,11 +1521,15 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             if (labioGate > 0.005 && hxSide < 1) {
               base *= 1 - 0.14 * labioGate * smoothstep(0.28, 0.88, hxSide);
             }
-            lArchVal = Math.max(0, base * (1 + botSideDropL * Math.sin(Math.PI * t)));
+            lArchVal = Math.max(0, base * (1 + (anatomical ? 0 : botSideDropL) * Math.sin(Math.PI * t)));
           } else {
             const t = Math.max(0, Math.min(1, (uSample - uMidBot) / spanBotR));
-            const hxSide = Math.pow(t, powBotR);
-            const rawCos = hxSide < 1 ? Math.pow(Math.cos(Math.PI * 0.5 * hxSide), lowerArchExp) : 0;
+            // Human lips open as a broad, flat-bottomed U. The per-photo exponent and side drop
+            // bend that into a pointed, notched triangle, so they only shape stylised mouths.
+            const hxSide = anatomical ? t : Math.pow(t, powBotR);
+            const rawCos = hxSide >= 1 ? 0 : anatomical
+              ? Math.pow(1 - Math.pow(hxSide, 2.4), 0.62)
+              : Math.pow(Math.cos(Math.PI * 0.5 * hxSide), lowerArchExp);
             const rawBase = blendRoundCircle(hxSide, rawCos);
             let base = shapeAnimalLower(hxSide, rawBase);
             if (hasPhonemeRimSculpt && hxSide < 1) {
@@ -1525,7 +1539,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             if (labioGate > 0.005 && hxSide < 1) {
               base *= 1 - 0.14 * labioGate * smoothstep(0.28, 0.88, hxSide);
             }
-            lArchVal = Math.max(0, base * (1 + botSideDropR * Math.sin(Math.PI * t)));
+            lArchVal = Math.max(0, base * (1 + (anatomical ? 0 : botSideDropR) * Math.sin(Math.PI * t)));
           }
 
           if (useSideProfileArch) {
@@ -2139,7 +2153,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       const thickScaleBot = Math.max(
         0.58,
         //Math.min(2.04, (1 + 0.66 * poutThickGain) * (1 - smileThinGain * 1.05 - pressThinGain - labioThinBot))
-        Math.min(2.04, tissueScale * (1 + 0.66 * poutThickGain * shapeWeight + 0.09 * purse) *
+        // Real lips thicken only modestly when pursed; more stretches "O" into a long triangle.
+        Math.min(anatomical ? Math.min(1.1, 0.3 + 0.75 * widthMod) : 2.04, tissueScale * (1 + 0.66 * poutThickGain * shapeWeight + 0.09 * purse) *
             (1 - smileThinGain * 1.05 * shapeWeight - pressThinGain - labioThinBot))
       );
       const zBulgePinch = Math.min(0.16, puckerRollGain * 0.085);
