@@ -71,6 +71,44 @@ export function applyDynamicSensitivityCurve(
   return clamp(baseOpen * safeBase * soundGain, 0, 1);
 }
 
+function softCapMagnitude(value: number, knee: number, cap: number): number {
+  const magnitude = Math.abs(value);
+  if (magnitude <= knee) return value;
+  const limited = knee + (cap - knee) * Math.tanh((magnitude - knee) / (cap - knee));
+  return value < 0 ? -limited : limited;
+}
+
+/**
+ * Horizontal sensitivity (slider 0..2.5, 1.0 = natural speaking width).
+ *
+ * The old mapping multiplied spread/roundness linearly by the slider and
+ * clamped at 1.25. Combined with the renderer's width extension that made
+ * ordinary i/ea vowels stretch the mouth ~20-24% wider at the default and
+ * ~34% at the slider extreme, with cheek/corner lift stacked on top.
+ *
+ * This curve keeps the full slider range but makes 1.0 the natural档:
+ * positive spread (the exaggerated direction) gets a 0.68 effective gain,
+ * negative spread 0.82 and roundness 0.88, all with sub-linear exponents
+ * so raising the slider has diminishing returns, plus soft caps
+ * (spread |0.90|, roundness 1.05) so extremes stay bounded without the
+ * hard-clamp plateau or cheek pinch. 0 still disables horizontal motion.
+ */
+export function applyHorizontalSpread(spread: number, sensitivity: number): number {
+  if (!Number.isFinite(spread) || spread === 0) return 0;
+  const s = clamp(Number.isFinite(sensitivity) ? sensitivity : 1, 0, 2.5);
+  if (s <= 0.001) return 0;
+  const gain = spread > 0 ? 0.68 * Math.pow(s, 0.72) : 0.82 * Math.pow(s, 0.8);
+  return softCapMagnitude(spread * gain, 0.55, 0.9);
+}
+
+export function applyHorizontalRoundness(roundness: number, sensitivity: number): number {
+  if (!Number.isFinite(roundness) || roundness <= 0) return 0;
+  const s = clamp(Number.isFinite(sensitivity) ? sensitivity : 1, 0, 2.5);
+  if (s <= 0.001) return 0;
+  const gain = 0.88 * Math.pow(s, 0.65);
+  return softCapMagnitude(roundness * gain, 0.85, 1.05);
+}
+
 /**
  * Estimates a dynamic sound-based sensitivity multiplier from acoustic formant bands,
  * zero-crossing rate, spread/round lip posture, and consonant cues so wide open vowels
@@ -1079,15 +1117,13 @@ export function sampleTimelineAtInto(
 
   const interpTongue = catmullRomClamped(p0.tongueLift, a.tongueLift, b.tongueLift, p3.tongueLift, t);
   out.openness = scaledOpen;
-  out.spread = clamp(
-    catmullRomClamped(p0.spread, a.spread, b.spread, p3.spread, t) * shapeScale * safeHoriz,
-    -1.25,
-    1.25
+  out.spread = applyHorizontalSpread(
+    catmullRomClamped(p0.spread, a.spread, b.spread, p3.spread, t) * shapeScale,
+    safeHoriz
   );
-  out.roundness = clamp(
-    catmullRomClamped(p0.roundness, a.roundness, b.roundness, p3.roundness, t) * shapeScale * safeHoriz,
-    0,
-    1.25
+  out.roundness = applyHorizontalRoundness(
+    catmullRomClamped(p0.roundness, a.roundness, b.roundness, p3.roundness, t) * shapeScale,
+    safeHoriz
   );
   out.tongueLift = 0.04 + (interpTongue - 0.04) * shapeScale;
   out.tongueCurl = catmullRomClamped(p0.tongueCurl, a.tongueCurl, b.tongueCurl, p3.tongueCurl, t) * shapeScale;

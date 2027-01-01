@@ -5,7 +5,7 @@ import { ALVEOLAR_TAIL_N, MANDARIN_INITIAL_RULES, MEDIAL_I, MEDIAL_U, MEDIAL_V, 
 import { UNSTRESSED_EN_FUNCTION_WORDS, wordToVisemes } from './english';
 import { _emptyPhVis, _visScratch, _visScratchA, _visScratchB, _visScratchCorner, _visScratchJaw, _visScratchLip, _visScratchRound, _visScratchTongue, _visScratchTongueBlade, _visScratchTongueBody, computePhonemeSoundSensitivity, computeWordSoundGain, interpArticulationInto, quintic01, resolveTeethGap, resolveTongueBack, smooth01 } from './core';
 import { clearActiveSpeechPhonemeEdgeAnchors, getCustomMandarinPhoneme, resolveMandarinPhoneme, setActiveSpeechPhonemeEdgeAnchors } from './customLibrary';
-import { PrecomputedAudioTimeline, VISUAL_AUDIO_LEAD_SEC, VisemeState, applyDynamicSensitivityCurve, createEmptyVisemeState } from '../audioFeatures';
+import { PrecomputedAudioTimeline, VISUAL_AUDIO_LEAD_SEC, VisemeState, applyDynamicSensitivityCurve, applyHorizontalRoundness, applyHorizontalSpread, createEmptyVisemeState } from '../audioFeatures';
 import { REST_TONGUE, cloneTongue, copyTongueInto, deriveTongue, writeDerivedTongueInto } from './tongueModel';
 import { findSyllableSegments } from './syllableAlign';
 
@@ -1124,8 +1124,8 @@ export function sampleSpeechScheduleInto(
   const labioTargetOpen = Math.min(0.20, Math.max(0.12 * shapeScale, scaledOpen));
   const baseOpenVal = scaledOpen + (labioTargetOpen - scaledOpen) * labioMix;
   out.openness = Math.max(0, Math.min(1, baseOpenVal * safeVert));
-  out.spread = Math.max(-1.25, Math.min(1.25, cornerSpread * shapeScale * safeHoriz));
-  out.roundness = Math.max(0, Math.min(1.25, roundVal * shapeScale * safeHoriz));
+  out.spread = applyHorizontalSpread(cornerSpread * shapeScale, safeHoriz);
+  out.roundness = applyHorizontalRoundness(roundVal * shapeScale, safeHoriz);
   out.tongueLift = 0.04 + (_visScratchTongue.tongueLift - 0.04) * shapeScale;
   out.tongueCurl = (_visScratchTongue.tongueCurl ?? 0) * shapeScale;
   const fineTongueRetract = (_visScratchLip.tongueRetract ?? 0) * shapeScale;

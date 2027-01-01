@@ -8,7 +8,7 @@ import { DEFAULT_EYE_MOTION_CONFIG } from '../../core/anchorStorage';
 import { CANVAS_SIZE } from '../../core/options';
 import { sampleNaturalOralAutoCycleInto } from '../../core/oralPresets';
 import { type AvatarExpression, type AvatarVfxMode, type GesturePoseState, type BodyMotionConfig, type EvaluatedRigAnimation } from '../../core/types';
-import { createEmptyVisemeState, sampleTimelineAtInto, applyDynamicSensitivityCurve } from '../api/audioFeatures';
+import { createEmptyVisemeState, sampleTimelineAtInto, applyDynamicSensitivityCurve, applyHorizontalRoundness, applyHorizontalSpread } from '../api/audioFeatures';
 import { sampleRigAnimationClip } from '../api/bodyRigEngine';
 import { sampleExpressionFromSchedule, inferAcousticExpression } from '../api/expressionDetector';
 import { sampleLiveGesturePose, sampleGesturePoseFromSchedule } from '../api/gestureEngine';
@@ -735,8 +735,8 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             const shapeOpen = Math.max(targetOpen, baseMicOpen * 0.72);
             const shapeFade = smoothstep01((shapeOpen - 0.025) / 0.095);
             const hMicSens = Math.max(0, horizontalSensitivityRef.current);
-            targetSpread = Math.max(-1.25, Math.min(1.25, rawSpreadEst * shapeFade * hMicSens));
-            targetRound = Math.max(0, Math.min(1.25, rawRoundEst * shapeFade * hMicSens));
+            targetSpread = applyHorizontalSpread(rawSpreadEst * shapeFade, hMicSens);
+            targetRound = applyHorizontalRoundness(rawRoundEst * shapeFade, hMicSens);
             const micActiveFade = Math.min(1, Math.max(0, (targetOpen - 0.04) / 0.08));
             const micOpenAtten =
               targetOpen > 0.62 ? Math.max(0.22, 1 - (targetOpen - 0.62) * 1.65) : 1;

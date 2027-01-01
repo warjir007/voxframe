@@ -1134,6 +1134,7 @@ export function CastTab(props: CastTabProps) {
               title="Horizontal lip corner spread & O-pucker width sensitivity (横向敏感度)"
               className="mt-2 h-1.5 w-full cursor-pointer"
             />
+            <p className="mt-1 text-[11px] text-slate-500">1.00x 为自然档（推荐）；曲线已柔和，调大只缓增、不再横向拉扯脸颊</p>
           </div>
 
           <div>
