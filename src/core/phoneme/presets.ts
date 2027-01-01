@@ -354,7 +354,7 @@ export const PRESET_ARPABET_EN_US: PhonemePresetPack = {
     entry({
       id: 'R', symbol: 'R', ipa: '/ɹ/', label: '齿龈近音 r', category: 'consonant', prestonBlair: 'H',
       examples: ['read', 'red'], aliases: ['r'],
-      openness: 0.30, spread: -0.22, roundness: 0.46, tongueLift: 0.88, tongueCurl: 0.96, tongueBlade: 0.18, weight: 0.40, sourcePreset: 'arpabet-en-us',
+      openness: 0.30, spread: -0.26, roundness: 0.52, tongueLift: 0.88, tongueCurl: 0.96, tongueBlade: 0.18, weight: 0.40, sourcePreset: 'arpabet-en-us',
     }),
 
     // Sibilants & Postalveolars
@@ -371,22 +371,22 @@ export const PRESET_ARPABET_EN_US: PhonemePresetPack = {
     entry({
       id: 'SH', symbol: 'SH', ipa: '/ʃ/', label: '清龈后擦音', category: 'consonant', prestonBlair: 'H',
       examples: ['she', 'ship'], aliases: ['sh'],
-      openness: 0.24, spread: -0.22, roundness: 0.56, tongueLift: 0.58, tongueCurl: 0.42, tongueBlade: 0.74, weight: 0.46, sourcePreset: 'arpabet-en-us',
+      openness: 0.24, spread: -0.28, roundness: 0.64, tongueLift: 0.58, tongueCurl: 0.42, tongueBlade: 0.74, weight: 0.46, sourcePreset: 'arpabet-en-us',
     }),
     entry({
       id: 'ZH', symbol: 'ZH', ipa: '/ʒ/', label: '浊龈后擦音', category: 'consonant', prestonBlair: 'H',
       examples: ['seizure', 'vision'], aliases: ['zh'],
-      openness: 0.24, spread: -0.20, roundness: 0.52, tongueLift: 0.60, tongueCurl: 0.42, tongueBlade: 0.72, weight: 0.44, sourcePreset: 'arpabet-en-us',
+      openness: 0.24, spread: -0.26, roundness: 0.60, tongueLift: 0.60, tongueCurl: 0.42, tongueBlade: 0.72, weight: 0.44, sourcePreset: 'arpabet-en-us',
     }),
     entry({
       id: 'CH', symbol: 'CH', ipa: '/tʃ/', label: '清破擦音', category: 'consonant', prestonBlair: 'H',
       examples: ['cheese', 'chat'], aliases: ['ch'],
-      openness: 0.23, spread: -0.18, roundness: 0.50, tongueLift: 0.66, tongueCurl: 0.38, tongueBlade: 0.72, weight: 0.42, sourcePreset: 'arpabet-en-us',
+      openness: 0.23, spread: -0.24, roundness: 0.58, tongueLift: 0.66, tongueCurl: 0.38, tongueBlade: 0.72, weight: 0.42, sourcePreset: 'arpabet-en-us',
     }),
     entry({
       id: 'JH', symbol: 'JH', ipa: '/dʒ/', label: '浊破擦音', category: 'consonant', prestonBlair: 'H',
       examples: ['gee', 'joy'], aliases: ['j'],
-      openness: 0.24, spread: -0.18, roundness: 0.46, tongueLift: 0.54, tongueCurl: 0.28, tongueBlade: 0.74, weight: 0.38, sourcePreset: 'arpabet-en-us',
+      openness: 0.24, spread: -0.24, roundness: 0.54, tongueLift: 0.54, tongueCurl: 0.28, tongueBlade: 0.74, weight: 0.38, sourcePreset: 'arpabet-en-us',
     }),
 
     // Velars & Glottal
@@ -420,7 +420,7 @@ export const PRESET_ARPABET_EN_US: PhonemePresetPack = {
     entry({
       id: 'Y', symbol: 'Y', ipa: '/j/', label: '硬腭半元音', category: 'consonant', prestonBlair: 'B',
       examples: ['yes', 'you'], aliases: ['y'],
-      openness: 0.22, spread: 0.86, roundness: 0.0, tongueLift: 0.10, tongueBlade: 0.80, weight: 0.46, sourcePreset: 'arpabet-en-us',
+      openness: 0.22, spread: 0.80, roundness: 0.06, tongueLift: 0.10, tongueBlade: 0.80, weight: 0.46, sourcePreset: 'arpabet-en-us',
     }),
 
     // Silence
@@ -536,39 +536,39 @@ export const PRESET_PINYIN_ZH_CN: PhonemePresetPack = {
     entry({
       id: 'j', symbol: 'j', ipa: '/tɕ/', label: '声母 j · 舌面', category: 'consonant', prestonBlair: 'B',
       examples: ['家', '几'], aliases: ['j'],
-      openness: 0.20, teethGap: 0.10, spread: 0.45, roundness: 0.0, tongueLift: 0.08, tongueBlade: 0.9, tongueBack: 0, weight: 0.32, sourcePreset: 'pinyin-zh-cn',
+      openness: 0.20, teethGap: 0.10, spread: 0.34, roundness: 0.14, tongueLift: 0.08, tongueBlade: 0.9, tongueBack: 0, weight: 0.32, sourcePreset: 'pinyin-zh-cn',
     }),
     entry({
       id: 'q', symbol: 'q', ipa: '/tɕʰ/', label: '声母 q · 舌面', category: 'consonant', prestonBlair: 'B',
       examples: ['去', '前'], aliases: ['q'],
-      openness: 0.20, teethGap: 0.10, spread: 0.45, roundness: 0.0, tongueLift: 0.08, tongueBlade: 0.9, tongueBack: 0, weight: 0.32, sourcePreset: 'pinyin-zh-cn',
+      openness: 0.20, teethGap: 0.10, spread: 0.32, roundness: 0.16, tongueLift: 0.08, tongueBlade: 0.9, tongueBack: 0, weight: 0.32, sourcePreset: 'pinyin-zh-cn',
     }),
     entry({
       id: 'x', symbol: 'x', ipa: '/ɕ/', label: '声母 x · 舌面', category: 'consonant', prestonBlair: 'B',
       examples: ['小', '西'], aliases: ['x'],
-      openness: 0.20, teethGap: 0.10, spread: 0.45, roundness: 0.0, tongueLift: 0.08, tongueBlade: 0.9, tongueBack: 0, weight: 0.34, sourcePreset: 'pinyin-zh-cn',
+      openness: 0.20, teethGap: 0.10, spread: 0.30, roundness: 0.18, tongueLift: 0.08, tongueBlade: 0.9, tongueBack: 0, weight: 0.34, sourcePreset: 'pinyin-zh-cn',
     }),
 
     // Retroflex initials
     entry({
       id: 'zh', symbol: 'zh', ipa: '/ʈʂ/', label: '声母 zh · 翘舌', category: 'consonant', prestonBlair: 'H',
       examples: ['知', '中'], aliases: ['zh'],
-      openness: 0.26, teethGap: 0.14, spread: 0.0, roundness: 0.30, tongueLift: 0.85, tongueCurl: 0.90, tongueBlade: 0.16, tongueBack: 0.15, weight: 0.36, sourcePreset: 'pinyin-zh-cn',
+      openness: 0.26, teethGap: 0.14, spread: -0.20, roundness: 0.50, tongueLift: 0.85, tongueCurl: 0.90, tongueBlade: 0.16, tongueBack: 0.15, weight: 0.36, sourcePreset: 'pinyin-zh-cn',
     }),
     entry({
       id: 'ch', symbol: 'ch', ipa: '/ʈʂʰ/', label: '声母 ch · 翘舌', category: 'consonant', prestonBlair: 'H',
       examples: ['吃', '常'], aliases: ['ch'],
-      openness: 0.26, teethGap: 0.14, spread: 0.0, roundness: 0.30, tongueLift: 0.85, tongueCurl: 0.95, tongueBlade: 0.16, tongueBack: 0.15, weight: 0.36, sourcePreset: 'pinyin-zh-cn',
+      openness: 0.26, teethGap: 0.14, spread: -0.22, roundness: 0.52, tongueLift: 0.85, tongueCurl: 0.95, tongueBlade: 0.16, tongueBack: 0.15, weight: 0.36, sourcePreset: 'pinyin-zh-cn',
     }),
     entry({
       id: 'sh', symbol: 'sh', ipa: '/ʂ/', label: '声母 sh · 翘舌', category: 'consonant', prestonBlair: 'H',
       examples: ['是', '说'], aliases: ['sh'],
-      openness: 0.26, teethGap: 0.14, spread: 0.0, roundness: 0.30, tongueLift: 0.82, tongueCurl: 0.85, tongueBlade: 0.18, tongueBack: 0.15, weight: 0.38, sourcePreset: 'pinyin-zh-cn',
+      openness: 0.26, teethGap: 0.14, spread: -0.24, roundness: 0.56, tongueLift: 0.82, tongueCurl: 0.85, tongueBlade: 0.18, tongueBack: 0.15, weight: 0.38, sourcePreset: 'pinyin-zh-cn',
     }),
     entry({
       id: 'r', symbol: 'r', ipa: '/ʐ/', label: '声母 r · 翘舌', category: 'consonant', prestonBlair: 'H',
       examples: ['人', '日'], aliases: ['r'],
-      openness: 0.26, teethGap: 0.14, spread: 0.0, roundness: 0.30, tongueLift: 0.82, tongueCurl: 0.80, tongueBlade: 0.16, tongueBack: 0.15, weight: 0.36, sourcePreset: 'pinyin-zh-cn',
+      openness: 0.26, teethGap: 0.14, spread: -0.18, roundness: 0.48, tongueLift: 0.82, tongueCurl: 0.80, tongueBlade: 0.16, tongueBack: 0.15, weight: 0.36, sourcePreset: 'pinyin-zh-cn',
     }),
 
     // Dental sibilants
@@ -597,7 +597,7 @@ export const PRESET_PINYIN_ZH_CN: PhonemePresetPack = {
     entry({
       id: 'y', symbol: 'y', ipa: '/j/', label: '零声母 y · 齐齿', category: 'consonant', prestonBlair: 'B',
       examples: ['一', '也'], aliases: ['y'],
-      openness: 0.20, teethGap: 0.12, spread: 0.72, roundness: 0.0, tongueLift: 0.08, tongueBlade: 0.8, tongueBack: 0, weight: 0.26, sourcePreset: 'pinyin-zh-cn',
+      openness: 0.20, teethGap: 0.12, spread: 0.66, roundness: 0.06, tongueLift: 0.08, tongueBlade: 0.8, tongueBack: 0, weight: 0.26, sourcePreset: 'pinyin-zh-cn',
     }),
 
     // Core Finals (Single Vowels)
@@ -663,7 +663,7 @@ export const PRESET_PINYIN_ZH_CN: PhonemePresetPack = {
     entry({
       id: 'zhi_i', symbol: '-i(后)', ipa: '/ɻ̩/', label: '舌尖后元音', category: 'vowel', prestonBlair: 'H',
       examples: ['知', '日'], aliases: [],
-      openness: 0.24, teethGap: 0.12, spread: 0.0, roundness: 0.30, tongueLift: 0.85, tongueCurl: 0.90, tongueBlade: 0.16, tongueBack: 0.15, weight: 0.96, sourcePreset: 'pinyin-zh-cn',
+      openness: 0.24, teethGap: 0.12, spread: -0.16, roundness: 0.46, tongueLift: 0.85, tongueCurl: 0.90, tongueBlade: 0.16, tongueBack: 0.15, weight: 0.96, sourcePreset: 'pinyin-zh-cn',
     }),
     entry({
       id: 'zi_i', symbol: '-i(前)', ipa: '/ɹ̩/', label: '舌尖前元音', category: 'vowel', prestonBlair: 'B',

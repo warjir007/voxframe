@@ -73,7 +73,7 @@ export function pinyinToVisemes(pinyin: string): PhonemeViseme[] {
       // y + u* spells zero-initial ü directly; y + i* spells zero-initial [i] directly without double beat
     } else if (isPalatalRounded) {
       // j/q/x before ü: keep palatal blade arch crisp while gathering lips forward into ü
-      seq.push({ ...baseInitial, spread: -0.35, roundness: 0.48 });
+      seq.push({ ...baseInitial, spread: -0.42, roundness: 0.62 });
     } else if (hasRoundedFollow && isLabialCarrier) {
       // Closure priority: b/p/m/f keep full seal/tuck and openness; they may
       // only inherit rounding, never be opened by the following vowel.
@@ -82,8 +82,8 @@ export function pinyinToVisemes(pinyin: string): PhonemeViseme[] {
       // Anticipatory rounding before u/uo/o/ong/ou/ao (e.g. 书 shu, 读 du, 国)
       seq.push({
         ...baseInitial,
-        spread: isRetroflexCarrier ? -0.28 : -0.24,
-        roundness: isRetroflexCarrier ? 0.55 : 0.45,
+        spread: isRetroflexCarrier ? -0.34 : -0.28,
+        roundness: isRetroflexCarrier ? 0.66 : 0.54,
       });
     } else if (hasSpreadFollow && !isLabialCarrier) {
       seq.push({
@@ -197,7 +197,7 @@ export function pinyinToVisemes(pinyin: string): PhonemeViseme[] {
     case 'i':
       if (isRetroflexCarrier && !coda) {
         // Apical vowel after zh/ch/sh/r: keep retroflex tongue, slight opening, NOT plain i
-        seq.push({ ...resolveMandarinPhoneme('zhi_i', { openness: 0.24, teethGap: 0.12, spread: 0.0, roundness: 0.30, tongueLift: 0.85, tongueCurl: 0.90, tongueBlade: 0.16, tongueProtrusion: 0, tongueBack: 0.15, lipPress: 0.0, labiodental: 0, weight: 0.96 }) });
+        seq.push({ ...resolveMandarinPhoneme('zhi_i', { openness: 0.24, teethGap: 0.12, spread: -0.16, roundness: 0.46, tongueLift: 0.85, tongueCurl: 0.90, tongueBlade: 0.16, tongueProtrusion: 0, tongueBack: 0.15, lipPress: 0.0, labiodental: 0, weight: 0.96 }) });
       } else if (isDentalCarrier && !coda) {
         // Apical vowel after z/c/s: keep dental tongue position, slight opening
         seq.push({ ...resolveMandarinPhoneme('zi_i', { openness: 0.16, teethGap: 0.06, spread: 0.45, roundness: 0.0, tongueLift: 0.15, tongueCurl: 0, tongueBlade: 0.32, tongueProtrusion: 0, tongueBack: 0, lipPress: 0.0, labiodental: 0, weight: 0.96 }) });
@@ -1573,7 +1573,6 @@ export function applyPhonemesToAudioTimeline(
   const fOpen = new Float32Array(frameCount);
   const fSpread = new Float32Array(frameCount);
   const fRound = new Float32Array(frameCount);
-  const anticipation = new Float32Array(frameCount);
   const fLift = new Float32Array(frameCount);
   const fCurl = new Float32Array(frameCount);
   const fBlade = new Float32Array(frameCount);
@@ -1750,8 +1749,6 @@ export function applyPhonemesToAudioTimeline(
     fProt[idx] = targetProt * effFade;
     fPress[idx] = fusedLipPress;
     fLabio[idx] = fusedLabio;
-    anticipation[idx] = effFade * (1 - customMix) *
-      (1 - smooth01(0.16, 0.55, Math.max(fusedLipPress, fusedLabio, targetProt)))
     fSens[idx] = fusedSoundSens;
     fTeethGap[idx] = Math.max(0, Math.min(1, resolveTeethGap(phon) * (0.35 + 0.65 * effFade) * (phonLipPress >= 0.5 ? 1 : Math.min(1.15, blendedOpen / Math.max(0.2, phonOpenness)))));
     fTongueBack[idx] = resolveTongueBack(phon) * effFade;
@@ -1776,7 +1773,6 @@ export function applyPhonemesToAudioTimeline(
     }
   }
 
-  anticipateRounding(fRound, fSpread, anticipation, timeline.fps)
   // Post-fusion zero-phase speech-rate-adaptive temporal smoothing (single output object allocation per frame)
   const lastN = frameCount - 1;
   const updatedFrames: VisemeState[] = new Array(frameCount);
@@ -1925,22 +1921,4 @@ export function applyPhonemesToAudioTimeline(
     ...timeline,
     frames: applyLipDynamics(updatedFrames, timeline.fps, true),
   };
-}
-
-export function anticipateRounding(
-  rounding: Float32Array, spread: Float32Array, freedom: Float32Array, fps: number
-): void {
-  const horizon = fps * 0.080;
-  for (let i = 0; i < rounding.length; i++) {
-    let room = freedom[i];
-    let gain = 0;
-    for (let j = i + 1; j < rounding.length && j - i < horizon && room > 0; j++) {
-      room = Math.min(room, freedom[j]);
-      const target = rounding[j];
-      const weight = room * smooth01(0.35, 0.75, target) * (1 - (j - i) / horizon);
-      gain = Math.max(gain, (target - rounding[i]) * weight);
-    }
-    rounding[i] += 0.30 * gain;
-    spread[i] -= Math.max(0, spread[i]) * 0.35 * gain;
-  }
 }

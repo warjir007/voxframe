@@ -24,21 +24,22 @@ export const MANDARIN_INITIAL_RULES: Record<string, PhonemeViseme> = {
   g: { openness: 0.32, teethGap: 0.30, spread: 0.05, roundness: 0.0, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.20, tongueProtrusion: 0, tongueBack: 0.9, lipPress: 0.0, weight: 0.29 },
   k: { openness: 0.32, teethGap: 0.30, spread: 0.05, roundness: 0.0, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.20, tongueProtrusion: 0, tongueBack: 0.9, lipPress: 0.0, weight: 0.36 },
   h: { openness: 0.32, teethGap: 0.30, spread: 0.05, roundness: 0.0, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.12, tongueProtrusion: 0, tongueBack: 0.6, lipPress: 0.0, weight: 0.33 },
-  // j q x: 0.20 / 0.10 / 0.45 / 0, blade 0.9, tip behind lower teeth
-  j: { openness: 0.20, teethGap: 0.10, spread: 0.45, roundness: 0.0, tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0.9, tongueProtrusion: 0, tongueBack: 0, lipPress: 0.0, weight: 0.31 },
-  q: { openness: 0.20, teethGap: 0.10, spread: 0.45, roundness: 0.0, tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0.9, tongueProtrusion: 0, tongueBack: 0, lipPress: 0.0, weight: 0.38 },
-  x: { openness: 0.20, teethGap: 0.10, spread: 0.45, roundness: 0.0, tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0.9, tongueProtrusion: 0, tongueBack: 0, lipPress: 0.0, weight: 0.39 },
-  // zh ch sh r: 0.26 / 0.14 / 0 / 0.30 slight protrusion, curl 0.8-0.95
-  zh: { openness: 0.26, teethGap: 0.14, spread: 0.0, roundness: 0.30, tongueLift: 0.85, tongueCurl: 0.90, tongueBlade: 0.16, tongueProtrusion: 0, tongueBack: 0.15, lipPress: 0.0, weight: 0.33 },
-  ch: { openness: 0.26, teethGap: 0.14, spread: 0.0, roundness: 0.30, tongueLift: 0.85, tongueCurl: 0.95, tongueBlade: 0.16, tongueProtrusion: 0, tongueBack: 0.15, lipPress: 0.0, weight: 0.40 },
-  sh: { openness: 0.26, teethGap: 0.14, spread: 0.0, roundness: 0.30, tongueLift: 0.82, tongueCurl: 0.85, tongueBlade: 0.18, tongueProtrusion: 0, tongueBack: 0.15, lipPress: 0.0, weight: 0.41 },
-  r: { openness: 0.26, teethGap: 0.14, spread: 0.0, roundness: 0.30, tongueLift: 0.82, tongueCurl: 0.80, tongueBlade: 0.16, tongueProtrusion: 0, tongueBack: 0.15, lipPress: 0.0, weight: 0.34 },
+  // j q x: palatal blade 0.9 with slight lip protrusion (roundness 0.14-0.18);
+  // before ü the timeline coarticulation gathers much rounder (0.62)
+  j: { openness: 0.20, teethGap: 0.10, spread: 0.34, roundness: 0.14, tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0.9, tongueProtrusion: 0, tongueBack: 0, lipPress: 0.0, weight: 0.31 },
+  q: { openness: 0.20, teethGap: 0.10, spread: 0.32, roundness: 0.16, tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0.9, tongueProtrusion: 0, tongueBack: 0, lipPress: 0.0, weight: 0.38 },
+  x: { openness: 0.20, teethGap: 0.10, spread: 0.30, roundness: 0.18, tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0.9, tongueProtrusion: 0, tongueBack: 0, lipPress: 0.0, weight: 0.39 },
+  // zh ch sh r: 0.26 / 0.14 / negative spread / 0.48-0.56 trumpet protrusion, curl 0.8-0.95
+  zh: { openness: 0.26, teethGap: 0.14, spread: -0.20, roundness: 0.50, tongueLift: 0.85, tongueCurl: 0.90, tongueBlade: 0.16, tongueProtrusion: 0, tongueBack: 0.15, lipPress: 0.0, weight: 0.33 },
+  ch: { openness: 0.26, teethGap: 0.14, spread: -0.22, roundness: 0.52, tongueLift: 0.85, tongueCurl: 0.95, tongueBlade: 0.16, tongueProtrusion: 0, tongueBack: 0.15, lipPress: 0.0, weight: 0.40 },
+  sh: { openness: 0.26, teethGap: 0.14, spread: -0.24, roundness: 0.56, tongueLift: 0.82, tongueCurl: 0.85, tongueBlade: 0.18, tongueProtrusion: 0, tongueBack: 0.15, lipPress: 0.0, weight: 0.41 },
+  r: { openness: 0.26, teethGap: 0.14, spread: -0.18, roundness: 0.48, tongueLift: 0.82, tongueCurl: 0.80, tongueBlade: 0.16, tongueProtrusion: 0, tongueBack: 0.15, lipPress: 0.0, weight: 0.34 },
   // z c s: 0.14 / 0.05 / 0.45 / 0, teeth nearly aligned, tip flat near teeth back
   z: { openness: 0.14, teethGap: 0.05, spread: 0.45, roundness: 0.0, tongueLift: 0.15, tongueCurl: 0, tongueBlade: 0.30, tongueProtrusion: 0, tongueBack: 0, lipPress: 0.0, weight: 0.31 },
   c: { openness: 0.14, teethGap: 0.05, spread: 0.45, roundness: 0.0, tongueLift: 0.15, tongueCurl: 0, tongueBlade: 0.30, tongueProtrusion: 0, tongueBack: 0, lipPress: 0.0, weight: 0.38 },
   s: { openness: 0.14, teethGap: 0.05, spread: 0.45, roundness: 0.0, tongueLift: 0.15, tongueCurl: 0, tongueBlade: 0.32, tongueProtrusion: 0, tongueBack: 0, lipPress: 0.0, weight: 0.39 },
   w: { openness: 0.24, teethGap: 0.18, spread: -0.70, roundness: 0.92, tongueLift: 0.0, tongueCurl: 0, tongueBlade: 0.06, tongueProtrusion: 0, tongueBack: 0.7, lipPress: 0.0, weight: 0.28 },
-  y: { openness: 0.20, teethGap: 0.12, spread: 0.72, roundness: 0.0, tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0.8, tongueProtrusion: 0, tongueBack: 0, lipPress: 0.0, weight: 0.23 },
+  y: { openness: 0.20, teethGap: 0.12, spread: 0.66, roundness: 0.06, tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0.8, tongueProtrusion: 0, tongueBack: 0, lipPress: 0.0, weight: 0.23 },
 };
 
 // -n coda: tongue tip seals (lift 0.9), small teeth gap, >=40ms visible
