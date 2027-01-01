@@ -34,6 +34,7 @@ export const SpeechSkinCard: React.FC<Pick<
     ['articulation', '发音幅度 Articulation', 0.7, 1.3],
   ] as const;
   const muscleSensitivity = speechSkin.muscleCouplingSensitivity ?? 1;
+  const cornerMusclePull = speechSkin.cornerMusclePull ?? 1;
   // Dragging 横纵肌肉关联敏感度 auto-enters a speaking pose with spread +
   // openness so corner lift / cheek / nasolabial coupling is visible at once
   // (at idle those channels are 0 and the slider would look dead).
@@ -43,6 +44,17 @@ export const SpeechSkinCard: React.FC<Pick<
     onChangeOralParams({
       openness: 0.38, spread: 0.55, roundness: 0.15, lipPress: 0, labiodental: 0,
       tongueLift: 0.12, tongueCurl: 0, tongueBlade: 0, tongueProtrusion: 0,
+    });
+    onPreviewExpression?.('neutral');
+  };
+  // Dragging 嘴角内拉肌肉强度 auto-enters a narrowing/rounded speaking pose so
+  // inward cheek muscle pull around the mouth corners is immediately visible.
+  const previewCornerMusclePull = () => {
+    onToggleOralDebugActive(true);
+    onToggleOralDebugAutoCycle(false);
+    onChangeOralParams({
+      openness: 0.44, spread: -0.15, roundness: 0.55, lipPress: 0, labiodental: 0,
+      tongueLift: 0.08, tongueCurl: 0, tongueBlade: 0, tongueProtrusion: 0,
     });
     onPreviewExpression?.('neutral');
   };
@@ -126,6 +138,32 @@ export const SpeechSkinCard: React.FC<Pick<
         <div className="mt-1 text-[10.5px] leading-relaxed text-teal-800/80">
           控制展唇/圆拢带动嘴角上下、脸颊与法令纹、颊肌和下颌侧移的幅度与速度。1.00 为柔和自然档；
           调小更收敛、更慢，0 关闭横纵关联（主口型不变），调大更明显、更快。拖动会自动预览说话口型。
+        </div>
+      </div>
+
+      <div className="rounded-lg border border-teal-200/70 bg-white/60 px-3 py-2.5">
+        <div className="flex items-center justify-between text-[11.5px]">
+          <label htmlFor="expr-speechskin-cornerMusclePull" className="font-semibold text-teal-950">
+            嘴角内拉肌肉强度
+          </label>
+          <span className="font-mono tabular-nums text-slate-900">{cornerMusclePull.toFixed(2)}x</span>
+        </div>
+        <input
+          id="expr-speechskin-cornerMusclePull"
+          type="range"
+          min={0}
+          max={2}
+          step={0.05}
+          value={cornerMusclePull}
+          onChange={(e) => {
+            update({ cornerMusclePull: Number(e.target.value) });
+            previewCornerMusclePull();
+          }}
+          className="mt-1 h-1.5 w-full accent-teal-600 cursor-pointer"
+        />
+        <div className="mt-1 text-[10.5px] leading-relaxed text-teal-800/80">
+          控制说话收口/圆拢时，两侧嘴角顶点带动旁边脸颊肌肉往中点拉拽的幅度。1.00 为自然写实档；
+          0 仅保留紧贴嘴角的防折叠过渡（脸颊几乎不动），2.00 为原版大范围牵拉。拖动会自动预览说话收口口型。
         </div>
       </div>
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeft, ArrowRight, Plus, Trash2 } from 'lucide-react';
+import { AlignCenterVertical, ArrowLeft, ArrowRight, FlipHorizontal2, Plus, Trash2 } from 'lucide-react';
 import type { OralStudioViewModel } from '../types';
 
 export const ArchSwitcherControls: React.FC<Pick<
@@ -13,7 +13,10 @@ export const ArchSwitcherControls: React.FC<Pick<
     'handleMoveTooth' |
     'handleAddTooth' |
     'handleRemoveTooth'
-  >> = ({
+  > & {
+    handleMirrorArchSymmetry?: () => void;
+    handleAlignUpperLowerSymmetry?: () => void;
+  }> = ({
   dentalConfig,
   activeArch,
   setActiveArch,
@@ -23,6 +26,8 @@ export const ArchSwitcherControls: React.FC<Pick<
   handleMoveTooth,
   handleAddTooth,
   handleRemoveTooth,
+  handleMirrorArchSymmetry,
+  handleAlignUpperLowerSymmetry,
 }) => {
   return (
     <>
@@ -88,6 +93,30 @@ export const ArchSwitcherControls: React.FC<Pick<
               <Plus className="h-3 w-3" />
               加一颗
             </button>
+            {handleMirrorArchSymmetry && (
+              <button
+                type="button"
+                onClick={handleMirrorArchSymmetry}
+                disabled={activeRow.length < 2}
+                title="将当前牙排左侧形态镜像复制到右侧"
+                className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50/70 px-2 py-1 text-[11px] font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+              >
+                <FlipHorizontal2 className="h-3 w-3" />
+                镜像单排
+              </button>
+            )}
+            {handleAlignUpperLowerSymmetry && (
+              <button
+                type="button"
+                onClick={handleAlignUpperLowerSymmetry}
+                disabled={activeRow.length < 2}
+                title="一键左右对称并上下排牙列颗数/中线/宽度/倾角/牙弓弧度同步对齐"
+                className="inline-flex items-center gap-1 rounded border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+              >
+                <AlignCenterVertical className="h-3 w-3" />
+                一键上下排对齐对称
+              </button>
+            )}
             <button
               type="button"
               onClick={handleRemoveTooth}

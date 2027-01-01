@@ -79,14 +79,30 @@ export interface TongueShapeConfig {
   thicknessGain?: number;     // 0.00..2.00 3D lateral/ventral thickness rim exposure gain (default 1.0)
 }
 
+export interface DentalArchCurveConfig {
+  widthScale: number;    // 0.65..1.45 arch horizontal width multiplier (default 1.0)
+  depthScale: number;    // 0.30..2.00 arch front-to-back curvature depth (default 1.0)
+  curveSpan: number;     // 0.50..1.40 angular span multiplier around dental arch (default 1.0)
+  smileCurveY: number;   // -1.50..2.00 vertical smile/Spee curve factor (default 1.0; 0=flat, <0=reverse)
+  depthLift: number;     // 0.00..2.00 posterior molar vertical lift with depth (default 1.0)
+  archPower: number;     // -0.60..0.80 square vs tapered V-arch shaping (default 0.0)
+  offsetY: number;       // -0.80..0.80 entire row vertical shift in toothH units (default 0.0)
+  pitchTilt: number;     // -1.00..1.00 occlusal plane front-to-back tilt (default 0.0)
+  spacingScale: number;  // 0.55..1.35 arch-wide tooth spacing/tightness multiplier (default 1.0)
+}
+
 export interface DentalArchConfig {
   upper: ToothSpec[];
   lower: ToothSpec[];
   upperShow: boolean;
   lowerShow: boolean;
   teethOffsetZ?: number;  // -0.20..1.20 arch-wide inward depth recession (+ recesses deeper into oral cavity)
+  archLinked?: boolean;   // true/undefined = upper & lower follow shared arch curve; false = independent
+  upperArchCurve?: DentalArchCurveConfig; // Optional maxillary row curvature parameters
+  lowerArchCurve?: DentalArchCurveConfig; // Optional mandibular row curvature parameters
   gumHueShift?: number;   // -0.25..0.25 subtle gum tint tweak
   enamelBright?: number;  // 0.65..1.25 overall enamel brightness
+  toothRelief?: number;   // 0.00..1.80 per-tooth 3D thickness wall, labial convexity, & bevel relief (default 1.0)
   gumColor?: string;      // 'auto' or '#rrggbb' custom gingiva/gum color
   gumStyle?: GumStyle;    // Gingiva silhouette & shading style
   gumConfig?: GumShapeConfig; // Fine-grained anatomical gingiva parameterization
@@ -130,6 +146,7 @@ export interface SpeechSkinConfig {
   microWrinkles: boolean;    // Opt-in dynamic perioral / nasolabial micro-creases (default false)
   wrinkleIntensity: number;  // 0.00..2.00 optional micro-crease strength
   muscleCouplingSensitivity?: number; // 0.00..2.00 cross-axis (horizontal<->vertical) muscle coupling, default 1.00 = gentle
+  cornerMusclePull?: number; // 0.00..2.00 how strongly mouth corners pull side cheek muscles toward center during speech (default 1.00 = gentle realistic; 0 = keep cheeks still outside corners; 2 = legacy wide pull)
 }
 
 export interface MouthPerspectiveConfig {

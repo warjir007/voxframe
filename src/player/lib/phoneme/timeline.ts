@@ -8,6 +8,7 @@ import { clearActiveSpeechPhonemeEdgeAnchors, getCustomMandarinPhoneme, resolveM
 import { PrecomputedAudioTimeline, VISUAL_AUDIO_LEAD_SEC, VisemeState, applyDynamicSensitivityCurve, applyHorizontalRoundness, applyHorizontalSpread, createEmptyVisemeState } from '../audioFeatures';
 import { REST_TONGUE, cloneTongue, copyTongueInto, deriveTongue, writeDerivedTongueInto } from './tongueModel';
 import { findSyllableSegments } from './syllableAlign';
+import { getParamValue } from '../../../core/params/tuningStore';
 
 export function pinyinToVisemes(pinyin: string): PhonemeViseme[] {
   let initial = '';
@@ -839,8 +840,14 @@ export function sampleVisemesAtProgressInto(
       // around the halfway point of the current one instead of holding a
       // plateau then returning toward rest. Closure/labiodental holds keep
       // most of their seal plateau (only slightly earlier release).
+      const userOverlap = getParamValue('mouth.transition.overlapScale');
+      const overlapRatio = userOverlap / 0.78;
       const overlapScale =
-        isBilabialHold || isLabioHold ? 0.85 : isNextBilabial || isNextLabio ? 0.80 : 0.55;
+        isBilabialHold || isLabioHold
+          ? Math.max(0.65, Math.min(0.96, 0.88 * overlapRatio))
+          : isNextBilabial || isNextLabio
+            ? Math.max(0.60, Math.min(0.95, 0.84 * overlapRatio))
+            : Math.max(0.40, Math.min(0.96, userOverlap));
       const blendStart =
         v.holdRatio !== undefined
           ? Math.max(0.05, Math.min(0.85, (v.holdRatio - rateShift * 0.5) * overlapScale))
@@ -901,14 +908,17 @@ export function sampleScheduleScalarAtSec(
         (1 - smooth01(0.18, 0.42, Math.max(prevLast.labiodental ?? 0, nextFirst.labiodental ?? 0)))
       : 0;
 
-  const rateBridgeBoost = Math.max(-0.02, Math.min(0.06, (speed - 1.0) * 0.065));
-  let bridgeFrac = 0.34 + rateBridgeBoost * 0.85;
-  bridgeFrac += (0.42 + rateBridgeBoost * 0.75 - bridgeFrac) * hiatusW;
-  bridgeFrac += (0.46 + rateBridgeBoost * 0.70 - bridgeFrac) * nextRoundW;
-  bridgeFrac += (0.18 + rateBridgeBoost * 0.60 - bridgeFrac) * nextLabioW;
-  bridgeFrac += (0.13 + rateBridgeBoost * 0.50 - bridgeFrac) * prevBilabW;
-  bridgeFrac += (0.15 + rateBridgeBoost * 0.50 - bridgeFrac) * nextBilabW;
-  bridgeFrac = Math.max(0.11, Math.min(0.50, bridgeFrac));
+  const bridgeScale = getParamValue('mouth.transition.bridgeScale');
+  const fastFollow = getParamValue('mouth.transition.fastFollow');
+  const fastBridgeTighten = 1 / (1 + Math.max(0, speed - 1.0) * 0.42 * fastFollow);
+  const rateBridgeBoost = Math.max(-0.02, Math.min(0.05, (speed - 1.0) * 0.055));
+  let bridgeFrac = 0.26 + rateBridgeBoost * 0.85;
+  bridgeFrac += (0.32 + rateBridgeBoost * 0.70 - bridgeFrac) * hiatusW;
+  bridgeFrac += (0.30 + rateBridgeBoost * 0.65 - bridgeFrac) * nextRoundW;
+  bridgeFrac += (0.14 + rateBridgeBoost * 0.50 - bridgeFrac) * nextLabioW;
+  bridgeFrac += (0.11 + rateBridgeBoost * 0.45 - bridgeFrac) * prevBilabW;
+  bridgeFrac += (0.12 + rateBridgeBoost * 0.45 - bridgeFrac) * nextBilabW;
+  bridgeFrac = Math.max(0.08, Math.min(0.48, bridgeFrac * bridgeScale * fastBridgeTighten));
   const bridgeStartP = 1 - bridgeFrac;
 
   if (localSec <= entry.estDurationSec) {
@@ -1082,16 +1092,16 @@ export function sampleSpeechScheduleInto(
   // anticipates earliest, jaw next, lips on beat, tongue tip fastest):
   // Lip rounding starts ~80ms early for natural anticipatory coarticulation
   const speedScale = Math.min(1.05, Math.max(0.55, speed));
-  const roundLead = 0.080 * speedScale;
-  const jawLead = 0.028 * speedScale;
-  const lipLead = 0.018 * speedScale;
+  const roundLead = (getParamValue('mouth.transition.roundLeadMs') / 1000) * speedScale;
+  const jawLead = 0.022 * speedScale;
+  const lipLead = 0.014 * speedScale;
   // Tongue articulator leads follow plan transition ratios tip 30ms /
   // blade 45ms / body 80ms scaled into the lead budget: the slow body gets
   // the most anticipation, the fast tip the least.
-  const tongueTipLead = 0.015 * speedScale;
-  const tongueBladeLead = 0.022 * speedScale;
-  const tongueBodyLead = 0.036 * speedScale;
-  const cornerLag = 0.004 * speedScale;
+  const tongueTipLead = 0.014 * speedScale;
+  const tongueBladeLead = 0.020 * speedScale;
+  const tongueBodyLead = 0.030 * speedScale;
+  const cornerLag = 0;
   sampleScheduleScalarAtSec(schedule, baseScheduleSec + roundLead, speed, _visScratchRound);
   sampleScheduleScalarAtSec(schedule, baseScheduleSec + jawLead, speed, _visScratchJaw);
   sampleScheduleScalarAtSec(schedule, baseScheduleSec + lipLead, speed, _visScratchLip);
@@ -1796,6 +1806,7 @@ export function applyPhonemesToAudioTimeline(
   // Post-fusion zero-phase speech-rate-adaptive temporal smoothing (single output object allocation per frame)
   const lastN = frameCount - 1;
   const updatedFrames: VisemeState[] = new Array(frameCount);
+  const trFastFollow = getParamValue('mouth.transition.fastFollow');
 
   for (let i = 0; i < frameCount; i++) {
     const frame = frames[i];
@@ -1806,6 +1817,7 @@ export function applyPhonemesToAudioTimeline(
 
     const fastW = smooth01(1.06, 1.28, frame.speechRate);
     const slowW = 1 - smooth01(0.76, 0.96, frame.speechRate);
+    const fastPreScale = Math.max(0.25, 1 - fastW * 0.55 * trFastFollow);
     const w0 = 0.46 + 0.06 * fastW - 0.06 * slowW;
     const w1 = 0.20 + 0.02 * slowW;
     const w2 = 0.07 - 0.03 * fastW + 0.01 * slowW;
@@ -1831,7 +1843,7 @@ export function applyPhonemesToAudioTimeline(
       smooth01(0.015, 0.065, peakProm)
     );
     const openPreserveW = Math.max(stopW, extremumW);
-    const openSideW = 0.16 - 0.03 * fastW + 0.03 * slowW;
+    const openSideW = (0.11 - 0.025 * fastW + 0.025 * slowW) * fastPreScale;
     const openAvg = oM1 * openSideW + oC * (1 - 2 * openSideW) + oP1 * openSideW;
     const openSmoothed = openAvg + (oC - openAvg) * openPreserveW;
 
@@ -1867,11 +1879,11 @@ export function applyPhonemesToAudioTimeline(
     const spP1 = fSpread[iP1];
     const spExtW = Math.max(
       stopW,
-      smooth01(0.60, 0.78, Math.abs(spC)),
-      smooth01(0.025, 0.08, spC - Math.max(spM1, spP1)),
-      smooth01(0.025, 0.08, Math.min(spM1, spP1) - spC)
+      smooth01(0.52, 0.72, Math.abs(spC)),
+      smooth01(0.02, 0.065, spC - Math.max(spM1, spP1)),
+      smooth01(0.02, 0.065, Math.min(spM1, spP1) - spC)
     );
-    const spSideW = 0.16 - 0.03 * fastW + 0.03 * slowW;
+    const spSideW = (0.10 - 0.02 * fastW + 0.02 * slowW) * fastPreScale;
     const spreadAvg = spM1 * spSideW + spC * (1 - 2 * spSideW) + spP1 * spSideW;
     const spreadSmoothed = spreadAvg + (spC - spreadAvg) * spExtW;
 
@@ -1880,14 +1892,14 @@ export function applyPhonemesToAudioTimeline(
     const rdP1 = fRound[iP1];
     const rdExtW = Math.max(
       stopW,
-      smooth01(0.62, 0.80, rdC) * smooth01(-0.01, 0.03, rdC - Math.max(rdM1, rdP1))
+      smooth01(0.55, 0.74, rdC) * smooth01(-0.01, 0.03, rdC - Math.max(rdM1, rdP1))
     );
-    const rdSideW = 0.15 - 0.025 * fastW + 0.03 * slowW;
+    const rdSideW = (0.10 - 0.02 * fastW + 0.02 * slowW) * fastPreScale;
     const roundAvg = rdM1 * rdSideW + rdC * (1 - 2 * rdSideW) + rdP1 * rdSideW;
     const roundSmoothed = roundAvg + (rdC - roundAvg) * rdExtW;
 
     const pressPeakW = smooth01(0.46, 0.68, pC) * smooth01(-0.01, 0.03, pC - Math.max(pM1, pP1));
-    const pressSideW = 0.14 - 0.025 * fastW + 0.02 * slowW;
+    const pressSideW = (0.10 - 0.02 * fastW + 0.015 * slowW) * fastPreScale;
     const pressAvg = pM1 * pressSideW + pC * (1 - 2 * pressSideW) + pP1 * pressSideW;
     const lipPressSmoothed = pressAvg + (pC - pressAvg) * pressPeakW;
 

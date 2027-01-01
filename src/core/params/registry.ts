@@ -209,6 +209,37 @@ export const PARAM_DEFS: readonly ParamDef[] = [
   tuning('mouth.decay.cornerFastMs', '连读嘴角衰减', 1, 500, 30, 'ms', 'tuning', 'mouth', 1),
   tuning('mouth.anticipation.openMs', '开口提前量', 1, 500, 26, 'ms', 'tuning', 'mouth', 1),
   tuning('mouth.anticipation.roundMs', '圆唇提前量', 1, 500, 70, 'ms', 'tuning', 'mouth', 1),
+  // mouth.transition.* — live-tunable fast-speech & connected-speech (连读) transition controls.
+  tuning('mouth.transition.springScale', '横向弹簧追踪速度', 0.5, 4.0, 1.0, 'ratio', 'tuning', 'mouth', 0.05),
+  tuning('mouth.transition.leadMs', '横向弹簧预判提前量', 0, 80, 28, 'ms', 'tuning', 'mouth', 2),
+  tuning('mouth.transition.dynSpeed', '离线口型动力学速度', 0.5, 3.0, 1.0, 'ratio', 'tuning', 'mouth', 0.05),
+  tuning('mouth.transition.overlapScale', '音素目标保持比例', 0.4, 1.0, 0.78, 'ratio', 'tuning', 'mouth', 0.02),
+  tuning('mouth.transition.bridgeScale', '连读跨音节过渡比例', 0.3, 1.6, 1.0, 'ratio', 'tuning', 'mouth', 0.05),
+  tuning('mouth.transition.roundLeadMs', '圆唇提前量（时间轴）', 0, 100, 42, 'ms', 'tuning', 'mouth', 2),
+  tuning('mouth.transition.fastFollow', '快语速与连读追随增强', 0, 2.0, 1.0, 'ratio', 'tuning', 'mouth', 0.05),
+  // mouth.perf.* — speaking lip-sync rendering performance controls (all wired; defaults preserve exact current quality).
+  tuning('mouth.perf.levelTolDeg', '水平快路径容差角', 0, 8, 0, 'deg', 'tuning', 'mouth', 0.1),
+  tuning('mouth.perf.warpQuality', '唇缘双三次采样（1开0极速双线性）', 0, 1, 1, 'ratio', 'tuning', 'mouth', 1),
+  tuning('mouth.perf.skipDiffPx', '微小位移跳过阈值', 0.02, 0.30, 0.045, 'ratio', 'tuning', 'mouth', 0.005),
+  tuning('mouth.perf.cavityQuant', '口腔缓存量化步长倍率', 0.25, 2.5, 1.0, 'ratio', 'tuning', 'mouth', 0.05),
+  tuning('mouth.perf.cavityLiveHz', '口腔高光刷新频率（Hz）', 0, 4, 2, 'ratio', 'tuning', 'mouth', 0.5),
+  tuning('mouth.perf.cavityDetail', '口腔内壁解剖细节（1开0快）', 0, 1, 1, 'ratio', 'tuning', 'mouth', 1),
+  tuning('mouth.perf.creaseEnabled', '说话微褶皱逐像素着色（1开0关）', 0, 1, 1, 'ratio', 'tuning', 'mouth', 1),
+  // mouth.dynamics.* — live & offline speaking filter/spring parameters (defaults match previous literals).
+  tuning('mouth.dynamics.openMinCut', '下颌最小截止频率（Hz）', 8, 36, 19.5, 'ratio', 'tuning', 'mouth', 0.5),
+  tuning('mouth.dynamics.shapeMinCut', '舌形最小截止频率（Hz）', 6, 28, 13.0, 'ratio', 'tuning', 'mouth', 0.5),
+  tuning('mouth.dynamics.openBeta', '下颌速度响应斜率', 0.5, 8.0, 3.5, 'ratio', 'tuning', 'mouth', 0.1),
+  tuning('mouth.dynamics.openMaxStep', '单帧最大开口步幅', 0.08, 0.60, 0.26, 'ratio', 'tuning', 'mouth', 0.01),
+  tuning('mouth.dynamics.softCloseRatio', '停顿柔收口频率比例', 0.40, 1.10, 0.76, 'ratio', 'tuning', 'mouth', 0.02),
+  tuning('mouth.dynamics.bilabialSnap', '双唇音闭口敏捷倍率', 0.5, 2.0, 1.0, 'ratio', 'tuning', 'mouth', 0.05),
+  tuning('mouth.dynamics.tongueSpeed', '舌头追踪速度倍率', 0.5, 2.0, 1.0, 'ratio', 'tuning', 'mouth', 0.05),
+  tuning('mouth.dynamics.spreadAttackOmega', '展唇弹簧启动刚度', 8, 40, 19, 'ratio', 'tuning', 'mouth', 0.5),
+  tuning('mouth.dynamics.spreadReleaseOmega', '展唇弹簧回弹刚度', 6, 35, 15.5, 'ratio', 'tuning', 'mouth', 0.5),
+  tuning('mouth.dynamics.roundAttackOmega', '圆唇弹簧启动刚度', 8, 45, 22, 'ratio', 'tuning', 'mouth', 0.5),
+  tuning('mouth.dynamics.roundReleaseOmega', '圆唇弹簧回弹刚度', 6, 38, 17.5, 'ratio', 'tuning', 'mouth', 0.5),
+  tuning('mouth.dynamics.springVMax', '横向弹簧最大速度倍率', 0.5, 3.0, 1.0, 'ratio', 'tuning', 'mouth', 0.05),
+  tuning('mouth.dynamics.peakPreserve', '连读尖峰保留强度', 0, 2.0, 1.0, 'ratio', 'tuning', 'mouth', 0.05),
+  tuning('mouth.dynamics.accelLimit', '离线加速度上限倍率', 0.5, 3.0, 1.0, 'ratio', 'tuning', 'mouth', 0.05),
 ];
 
 // Defined but not yet consumed by any producer/renderer. The generated

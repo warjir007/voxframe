@@ -3,7 +3,7 @@
  * 页签/快捷/搜索结果全部由 catalog.ts 单一数据源生成。
  */
 import React, { useMemo, useState } from 'react';
-import { Languages, Layers, Link2, Search, SlidersHorizontal, Smile, X } from 'lucide-react';
+import { Languages, Layers, Link2, Search, SlidersHorizontal, Smile, Sparkles, X } from 'lucide-react';
 import type { OralWorkbenchTab } from '../types';
 import { ORAL_SECTIONS, ORAL_TAB_LABELS, searchOralSections, type OralSection } from '../catalog';
 
@@ -12,9 +12,10 @@ const TAB_ICONS: Record<OralWorkbenchTab, React.ReactNode> = {
   emotionMouth: <Link2 className="h-3.5 w-3.5" />,
   phonemes: <Languages className="h-3.5 w-3.5" />,
   teeth: <Layers className="h-3.5 w-3.5" />,
+  tongue: <Sparkles className="h-3.5 w-3.5" />,
   appearance: <Smile className="h-3.5 w-3.5" />,
 };
-const TAB_ORDER: OralWorkbenchTab[] = ['visemes', 'emotionMouth', 'phonemes', 'teeth', 'appearance'];
+const TAB_ORDER: OralWorkbenchTab[] = ['visemes', 'emotionMouth', 'phonemes', 'teeth', 'tongue', 'appearance'];
 
 export interface WorkbenchNavProps {
   activeTab: OralWorkbenchTab;
@@ -30,7 +31,7 @@ export const WorkbenchNav: React.FC<WorkbenchNavProps> = ({ activeTab, onSwitchT
 
   return (
     <div className="sticky top-0 z-30 -mx-3 px-3 py-2 sm:-mx-4 sm:px-4 bg-white/92 backdrop-blur-md border-b border-slate-200/70 space-y-2">
-      <div role="tablist" aria-label="口齿调试分区" className="grid grid-cols-5 gap-1 rounded-xl border border-slate-200 bg-slate-100/90 p-1">
+      <div role="tablist" aria-label="口齿调试分区" className="grid grid-cols-3 sm:grid-cols-6 gap-1 rounded-xl border border-slate-200 bg-slate-100/90 p-1">
         {TAB_ORDER.map((id) => {
           const active = activeTab === id;
           return (

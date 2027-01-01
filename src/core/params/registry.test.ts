@@ -26,6 +26,47 @@ check('defaults equal previously hard-coded constants', () => {
   assert.equal(paramDefault('mouth.decay.fastMs'), 24);
   assert.equal(paramDefault('mouth.anticipation.openMs'), 26);
   assert.equal(paramDefault('mouth.anticipation.roundMs'), 70);
+  assert.equal(paramDefault('mouth.transition.springScale'), 1.0);
+  assert.equal(paramDefault('mouth.transition.leadMs'), 28);
+  assert.equal(paramDefault('mouth.transition.dynSpeed'), 1.0);
+  assert.equal(paramDefault('mouth.transition.overlapScale'), 0.78);
+  assert.equal(paramDefault('mouth.transition.bridgeScale'), 1.0);
+  assert.equal(paramDefault('mouth.transition.roundLeadMs'), 42);
+  assert.equal(paramDefault('mouth.transition.fastFollow'), 1.0);
+  for (const id of [
+    'mouth.transition.springScale', 'mouth.transition.leadMs', 'mouth.transition.dynSpeed',
+    'mouth.transition.overlapScale', 'mouth.transition.bridgeScale',
+    'mouth.transition.roundLeadMs', 'mouth.transition.fastFollow',
+  ]) {
+    assert.notEqual(PARAM_DEFS.find((d) => d.id === id)?.wired, false, `${id} should be wired`);
+  }
+  const expectedNewParams: Array<[string, number]> = [
+    ['mouth.perf.levelTolDeg', 0],
+    ['mouth.perf.warpQuality', 1],
+    ['mouth.perf.skipDiffPx', 0.045],
+    ['mouth.perf.cavityQuant', 1.0],
+    ['mouth.perf.cavityLiveHz', 2],
+    ['mouth.perf.cavityDetail', 1],
+    ['mouth.perf.creaseEnabled', 1],
+    ['mouth.dynamics.openMinCut', 19.5],
+    ['mouth.dynamics.shapeMinCut', 13.0],
+    ['mouth.dynamics.openBeta', 3.5],
+    ['mouth.dynamics.openMaxStep', 0.26],
+    ['mouth.dynamics.softCloseRatio', 0.76],
+    ['mouth.dynamics.bilabialSnap', 1.0],
+    ['mouth.dynamics.tongueSpeed', 1.0],
+    ['mouth.dynamics.spreadAttackOmega', 19],
+    ['mouth.dynamics.spreadReleaseOmega', 15.5],
+    ['mouth.dynamics.roundAttackOmega', 22],
+    ['mouth.dynamics.roundReleaseOmega', 17.5],
+    ['mouth.dynamics.springVMax', 1.0],
+    ['mouth.dynamics.peakPreserve', 1.0],
+    ['mouth.dynamics.accelLimit', 1.0],
+  ];
+  for (const [id, defVal] of expectedNewParams) {
+    assert.equal(paramDefault(id), defVal, `${id} default`);
+    assert.notEqual(PARAM_DEFS.find((d) => d.id === id)?.wired, false, `${id} should be wired`);
+  }
   assert.equal(paramDefault('render.maskScreenLock'), 1); // projected-coordinate mask on
   assert.equal(paramDefault('mouth.jaw.open'), 0); // rest pose
 });

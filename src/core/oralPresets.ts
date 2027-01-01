@@ -180,6 +180,23 @@ export const ORAL_VISEME_PRESETS: ReadonlyArray<{
     },
   },
   {
+    id: 'bite',
+    label: 'Bite / Clench',
+    zh: '咬齿合颌',
+    pose: {
+      openness: 0.28,
+      spread: 0.42,
+      roundness: 0.0,
+      lipPress: 0,
+      labiodental: 0,
+      tongueLift: 0.08,
+      tongueCurl: 0,
+      tongueBlade: 0.14,
+      tongueProtrusion: 0.0,
+      teethGap: 0.0,
+    },
+  },
+  {
     id: 'dtnl',
     label: 'L / D / T / N',
     zh: '舌尖抵上龈',

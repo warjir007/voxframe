@@ -14,8 +14,9 @@ src/editor/components/oral-studio/
     Section.tsx              分段锚点（搜索跳转落点）
   tabs/
     VisemeTab.tsx            口型：样式/微调/预设/临时姿态
-    TeethTab.tsx             牙齿：牙弓/单颗/牙釉
-    AppearanceTab.tsx        外观：牙龈/口腔/舌头/舌动/表达专项折叠区
+    TeethTab.tsx             牙齿编排：整排牙弓弧度/单颗对齐对称/牙釉/牙龈
+    TongueTab.tsx            舌头编排：舌形实时蓝图与矢状剖面调试/样式/几何与音素舌动规律
+    AppearanceTab.tsx        外观：口腔内壁/表达专项折叠区
   panels/                    各配置卡（单一职责，Pick 窄 props）
     phoneme/                 音素库子件：templates.ts 纯数据 + ParamSlider
     preview/edgeGeometry.ts  真人预览唇缘几何纯函数

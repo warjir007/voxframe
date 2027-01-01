@@ -119,7 +119,7 @@ export function renderLipSyncFrame({
   tongueCurl: rawTongueCurl = 0,
   tongueBlade: rawTongueBlade = 0,
   tongueProtrusion: rawTongueProtrusion = 0,
-  jawTeethGap = 0,
+  jawTeethGap = -1,
   tongueBack = 0,
   tongue,
   lipPress: rawLipPress = 0,

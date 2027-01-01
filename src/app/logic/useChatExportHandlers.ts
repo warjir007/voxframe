@@ -19,6 +19,8 @@ import { computeHeartbeatState } from '../../player/api/physiologyMotion';
 import { type SubtitleSchedule, type SubtitleCue, buildSubtitleScheduleFromCues, buildSubtitleScheduleFromText, buildSrtFromSchedule, sampleSubtitleAt, drawCanvasSubtitles } from '../../player/api/subtitleEngine';
 import type { AfterEmotionSpeechHandlers } from './useEmotionSpeechHandlers';
 
+const EXPORT_FPS = 25;
+
 export function useChatExportHandlers(appCtx: AfterEmotionSpeechHandlers) {
   const { analysis, setIsLive, audioMode, defaultLanguage, ttsText, ttsStyle, audioFileName, setAudioFileName, audioFileUrl, setAudioFileUrl, setAvatarExpression, uploadedSubtitleSchedule, setUploadedSubtitleSchedule, setIsTranscribingSubtitles, setSubtitleGenError, webSearchEnabled, chatMessages, setChatMessages, chatInput, setChatInput, isChatThinking, setIsChatThinking, setChatError, chatVoiceMode, chatScrollRef, audioOffsetSec, segmentFrames, overlapFrames, setHasExportableAudio, setIsSyncExporting, setSyncExportProgress, setSyncExportError, syncExportResult, setSyncExportResult, customBgImgRef, evaluatedAnimationRef, bufferRef, voiceTimbreRef, playbackTimelineRef, subtitlesEnabledRef, subtitleStyleRef, audioSubtitleCacheRef, defaultLanguageRef, latestAudioSourceRef, cameraActiveRef, isLiveRef, landmarksRef, mouthStyleRef, sensitivityRef, verticalSensitivityRef, horizontalSensitivityRef, teethBalanceRef, teethGapRef, smoothingRef, mouthResponseRef, mouthDampingRef, visualLeadFramesRef, heartbeatEnabledRef, heartbeatBpmRef, gesturesEnabledRef, gestureIntensityRef, bodyMotionEnabledRef, bodyMotionModeRef, bodyMotionIntensityRef, vfxModeRef, bodyRigRef, bodySegCacheRef, showBodySkeletonRef, manualGestureOverrideRef, externalDriveFrameRef, avatarExpressionRef, autoExpressionRef, eyebrowRaiseRef, browLidCouplingRef, emotionTransitionMsRef, dentalConfigRef, mouthExpressiveConfigRef, avatarScaleRef, avatarOffsetYRef, backdropModeRef, isolateSubjectCutoutRef, ensureAudioGraph, stopGeneratedAudioPlayback, captureCameraFrameBase64, playAudioBufferWithLipSync, speakTextWithAvatar, handleSpeakTts } = appCtx;
 
@@ -349,7 +351,7 @@ export function useChatExportHandlers(appCtx: AfterEmotionSpeechHandlers) {
     setSyncExportProgress('Converting audio to 16kHz mono WAV...');
 
     try {
-      const { encodeAudioBufferToWav, parsePcm16Wav, EXPORT_FPS, computeSegmentedVisemeTrack } =
+      const { encodeAudioBufferToWav, parsePcm16Wav, computeSegmentedVisemeTrack } =
         await import('../../editor/lib/segmentedExport');
       let exportAudioBase64 = audioSrc.base64;
       let exportAudioMime = audioSrc.mimeType;

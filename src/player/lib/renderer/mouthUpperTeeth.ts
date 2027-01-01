@@ -1,7 +1,7 @@
 // Upper teeth rendering.
 // Split verbatim from mouth.ts (behaviour-preserving modularization).
 import { DentalArchConfig, MouthStyle } from '../../../core/types';
-import { getGumShapeConfigFast, resolveOralPaletteFast } from '../../../core/dentalConfig';
+import { evalArchDepthRatio, getArchCurveConfigFast, getGumShapeConfigFast, resolveOralPaletteFast } from '../../../core/dentalConfig';
 import { UPPER_LIPS_TEETH, UPPER_MUZZLE_TEETH, _customToothCumS, _customToothOrder, _gumEnabled, _gumLeftX, _gumLeftY, _gumMidX, _gumMidY, _gumPapApexY, _gumRightX, _gumRightY, _perspToothOrder, _perspToothZ, populateCustomToothLayout, upperTeethSprite } from './mouthTeethLayout';
 import { getToothRole, traceAndFillSingleTooth } from './mouthTooth';
 
@@ -97,12 +97,15 @@ export function drawUpperTeethLocal(
             : mouthWidth * 0.36;
   const archOffsetZ = Math.max(-0.2, Math.min(1.2, dentalConfig?.teethOffsetZ ?? 0));
   const gumCfg = getGumShapeConfigFast(dentalConfig);
+  const archCurve = getArchCurveConfigFast(dentalConfig, 'upper');
   const gumTopPadScale = Math.max(1.28, 0.85 + gumCfg.heightScale * 0.95 + Math.max(0, -gumCfg.offsetY));
-  const archRx = baseArchRx * safeSpreadScale;
+  const curvePadTop = Math.max(0, -archCurve.offsetY) + Math.max(0, archCurve.smileCurveY - 1) * 0.25 + Math.max(0, archCurve.depthLift - 1) * 0.35 + Math.max(0, -archCurve.pitchTilt) * 0.45;
+  const curvePadBot = Math.max(0, archCurve.offsetY) + Math.max(0, -archCurve.smileCurveY) * 0.25 + Math.max(0, archCurve.pitchTilt) * 0.45;
+  const archRx = baseArchRx * safeSpreadScale * archCurve.widthScale;
   const extraPerspW = qYaw !== 0 ? archRx * 0.72 : 0;
   const spriteW = Math.max(32, Math.ceil(archRx * 2.45 + extraPerspW + 28));
-  const originY = Math.ceil(toothH * gumTopPadScale + 22);
-  const spriteH = Math.max(24, Math.ceil(originY + toothH * Math.max(1.45, maxUpperExtScale + 0.35) + 18));
+  const originY = Math.ceil(toothH * (gumTopPadScale + curvePadTop) + 22);
+  const spriteH = Math.max(24, Math.ceil(originY + toothH * (Math.max(1.45, maxUpperExtScale + 0.35) + curvePadBot) + 18));
   const originX = spriteW * 0.5;
 
   if (
@@ -128,9 +131,9 @@ export function drawUpperTeethLocal(
     if (upperTeethSprite.canvas.width !== spriteW || upperTeethSprite.canvas.height !== spriteH) {
       upperTeethSprite.canvas.width = spriteW;
       upperTeethSprite.canvas.height = spriteH;
-      upperTeethSprite.ctx = upperTeethSprite.canvas.getContext('2d');
+      upperTeethSprite.ctx = upperTeethSprite.canvas.getContext('2d', { willReadFrequently: true });
     } else if (!upperTeethSprite.ctx) {
-      upperTeethSprite.ctx = upperTeethSprite.canvas.getContext('2d');
+      upperTeethSprite.ctx = upperTeethSprite.canvas.getContext('2d', { willReadFrequently: true });
     }
     const sCtx = upperTeethSprite.ctx;
     if (!sCtx) return;
@@ -153,9 +156,9 @@ export function drawUpperTeethLocal(
       cumS = layout.cumS;
     }
 
-    const archRz = archRx * (mouthStyle === 'lips' ? 1.18 : 0.96);
+    const archRz = archRx * (mouthStyle === 'lips' ? 1.18 : 0.96) * archCurve.depthScale;
     const camDist = archRx * 1.86;
-    const maxPhi = mouthStyle === 'lips' ? 1.34 : 1.08;
+    const maxPhi = Math.max(0.45, Math.min(1.50, (mouthStyle === 'lips' ? 1.34 : 1.08) * archCurve.curveSpan));
     void timeSec;
 
     const yawRad = ((qYaw * 2) * Math.PI) / 180;
@@ -174,7 +177,7 @@ export function drawUpperTeethLocal(
     // Maxillary dental arch is rigidly fused to the cranium (zero vertical jaw wobble when opening).
     // offsetZ recesses teeth strictly inward along +Z into the oral cavity with natural perspective scaling.
     const projectUpperPt = (phi: number, extraZNorm: number = 0) => {
-      const baseZ = Math.max(0.1, archRz * (1 - Math.cos(phi)));
+      const baseZ = Math.max(0.1, archRz * evalArchDepthRatio(phi, archCurve.archPower));
       const relZ = archOffsetZ + extraZNorm;
       const zShift = relZ * archRz;
       const z0 = Math.max(0.1, baseZ + zShift);
@@ -197,16 +200,22 @@ export function drawUpperTeethLocal(
       const curveZNorm = baseZ / Math.max(1, archRz);
       const zNorm = zEff / Math.max(1, archRz);
       const phiFrac = phi / maxPhi;
-      const depthLift = curveZNorm * toothH * (mouthStyle === 'lips' ? 0.56 : isAnimStyle ? 0.42 : 0.28);
+      const depthLift =
+        curveZNorm *
+        toothH *
+        (mouthStyle === 'lips' ? 0.56 : isAnimStyle ? 0.42 : 0.28) *
+        archCurve.depthLift;
       const recessLift = Math.max(-0.2, Math.min(1.2, relZ)) * toothH * 0.14;
-      const anatSmileLift = phiFrac * phiFrac * toothH * (mouthStyle === 'lips' ? 0.20 : 0.10);
-      const pitchShiftY = sinP * curveZNorm * toothH * 0.42;
+      const anatSmileLift =
+        phiFrac * phiFrac * toothH * (mouthStyle === 'lips' ? 0.20 : 0.10) * archCurve.smileCurveY;
+      const pitchShiftY = (sinP * 0.42 + archCurve.pitchTilt * 0.55) * curveZNorm * toothH;
+      const rowOffsetY = archCurve.offsetY * toothH;
       return {
         x: xProj,
         zNorm,
         curveZNorm,
         persp,
-        gumY: -depthLift - recessLift - anatSmileLift + pitchShiftY,
+        gumY: -depthLift - recessLift - anatSmileLift + pitchShiftY + rowOffsetY,
       };
     };
 
@@ -275,7 +284,7 @@ export function drawUpperTeethLocal(
       const pMid = projectUpperPt(sMid * maxPhi, toothZ);
       const rawChordW = p1.x - p0.x;
       const rawW = Math.max(1.4, rawChordW);
-      const gap = Math.min(rawW * 0.42, rawW * 0.068 * gapScale);
+      const gap = Math.min(rawW * 0.42, rawW * (0.068 * gapScale + (archCurve.spacingScale - 1) * 0.22));
       const shiftX = spec ? spec.offsetX * rawW : 0;
       const shiftY = spec ? spec.offsetY * toothH : 0;
       const xL = p0.x + gap * 0.5 + shiftX;
@@ -617,6 +626,8 @@ export function drawUpperTeethLocal(
 
       const shadePhi = hasYaw ? phiMid - yawRad * 0.65 : phiMid;
       const toothZShade = 1 / (1 + Math.max(0, archOffsetZ + toothZ) * 0.52);
+      const toothRelief = dentalConfig?.toothRelief ?? 1.0;
+      const effViewPitch = pitchRad + archCurve.pitchTilt * 0.35;
       traceAndFillSingleTooth(
         sCtx,
         spec,
@@ -637,7 +648,12 @@ export function drawUpperTeethLocal(
         teethVisibility,
         openness,
         role,
-        mouthStyle === 'lips'
+        mouthStyle === 'lips',
+        false,
+        phiMid,
+        toothRelief,
+        yawRad,
+        effViewPitch
       );
 
       if (i < teethCount - 1 && gap > 0.1) {

@@ -1,6 +1,6 @@
 /** 牙弓选择状态与单颗牙齿编辑动作（只管牙齿，不再混入口型选择状态）。 */
 import React, { useState } from 'react';
-import { makeDefaultTooth } from '../../../../core/dentalConfig';
+import { alignAndSymmetrizeDentalArches, makeDefaultTooth, symmetrizeToothRow } from '../../../../core/dentalConfig';
 import type { ToothSpec, ToothType } from '../../../../core/types';
 import type { OralStudioViewModel } from '../types';
 
@@ -155,5 +155,13 @@ export function useToothArchEditing(input: Pick<OralStudioViewModel, 'mouthStyle
     updateRow(activeArch, nextRow);
   };
 
-  return { activeArch, setActiveArch, setSelectedIndex, activeRow, safeIndex, selectedTooth, updateSelectedTooth, handleSelectToothType, handleMoveTooth, handleAddTooth, handleRemoveTooth, handleMirrorToPair, handleApplyTypeToArch };
+  const handleMirrorArchSymmetry = () => {
+    updateRow(activeArch, symmetrizeToothRow(activeRow));
+  };
+
+  const handleAlignUpperLowerSymmetry = () => {
+    onChangeDentalConfig(alignAndSymmetrizeDentalArches(dentalConfig, activeArch, mouthStyle));
+  };
+
+  return { activeArch, setActiveArch, setSelectedIndex, activeRow, safeIndex, selectedTooth, updateSelectedTooth, handleSelectToothType, handleMoveTooth, handleAddTooth, handleRemoveTooth, handleMirrorToPair, handleMirrorArchSymmetry, handleAlignUpperLowerSymmetry, handleApplyTypeToArch };
 }

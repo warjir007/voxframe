@@ -58,8 +58,8 @@ export function buildOralXrayGeometry(pose: OralDebugPoseParams, protrudeInput =
   const labiodental = clamp01(pose.labiodental) * (1 - protrude);
   const teethGap = clamp01(pose.teethGap ?? openness * 0.8);
 
-  // Jaw rotates down/back around a condyle pivot left of the teeth.
-  const jawDrop = teethGap * 34 + openness * 10;
+  // Mandible rotates down/back around a condyle pivot strictly with teethGap (decoupled from soft lips).
+  const jawDrop = teethGap * 40;
   const jawBack = jawDrop * 0.22;
 
   // Lips: protrude with roundness, retract with spread, seal with lipPress.
@@ -75,8 +75,9 @@ export function buildOralXrayGeometry(pose: OralDebugPoseParams, protrudeInput =
     y: mouthMidY + lipGap / 2 + 4 - labiodental * (10 + lipGap / 2),
   };
 
+  // Maxilla fixed upper teeth (bottom edge y=122); mandible-driven lower teeth meet in Class I overbite at teethGap=0.
   const upperTeeth = { x: 272, y: 96, w: 13, h: 26 };
-  const lowerTeeth = { x: 272 - jawBack, y: 128 + jawDrop, w: 12, h: 22 };
+  const lowerTeeth = { x: 272 - jawBack, y: 122 + jawDrop - 3, w: 12, h: 22 };
 
   // Tongue: prefer the 4-point articulation, fall back to legacy channels.
   const t = pose.tongue;

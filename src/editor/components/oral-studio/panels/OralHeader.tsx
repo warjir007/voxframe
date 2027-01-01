@@ -1,6 +1,6 @@
 import React from 'react';
 import { ORAL_VISEME_PRESETS } from '../../../../core/oralPresets';
-import { Download, Eye, EyeOff, FileJson2, Play, RotateCcw, Square } from 'lucide-react';
+import { Download, Eye, EyeOff, FileJson2, Play, RotateCcw, Smile, Sparkles, Square } from 'lucide-react';
 import type { OralStudioViewModel } from '../types';
 
 export const OralHeader: React.FC<
@@ -14,7 +14,12 @@ export const OralHeader: React.FC<
     | 'isLive'
     | 'onDownloadLipSyncShapeJson'
     | 'onOpenLipSyncShapeModal'
-  >
+  > & {
+    isTeethTabActive?: boolean;
+    onOpenTeethStudio?: () => void;
+    isTongueTabActive?: boolean;
+    onOpenTongueStudio?: () => void;
+  }
 > = ({
   oralDebugActive,
   onToggleOralDebugActive,
@@ -24,6 +29,10 @@ export const OralHeader: React.FC<
   isLive,
   onDownloadLipSyncShapeJson,
   onOpenLipSyncShapeModal,
+  isTeethTabActive,
+  onOpenTeethStudio,
+  isTongueTabActive,
+  onOpenTongueStudio,
 }) => {
   return (
     <div className="space-y-2.5">
@@ -80,6 +89,40 @@ export const OralHeader: React.FC<
               归位
             </button>
           </div>
+
+          {onOpenTeethStudio && (
+            <button
+              type="button"
+              onClick={onOpenTeethStudio}
+              aria-pressed={isTeethTabActive}
+              title="进入整排牙弓弧度、单颗牙齿与牙龈专业编排界面"
+              className={`inline-flex min-h-[36px] items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                isTeethTabActive
+                  ? 'border-blue-600 bg-blue-600 text-white shadow-xs'
+                  : 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
+              }`}
+            >
+              <Smile className="h-3.5 w-3.5" />
+              牙齿编排
+            </button>
+          )}
+
+          {onOpenTongueStudio && (
+            <button
+              type="button"
+              onClick={onOpenTongueStudio}
+              aria-pressed={isTongueTabActive}
+              title="进入舌头造型蓝图、矢状舌位剖面与音素舌动专业编排调试界面"
+              className={`inline-flex min-h-[36px] items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                isTongueTabActive
+                  ? 'border-pink-600 bg-pink-600 text-white shadow-xs'
+                  : 'border-pink-200 bg-pink-50 text-pink-700 hover:bg-pink-100'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              舌头编排
+            </button>
+          )}
 
           {/* Secondary JSON actions */}
           {(onDownloadLipSyncShapeJson || onOpenLipSyncShapeModal) && (

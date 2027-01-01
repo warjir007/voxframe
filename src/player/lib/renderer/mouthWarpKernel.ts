@@ -39,6 +39,42 @@ import {
 const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 const CHEEK_CELL_COUNT = CHEEK_GRID_NX * CHEEK_GRID_NY;
 
+let _activeSkipDiffPx = 0.045;
+let _activeNegSkipDiffPx = -0.045;
+let _activeFastBilinear = false;
+
+function sampleBilinearRgbInto(
+  src: Uint8ClampedArray,
+  width: number,
+  height: number,
+  x: number,
+  y: number,
+  out: [number, number, number] | Float64Array
+): void {
+  const maxX = width - 1.001;
+  const maxY = height - 1.001;
+  const sx = x < 0 ? 0 : x > maxX ? maxX : x;
+  const sy = y < 0 ? 0 : y > maxY ? maxY : y;
+  const x0 = sx | 0;
+  const y0 = sy | 0;
+  const fx = sx - x0;
+  const fy = sy - y0;
+  const omx = 1 - fx;
+  const omy = 1 - fy;
+  const w00 = omx * omy;
+  const w10 = fx * omy;
+  const w01 = omx * fy;
+  const w11 = fx * fy;
+  const stride = width * 4;
+  const i00 = y0 * stride + x0 * 4;
+  const i10 = i00 + 4;
+  const i01 = i00 + stride;
+  const i11 = i01 + 4;
+  out[0] = src[i00] * w00 + src[i10] * w10 + src[i01] * w01 + src[i11] * w11;
+  out[1] = src[i00 + 1] * w00 + src[i10 + 1] * w10 + src[i01 + 1] * w01 + src[i11 + 1] * w11;
+  out[2] = src[i00 + 2] * w00 + src[i10 + 2] * w10 + src[i01 + 2] * w01 + src[i11 + 2] * w11;
+}
+
 export interface LiveRingBinsSink {
   add(
     t01: number,
@@ -169,6 +205,7 @@ export interface MouthWarpParams {
   invUpperReach: number;
   sideOPoutPx: number;
   sideISpreadRetractPx: number;
+  cornerMusclePull: number;
 
   hasEdge: boolean;
   eaMlV: number;
@@ -229,6 +266,9 @@ export interface MouthWarpParams {
   microCheekR: number;
 
   liveRingBins: LiveRingBinsSink | null;
+  levelTolSin?: number;
+  fastBilinear?: boolean;
+  skipDiffPx?: number;
 }
 
 // Reusable per-column cache for the dominant level-mouth path (sinT ≈ 0).
@@ -422,6 +462,63 @@ function sstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
+function computeCornerShiftMag(
+  wmDelta: number,
+  perspPivotU: number,
+  effSpan: number,
+  isRight: boolean,
+  invJawHalfW: number,
+  invCornerPinSpan: number
+): number {
+  if (wmDelta >= -0.0001) return 0;
+  const cAbsU = Math.abs(perspPivotU + (isRight ? effSpan : -effSpan));
+  const cJx = cAbsU * invJawHalfW;
+  const cJaw = cJx >= 1 ? 0 : lutLip(LUT_JAW_ARCH, cJx);
+  const cCp = bell(LUT_COS_BELL, effSpan * invCornerPinSpan);
+  const cPin = cJaw > cCp ? cJaw : cCp;
+  const scale = 1 + wmDelta * cPin;
+  return effSpan / (scale > 0.22 ? scale : 0.22) - effSpan;
+}
+
+/**
+ * C1 monotonic horizontal width-pull falloff outside the mouth corners (hx > 1).
+ * Keeps mouth lip width & corner vertices exact (hx <= 1) while preventing
+ * narrowing speech shapes from dragging distant cheek muscles toward the center.
+ */
+export function computeCornerWidthFalloffDelta(
+  wmDelta: number,
+  cornerPinFreeW: number,
+  hx: number,
+  sideDist: number,
+  effSpan: number,
+  frontAirClamp: number,
+  cornerShiftMag: number,
+  jawHalfW: number,
+  cornerMusclePull: number
+): number {
+  const legacyWm = wmDelta * cornerPinFreeW;
+  if (wmDelta >= -0.0001 || hx <= 1 || cornerMusclePull >= 2 || cornerShiftMag <= 0.001) {
+    return legacyWm;
+  }
+  const pull = cornerMusclePull <= 0 ? 0 : cornerMusclePull;
+  const tPull = pull * 0.5;
+  const minSpan = cornerShiftMag * 1.85 > 6 ? cornerShiftMag * 1.85 : 6;
+  const jawSpan = jawHalfW - effSpan;
+  const maxSpan = jawSpan > minSpan ? jawSpan : minSpan;
+  const falloffSpan = minSpan + (maxSpan - minSpan) * tPull * tPull;
+  const tOut = (sideDist - effSpan) / falloffSpan;
+  let tightenedWm = 0;
+  if (tOut < 1) {
+    const dUMag = cornerShiftMag * bell(LUT_COS_BELL, tOut) * frontAirClamp;
+    tightenedWm = -dUMag / (sideDist + dUMag);
+  }
+  const cappedWm = tightenedWm > legacyWm ? tightenedWm : legacyWm;
+  if (pull > 1.5) {
+    return cappedWm + (legacyWm - cappedWm) * ((pull - 1.5) * 2);
+  }
+  return cappedWm;
+}
+
 function computeSubmentalGuard(
   sourcePixels: Uint8ClampedArray,
   width: number,
@@ -576,6 +673,11 @@ function buildLevelColCache(
   const maxCornerReach = Math.max(p.mouthWidth * 0.20, p.puckerPuffBand * 1.45);
   const maxMarginTop = Math.max(upperReach, lipCheekMarginTop, lipRimBandPx);
   const maxMarginBot = Math.max(lipCheekMarginBot, lipRimBandPx, p.puckerBotBand * 1.25);
+  const wmDeltaL = p.widthModL - 1;
+  const wmDeltaR = p.widthModR - 1;
+  const cornerMusclePull = p.cornerMusclePull;
+  const cornerShiftMagL = computeCornerShiftMag(wmDeltaL, perspPivotU, p.effSpanL, false, invJawHalfW, invCornerPinSpan);
+  const cornerShiftMagR = computeCornerShiftMag(wmDeltaR, perspPivotU, p.effSpanR, true, invJawHalfW, invCornerPinSpan);
 
   populateFrameLipLuts(p);
 
@@ -794,8 +896,20 @@ function buildLevelColCache(
     const bSpan = deformedChinV - outerBotEdge;
     colInvBodySpan[c] = bSpan > 0.5 ? 1 / bSpan : 0;
 
-    const wmDelta = (isRightSide ? p.widthModR : p.widthModL) - 1;
-    const wmDeltaFree = (wmDelta > 0.0001 || wmDelta < -0.0001) ? wmDelta * cornerPinFreeW : 0;
+    const wmDelta = isRightSide ? wmDeltaR : wmDeltaL;
+    const wmDeltaFree = (wmDelta > 0.0001 || wmDelta < -0.0001)
+      ? computeCornerWidthFalloffDelta(
+          wmDelta,
+          cornerPinFreeW,
+          hx,
+          sideDist,
+          isRightSide ? p.effSpanR : p.effSpanL,
+          frontAirClamp,
+          isRightSide ? cornerShiftMagR : cornerShiftMagL,
+          p.jawHalfW,
+          cornerMusclePull
+        )
+      : 0;
     colWmDeltaFree[c] = wmDeltaFree;
     if (wmDeltaFree !== 0) {
       const denom = 1 + wmDeltaFree;
@@ -1065,7 +1179,7 @@ function warpPureCheekUnguarded(
         const gx = roiX + pxBase + c;
         if (gx >= gMinX && gx <= gMaxX && gLut![rowGlassesOff + gx] !== 0) continue;
       }
-      if (du > -0.045 && du < 0.045 && dv > -0.045 && dv < 0.045 && ds > -0.003 && ds < 0.003) continue;
+      if (du > _activeNegSkipDiffPx && du < _activeSkipDiffPx && dv > _activeNegSkipDiffPx && dv < _activeSkipDiffPx && ds > -0.003 && ds < 0.003) continue;
       const sxRaw = mouthCenterX + colU[c] - du;
       const syRaw = baseSrcY - dv;
       const sx = sxRaw < 0 ? 0 : sxRaw > srcClampMaxX ? srcClampMaxX : sxRaw;
@@ -1188,7 +1302,7 @@ function warpPureCheekGuarded(
           ds *= cg;
         }
       }
-      if (du > -0.045 && du < 0.045 && dv > -0.045 && dv < 0.045 && ds > -0.003 && ds < 0.003) continue;
+      if (du > _activeNegSkipDiffPx && du < _activeSkipDiffPx && dv > _activeNegSkipDiffPx && dv < _activeSkipDiffPx && ds > -0.003 && ds < 0.003) continue;
       const sxRaw = mouthCenterX + colU[c] - du;
       const syRaw = baseSrcY - dv;
       const sx = sxRaw < 0 ? 0 : sxRaw > srcClampMaxX ? srcClampMaxX : sxRaw;
@@ -1420,15 +1534,26 @@ function writeCavityPixel(
     const rimLocalV = distTop <= distBot
       ? (srcU <= p.uLeft ? _edgeInTopL : srcU >= p.uRight ? _edgeInTopR : lutLip(lutFrameInTop, srcU01)) - 0.35
       : (srcU <= p.uLeft ? _edgeInBotL : srcU >= p.uRight ? _edgeInBotR : lutLip(lutFrameInBot, srcU01)) + 0.25;
-    sampleCrispBicubicInto(
-      p.sourcePixels,
-      p.width,
-      p.height,
-      p.mouthCenterX + srcU * p.cosT - rimLocalV * p.sinT,
-      p.mouthCenterY + srcU * p.sinT + rimLocalV * p.cosT,
-      _rgbScratch,
-      p.mouthAntiRingTol
-    );
+    if (_activeFastBilinear) {
+      sampleBilinearRgbInto(
+        p.sourcePixels,
+        p.width,
+        p.height,
+        p.mouthCenterX + srcU * p.cosT - rimLocalV * p.sinT,
+        p.mouthCenterY + srcU * p.sinT + rimLocalV * p.cosT,
+        _rgbScratch
+      );
+    } else {
+      sampleCrispBicubicInto(
+        p.sourcePixels,
+        p.width,
+        p.height,
+        p.mouthCenterX + srcU * p.cosT - rimLocalV * p.sinT,
+        p.mouthCenterY + srcU * p.sinT + rimLocalV * p.cosT,
+        _rgbScratch,
+        p.mouthAntiRingTol
+      );
+    }
     const lipShade = distTop <= distBot ? 0.74 : 0.8;
     out[idx] = cr * cornerShadow * (1 - lipT) + _rgbScratch[0] * lipShade * lipT;
     out[idx + 1] = cg * cornerShadow * (1 - lipT) + _rgbScratch[1] * lipShade * lipT;
@@ -1606,7 +1731,7 @@ function warpUpperSkinFarRow(
 
       const dU = finalSrcU - u;
       const dV = finalSrcV - v;
-      if (dU > -0.045 && dU < 0.045 && dV > -0.045 && dV < 0.045 && shade > 0.997 && shade < 1.003) continue;
+      if (dU > _activeNegSkipDiffPx && dU < _activeSkipDiffPx && dV > _activeNegSkipDiffPx && dV < _activeSkipDiffPx && shade > 0.997 && shade < 1.003) continue;
 
       const sxRaw = mouthCenterX + finalSrcU;
       const syRaw = baseSrcY + dV;
@@ -1887,7 +2012,7 @@ function warpUpperSkinNearRow(
 
       const dU = finalSrcU - u;
       const dV = finalSrcV - v;
-      if (dU > -0.045 && dU < 0.045 && dV > -0.045 && dV < 0.045 && shade > 0.997 && shade < 1.003) continue;
+      if (dU > _activeNegSkipDiffPx && dU < _activeSkipDiffPx && dV > _activeNegSkipDiffPx && dV < _activeSkipDiffPx && shade > 0.997 && shade < 1.003) continue;
 
       const sxRaw = mouthCenterX + finalSrcU;
       const syRaw = baseSrcY + dV;
@@ -2177,7 +2302,7 @@ function warpChinSimpleRow(
       shade += cheekShade * cheekColorGuard;
 
       const dU = finalSrcU - u;
-      if (dU > -0.045 && dU < 0.045 && dV > -0.045 && dV < 0.045 && shade > 0.997 && shade < 1.003) continue;
+      if (dU > _activeNegSkipDiffPx && dU < _activeSkipDiffPx && dV > _activeNegSkipDiffPx && dV < _activeSkipDiffPx && shade > 0.997 && shade < 1.003) continue;
 
       const sxRaw = mouthCenterX + finalSrcU;
       const syRaw = baseSrcY + dV;
@@ -2523,7 +2648,7 @@ function warpChinRow(
 
       const dU = finalSrcU - u;
       const dV = finalSrcV - v;
-      if (dU > -0.045 && dU < 0.045 && dV > -0.045 && dV < 0.045 && shade > 0.997 && shade < 1.003) continue;
+      if (dU > _activeNegSkipDiffPx && dU < _activeSkipDiffPx && dV > _activeNegSkipDiffPx && dV < _activeSkipDiffPx && shade > 0.997 && shade < 1.003) continue;
 
       const sxRaw = mouthCenterX + finalSrcU;
       const syRaw = baseSrcY + dV;
@@ -2890,7 +3015,7 @@ function warpBandFlankSpan(
 
       const dU = finalSrcU - u;
       const dV = finalSrcV - v;
-      if (dU > -0.045 && dU < 0.045 && dV > -0.045 && dV < 0.045 && shade > 0.997 && shade < 1.003) continue;
+      if (dU > _activeNegSkipDiffPx && dU < _activeSkipDiffPx && dV > _activeNegSkipDiffPx && dV < _activeSkipDiffPx && shade > 0.997 && shade < 1.003) continue;
 
       const sxRaw = mouthCenterX + finalSrcU;
       const syRaw = srcYBase + dV;
@@ -3437,12 +3562,12 @@ function warpBandCenterRow(
 
     const dU = finalSrcU - u;
     const dV = finalSrcV - v;
-    if (dU > -0.045 && dU < 0.045 && dV > -0.045 && dV < 0.045 && shade > 0.997 && shade < 1.003) continue;
+    if (dU > _activeNegSkipDiffPx && dU < _activeSkipDiffPx && dV > _activeNegSkipDiffPx && dV < _activeSkipDiffPx && shade > 0.997 && shade < 1.003) continue;
 
     const srcX = mouthCenterX + finalSrcU;
     const srcY = srcYBase + dV;
 
-    if (rowNearLipRim && hx <= 1.04 && v >= topEdge - lipRimBandPx && v <= botEdge + lipRimBandPx) {
+    if (!_activeFastBilinear && rowNearLipRim && hx <= 1.04 && v >= topEdge - lipRimBandPx && v <= botEdge + lipRimBandPx) {
       sampleCrispBicubicInto(sourcePixels, width, height, srcX, srcY, _rgbScratch, p.mouthAntiRingTol);
       const sxLip = srcX < 0 ? 0 : srcX > srcClampMaxX ? srcClampMaxX : srcX;
       const syLip = srcY < 0 ? 0 : srcY > srcClampMaxY ? srcClampMaxY : srcY;
@@ -3732,6 +3857,105 @@ function warpMouthRotated(p: MouthWarpParams): void {
   const maxCellX = CHEEK_GRID_NX - 0.0001;
   const maxCellY = CHEEK_GRID_NY - 0.0001;
   const invMouthWidth = 1 / Math.max(1, p.mouthWidth);
+  const wmDeltaL = p.widthModL - 1;
+  const wmDeltaR = p.widthModR - 1;
+  const cornerMusclePull = p.cornerMusclePull;
+  const cornerShiftMagL = computeCornerShiftMag(wmDeltaL, perspPivotU, effSpanL, false, invJawHalfW, invCornerPinSpan);
+  const cornerShiftMagR = computeCornerShiftMag(wmDeltaR, perspPivotU, effSpanR, true, invJawHalfW, invCornerPinSpan);
+  const negSinT = -sinT;
+  const skipDiff = _activeSkipDiffPx;
+  const negSkipDiff = _activeNegSkipDiffPx;
+  const fastBilinear = _activeFastBilinear;
+  const hasZBulge = p.zBulgePinch > 0.008;
+  const hasJawShear = jawShearSlope !== 0;
+  const hasSideOPout = p.sideOPoutPx > 0.05;
+  const hasSideISpread = p.sideISpreadRetractPx > 0.05;
+  const hasSideProfile = sideProfileMix > 0.002 && farSideSign !== 0;
+  const hasLabioGate = p.labioGate > 0.001;
+  const hasMouthVolShading = p.hasMouthVolShading;
+  const hasLip3d = p.lip3dVal > 0;
+  const hasSpeechCreases = p.hasSpeechCreases;
+  const hasHeadPose = p.hasHeadPose;
+  const hasChinProt = p.chinProtAlpha !== null;
+  const hasCavData = p.cavData !== null;
+  const hasOpenOrLaughCorner = p.effectiveOpenness > 0.12 || p.laughStrength > 0.25;
+  const hasPuckerCorner = p.puckerRollGain > 0.16;
+  const hasPressCorner = p.pressFactor > 0.22;
+  const puckerPuffBand145 = p.puckerPuffBand * 1.45;
+  const invPuckerPuffBand145 = 1 / puckerPuffBand145;
+  const puckerBotBand125 = p.puckerBotBand * 1.25;
+  const invPuckerBotBand125 = 1 / puckerBotBand125;
+  const mouthW20 = p.mouthWidth * 0.20;
+  const invMouthW20 = 1 / Math.max(1e-4, mouthW20);
+  const lipBandHalfV = p.mouthWidth * 0.20;
+  const wmActiveL = wmDeltaL > 0.0001 || wmDeltaL < -0.0001;
+  const wmActiveR = wmDeltaR > 0.0001 || wmDeltaR < -0.0001;
+  const lip3dActive = Math.min(1, Math.max(p.effectiveOpenness * 3, p.roundness * 1.8));
+  const lip3dBaseK = p.lip3dVal * lip3dActive;
+  const lip3dLowMul = 0.125 * (1 + 0.45 * p.roundness);
+  const pressOrLabioMax = p.pressFactor > p.labioTuck ? p.pressFactor : p.labioTuck;
+  const hasPressOrLabioBody = p.pressFactor > 0.22 || p.labioTuck > 0.22;
+  const openShadow042 = 0.042 * Math.min(1, p.effectiveOpenness);
+  const openShadow055 = 0.055 * Math.min(1, p.effectiveOpenness);
+  const openEv048 = 0.048 * Math.min(1, p.effectiveOpenness * 1.25) * p.vol3DGain;
+  const openTub = Math.min(1, p.effectiveOpenness * 1.4 + p.puckerRollGain * 0.6) * p.vol3DGain;
+  const invRim22 = 1 / 2.2;
+  const invRim28 = 1 / 2.8;
+  const inv020 = 5;
+  const inv028 = 1 / 0.28;
+  const inv030 = 1 / 0.30;
+  const inv034 = 1 / 0.34;
+  const inv040 = 1 / 0.40;
+  const inv056 = 1 / 0.56;
+  const inv058 = 1 / 0.58;
+  const inv066 = 1 / 0.66;
+  const inv067 = 1 / 0.67;
+  const inv090 = 1 / 0.90;
+  const upLimitV = -cheekTopReach;
+  const lipRimBandPx = p.lipRimBandPx;
+  const jawHalfW = p.jawHalfW;
+  const cornerMusclePullLocal = cornerMusclePull;
+  const submentalTaperSpan = p.submentalTaperSpan;
+  const invSubmentalTaperSpan = p.invSubmentalTaperSpan;
+  const headMeshSubmentalFadeSpan = p.headMeshSubmentalFadeSpan;
+  const cornerReachV = p.cornerReachV;
+  const invCornerReachV = p.invCornerReachV;
+  const upperReach = p.upperReach;
+  const invUpperReach = p.invUpperReach;
+  const zBulgePinch = p.zBulgePinch;
+  const puckerPuffBand = p.puckerPuffBand;
+  const invPuckerPuffBand = p.invPuckerPuffBand;
+  const puckerBotBand = p.puckerBotBand;
+  const invPuckerBotBand = p.invPuckerBotBand;
+  const noseProtHalfW = p.noseProtHalfW;
+  const invNoseProtHalfW = p.invNoseProtHalfW;
+  const isLipsStyle = p.isLipsStyle;
+  const vol3DGain = p.vol3DGain;
+  const puckerRollGain = p.puckerRollGain;
+  const poutThickGain = p.poutThickGain;
+  const lipRollUpperGain = p.lipRollUpperGain;
+  const lipRollLowerGain = p.lipRollLowerGain;
+  const lipMentoShadowGain = p.lipMentoShadowGain;
+  const lipRimBevelGain = p.lipRimBevelGain;
+  const lipWrapFalloffGain = p.lipWrapFalloffGain;
+  const lipCheekMarginTop = p.lipCheekMarginTop;
+  const lipCheekMarginBot = p.lipCheekMarginBot;
+  const lipCheekFeatherV = p.lipCheekFeatherV;
+  const effectiveOpenness = p.effectiveOpenness;
+  const laughStrength = p.laughStrength;
+  const pressFactor = p.pressFactor;
+  const labioTuck = p.labioTuck;
+  const labioGate = p.labioGate;
+  const mouthWidth = p.mouthWidth;
+  const jawDropCenter = p.jawDropCenter;
+  const jawDropSilhouette = p.jawDropSilhouette;
+  const upLiftCenter = p.upLiftCenter;
+  const pressOffset = p.pressOffset;
+  const thickScaleTop = p.thickScaleTop;
+  const thickScaleBot = p.thickScaleBot;
+  const mouthAntiRingTol = p.mouthAntiRingTol;
+  const chinSpanMinBody = Math.max(6, p.chinSpan * 0.16);
+  const dxStart = pxMin - localOriginX;
 
   for (let py = pyMin; py <= pyMax; py++) {
     const dy = py - localOriginY;
@@ -3739,17 +3963,18 @@ function warpMouthRotated(p: MouthWarpParams): void {
     outImageU32.fill(0, rowOffset + pxMin, rowOffset + pxMax + 1);
     const gy = roiY + py;
     const rowGlassesOff = gLut !== null && gy >= gMinY && gy <= gMaxY ? gy * width : -1;
+    const uRowBase = dy * sinT;
+    const vRowBase = dy * cosT;
+    let u = dxStart * cosT + uRowBase;
+    let v = dxStart * negSinT + vRowBase;
 
-    for (let px = pxMin; px <= pxMax; px++) {
+    for (let px = pxMin; px <= pxMax; px++, u += cosT, v += negSinT) {
       if (rowGlassesOff >= 0) {
         const gx = roiX + px;
         if (gx >= gMinX && gx <= gMaxX && gLut![rowGlassesOff + gx] !== 0) continue;
       }
-      const dx = px - localOriginX;
-      const u = dx * cosT + dy * sinT;
-      const v = -dx * sinT + dy * cosT;
       const absU = u < 0 ? -u : u;
-      if (absU >= cheekHalfW || v <= -cheekTopReach || v >= chinLimitV) continue;
+      if (absU >= cheekHalfW || v <= upLimitV || v >= chinLimitV) continue;
 
       const uFromPiv = u - perspPivotU;
       const isRightSide = uFromPiv >= 0;
@@ -3809,16 +4034,16 @@ function warpMouthRotated(p: MouthWarpParams): void {
       const cornerPinFreeW = jawArch > cpCos ? jawArch : cpCos;
       const smileLiftUpper = sideCornerLift > 0 ? sideCornerLift * (1 - upperArch) * cornerPinFreeW : sideCornerLift * (1 - lipArch) * cornerPinFreeW;
       const smileLiftLower = sideCornerLift > 0 ? sideCornerLift * (1 - lowerArch) * cornerPinFreeW : sideCornerLift * (1 - lipArch) * cornerPinFreeW;
-      const labioTuckCenterW = p.labioGate > 0.001 && hx < 0.90 ? bell(LUT_COS_BELL, hx / 0.90) * p.labioGate : 0;
-      const labioTuckBotOffset = p.labioTuck * p.mouthWidth * 0.062 * labioTuckCenterW;
-      const labioTuckTopOffset = p.labioTuck * p.mouthWidth * 0.026 * labioTuckCenterW;
+      const labioTuckCenterW = hasLabioGate && hx < 0.90 ? bell(LUT_COS_BELL, hx * inv090) * labioGate : 0;
+      const labioTuckBotOffset = labioTuck * mouthWidth * 0.062 * labioTuckCenterW;
+      const labioTuckTopOffset = labioTuck * mouthWidth * 0.026 * labioTuckCenterW;
 
       let edgeTopDv = 0, edgeBotDv = 0;
       if (hasEdge) {
         if (hx < 1) {
           const outU01Edge = isRightSide ? piv01 + hx * omPiv01 : piv01 - hx * piv01;
           edgeTopDv = lutLip(lutEdgeTopDv, outU01Edge);
-          if (jawApertureShearU !== 0) {
+          if (hasJawShear) {
             const shearCornerFade = hx > 0.68 ? 1 - smoothstep(0.68, 1.0, hx) : 1;
             const uLowFromPiv = u - jawApertureShearU * shearCornerFade - perspPivotU;
             const lowRight = uLowFromPiv >= 0;
@@ -3840,8 +4065,8 @@ function warpMouthRotated(p: MouthWarpParams): void {
         }
       }
 
-      let topEdge = restMidOut - (restMidOut - restTopOut) * restRimBlend - p.upLiftCenter * upperArch - labioTuckTopOffset - smileLiftUpper + edgeTopDv;
-      let botEdge = restMidOut + (restBotOut - restMidOut) * restRimBlend + p.jawDropCenter * lowerArch - labioTuckBotOffset - smileLiftLower + edgeBotDv;
+      let topEdge = restMidOut - (restMidOut - restTopOut) * restRimBlend - upLiftCenter * upperArch - labioTuckTopOffset - smileLiftUpper + edgeTopDv;
+      let botEdge = restMidOut + (restBotOut - restMidOut) * restRimBlend + jawDropCenter * lowerArch - labioTuckBotOffset - smileLiftLower + edgeBotDv;
       if (hasEdge && botEdge < topEdge && lipArch > 0.02) {
         const midFlip = 0.5 * (topEdge + botEdge); topEdge = midFlip; botEdge = midFlip;
       }
@@ -3851,8 +4076,8 @@ function warpMouthRotated(p: MouthWarpParams): void {
             ? 1 + perspThickAsym * (hx < 1 ? hx : 1)
             : 1 - perspThickAsym * 0.92 * (hx < 1 ? hx : 1)
           : 1;
-      const defThickTop = restThickTopOut * p.thickScaleTop * sidePerspThickMul;
-      const defThickBot = restThickBotOut * p.thickScaleBot * sidePerspThickMul;
+      const defThickTop = restThickTopOut * thickScaleTop * sidePerspThickMul;
+      const defThickBot = restThickBotOut * thickScaleBot * sidePerspThickMul;
       const outerTopEdge = topEdge - defThickTop;
       const outerBotEdge = botEdge + defThickBot;
       if (liveRingBins && hx <= 1) {
@@ -3863,191 +4088,222 @@ function warpMouthRotated(p: MouthWarpParams): void {
       const restChinV = chinU01 <= 0 ? lutRestChinV[0] : chinU01 >= 1 ? lutRestChinV[LIP_LUT_N] : lutLip(lutRestChinV, chinU01);
       const chinArchW = chinU01 <= 0 || chinU01 >= 1 ? 0 : lutLip(lutChinDropW, chinU01) * frontAirClamp;
       const effMandibleW = chinArchW > jawArch * 0.82 ? chinArchW : jawArch * 0.82;
-      const chinDropAtU = p.jawDropSilhouette * effMandibleW - p.pressOffset * 0.45 * effMandibleW - p.labioTuck * p.mouthWidth * 0.014 * effMandibleW - smileLiftLower * 0.28;
-      const minBodyChinV = outerBotEdge + Math.max(6, p.chinSpan * 0.16);
+      const chinDropAtU = jawDropSilhouette * effMandibleW - pressOffset * 0.45 * effMandibleW - labioTuck * mouthWidth * 0.014 * effMandibleW - smileLiftLower * 0.28;
+      const minBodyChinV = outerBotEdge + chinSpanMinBody;
       const deformedChinV = minBodyChinV > restChinV + chinDropAtU ? minBodyChinV : restChinV + chinDropAtU;
 
       const vDiffMid = v - restMidOut;
       const absV = vDiffMid < 0 ? -vDiffMid : vDiffMid;
-      const vCornerW = absV < p.cornerReachV ? bell(LUT_COS_BELL, absV * p.invCornerReachV) : 0;
-      const localWidthScale = 1 + ((isRightSide ? p.widthModR : p.widthModL) - 1) * vCornerW * cornerPinFreeW;
+      const vCornerW = absV < cornerReachV ? bell(LUT_COS_BELL, absV * invCornerReachV) : 0;
+      const wmDeltaFreeRot = isRightSide
+        ? (wmActiveR ? computeCornerWidthFalloffDelta(wmDeltaR, cornerPinFreeW, hx, sideDist, effSpanR, frontAirClamp, cornerShiftMagR, jawHalfW, cornerMusclePullLocal) : 0)
+        : (wmActiveL ? computeCornerWidthFalloffDelta(wmDeltaL, cornerPinFreeW, hx, sideDist, effSpanL, frontAirClamp, cornerShiftMagL, jawHalfW, cornerMusclePullLocal) : 0);
+      const localWidthScale = 1 + wmDeltaFreeRot * vCornerW;
       let srcU = perspPivotU + uFromPiv / (localWidthScale > 0.22 ? localWidthScale : 0.22);
-      if (p.sideOPoutPx > 0.05 && frontAirClamp > 0.001 && absV < p.puckerPuffBand * 1.45) {
-        const poutW = bell(LUT_COS_BELL, absV / (p.puckerPuffBand * 1.45));
+      if (hasSideOPout && frontAirClamp > 0.001 && absV < puckerPuffBand145) {
+        const poutW = bell(LUT_COS_BELL, absV * invPuckerPuffBand145);
         const bias = farSideSign > 0 ? (isRightSide ? 1 : Math.max(0, 1 - hx * 0.9)) : (!isRightSide ? 1 : Math.max(0, 1 - hx * 0.9));
         srcU -= farSideSign * p.sideOPoutPx * poutW * bias * frontAirClamp;
       }
-      if (p.sideISpreadRetractPx > 0.05 && frontAirClamp > 0.001 && absV < p.cornerReachV) {
-        srcU += farSideSign * p.sideISpreadRetractPx * bell(LUT_COS_BELL, absV * p.invCornerReachV) * frontAirClamp;
+      if (hasSideISpread && frontAirClamp > 0.001 && absV < cornerReachV) {
+        srcU += farSideSign * p.sideISpreadRetractPx * bell(LUT_COS_BELL, absV * invCornerReachV) * frontAirClamp;
       }
       let srcU01 = (srcU - uLeft) * invLocalSpan;
       const pxFlat = rowOffset + px;
       const idx = pxFlat * 4;
 
-      if (p.cavData !== null && lipArch > 0 && v > topEdge && v < botEdge) {
+      if (hasCavData && lipArch > 0 && v > topEdge && v < botEdge) {
         writeCavityPixel(p, idx, px, py, v, hx, isRightSide, topEdge, botEdge, srcU, srcU01);
         continue;
       }
 
       const submentalDist = v - deformedChinV;
-      if (p.hasHeadPose && submentalDist >= p.headMeshSubmentalFadeSpan) continue;
+      if (hasHeadPose && submentalDist >= headMeshSubmentalFadeSpan) continue;
       let chinProt01 = 0;
-      if (p.chinProtAlpha !== null) {
+      if (hasChinProt) {
         const gxProt = roiX + px;
         if (gxProt >= 0 && gxProt < width && gy >= 0 && gy < height) {
-          chinProt01 = sampleChinProtectMask01(p.chinProtAlpha, p.chinProtW, p.chinProtH, gxProt, gy, p.chinProtScaleX, p.chinProtScaleY);
+          chinProt01 = sampleChinProtectMask01(p.chinProtAlpha!, p.chinProtW, p.chinProtH, gxProt, gy, p.chinProtScaleX, p.chinProtScaleY);
           if (chinProt01 >= 0.996) continue;
         }
       }
-      const submentalAlphaScale = p.hasHeadPose && submentalDist > 0 ? Math.max(0, 1 - smoothstep(0, p.headMeshSubmentalFadeSpan, submentalDist)) : 1;
+      const submentalAlphaScale = hasHeadPose && submentalDist > 0 ? Math.max(0, 1 - smoothstep(0, headMeshSubmentalFadeSpan, submentalDist)) : 1;
       let submentalClothGuard = 1;
-      if (submentalDist > 2 && submentalDist < p.submentalTaperSpan) {
+      if (submentalDist > 2 && submentalDist < submentalTaperSpan) {
         submentalClothGuard = computeSubmentalGuard(sourcePixels, width, height, roiX + px, gy, submentalDist, p.chinSkinRef0, p.chinSkinRef1, p.chinSkinRef2);
-      } else if (submentalDist >= p.submentalTaperSpan) {
+      } else if (submentalDist >= submentalTaperSpan) {
         submentalClothGuard = 0;
       }
 
       let srcV = v;
       let shade = 1;
-      const sampleRestAtSrcU = (uVal: number, u01Val: number) => {
-        if (uVal <= uLeft) return { top: restTopEdgeL, bot: restBotEdgeL, thickT: 0, thickB: 0 };
-        if (uVal >= uRight) return { top: restTopEdgeR, bot: restBotEdgeR, thickT: 0, thickB: 0 };
-        const f = u01Val * LIP_LUT_N;
-        const i0 = f | 0; const i1 = i0 < LIP_LUT_N ? i0 + 1 : LIP_LUT_N; const fr = f - i0; const om = 1 - fr;
-        return {
-          top: lutRestInnerTop[i0] * om + lutRestInnerTop[i1] * fr,
-          bot: lutRestInnerBot[i0] * om + lutRestInnerBot[i1] * fr,
-          thickT: lutRestThickTop[i0] * om + lutRestThickTop[i1] * fr,
-          thickB: lutRestThickBot[i0] * om + lutRestThickBot[i1] * fr,
-        };
-      };
+      let rqTop: number, rqBot: number, rqThickT: number, rqThickB: number;
 
       if (v >= outerTopEdge && v <= topEdge && defThickTop > 0.05) {
         const ringT = (topEdge - v) / defThickTop;
-        if (p.zBulgePinch > 0.008 && hx < 1.02) {
-          srcU += uFromPiv * p.zBulgePinch * (hx * 1.32 - 0.38) * bell(LUT_SIN_BELL, ringT) * (1 - hx * 0.30);
+        if (hasZBulge && hx < 1.02) {
+          srcU += uFromPiv * zBulgePinch * (hx * 1.32 - 0.38) * bell(LUT_SIN_BELL, ringT) * (1 - hx * 0.30);
           srcU01 = (srcU - uLeft) * invLocalSpan;
         }
-        const rq = sampleRestAtSrcU(srcU, srcU01);
-        const sM = 0.5 * (rq.top + rq.bot);
-        const tInT = sM - (sM - rq.top) * restRimBlend;
-        srcV = tInT - rq.thickT * ringT;
-        if (p.hasMouthVolShading) {
-          if (hx < 0.94 && ringT < 0.28) shade -= p.lipRimBevelGain * 0.48 * (1 - ringT / 0.28) * (1 - hx * 0.42);
-          if (p.lipRollUpperGain > 0.008 && hx < 0.90) {
-            const tub = p.isLipsStyle && hx < 0.34 && ringT < 0.58
-              ? 0.036 * (1 - hx / 0.34) * bell(LUT_SIN_BELL, ringT / 0.58) * p.vol3DGain * Math.min(1, p.effectiveOpenness * 1.4 + p.puckerRollGain * 0.6)
+        if (srcU <= uLeft) { rqTop = restTopEdgeL; rqBot = restBotEdgeL; rqThickT = 0; rqThickB = 0; }
+        else if (srcU >= uRight) { rqTop = restTopEdgeR; rqBot = restBotEdgeR; rqThickT = 0; rqThickB = 0; }
+        else {
+          const f = srcU01 * LIP_LUT_N;
+          const i0 = f | 0; const i1 = i0 < LIP_LUT_N ? i0 + 1 : LIP_LUT_N; const fr = f - i0; const om = 1 - fr;
+          rqTop = lutRestInnerTop[i0] * om + lutRestInnerTop[i1] * fr;
+          rqBot = lutRestInnerBot[i0] * om + lutRestInnerBot[i1] * fr;
+          rqThickT = lutRestThickTop[i0] * om + lutRestThickTop[i1] * fr;
+        }
+        const sM = 0.5 * (rqTop + rqBot);
+        const tInT = sM - (sM - rqTop) * restRimBlend;
+        srcV = tInT - rqThickT * ringT;
+        if (hasMouthVolShading) {
+          if (hx < 0.94 && ringT < 0.28) shade -= lipRimBevelGain * 0.48 * (1 - ringT * inv028) * (1 - hx * 0.42);
+          if (lipRollUpperGain > 0.008 && hx < 0.90) {
+            const tub = isLipsStyle && hx < 0.34 && ringT < 0.58
+              ? 0.036 * (1 - hx * inv034) * bell(LUT_SIN_BELL, ringT * inv058) * openTub
               : 0;
-            shade += (p.lipRollUpperGain + p.poutThickGain * 0.044 * p.vol3DGain) * bell(LUT_SIN_BELL, ringT) * (1 - hx * 0.45) + tub;
+            shade += (lipRollUpperGain + poutThickGain * 0.044 * vol3DGain) * bell(LUT_SIN_BELL, ringT) * (1 - hx * 0.45) + tub;
           }
-          if (p.lipWrapFalloffGain > 0.005 && hx > 0.35 && hx < 1.02) {
-            const cz = (hx - 0.35) / 0.67; shade -= p.lipWrapFalloffGain * cz * cz * (1 - ringT * 0.45);
+          if (lipWrapFalloffGain > 0.005 && hx > 0.35 && hx < 1.02) {
+            const cz = (hx - 0.35) * inv067; shade -= lipWrapFalloffGain * cz * cz * (1 - ringT * 0.45);
           }
         }
       } else if (v < outerTopEdge) {
         const vDist = outerTopEdge - v;
-        if (vDist < p.upperReach) {
-          if (p.zBulgePinch > 0.008 && hx < 1.02 && vDist < p.puckerPuffBand) {
-            srcU += uFromPiv * p.zBulgePinch * (hx * 1.32 - 0.38) * bell(LUT_SIN_BELL, vDist * p.invPuckerPuffBand) * (1 - hx * 0.30);
+        if (vDist < upperReach) {
+          if (hasZBulge && hx < 1.02 && vDist < puckerPuffBand) {
+            srcU += uFromPiv * zBulgePinch * (hx * 1.32 - 0.38) * bell(LUT_SIN_BELL, vDist * invPuckerPuffBand) * (1 - hx * 0.30);
             srcU01 = (srcU - uLeft) * invLocalSpan;
           }
-          const rq = sampleRestAtSrcU(srcU, srcU01);
-          const sM = 0.5 * (rq.top + rq.bot);
-          const tOutT = sM - (sM - rq.top) * restRimBlend - rq.thickT;
-          const nosePin = absU < p.noseProtHalfW ? 1 - 0.42 * (1 - absU * p.invNoseProtHalfW) * smoothstep(p.upperReach * 0.36, p.upperReach * 0.88, vDist) : 1;
-          srcV = v - (outerTopEdge - tOutT) * bell(LUT_COS_BELL, vDist * p.invUpperReach) * nosePin;
-          if (p.hasMouthVolShading) {
-            if (hx < 0.94 && defThickTop <= 0.05 && vDist < 2.2) shade -= p.lipRimBevelGain * 0.48 * (1 - vDist / 2.2) * (1 - hx * 0.42);
-            if (p.lipWrapFalloffGain > 0.005 && hx > 0.35 && hx < 1.02) {
-              const cz = (hx - 0.35) / 0.67; shade -= p.lipWrapFalloffGain * cz * cz * (1 - vDist * p.invUpperReach);
+          if (srcU <= uLeft) { rqTop = restTopEdgeL; rqBot = restBotEdgeL; rqThickT = 0; }
+          else if (srcU >= uRight) { rqTop = restTopEdgeR; rqBot = restBotEdgeR; rqThickT = 0; }
+          else {
+            const f = srcU01 * LIP_LUT_N;
+            const i0 = f | 0; const i1 = i0 < LIP_LUT_N ? i0 + 1 : LIP_LUT_N; const fr = f - i0; const om = 1 - fr;
+            rqTop = lutRestInnerTop[i0] * om + lutRestInnerTop[i1] * fr;
+            rqBot = lutRestInnerBot[i0] * om + lutRestInnerBot[i1] * fr;
+            rqThickT = lutRestThickTop[i0] * om + lutRestThickTop[i1] * fr;
+          }
+          const sM = 0.5 * (rqTop + rqBot);
+          const tOutT = sM - (sM - rqTop) * restRimBlend - rqThickT;
+          const nosePin = absU < noseProtHalfW ? 1 - 0.42 * (1 - absU * invNoseProtHalfW) * smoothstep(upperReach * 0.36, upperReach * 0.88, vDist) : 1;
+          srcV = v - (outerTopEdge - tOutT) * bell(LUT_COS_BELL, vDist * invUpperReach) * nosePin;
+          if (hasMouthVolShading) {
+            if (hx < 0.94 && defThickTop <= 0.05 && vDist < 2.2) shade -= lipRimBevelGain * 0.48 * (1 - vDist * invRim22) * (1 - hx * 0.42);
+            if (lipWrapFalloffGain > 0.005 && hx > 0.35 && hx < 1.02) {
+              const cz = (hx - 0.35) * inv067; shade -= lipWrapFalloffGain * cz * cz * (1 - vDist * invUpperReach);
             }
           }
         }
       } else if (v < botEdge) {
-        const rq = sampleRestAtSrcU(srcU, srcU01);
-        const sM = 0.5 * (rq.top + rq.bot);
-        const tRimT = sM - (sM - rq.top) * restRimBlend;
-        const tRimB = sM + (rq.bot - sM) * restRimBlend;
+        if (srcU <= uLeft) { rqTop = restTopEdgeL; rqBot = restBotEdgeL; }
+        else if (srcU >= uRight) { rqTop = restTopEdgeR; rqBot = restBotEdgeR; }
+        else {
+          const f = srcU01 * LIP_LUT_N;
+          const i0 = f | 0; const i1 = i0 < LIP_LUT_N ? i0 + 1 : LIP_LUT_N; const fr = f - i0; const om = 1 - fr;
+          rqTop = lutRestInnerTop[i0] * om + lutRestInnerTop[i1] * fr;
+          rqBot = lutRestInnerBot[i0] * om + lutRestInnerBot[i1] * fr;
+        }
+        const sM = 0.5 * (rqTop + rqBot);
+        const tRimT = sM - (sM - rqTop) * restRimBlend;
+        const tRimB = sM + (rqBot - sM) * restRimBlend;
         const slitSpan = botEdge - topEdge;
         const slitT = slitSpan > 0.05 ? (v - topEdge) / slitSpan : 0.5;
         srcV = (v - (topEdge - tRimT)) + ((topEdge - tRimT) - (botEdge - tRimB)) * slitT;
-        if (jawShearSlope !== 0) { srcU -= jawShearSlope * (v - srcV); }
+        if (hasJawShear) { srcU -= jawShearSlope * (v - srcV); }
       } else if (v <= outerBotEdge && defThickBot > 0.05) {
         const ringT = (v - botEdge) / defThickBot;
-        if (p.zBulgePinch > 0.008 && hx < 1.05) {
-          srcU += uFromPiv * p.zBulgePinch * 1.08 * (hx * 1.35 - 0.42) * bell(LUT_SIN_BELL, ringT) * (1 - hx * 0.25);
+        if (hasZBulge && hx < 1.05) {
+          srcU += uFromPiv * zBulgePinch * 1.08 * (hx * 1.35 - 0.42) * bell(LUT_SIN_BELL, ringT) * (1 - hx * 0.25);
           srcU01 = (srcU - uLeft) * invLocalSpan;
         }
-        const rq = sampleRestAtSrcU(srcU, srcU01);
-        const sM = 0.5 * (rq.top + rq.bot);
-        const tInB = sM + (rq.bot - sM) * restRimBlend;
-        srcV = tInB + rq.thickB * ringT;
-        if (jawShearSlope !== 0) { srcU -= jawShearSlope * (v - srcV); }
-        if (p.labioGate > 0.001 && hx < 0.88 && ringT < 0.58) {
-          shade -= 0.18 * p.labioTuck * p.labioGate * (1 - ringT / 0.58) * (1 - hx * 0.36);
-        } else if (p.hasMouthVolShading) {
-          if ((p.jawDropCenter > 2.0 || p.puckerRollGain > 0.20) && lipArch > 0.04 && ringT < 0.30) {
-            shade -= (0.14 + 0.06 * Math.min(1, p.jawDropCenter * 0.1)) * p.vol3DGain * (1 - ringT / 0.30);
-          } else if (p.lipRollLowerGain > 0.008 && hx < 0.90) {
+        if (srcU <= uLeft) { rqTop = restTopEdgeL; rqBot = restBotEdgeL; rqThickB = 0; }
+        else if (srcU >= uRight) { rqTop = restTopEdgeR; rqBot = restBotEdgeR; rqThickB = 0; }
+        else {
+          const f = srcU01 * LIP_LUT_N;
+          const i0 = f | 0; const i1 = i0 < LIP_LUT_N ? i0 + 1 : LIP_LUT_N; const fr = f - i0; const om = 1 - fr;
+          rqTop = lutRestInnerTop[i0] * om + lutRestInnerTop[i1] * fr;
+          rqBot = lutRestInnerBot[i0] * om + lutRestInnerBot[i1] * fr;
+          rqThickB = lutRestThickBot[i0] * om + lutRestThickBot[i1] * fr;
+        }
+        const sM = 0.5 * (rqTop + rqBot);
+        const tInB = sM + (rqBot - sM) * restRimBlend;
+        srcV = tInB + rqThickB * ringT;
+        if (hasJawShear) { srcU -= jawShearSlope * (v - srcV); }
+        if (hasLabioGate && hx < 0.88 && ringT < 0.58) {
+          shade -= 0.18 * labioTuck * labioGate * (1 - ringT * inv058) * (1 - hx * 0.36);
+        } else if (hasMouthVolShading) {
+          if ((jawDropCenter > 2.0 || puckerRollGain > 0.20) && lipArch > 0.04 && ringT < 0.30) {
+            shade -= (0.14 + 0.06 * Math.min(1, jawDropCenter * 0.1)) * vol3DGain * (1 - ringT * inv030);
+          } else if (lipRollLowerGain > 0.008 && hx < 0.90) {
             const pr = bell(LUT_SIN_BELL, ringT);
-            const ws = p.puckerRollGain > 0.26 && hx < 0.40 ? 0.042 * (1 - hx / 0.40) * p.vol3DGain : 0;
-            const ev = p.isLipsStyle && p.effectiveOpenness > 0.10 && hx < 0.56 && ringT > 0.26 && ringT < 0.86
-              ? 0.048 * Math.min(1, p.effectiveOpenness * 1.25) * (1 - hx / 0.56) * bell(LUT_SIN_BELL, (ringT - 0.26) / 0.60) * p.vol3DGain
+            const ws = puckerRollGain > 0.26 && hx < 0.40 ? 0.042 * (1 - hx * 2.5) * vol3DGain : 0;
+            const ev = isLipsStyle && effectiveOpenness > 0.10 && hx < 0.56 && ringT > 0.26 && ringT < 0.86
+              ? openEv048 * (1 - hx * inv056) * bell(LUT_SIN_BELL, (ringT - 0.26) / 0.60)
               : 0;
-            shade += (p.lipRollLowerGain + p.poutThickGain * 0.052 * p.vol3DGain) * pr * (1 - hx * 0.45) + ws * pr + ev;
+            shade += (lipRollLowerGain + poutThickGain * 0.052 * vol3DGain) * pr * (1 - hx * 0.45) + ws * pr + ev;
           }
-          if (p.lipWrapFalloffGain > 0.005 && hx > 0.35 && hx < 1.02) {
-            const cz = (hx - 0.35) / 0.67; shade -= p.lipWrapFalloffGain * cz * cz * (1 - ringT * 0.45);
+          if (lipWrapFalloffGain > 0.005 && hx > 0.35 && hx < 1.02) {
+            const cz = (hx - 0.35) * inv067; shade -= lipWrapFalloffGain * cz * cz * (1 - ringT * 0.45);
           }
         }
       } else {
         const vDist = v > outerBotEdge ? v - outerBotEdge : 0;
-        const rq = sampleRestAtSrcU(srcU, srcU01);
-        const sM = 0.5 * (rq.top + rq.bot);
-        const tOutB = sM + (rq.bot - sM) * restRimBlend + rq.thickB;
+        if (srcU <= uLeft) { rqTop = restTopEdgeL; rqBot = restBotEdgeL; rqThickB = 0; }
+        else if (srcU >= uRight) { rqTop = restTopEdgeR; rqBot = restBotEdgeR; rqThickB = 0; }
+        else {
+          const f = srcU01 * LIP_LUT_N;
+          const i0 = f | 0; const i1 = i0 < LIP_LUT_N ? i0 + 1 : LIP_LUT_N; const fr = f - i0; const om = 1 - fr;
+          rqTop = lutRestInnerTop[i0] * om + lutRestInnerTop[i1] * fr;
+          rqBot = lutRestInnerBot[i0] * om + lutRestInnerBot[i1] * fr;
+          rqThickB = lutRestThickBot[i0] * om + lutRestThickBot[i1] * fr;
+        }
+        const sM = 0.5 * (rqTop + rqBot);
+        const tOutB = sM + (rqBot - sM) * restRimBlend + rqThickB;
         const effRestChinV = restChinV > tOutB + 4 ? restChinV : tOutB + 4;
         const chinDisp = deformedChinV - effRestChinV;
         if (v <= deformedChinV) {
-          if (p.zBulgePinch > 0.008 && hx < 1.05 && vDist < p.puckerBotBand) {
-            srcU += uFromPiv * p.zBulgePinch * 1.08 * (hx * 1.35 - 0.42) * bell(LUT_SIN_BELL, vDist * p.invPuckerBotBand) * (1 - hx * 0.25);
+          if (hasZBulge && hx < 1.05 && vDist < puckerBotBand) {
+            srcU += uFromPiv * zBulgePinch * 1.08 * (hx * 1.35 - 0.42) * bell(LUT_SIN_BELL, vDist * invPuckerBotBand) * (1 - hx * 0.25);
           }
           const bodySpan = deformedChinV - outerBotEdge;
           const tBody = bodySpan > 0.5 ? vDist / bodySpan : 1;
           srcV = tOutB + (effRestChinV - tOutB) * tBody;
-          if (jawShearSlope !== 0) srcU -= jawShearSlope * (v - srcV);
-          if (p.hasMouthVolShading) {
-            if (p.lipMentoShadowGain > 0.008 && hx < 0.82 && vDist < p.puckerBotBand * 1.25) {
-              shade -= p.lipMentoShadowGain * bell(LUT_SIN_BELL, vDist / (p.puckerBotBand * 1.25)) * (1 - hx * 0.65);
+          if (hasJawShear) srcU -= jawShearSlope * (v - srcV);
+          if (hasMouthVolShading) {
+            if (lipMentoShadowGain > 0.008 && hx < 0.82 && vDist < puckerBotBand125) {
+              shade -= lipMentoShadowGain * bell(LUT_SIN_BELL, vDist * invPuckerBotBand125) * (1 - hx * 0.65);
             }
-            if (p.lipWrapFalloffGain > 0.005 && hx > 0.35 && hx < 1.02 && vDist < p.puckerBotBand) {
-              const cz = (hx - 0.35) / 0.67; shade -= p.lipWrapFalloffGain * cz * cz * (1 - vDist * p.invPuckerBotBand);
+            if (lipWrapFalloffGain > 0.005 && hx > 0.35 && hx < 1.02 && vDist < puckerBotBand) {
+              const cz = (hx - 0.35) * inv067; shade -= lipWrapFalloffGain * cz * cz * (1 - vDist * invPuckerBotBand);
             }
           }
-          if ((p.pressFactor > 0.22 || p.labioTuck > 0.22) && hx < 0.72 && tBody > 0.22 && tBody < 0.88) {
-            shade += 0.028 * Math.max(p.pressFactor, p.labioTuck) * bell(LUT_SIN_BELL, (tBody - 0.22) / 0.66) * (1 - hx * 0.75);
+          if (hasPressOrLabioBody && hx < 0.72 && tBody > 0.22 && tBody < 0.88) {
+            shade += 0.028 * pressOrLabioMax * bell(LUT_SIN_BELL, (tBody - 0.22) * inv066) * (1 - hx * 0.75);
           }
-          if (p.effectiveOpenness > 0.18 && tBody > 0.72 && effMandibleW > 0.15) {
-            shade -= 0.042 * Math.min(1, p.effectiveOpenness) * ((tBody - 0.72) / 0.28) * effMandibleW;
+          if (openShadow042 > 0 && effectiveOpenness > 0.18 && tBody > 0.72 && effMandibleW > 0.15) {
+            shade -= openShadow042 * ((tBody - 0.72) * inv028) * effMandibleW;
           }
-        } else if (submentalDist < p.submentalTaperSpan && submentalClothGuard > 0.001) {
-          srcV = v - chinDisp * bell(LUT_COS_BELL, submentalDist * p.invSubmentalTaperSpan) * submentalClothGuard;
-          if (jawShearSlope !== 0) srcU -= jawShearSlope * (v - srcV);
-          if (p.effectiveOpenness > 0.18 && effMandibleW > 0.15) {
-            shade -= 0.055 * Math.min(1, p.effectiveOpenness) * (1 - smoothstep(0, p.submentalTaperSpan * 0.85, submentalDist)) * effMandibleW * submentalClothGuard * submentalAlphaScale;
+        } else if (submentalDist < submentalTaperSpan && submentalClothGuard > 0.001) {
+          srcV = v - chinDisp * bell(LUT_COS_BELL, submentalDist * invSubmentalTaperSpan) * submentalClothGuard;
+          if (hasJawShear) srcU -= jawShearSlope * (v - srcV);
+          if (openShadow055 > 0 && effectiveOpenness > 0.18 && effMandibleW > 0.15) {
+            shade -= openShadow055 * (1 - smoothstep(0, submentalTaperSpan * 0.85, submentalDist)) * effMandibleW * submentalClothGuard * submentalAlphaScale;
           }
         }
       }
 
-      if ((p.effectiveOpenness > 0.12 || p.laughStrength > 0.25) && hx > 0.78 && hx < 1.18 && absV < p.mouthWidth * 0.20) {
-        const cf = 1 - Math.abs(hx - 0.98) / 0.20;
-        if (cf > 0) shade -= 0.145 * p.vol3DGain * Math.max(Math.min(1, p.effectiveOpenness * 1.12), p.laughStrength * 0.72) * cf * (1 - absV / (p.mouthWidth * 0.20));
+      if (hasOpenOrLaughCorner && hx > 0.78 && hx < 1.18 && absV < mouthW20) {
+        const cf = 1 - Math.abs(hx - 0.98) * inv020;
+        if (cf > 0) shade -= 0.145 * vol3DGain * Math.max(Math.min(1, effectiveOpenness * 1.12), laughStrength * 0.72) * cf * (1 - absV * invMouthW20);
       }
-      if (p.puckerRollGain > 0.16 && hx > 0.60 && hx < 1.16 && absV < p.mouthWidth * 0.20) {
-        const pe = 1 - Math.abs(hx - 0.88) / 0.28;
-        if (pe > 0) shade -= 0.128 * p.vol3DGain * p.puckerRollGain * pe * (1 - absV / (p.mouthWidth * 0.20));
+      if (hasPuckerCorner && hx > 0.60 && hx < 1.16 && absV < lipBandHalfV) {
+        const pe = 1 - Math.abs(hx - 0.88) * inv028;
+        if (pe > 0) shade -= 0.128 * vol3DGain * puckerRollGain * pe * (1 - absV * invMouthW20);
       }
-      if (p.pressFactor > 0.22 && hx < 0.94 && absV < 2.8) {
-        shade -= 0.16 * p.pressFactor * (1 - absV / 2.8) * (1 - hx * 0.55);
+      if (hasPressCorner && hx < 0.94 && absV < 2.8) {
+        shade -= 0.16 * pressFactor * (1 - absV * invRim28) * (1 - hx * 0.55);
       }
 
       let cheekDispU = 0, cheekDispV = 0, cheekShade = 0;
@@ -4068,8 +4324,8 @@ function warpMouthRotated(p: MouthWarpParams): void {
         cheekShade = cheekVertShade[v00] * w00 + cheekVertShade[v10] * w10 + cheekVertShade[v01] * w01 + cheekVertShade[v11] * w11;
         const cheekLatNorm = absU * invCheekHalfW;
         if (cheekLatNorm > 0.7 && (cheekDispU !== 0 || cheekDispV !== 0 || cheekShade !== 0)) {
-          const gxC = Math.max(0, Math.min(width - 1, roiX + px));
-          const gyC = Math.max(0, Math.min(height - 1, roiY + py));
+          const gxC = roiX + px < 0 ? 0 : roiX + px >= width ? width - 1 : roiX + px;
+          const gyC = gy < 0 ? 0 : gy >= height ? height - 1 : gy;
           const oIdx = (gyC * width + gxC) * 4;
           const r0 = u < 0 ? p.cheekRefL0 : p.cheekRefR0;
           const r1 = u < 0 ? p.cheekRefL1 : p.cheekRefR1;
@@ -4078,12 +4334,12 @@ function warpMouthRotated(p: MouthWarpParams): void {
           cheekColorGuard *= 1 - smoothstep(0.7, 0.96, cheekLatNorm) * smoothstep(135, 275, colDiff);
         }
         if (hx < 1.18 && cheekColorGuard > 0.001) {
-          const lipBandTop = topEdge - p.lipCheekMarginTop;
-          const lipBandBot = botEdge + p.lipCheekMarginBot;
+          const lipBandTop = topEdge - lipCheekMarginTop;
+          const lipBandBot = botEdge + lipCheekMarginBot;
           if (v > lipBandTop && v < lipBandBot) {
             const edgeU = hx <= 0.86 ? 1 : 1 - smoothstep(0.86, 1.18, hx);
             const minDistP = v - lipBandTop < lipBandBot - v ? v - lipBandTop : lipBandBot - v;
-            cheekColorGuard *= 1 - edgeU * smoothstep(0, p.lipCheekFeatherV, minDistP);
+            cheekColorGuard *= 1 - edgeU * smoothstep(0, lipCheekFeatherV, minDistP);
           }
         }
       }
@@ -4092,7 +4348,7 @@ function warpMouthRotated(p: MouthWarpParams): void {
       let finalSrcV = srcV - cheekDispV * cheekColorGuard;
       shade += cheekShade * cheekColorGuard;
 
-      if (p.hasSpeechCreases && cheekColorGuard > 0.001 && !(hx < 1.05 && v > outerTopEdge - 1 && v < outerBotEdge + 1)) {
+      if (hasSpeechCreases && cheekColorGuard > 0.001 && !(hx < 1.05 && v > outerTopEdge - 1 && v < outerBotEdge + 1)) {
         const isL = u < 0;
         shade += samplePerioralCreaseShade(
           absU * invMouthWidth,
@@ -4111,18 +4367,17 @@ function warpMouthRotated(p: MouthWarpParams): void {
         shade = 1 + (shade - 1) * keepW;
       }
 
-      if (p.lip3dVal > 0 && hx < 1) {
-        const active = Math.min(1, Math.max(p.effectiveOpenness * 3, p.roundness * 1.8));
-        const k3d = p.lip3dVal * active * (1 - hx * hx) * (1 - chinProt01);
+      if (hasLip3d && hx < 1) {
+        const k3d = lip3dBaseK * (1 - hx * hx) * (1 - chinProt01);
         if (k3d > 0.002) {
           const upH = topEdge - outerTopEdge;
           const lowH = outerBotEdge - botEdge;
           if (upH > 0.5 && v >= outerTopEdge && v <= topEdge) {
             const t = (topEdge - v) / upH;
-            shade -= k3d * (0.085 * bell(LUT_SIN_BELL, t) + (t < 0.32 ? 0.115 * (1 - t / 0.32) * (0.4 + 0.6 * hx) : 0));
+            shade -= k3d * (0.085 * bell(LUT_SIN_BELL, t) + (t < 0.32 ? 0.115 * (1 - t * 3.125) * (0.4 + 0.6 * hx) : 0));
           } else if (lowH > 0.5 && v >= botEdge && v <= outerBotEdge) {
-            const g = ((v - botEdge) / lowH - 0.48) / 0.24;
-            shade += k3d * 0.125 * (1 + 0.45 * p.roundness) * Math.exp(-g * g);
+            const g = ((v - botEdge) / lowH - 0.48) * 4.1666667;
+            shade += k3d * lip3dLowMul * Math.exp(-g * g);
           } else if (lowH > 0.5 && v > outerBotEdge && v < outerBotEdge + lowH * 0.75) {
             shade -= k3d * 0.105 * bell(LUT_SIN_BELL, (v - outerBotEdge) / (lowH * 0.75));
           }
@@ -4131,20 +4386,20 @@ function warpMouthRotated(p: MouthWarpParams): void {
 
       const dU = finalSrcU - u;
       const dV = finalSrcV - v;
-      if (dU > -0.045 && dU < 0.045 && dV > -0.045 && dV < 0.045 && shade > 0.997 && shade < 1.003) continue;
+      if (dU > negSkipDiff && dU < skipDiff && dV > negSkipDiff && dV < skipDiff && shade > 0.997 && shade < 1.003) continue;
 
       const srcX = mouthCenterX + finalSrcU * cosT - finalSrcV * sinT;
       const srcY = mouthCenterY + finalSrcU * sinT + finalSrcV * cosT;
 
-      if (hx <= 1.04 && v >= topEdge - p.lipRimBandPx && v <= botEdge + p.lipRimBandPx) {
-        sampleCrispBicubicInto(sourcePixels, width, height, srcX, srcY, _rgbScratch, p.mouthAntiRingTol);
+      if (!fastBilinear && hx <= 1.04 && v >= topEdge - lipRimBandPx && v <= botEdge + lipRimBandPx) {
+        sampleCrispBicubicInto(sourcePixels, width, height, srcX, srcY, _rgbScratch, mouthAntiRingTol);
         const sxLip = srcX < 0 ? 0 : srcX > srcClampMaxX ? srcClampMaxX : srcX;
         const syLip = srcY < 0 ? 0 : srcY > srcClampMaxY ? srcClampMaxY : srcY;
         const lipAIdx = ((syLip | 0) * width + (sxLip | 0)) * 4 + 3;
         out[idx] = _rgbScratch[0] * shade;
         out[idx + 1] = _rgbScratch[1] * shade;
         out[idx + 2] = _rgbScratch[2] * shade;
-        out[idx + 3] = Math.round(sourcePixels[lipAIdx] * submentalAlphaScale);
+        out[idx + 3] = (sourcePixels[lipAIdx] * submentalAlphaScale + 0.5) | 0;
       } else {
         const sx = srcX < 0 ? 0 : srcX > srcClampMaxX ? srcClampMaxX : srcX;
         const sy = srcY < 0 ? 0 : srcY > srcClampMaxY ? srcClampMaxY : srcY;
@@ -4156,10 +4411,20 @@ function warpMouthRotated(p: MouthWarpParams): void {
         const bi10 = bi00 + 4, bi01 = bi00 + srcStride, bi11 = bi01 + 4;
         const ba00 = sourcePixels[bi00 + 3], ba10 = sourcePixels[bi10 + 3], ba01 = sourcePixels[bi01 + 3], ba11 = sourcePixels[bi11 + 3];
         if ((ba00 & ba10 & ba01 & ba11) === 255) {
-          out[idx] = (sourcePixels[bi00] * bw00 + sourcePixels[bi10] * bw10 + sourcePixels[bi01] * bw01 + sourcePixels[bi11] * bw11) * shade;
-          out[idx + 1] = (sourcePixels[bi00 + 1] * bw00 + sourcePixels[bi10 + 1] * bw10 + sourcePixels[bi01 + 1] * bw01 + sourcePixels[bi11 + 1] * bw11) * shade;
-          out[idx + 2] = (sourcePixels[bi00 + 2] * bw00 + sourcePixels[bi10 + 2] * bw10 + sourcePixels[bi01 + 2] * bw01 + sourcePixels[bi11 + 2] * bw11) * shade;
-          out[idx + 3] = Math.round(255 * submentalAlphaScale);
+          let r = ((sourcePixels[bi00] * bw00 + sourcePixels[bi10] * bw10 + sourcePixels[bi01] * bw01 + sourcePixels[bi11] * bw11) * shade + 0.5) | 0;
+          let g = ((sourcePixels[bi00 + 1] * bw00 + sourcePixels[bi10 + 1] * bw10 + sourcePixels[bi01 + 1] * bw01 + sourcePixels[bi11 + 1] * bw11) * shade + 0.5) | 0;
+          let b = ((sourcePixels[bi00 + 2] * bw00 + sourcePixels[bi10 + 2] * bw10 + sourcePixels[bi01 + 2] * bw01 + sourcePixels[bi11 + 2] * bw11) * shade + 0.5) | 0;
+          if (r > 255) r = 255; else if (r < 0) r = 0;
+          if (g > 255) g = 255; else if (g < 0) g = 0;
+          if (b > 255) b = 255; else if (b < 0) b = 0;
+          if (submentalAlphaScale === 1) {
+            outImageU32[pxFlat] = IS_LITTLE_ENDIAN ? (0xff000000 | (b << 16) | (g << 8) | r) : ((r << 24) | (g << 16) | (b << 8) | 0xff);
+          } else {
+            out[idx] = r;
+            out[idx + 1] = g;
+            out[idx + 2] = b;
+            out[idx + 3] = (255 * submentalAlphaScale + 0.5) | 0;
+          }
         } else {
           const wba00 = ba00 * bw00, wba10 = ba10 * bw10, wba01 = ba01 * bw01, wba11 = ba11 * bw11;
           const srcA = wba00 + wba10 + wba01 + wba11;
@@ -4170,7 +4435,7 @@ function warpMouthRotated(p: MouthWarpParams): void {
             out[idx] = (sourcePixels[bi00] * wba00 + sourcePixels[bi10] * wba10 + sourcePixels[bi01] * wba01 + sourcePixels[bi11] * wba11) * sc;
             out[idx + 1] = (sourcePixels[bi00 + 1] * wba00 + sourcePixels[bi10 + 1] * wba10 + sourcePixels[bi01 + 1] * wba01 + sourcePixels[bi11 + 1] * wba11) * sc;
             out[idx + 2] = (sourcePixels[bi00 + 2] * wba00 + sourcePixels[bi10 + 2] * wba10 + sourcePixels[bi01 + 2] * wba01 + sourcePixels[bi11 + 2] * wba11) * sc;
-            out[idx + 3] = Math.round(srcA * submentalAlphaScale);
+            out[idx + 3] = (srcA * submentalAlphaScale + 0.5) | 0;
           }
         }
       }
@@ -4179,7 +4444,12 @@ function warpMouthRotated(p: MouthWarpParams): void {
 }
 
 export function warpMouthPixels(p: MouthWarpParams): void {
-  if (p.liveRingBins === null && Math.abs(p.sinT) < 1e-4 && Math.abs(p.cosT - 1) < 1e-4) {
+  const skip = p.skipDiffPx !== undefined && p.skipDiffPx > 0 ? p.skipDiffPx : 0.045;
+  _activeSkipDiffPx = skip;
+  _activeNegSkipDiffPx = -skip;
+  _activeFastBilinear = p.fastBilinear === true;
+  const levelTol = p.levelTolSin !== undefined && p.levelTolSin > 1e-4 ? p.levelTolSin : 1e-4;
+  if (p.liveRingBins === null && Math.abs(p.sinT) < levelTol && Math.abs(p.cosT - 1) < (levelTol > 1e-4 ? levelTol * levelTol + 1e-4 : 1e-4)) {
     warpMouthLevel(p);
   } else {
     warpMouthRotated(p);

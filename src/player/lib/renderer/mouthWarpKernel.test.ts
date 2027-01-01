@@ -5,7 +5,7 @@ import {
   DEFAULT_MOUTH_PERSPECTIVE_CONFIG,
 } from '../../../core/anchors/mouthConfig';
 import type { MouthStageContext } from './mouthStage';
-import { warpMouthPixels, type MouthWarpParams } from './mouthWarpKernel';
+import { computeCornerWidthFalloffDelta, warpMouthPixels, type MouthWarpParams } from './mouthWarpKernel';
 import { resolveMouthGeometry } from './mouthGeometry';
 import {
   CHEEK_GRID_NX,
@@ -188,6 +188,7 @@ function makeWarpParams(width = 256, height = 256): MouthWarpParams {
     laughStrength: 0.15,
     widthModL: 1.08,
     widthModR: 1.08,
+    cornerMusclePull: 1,
     cornerReachV: 44,
     invCornerReachV: 1 / 44,
     upperReach: 30,
@@ -337,6 +338,75 @@ test('warpMouthLevel matches warpMouthRotated across open/spread, closed/press, 
     p.chinProtScaleX = 1;
     p.chinProtScaleY = 1;
   });
+  assertLevelMatchesRotated('narrowing cornerMusclePull=0', (p) => {
+    p.widthModL = 0.72;
+    p.widthModR = 0.72;
+    p.effSpanL = 26;
+    p.effSpanR = 26;
+    p.invEffSpanL = 1 / 26;
+    p.invEffSpanR = 1 / 26;
+    p.cornerMusclePull = 0;
+  });
+  assertLevelMatchesRotated('narrowing cornerMusclePull=1', (p) => {
+    p.widthModL = 0.72;
+    p.widthModR = 0.72;
+    p.effSpanL = 26;
+    p.effSpanR = 26;
+    p.invEffSpanL = 1 / 26;
+    p.invEffSpanR = 1 / 26;
+    p.cornerMusclePull = 1;
+  });
+  assertLevelMatchesRotated('narrowing cornerMusclePull=2', (p) => {
+    p.widthModL = 0.72;
+    p.widthModR = 0.72;
+    p.effSpanL = 26;
+    p.effSpanR = 26;
+    p.invEffSpanL = 1 / 26;
+    p.invEffSpanR = 1 / 26;
+    p.cornerMusclePull = 2;
+  });
+});
+
+test('computeCornerWidthFalloffDelta preserves lips, attenuates cheeks monotonically, and avoids fold-over', () => {
+  const wmDelta = -0.28;
+  const effSpan = 30;
+  const jawHalfW = 84;
+  const cornerShiftMag = effSpan / (1 + wmDelta) - effSpan;
+  const legacyAt = (sideDist: number) => {
+    const t = Math.min(1, sideDist / jawHalfW);
+    return wmDelta * Math.cos(t * Math.PI * 0.5) * Math.cos(t * Math.PI * 0.5);
+  };
+
+  // Inside or at the corner (hx <= 1): untouched exact legacy value.
+  for (const pull of [0, 0.5, 1, 1.5, 2]) {
+    assert.equal(computeCornerWidthFalloffDelta(wmDelta, 0.9, 1.0, effSpan, effSpan, 1, cornerShiftMag, jawHalfW, pull), wmDelta * 0.9);
+    assert.equal(computeCornerWidthFalloffDelta(wmDelta, 0.95, 0.5, 15, effSpan, 1, cornerShiftMag, jawHalfW, pull), wmDelta * 0.95);
+  }
+
+  // Positive width stretch (smile) is never attenuated.
+  assert.equal(computeCornerWidthFalloffDelta(0.25, 0.8, 1.6, 48, effSpan, 1, cornerShiftMag, jawHalfW, 0), 0.2);
+
+  // Outside the corner, lowering pull weakens inward drag monotonically.
+  const midCheek = 52;
+  const legacyMid = legacyAt(midCheek);
+  const w0 = computeCornerWidthFalloffDelta(wmDelta, legacyMid / wmDelta, midCheek / effSpan, midCheek, effSpan, 1, cornerShiftMag, jawHalfW, 0);
+  const w1 = computeCornerWidthFalloffDelta(wmDelta, legacyMid / wmDelta, midCheek / effSpan, midCheek, effSpan, 1, cornerShiftMag, jawHalfW, 1);
+  const w2 = computeCornerWidthFalloffDelta(wmDelta, legacyMid / wmDelta, midCheek / effSpan, midCheek, effSpan, 1, cornerShiftMag, jawHalfW, 2);
+  assert.equal(w2, legacyMid);
+  assert.ok(w0 >= w1 && w1 >= w2, `expected 0 >= w0 >= w1 >= w2, got ${w0}, ${w1}, ${w2}`);
+  assert.ok(w0 > w2, `expected pull=0 (${w0}) to substantially reduce cheek drag vs pull=2 (${w2})`);
+
+  // Strictly monotonic source coordinate srcU(sideDist) outside corner for pull=0, 0.5, 1, 2 (zero fold-over).
+  for (const pull of [0, 0.5, 1, 1.5, 2]) {
+    let prevSrcU = -Infinity;
+    for (let sideDist = effSpan + 0.25; sideDist <= jawHalfW + 10; sideDist += 0.25) {
+      const legacy = legacyAt(sideDist);
+      const wm = computeCornerWidthFalloffDelta(wmDelta, legacy / wmDelta, sideDist / effSpan, sideDist, effSpan, 1, cornerShiftMag, jawHalfW, pull);
+      const srcU = sideDist / (1 + wm);
+      assert.ok(srcU > prevSrcU, `fold-over detected at pull=${pull}, sideDist=${sideDist}: ${srcU} <= ${prevSrcU}`);
+      prevSrcU = srcU;
+    }
+  }
 });
 
 test('renderMouthStage executes cleanly end-to-end without missing symbol errors', async () => {
@@ -459,3 +529,86 @@ test('renderMouthStage executes cleanly end-to-end without missing symbol errors
     (globalThis as Record<string, unknown>).document = prevDoc;
   }
 });
+
+test('warpMouthPixels honors fastBilinear, skipDiffPx, and levelTolSin on level and rotated poses', () => {
+  // levelTolSin routes a small head tilt through warpMouthLevel cleanly
+  const angleRad = (1.2 * Math.PI) / 180;
+  const pRot = makeWarpParams();
+  pRot.sinT = Math.sin(angleRad);
+  pRot.cosT = Math.cos(angleRad);
+  warpMouthPixels(pRot);
+
+  const pTol = makeWarpParams();
+  pTol.sinT = Math.sin(angleRad);
+  pTol.cosT = Math.cos(angleRad);
+  pTol.levelTolSin = Math.sin((2.0 * Math.PI) / 180);
+  warpMouthPixels(pTol);
+
+  let nonZeroTol = 0;
+  for (let i = 3; i < pTol.out.length; i += 4) {
+    if (pTol.out[i] > 0) nonZeroTol++;
+  }
+  assert.ok(nonZeroTol > 1000, 'levelTolSin path should render full mouth ROI');
+
+  // fastBilinear matches crisp bicubic closely without NaNs/corrupt alpha on both level and rotated paths
+  const pBicubic = makeWarpParams();
+  pBicubic.sinT = Math.sin(angleRad);
+  pBicubic.cosT = Math.cos(angleRad);
+  pBicubic.fastBilinear = false;
+  warpMouthPixels(pBicubic);
+
+  const pBilin = makeWarpParams();
+  pBilin.sinT = Math.sin(angleRad);
+  pBilin.cosT = Math.cos(angleRad);
+  pBilin.fastBilinear = true;
+  warpMouthPixels(pBilin);
+
+  let maxDiff = 0;
+  let sumDiff = 0;
+  let count = 0;
+  for (let i = 0; i < pBicubic.out.length; i += 4) {
+    const dr = Math.abs(pBicubic.out[i] - pBilin.out[i]);
+    const dg = Math.abs(pBicubic.out[i + 1] - pBilin.out[i + 1]);
+    const db = Math.abs(pBicubic.out[i + 2] - pBilin.out[i + 2]);
+    const m = Math.max(dr, dg, db);
+    if (m > maxDiff) maxDiff = m;
+    sumDiff += dr + dg + db;
+    count += 3;
+  }
+  assert.ok(sumDiff / count < 4.0, `fastBilinear mean diff too high: ${(sumDiff / count).toFixed(3)}`);
+  assert.ok(maxDiff < 64, `fastBilinear max diff spike: ${maxDiff}`);
+
+  // Larger skipDiffPx executes cleanly and matches default closely outside tiny-motion skin pixels
+  const pSkip = makeWarpParams();
+  pSkip.skipDiffPx = 0.2;
+  warpMouthPixels(pSkip);
+  let skipNonZero = 0;
+  for (let i = 3; i < pSkip.out.length; i += 4) {
+    if (pSkip.out[i] > 0) skipNonZero++;
+  }
+  assert.ok(skipNonZero > 1000, 'skipDiffPx path should render mouth ROI cleanly');
+
+  // Verify warpMouthRotated with creases + pucker + headPose + chinProtect produces clean output
+  const pRotFull = makeWarpParams();
+  pRotFull.sinT = Math.sin((3.5 * Math.PI) / 180);
+  pRotFull.cosT = Math.cos((3.5 * Math.PI) / 180);
+  pRotFull.widthModL = 0.75;
+  pRotFull.widthModR = 0.75;
+  pRotFull.effSpanL = 27;
+  pRotFull.effSpanR = 27;
+  pRotFull.invEffSpanL = 1 / 27;
+  pRotFull.invEffSpanR = 1 / 27;
+  pRotFull.roundness = 0.8;
+  pRotFull.roundNormVal = 0.8;
+  pRotFull.hasSpeechCreases = true;
+  pRotFull.creaseNasoDrive = 0.5;
+  pRotFull.creaseCornerDrive = 0.4;
+  pRotFull.hasHeadPose = true;
+  warpMouthPixels(pRotFull);
+  let rotOpaque = 0;
+  for (let i = 3; i < pRotFull.out.length; i += 4) {
+    if (pRotFull.out[i] === 255) rotOpaque++;
+  }
+  assert.ok(rotOpaque > 500, 'rotated pucker+crease path should produce opaque pixels');
+});
+

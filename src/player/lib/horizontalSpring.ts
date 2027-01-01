@@ -66,7 +66,7 @@ export function stepHorizontalSpring(
   const dt = Math.min(dtSec, 0.1);
   const lead =
     opts.targetVel && opts.leadSec
-      ? Math.max(-0.055, Math.min(0.055, opts.targetVel * opts.leadSec))
+      ? Math.max(-0.14, Math.min(0.14, opts.targetVel * opts.leadSec))
       : 0;
   const goal = target + lead;
   const attacking = Math.abs(goal) >= Math.abs(state.x);

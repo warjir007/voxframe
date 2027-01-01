@@ -18,7 +18,7 @@ import type {
 import type { LipSyncShapeJson, ParseLipSyncShapeResult, PortraitCropGeometry } from '../../lib/avatarProfile';
 import type { OralSchematic, OralPalette } from './schematic';
 
-export type OralWorkbenchTab = 'visemes' | 'emotionMouth' | 'phonemes' | 'teeth' | 'appearance';
+export type OralWorkbenchTab = 'visemes' | 'emotionMouth' | 'phonemes' | 'teeth' | 'tongue' | 'appearance';
 
 export interface OralStudioFocusRequest {
   tab: OralWorkbenchTab;

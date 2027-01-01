@@ -327,6 +327,7 @@ export const DEFAULT_SPEECH_SKIN_CONFIG: SpeechSkinConfig = {
   microWrinkles: false,
   wrinkleIntensity: 1.0,
   muscleCouplingSensitivity: 1.0,
+  cornerMusclePull: 1.0,
 };
 
 export const DEFAULT_MOUTH_EXPRESSIVE_CONFIG: MouthExpressiveConfig = {
@@ -459,6 +460,13 @@ export function clampMouthExpressiveConfig(raw: unknown): MouthExpressiveConfig 
         0,
         2,
         DEFAULT_SPEECH_SKIN_CONFIG.muscleCouplingSensitivity ?? 1.0,
+        100
+      ),
+      cornerMusclePull: clampNum(
+        rawSpeechSkin.cornerMusclePull,
+        0,
+        2,
+        DEFAULT_SPEECH_SKIN_CONFIG.cornerMusclePull ?? 1.0,
         100
       ),
     },

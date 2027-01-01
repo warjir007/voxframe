@@ -710,10 +710,9 @@ export function useLiveCallLogic(appCtx: AfterStageRenderLoop & { stopRecording:
                   hg.headGesture as 'affirm' | 'negate' | 'uncertain' | 'enumerate' | 'emphasis',
                   performance.now() + delay, rawInt);
               }
-              const exprChanged = avatarExpressionRef.current !== baseExpr;
               avatarExpressionRef.current = baseExpr;
               rigParamsRef.current.lastMirroredExpression = baseExpr;
-              if (exprChanged) setAvatarExpression(baseExpr);
+              setAvatarExpression(baseExpr);
               targetEmotionIntensityRef.current = rawInt;
               setAvatarEmotionIntensity(rawInt);
               lastEmotionUpdateTimeRef.current = performance.now();
@@ -812,10 +811,9 @@ export function useLiveCallLogic(appCtx: AfterStageRenderLoop & { stopRecording:
                   })) {
                     // held by higher-priority intent; keep current expression
                   } else {
-                    const fastChanged = avatarExpressionRef.current !== fastExpr;
                     avatarExpressionRef.current = fastExpr;
                     rigParamsRef.current.lastMirroredExpression = fastExpr;
-                    if (fastChanged) setAvatarExpression(fastExpr);
+                    setAvatarExpression(fastExpr);
                     targetEmotionIntensityRef.current = fastExpr === 'neutral' ? 0.55 : 0.6;
                     setAvatarEmotionIntensity(targetEmotionIntensityRef.current);
                     lastEmotionUpdateTimeRef.current = performance.now();
@@ -823,14 +821,9 @@ export function useLiveCallLogic(appCtx: AfterStageRenderLoop & { stopRecording:
                 }
               }
               const formattedWindow = formatLiveSubtitleWindow(nextText);
-              if (activeSubtitleRef.current !== formattedWindow) {
-                activeSubtitleRef.current = formattedWindow;
-                setActiveSubtitle(formattedWindow);
-              }
+              activeSubtitleRef.current = formattedWindow;
+              setActiveSubtitle(formattedWindow);
               setAvatarSentences((prev) => {
-                if (!isStartOfTurn && prev.length > 0 && prev[prev.length - 1] === nextText) {
-                  return prev;
-                }
                 if (prev.length === 0 || isStartOfTurn) {
                   return [...prev.slice(-11), nextText];
                 }

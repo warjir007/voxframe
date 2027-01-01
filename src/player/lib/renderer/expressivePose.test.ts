@@ -74,7 +74,7 @@ test('大笑 factors: every slider range is monotonic and unsaturated', () => {
   assert.equal(laughBiasSoftCap(1), 1);
 });
 
-import { muscleCouplingFactors, stepCheekSoftTissueInto, stepJawSilhouette } from './mouthTemporal';
+import { cornerMusclePullFactors, muscleCouplingFactors, stepCheekSoftTissueInto, stepJawSilhouette } from './mouthTemporal';
 import { DEFAULT_SPEECH_SKIN_CONFIG } from '../../../core/anchors/mouthConfig';
 
 test('横纵肌肉关联敏感度: default 1 is gentler than previous behaviour', () => {
@@ -124,4 +124,23 @@ test('横纵肌肉关联敏感度: jaw silhouette tau stretches at default', () 
   const strong = dropAfter100ms(2);
   assert.ok(Math.abs(gentle - 10 * (1 - Math.exp(-0.1 / (0.036 / 0.72)))) < 1e-9);
   assert.ok(gentle < strong && strong < 10, `${gentle} ${strong}`);
+});
+
+test('嘴角内拉肌肉强度: default, clamping, and monotonic factors across 0..2', () => {
+  assert.equal(DEFAULT_SPEECH_SKIN_CONFIG.cornerMusclePull, 1);
+  assert.equal(clampMouthExpressiveConfig({ speechSkin: {} }).speechSkin.cornerMusclePull, 1);
+  assert.equal(clampMouthExpressiveConfig({ speechSkin: { cornerMusclePull: 9 } }).speechSkin.cornerMusclePull, 2);
+  assert.equal(clampMouthExpressiveConfig({ speechSkin: { cornerMusclePull: -1 } }).speechSkin.cornerMusclePull, 0);
+
+  const fUndef = cornerMusclePullFactors(undefined);
+  assert.equal(fUndef.pull, 1);
+  assert.equal(fUndef.inwardCheekScale, 0.5);
+
+  const f0 = cornerMusclePullFactors(0);
+  const f1 = cornerMusclePullFactors(1);
+  const f2 = cornerMusclePullFactors(2);
+  assert.equal(f0.inwardCheekScale, 0);
+  assert.equal(f1.inwardCheekScale, 0.5);
+  assert.equal(f2.inwardCheekScale, 1);
+  assert.ok(f0.inwardCheekScale < f1.inwardCheekScale && f1.inwardCheekScale < f2.inwardCheekScale);
 });

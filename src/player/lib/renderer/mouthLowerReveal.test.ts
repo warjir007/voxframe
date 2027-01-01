@@ -77,3 +77,10 @@ test('increases monotonically with openness on unrounded neutral speech', () => 
     prev = cur;
   }
 });
+
+test('exposes lower incisors clearly on clenched biting (jawTeethGap=0) even with neutral spread', () => {
+  const bite = computeLowerTeethExposure(0.24, 0, 0, 0, 0, 0);
+  assert.ok(bite.exposure > 0.65, `expected clenched bite exposure > 0.65, got ${bite.exposure}`);
+  const sealedBite = computeLowerTeethExposure(0.24, 0, 0, 0.95, 0, 0);
+  assert.equal(sealedBite.exposure, 0);
+});

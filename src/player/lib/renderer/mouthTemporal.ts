@@ -66,6 +66,23 @@ export function muscleCouplingFactors(sensitivity: number | undefined): {
   return { sensitivity: s, gain: 0.65 * s, rateScale, tauScale: 1 / rateScale };
 }
 
+/**
+ * 嘴角内拉肌肉强度 factors. Controls how strongly narrowing mouth corners
+ * pull surrounding side cheek muscles toward the mouth midpoint during speech.
+ * 0.00 = lock cheeks outside the immediate anti-fold corner rim (inwardCheekScale = 0).
+ * 1.00 = gentle realistic modiolus falloff (default; inwardCheekScale = 0.5).
+ * 2.00 = full legacy wide pull across the cheeks (inwardCheekScale = 1.0).
+ */
+export function cornerMusclePullFactors(pull: number | undefined): {
+  pull: number;
+  inwardCheekScale: number;
+} {
+  const p = Number.isFinite(pull)
+    ? Math.max(0, Math.min(2, pull as number))
+    : 1;
+  return { pull: p, inwardCheekScale: p * 0.5 };
+}
+
 export function stepCheekSoftTissueInto(
   ctx: CanvasRenderingContext2D,
   timeSec: number,

@@ -76,6 +76,25 @@ export const SchematicPreview: React.FC<Pick<
                     stopColor={`rgb(${oralPal.tongueRoot[0]}, ${oralPal.tongueRoot[1]}, ${oralPal.tongueRoot[2]})`}
                   />
                 </linearGradient>
+                <linearGradient id="oral-debug-tooth-cyl" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stopColor="rgba(42,10,16,0.34)" />
+                  <stop offset="16%" stopColor="rgba(255,244,238,0.10)" />
+                  <stop offset="42%" stopColor="rgba(255,255,255,0.32)" />
+                  <stop offset="68%" stopColor="rgba(255,255,255,0.02)" />
+                  <stop offset="100%" stopColor="rgba(42,10,16,0.34)" />
+                </linearGradient>
+                <linearGradient id="oral-debug-tooth-vert-upper" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="rgba(48,12,18,0.28)" />
+                  <stop offset="28%" stopColor="rgba(255,255,255,0.18)" />
+                  <stop offset="78%" stopColor="rgba(255,252,248,0)" />
+                  <stop offset="100%" stopColor="rgba(180,210,235,0.22)" />
+                </linearGradient>
+                <linearGradient id="oral-debug-tooth-vert-lower" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="rgba(180,210,235,0.20)" />
+                  <stop offset="32%" stopColor="rgba(255,255,255,0.20)" />
+                  <stop offset="76%" stopColor="rgba(255,250,246,0)" />
+                  <stop offset="100%" stopColor="rgba(48,12,18,0.32)" />
+                </linearGradient>
               </defs>
 
               {/* Layer 1 (Bottom): Customizable oral cavity interior */}
@@ -262,16 +281,23 @@ export const SchematicPreview: React.FC<Pick<
                             strokeWidth={isSelected ? 2 : 1}
                           />
                         ) : (
-                          <path
-                            d={path}
-                            fill={
-                              item.tooth.type === 'gold'
-                                ? 'url(#oral-debug-gold)'
-                                : enamelHex
-                            }
-                            stroke={isSelected ? '#2563eb' : 'rgba(71,52,48,0.45)'}
-                            strokeWidth={isSelected ? 2.2 : 0.9}
-                          />
+                          <>
+                            <path
+                              d={path}
+                              fill={
+                                item.tooth.type === 'gold'
+                                  ? 'url(#oral-debug-gold)'
+                                  : enamelHex
+                              }
+                            />
+                            <path d={path} fill="url(#oral-debug-tooth-vert-upper)" />
+                            <path
+                              d={path}
+                              fill="url(#oral-debug-tooth-cyl)"
+                              stroke={isSelected ? '#2563eb' : 'rgba(71,44,40,0.48)'}
+                              strokeWidth={isSelected ? 2.2 : 0.9}
+                            />
+                          </>
                         )}
                       </g>
                     );
@@ -310,16 +336,23 @@ export const SchematicPreview: React.FC<Pick<
                             strokeWidth={isSelected ? 2 : 1}
                           />
                         ) : (
-                          <path
-                            d={path}
-                            fill={
-                              item.tooth.type === 'gold'
-                                ? 'url(#oral-debug-gold)'
-                                : enamelHex
-                            }
-                            stroke={isSelected ? '#2563eb' : 'rgba(71,52,48,0.45)'}
-                            strokeWidth={isSelected ? 2.2 : 0.9}
-                          />
+                          <>
+                            <path
+                              d={path}
+                              fill={
+                                item.tooth.type === 'gold'
+                                  ? 'url(#oral-debug-gold)'
+                                  : enamelHex
+                              }
+                            />
+                            <path d={path} fill="url(#oral-debug-tooth-vert-lower)" />
+                            <path
+                              d={path}
+                              fill="url(#oral-debug-tooth-cyl)"
+                              stroke={isSelected ? '#2563eb' : 'rgba(71,44,40,0.48)'}
+                              strokeWidth={isSelected ? 2.2 : 0.9}
+                            />
+                          </>
                         )}
                       </g>
                     );

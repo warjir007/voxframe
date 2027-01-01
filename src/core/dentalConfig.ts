@@ -1,5 +1,6 @@
 import type {
   DentalArchConfig,
+  DentalArchCurveConfig,
   GumShapeConfig,
   GumStyle,
   MouthStyle,
@@ -89,6 +90,175 @@ export const DEFAULT_GUM_SHAPE_CONFIG: GumShapeConfig = {
   stippleTexture: 0.5,
   offsetY: 0.0,
 };
+
+export type ArchCurvePresetId =
+  | 'natural'
+  | 'flat'
+  | 'smile-arc'
+  | 'square'
+  | 'tapered'
+  | 'deep';
+
+export const DEFAULT_ARCH_CURVE_CONFIG: DentalArchCurveConfig = {
+  widthScale: 1.0,
+  depthScale: 1.0,
+  curveSpan: 1.0,
+  smileCurveY: 1.0,
+  depthLift: 1.0,
+  archPower: 0.0,
+  offsetY: 0.0,
+  pitchTilt: 0.0,
+  spacingScale: 1.0,
+};
+
+export const ARCH_CURVE_PRESETS: ReadonlyArray<{
+  id: ArchCurvePresetId;
+  label: string;
+  desc: string;
+  curve: DentalArchCurveConfig;
+}> = [
+  {
+    id: 'natural',
+    label: '自然马蹄弧',
+    desc: '符合解剖学比例的自然微笑弓形',
+    curve: { ...DEFAULT_ARCH_CURVE_CONFIG },
+  },
+  {
+    id: 'flat',
+    label: '平齐一字排',
+    desc: '整排趋于平直对齐，适合动漫/Q版齐齿',
+    curve: {
+      widthScale: 1.04,
+      depthScale: 0.45,
+      curveSpan: 0.96,
+      smileCurveY: 0.0,
+      depthLift: 0.25,
+      archPower: -0.35,
+      offsetY: 0.0,
+      pitchTilt: 0.0,
+      spacingScale: 0.98,
+    },
+  },
+  {
+    id: 'smile-arc',
+    label: '甜美微笑弧',
+    desc: '强化上扬微笑弧线与两侧展宽',
+    curve: {
+      widthScale: 1.06,
+      depthScale: 1.05,
+      curveSpan: 1.08,
+      smileCurveY: 1.65,
+      depthLift: 1.15,
+      archPower: 0.05,
+      offsetY: 0.0,
+      pitchTilt: 0.0,
+      spacingScale: 0.98,
+    },
+  },
+  {
+    id: 'square',
+    label: '宽方大气弓',
+    desc: '前牙段平阔方正，转角饱满立体',
+    curve: {
+      widthScale: 1.16,
+      depthScale: 0.72,
+      curveSpan: 1.02,
+      smileCurveY: 0.55,
+      depthLift: 0.80,
+      archPower: -0.52,
+      offsetY: 0.0,
+      pitchTilt: 0.0,
+      spacingScale: 1.0,
+    },
+  },
+  {
+    id: 'tapered',
+    label: '精致V尖弓',
+    desc: '前牙微凸聚拢、两侧流线后收',
+    curve: {
+      widthScale: 0.90,
+      depthScale: 1.48,
+      curveSpan: 1.0,
+      smileCurveY: 1.15,
+      depthLift: 1.15,
+      archPower: 0.55,
+      offsetY: 0.0,
+      pitchTilt: 0.0,
+      spacingScale: 0.96,
+    },
+  },
+  {
+    id: 'deep',
+    label: '深邃立体弓',
+    desc: '加大纵深曲率与后牙抬升透视',
+    curve: {
+      widthScale: 1.0,
+      depthScale: 1.72,
+      curveSpan: 1.15,
+      smileCurveY: 1.25,
+      depthLift: 1.45,
+      archPower: 0.15,
+      offsetY: 0.0,
+      pitchTilt: 0.08,
+      spacingScale: 0.96,
+    },
+  },
+];
+
+/**
+ * Normalized arch depth ratio in [0, 1+] along angle `phi`, shaped between
+ * square arch (`archPower < 0`) and tapered V-arch (`archPower > 0`).
+ * Exact identity `1 - Math.cos(phi)` when `archPower === 0`.
+ */
+export function evalArchDepthRatio(phi: number, archPower: number): number {
+  const base = Math.max(0, 1 - Math.cos(phi));
+  if (Math.abs(archPower) < 1e-4) return base;
+  const exp = Math.max(0.50, Math.min(1.75, 1 - archPower * 0.72));
+  return Math.pow(base, exp);
+}
+
+export function clampArchCurveConfig(raw?: Partial<DentalArchCurveConfig> | null): DentalArchCurveConfig {
+  if (!raw || typeof raw !== 'object') return { ...DEFAULT_ARCH_CURVE_CONFIG };
+  return {
+    widthScale: clampNum(raw.widthScale, 0.65, 1.45, 1.0),
+    depthScale: clampNum(raw.depthScale, 0.30, 2.00, 1.0),
+    curveSpan: clampNum(raw.curveSpan, 0.50, 1.40, 1.0),
+    smileCurveY: clampNum(raw.smileCurveY, -1.50, 2.00, 1.0),
+    depthLift: clampNum(raw.depthLift, 0.00, 2.00, 1.0),
+    archPower: clampNum(raw.archPower, -0.60, 0.80, 0.0),
+    offsetY: clampNum(raw.offsetY, -0.80, 0.80, 0.0),
+    pitchTilt: clampNum(raw.pitchTilt, -1.00, 1.00, 0.0),
+    spacingScale: clampNum(raw.spacingScale, 0.55, 1.35, 1.0),
+  };
+}
+
+/** Zero-allocation fast getter returning static DEFAULT_ARCH_CURVE_CONFIG when unset. */
+export function getArchCurveConfigFast(
+  cfg: DentalArchConfig | null | undefined,
+  arch: 'upper' | 'lower'
+): DentalArchCurveConfig {
+  if (!cfg) return DEFAULT_ARCH_CURVE_CONFIG;
+  const linked = cfg.archLinked !== false;
+  const src = linked
+    ? (cfg.upperArchCurve ?? cfg.lowerArchCurve)
+    : (arch === 'upper' ? cfg.upperArchCurve : cfg.lowerArchCurve);
+  return src ?? DEFAULT_ARCH_CURVE_CONFIG;
+}
+
+export function isArchCurveDefault(c?: DentalArchCurveConfig | null): boolean {
+  if (!c) return true;
+  return (
+    Math.abs((c.widthScale ?? 1) - 1) < 1e-3 &&
+    Math.abs((c.depthScale ?? 1) - 1) < 1e-3 &&
+    Math.abs((c.curveSpan ?? 1) - 1) < 1e-3 &&
+    Math.abs((c.smileCurveY ?? 1) - 1) < 1e-3 &&
+    Math.abs((c.depthLift ?? 1) - 1) < 1e-3 &&
+    Math.abs(c.archPower ?? 0) < 1e-3 &&
+    Math.abs(c.offsetY ?? 0) < 1e-3 &&
+    Math.abs(c.pitchTilt ?? 0) < 1e-3 &&
+    Math.abs((c.spacingScale ?? 1) - 1) < 1e-3
+  );
+}
 
 export const TONGUE_MOTION_PRESETS: ReadonlyArray<{
   id: TongueMotionPresetId;
@@ -585,6 +755,9 @@ export function adaptDentalConfigForMouthStyle(
       nextMouthStyle === 'cat' || nextMouthStyle === 'bunny' || nextMouthStyle === 'beak'
         ? next.enamelBright
         : prev.enamelBright,
+    ...(typeof prev.toothRelief === 'number'
+      ? { toothRelief: clampNum(prev.toothRelief, 0.0, 1.8, 1.0) }
+      : {}),
     ...(prev.gumConfig ? { gumConfig: clampGumShapeConfig(prev.gumConfig, next.gumStyle || 'natural') } : {}),
     ...(prev.tongueConfig ? { tongueConfig: clampTongueShapeConfig(prev.tongueConfig, next.tongueStyle || 'anatomical') } : {}),
   };
@@ -790,14 +963,22 @@ export function clampDentalArchConfig(
       : 'anatomical';
   const gumConfig = clampGumShapeConfig(src.gumConfig, gumStyle);
   const tongueConfig = clampTongueShapeConfig(src.tongueConfig, tongueStyle);
+  const archLinked = typeof src.archLinked === 'boolean' ? src.archLinked : true;
+  const upperArchCurve = src.upperArchCurve ? clampArchCurveConfig(src.upperArchCurve) : undefined;
+  const lowerArchCurve = src.lowerArchCurve ? clampArchCurveConfig(src.lowerArchCurve) : undefined;
+  const toothRelief = clampNum(src.toothRelief, 0.0, 1.8, 1.0);
   return {
     upper,
     lower,
     upperShow: typeof src.upperShow === 'boolean' ? src.upperShow : true,
     lowerShow: typeof src.lowerShow === 'boolean' ? src.lowerShow : true,
     teethOffsetZ: clampNum(src.teethOffsetZ, -0.2, 1.2, 0),
+    archLinked,
+    ...(upperArchCurve && !isArchCurveDefault(upperArchCurve) ? { upperArchCurve } : {}),
+    ...(lowerArchCurve && !isArchCurveDefault(lowerArchCurve) ? { lowerArchCurve } : {}),
     gumHueShift: clampNum(src.gumHueShift, -0.25, 0.25, 0),
     enamelBright: clampNum(src.enamelBright, 0.65, 1.25, 1.0),
+    ...(Math.abs(toothRelief - 1.0) > 0.005 ? { toothRelief } : {}),
     gumColor: sanitizeHexOrAuto(src.gumColor),
     gumStyle,
     gumConfig,
@@ -806,6 +987,110 @@ export function clampDentalArchConfig(
     tongueColor: sanitizeHexOrAuto(src.tongueColor),
     tongueStyle,
     tongueConfig,
+  };
+}
+
+function makeAlignedSlotId(i: number, len: number): string {
+  const half = Math.floor(len / 2);
+  if (len % 2 === 1 && i === half) return 'M1';
+  if (i < half) return `L${half - i}`;
+  return `R${i - (len % 2 === 1 ? half : half - 1)}`;
+}
+
+/**
+ * Mirrors left half onto right half within a single dental row with negated offsetX & tiltDeg
+ * (and zeroes offsetX/tiltDeg on any odd middle tooth) so left and right sides are strictly symmetric.
+ */
+export function symmetrizeToothRow(row: readonly ToothSpec[]): ToothSpec[] {
+  const len = row.length;
+  const half = Math.floor(len / 2);
+  return row.map((t, idx) => {
+    if (len % 2 === 1 && idx === half) {
+      return {
+        ...t,
+        id: makeAlignedSlotId(idx, len),
+        offsetX: 0,
+        tiltDeg: 0,
+      };
+    }
+    if (idx < half) {
+      return { ...t, id: makeAlignedSlotId(idx, len) };
+    }
+    const srcIdx = len - 1 - idx;
+    const src = row[srcIdx];
+    return {
+      ...src,
+      id: makeAlignedSlotId(idx, len),
+      offsetX: src.offsetX === 0 ? 0 : -src.offsetX,
+      tiltDeg: src.tiltDeg === 0 ? 0 : -src.tiltDeg,
+    };
+  });
+}
+
+/**
+ * One-click aligns and bilaterally symmetrizes BOTH upper & lower dental rows plus shared arch curve:
+ * - Mirrors left half onto right half for both upper and lower rows
+ * - Equalizes tooth slot count and aligns bilateral slot proportions, enabled/missing state, X/Z offsets, and root-pivoted tilt
+ * - Synchronizes upper and lower arch curves (`archLinked: true`) to the edited arch's curve
+ */
+export function alignAndSymmetrizeDentalArches(
+  cfg: DentalArchConfig,
+  sourceArch: 'upper' | 'lower' = 'upper',
+  mouthStyle: MouthStyle = 'lips'
+): DentalArchConfig {
+  const oppArch: 'upper' | 'lower' = sourceArch === 'upper' ? 'lower' : 'upper';
+  const rawSrc = sourceArch === 'upper' ? cfg.upper : cfg.lower;
+  const rawOpp = oppArch === 'upper' ? cfg.upper : cfg.lower;
+  const symSrc = symmetrizeToothRow(rawSrc);
+  const len = symSrc.length;
+  const baseOpp =
+    rawOpp.length === len
+      ? symmetrizeToothRow(rawOpp)
+      : Array.from({ length: len }, (_, i) => makeDefaultTooth(oppArch, i, len, mouthStyle));
+
+  const srcBaseW = getBaseToothWeights(sourceArch, mouthStyle);
+  const oppBaseW = getBaseToothWeights(oppArch, mouthStyle);
+
+  const alignedOpp = symSrc.map((srcTooth, i) => {
+    const oppSeed = baseOpp[i];
+    const srcBaseIdx = Math.min(
+      srcBaseW.length - 1,
+      Math.round((i / Math.max(1, len - 1)) * (srcBaseW.length - 1))
+    );
+    const oppBaseIdx = Math.min(
+      oppBaseW.length - 1,
+      Math.round((i / Math.max(1, len - 1)) * (oppBaseW.length - 1))
+    );
+    const matchedWidth = clampNum(
+      (srcTooth.widthScale * (srcBaseW[srcBaseIdx] ?? 0.9)) / Math.max(0.25, oppBaseW[oppBaseIdx] ?? 0.9),
+      0.45,
+      1.8,
+      srcTooth.widthScale
+    );
+    const srcIsMissing = !srcTooth.enabled || srcTooth.type === 'missing';
+    return {
+      ...oppSeed,
+      id: makeAlignedSlotId(i, len),
+      enabled: !srcIsMissing,
+      type: srcIsMissing ? ('missing' as const) : oppSeed.type === 'missing' ? ('normal' as const) : oppSeed.type,
+      widthScale: matchedWidth,
+      offsetX: srcTooth.offsetX,
+      offsetZ: srcTooth.offsetZ ?? 0,
+      tiltDeg: srcTooth.tiltDeg === 0 ? 0 : -srcTooth.tiltDeg,
+    };
+  });
+
+  const symAlignedOpp = symmetrizeToothRow(alignedOpp);
+  const activeCurve = getArchCurveConfigFast(cfg, sourceArch);
+  const hasCustomCurve = !isArchCurveDefault(activeCurve);
+
+  return {
+    ...cfg,
+    upper: sourceArch === 'upper' ? symSrc : symAlignedOpp,
+    lower: sourceArch === 'lower' ? symSrc : symAlignedOpp,
+    archLinked: true,
+    upperArchCurve: hasCustomCurve ? { ...activeCurve } : undefined,
+    lowerArchCurve: undefined,
   };
 }
 
@@ -821,9 +1106,24 @@ function hashStr32(h: number, str: string): number {
  */
 export function computeDentalConfigHash(cfg?: DentalArchConfig | null): number {
   if (!cfg) return 0;
-  let h = (cfg.upperShow ? 1 : 0) | ((cfg.lowerShow ? 1 : 0) << 1);
+  let h = (cfg.upperShow ? 1 : 0) | ((cfg.lowerShow ? 1 : 0) << 1) | ((cfg.archLinked === false ? 0 : 1) << 2);
   h = (h * 31 + Math.round((cfg.teethOffsetZ ?? 0) * 100)) | 0;
+  const hashArchCurve = (c?: DentalArchCurveConfig | null) => {
+    if (!c || isArchCurveDefault(c)) return;
+    h = (h * 31 + Math.round((c.widthScale ?? 1) * 100)) | 0;
+    h = (h * 31 + Math.round((c.depthScale ?? 1) * 100)) | 0;
+    h = (h * 31 + Math.round((c.curveSpan ?? 1) * 100)) | 0;
+    h = (h * 31 + Math.round((c.smileCurveY ?? 1) * 100)) | 0;
+    h = (h * 31 + Math.round((c.depthLift ?? 1) * 100)) | 0;
+    h = (h * 31 + Math.round((c.archPower ?? 0) * 100)) | 0;
+    h = (h * 31 + Math.round((c.offsetY ?? 0) * 100)) | 0;
+    h = (h * 31 + Math.round((c.pitchTilt ?? 0) * 100)) | 0;
+    h = (h * 31 + Math.round((c.spacingScale ?? 1) * 100)) | 0;
+  };
+  hashArchCurve(cfg.upperArchCurve);
+  if (cfg.archLinked === false) hashArchCurve(cfg.lowerArchCurve);
   h = (h * 31 + Math.round((cfg.enamelBright ?? 1) * 100)) | 0;
+  h = (h * 31 + Math.round((cfg.toothRelief ?? 1) * 100)) | 0;
   h = (h * 31 + Math.round((cfg.gumHueShift ?? 0) * 100)) | 0;
   h = hashStr32(h, cfg.gumColor || 'auto');
   h = hashStr32(h, cfg.gumStyle || 'natural');

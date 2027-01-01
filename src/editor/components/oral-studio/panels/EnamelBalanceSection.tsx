@@ -29,7 +29,7 @@ export const EnamelBalanceSection: React.FC<Pick<
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-x-4 gap-y-3">
           <div>
             <div className="flex items-center justify-between text-xs">
               <label htmlFor="oral-enamel-bright" className="font-medium text-slate-700">
@@ -50,6 +50,32 @@ export const EnamelBalanceSection: React.FC<Pick<
                 onChangeDentalConfig({
                   ...dentalConfig,
                   enamelBright: Number(e.target.value),
+                })
+              }
+              className="mt-1.5 h-1.5 w-full cursor-pointer"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between text-xs">
+              <label htmlFor="oral-tooth-relief" className="font-medium text-slate-700">
+                单牙立体感 3D Relief
+              </label>
+              <span className="font-mono tabular-nums text-slate-900">
+                {Math.round((dentalConfig.toothRelief ?? 1) * 100)}%
+              </span>
+            </div>
+            <input
+              id="oral-tooth-relief"
+              type="range"
+              min={0}
+              max={1.8}
+              step={0.05}
+              value={dentalConfig.toothRelief ?? 1.0}
+              onChange={(e) =>
+                onChangeDentalConfig({
+                  ...dentalConfig,
+                  toothRelief: Number(e.target.value),
                 })
               }
               className="mt-1.5 h-1.5 w-full cursor-pointer"

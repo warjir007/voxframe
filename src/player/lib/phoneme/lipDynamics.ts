@@ -3,12 +3,15 @@
  * velocity / acceleration limits and a soft clamp. Offline (the whole segment
  * is known), so it adds no latency. Lip closures (b p m, f v) stay pinned.
  */
+import { getParamValue } from '../../../core/params/tuningStore';
+
 interface LipFrame {
   openness: number;
   spread: number;
   roundness: number;
   lipPress: number;
   labiodental: number;
+  speechRate?: number;
 }
 
 // halfLife (s), max speed (units/s), max acceleration (units/s^2).
@@ -162,6 +165,25 @@ export function applyLipDynamics<T extends LipFrame>(
     for (let i = 0; i < n; i++) out[i] = { ...frames[i] };
   }
 
+  const dynSpeed = Math.max(0.5, Math.min(3.0, getParamValue('mouth.transition.dynSpeed')));
+  const fastFollow = Math.max(0, Math.min(2.0, getParamValue('mouth.transition.fastFollow')));
+  const peakPreserve = Math.max(0, Math.min(2.0, getParamValue('mouth.dynamics.peakPreserve')));
+  const accelLimit = Math.max(0.5, Math.min(3.0, getParamValue('mouth.dynamics.accelLimit')));
+  let rateSum = 0;
+  let rateCnt = 0;
+  for (let i = 0; i < n; i++) {
+    const f = frames[i];
+    if (f.speechRate !== undefined && Number.isFinite(f.speechRate) && f.openness > 0.05) {
+      rateSum += f.speechRate;
+      rateCnt++;
+    }
+  }
+  const avgRate = rateCnt > 0 ? Math.max(0.85, Math.min(1.9, rateSum / rateCnt)) : 1.0;
+  const speedMul = dynSpeed * (1 + Math.max(0, avgRate - 1.0) * 0.9 * fastFollow);
+  const vMul = Math.pow(speedMul, 1.15);
+  const aMul = speedMul * speedMul * accelLimit;
+  const peakRadius = Math.max(2, Math.round(fps * 0.055));
+
   const dt = 1 / fps;
   const src = _dynSrc.subarray(0, n);
   const fwd = _dynFwd.subarray(0, n);
@@ -169,13 +191,13 @@ export function applyLipDynamics<T extends LipFrame>(
   for (let ki = 0; ki < CHANNEL_KEYS.length; ki++) {
     const key = CHANNEL_KEYS[ki];
     const c = CHANNELS[key];
-    const omega = 1.6783 / c.halfLife;
+    const omega = (1.6783 / c.halfLife) * speedMul;
     const sub = Math.max(1, Math.ceil((dt * omega) / 0.25));
     const h = dt / sub;
     for (let i = 0; i < n; i++) src[i] = frames[i][key];
     // Forward and backward passes averaged: their lags cancel.
-    followInPlace(src, omega, c.vMax, c.aMax, sub, h, fwd, false);
-    followInPlace(src, omega, c.vMax, c.aMax, sub, h, bwd, true);
+    followInPlace(src, omega, c.vMax * vMul, c.aMax * aMul, sub, h, fwd, false);
+    followInPlace(src, omega, c.vMax * vMul, c.aMax * aMul, sub, h, bwd, true);
     if (key === 'openness') {
       for (let i = 0; i < n; i++) {
         const wi = hold[i];
@@ -183,13 +205,37 @@ export function applyLipDynamics<T extends LipFrame>(
         out[i].openness = softClamp(y > 0 ? y : 0);
       }
     } else if (key === 'spread') {
+      const peakGain = fastFollow * 0.58 * peakPreserve;
       for (let i = 0; i < n; i++) {
-        const y = (fwd[i] + bwd[i]) * 0.5;
+        const s = src[i];
+        let y = (fwd[i] + bwd[i]) * 0.5;
+        if (peakGain > 0.001 && i >= peakRadius && i + peakRadius < n) {
+          const sL = src[i - peakRadius];
+          const sR = src[i + peakRadius];
+          const avgSide = (sL + sR) * 0.5;
+          const isPeak = (s > sL && s > sR) || (s < sL && s < sR);
+          if (isPeak) {
+            const prom = Math.abs(s - avgSide);
+            const boostW = smooth01(0.14, 0.42, prom) * Math.min(0.82, peakGain);
+            y += (s - y) * boostW;
+          }
+        }
         out[i].spread = y < -1 ? -1 : y > 1 ? 1 : y;
       }
     } else if (key === 'roundness') {
+      const peakGain = fastFollow * 0.52 * peakPreserve;
       for (let i = 0; i < n; i++) {
-        const y = (fwd[i] + bwd[i]) * 0.5;
+        const s = src[i];
+        let y = (fwd[i] + bwd[i]) * 0.5;
+        if (peakGain > 0.001 && i >= peakRadius && i + peakRadius < n) {
+          const sL = src[i - peakRadius];
+          const sR = src[i + peakRadius];
+          if (s > sL && s > sR) {
+            const prom = s - (sL + sR) * 0.5;
+            const boostW = smooth01(0.14, 0.42, prom) * Math.min(0.78, peakGain);
+            y += (s - y) * boostW;
+          }
+        }
         out[i].roundness = softClamp(y > 0 ? y : 0);
       }
     } else if (key === 'lipPress') {

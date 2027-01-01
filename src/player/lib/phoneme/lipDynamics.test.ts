@@ -118,3 +118,34 @@ test('closure hold weight transitions continuously around light consonants (0.28
   assert.ok(maxJump < 0.015, `expected continuous closure-hold ramp, got max jump ${maxJump}`);
 });
 
+test('fast connected speech retains spread and roundness peaks better with fastFollow enabled', async () => {
+  const { setOverride, clearOverrides } = await import('../../../core/params/tuningStore');
+  const fps = 60;
+  // Simulate rapid connected syllables flipping -0.5 -> +0.85 -> -0.5 every ~120ms (7 frames) at 1.6x rate
+  const src = Array.from({ length: 49 }, (_, i) => {
+    const phase = (i % 14) / 14;
+    const wave = Math.sin(phase * Math.PI * 2);
+    return {
+      openness: 0.45,
+      spread: wave >= 0 ? 0.85 * wave : 0.55 * wave,
+      roundness: wave < 0 ? 0.9 * (-wave) : 0,
+      lipPress: 0,
+      labiodental: 0,
+      speechRate: 1.6,
+    };
+  });
+  try {
+    setOverride('global', 'mouth.transition.fastFollow', 0);
+    const slow = applyLipDynamics(src.map((f) => ({ ...f })), fps);
+    setOverride('global', 'mouth.transition.fastFollow', 1);
+    const fast = applyLipDynamics(src.map((f) => ({ ...f })), fps);
+    const slowPeakSp = Math.max(...slow.map((f) => f.spread));
+    const fastPeakSp = Math.max(...fast.map((f) => f.spread));
+    const slowPeakRd = Math.max(...slow.map((f) => f.roundness));
+    const fastPeakRd = Math.max(...fast.map((f) => f.roundness));
+    assert.ok(fastPeakSp > slowPeakSp + 0.12, `expected fast spread peak (${fastPeakSp.toFixed(3)}) >> slow (${slowPeakSp.toFixed(3)})`);
+    assert.ok(fastPeakRd > slowPeakRd + 0.10, `expected fast round peak (${fastPeakRd.toFixed(3)}) >> slow (${slowPeakRd.toFixed(3)})`);
+  } finally {
+    clearOverrides('global');
+  }
+});

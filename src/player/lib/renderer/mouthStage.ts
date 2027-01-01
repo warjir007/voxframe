@@ -14,7 +14,7 @@ import { evalPchipN, evalPchipZeroAlloc, sampleBellLut, sampleCrispBicubicInto, 
 import { JAW_DROP_HEADROOM, incisorGapPx, jawDropGain, lipVolumeScale, tongueClearance } from './mouthMotion'; 
 
 import { warpMouthPixels, type MouthWarpParams } from './mouthWarpKernel';
-import { CHEEK_GRID_NX, CHEEK_GRID_NY, CHEEK_GRID_STRIDE, CHEEK_VERTS, LIP_LUT_N, LUT_COS_BELL, LUT_JAW_ARCH, LUT_SIN_BELL, MAX_EDGE_RIM_PTS, MOUTH_EDGE_CURVE_SAMPLES, _edgePtsBotU, _edgePtsBotV, _edgePtsTopU, _edgePtsTopV, _liveMouthEdgeContour, _lowerRevealScratch, _meshMouthLive, _rgbScratch, _rimPtsDv, _rimPtsNom, _rimPtsU, cheekVertDispU, cheekVertDispV, cheekVertShade, computeLowerTeethExposureInto, drawLowerTeethLocal, drawTongueLocal, drawUpperTeethLocal, lutChinDropW, lutEdgeBotDv, lutEdgeBotU01, lutEdgeTopDv, lutEdgeTopU01, lutLowerArch, lutRestChinV, lutRestInnerBot, lutRestInnerTop, lutRestTop, lutRestBot, lutRestThickBot, lutRestThickTop, lutUpperArch, muscleCouplingFactors, sampleLipLut, stepCheekSoftTissueInto, stepJawSilhouette } from './mouth';
+import { CHEEK_GRID_NX, CHEEK_GRID_NY, CHEEK_GRID_STRIDE, CHEEK_VERTS, LIP_LUT_N, LUT_COS_BELL, LUT_JAW_ARCH, LUT_SIN_BELL, MAX_EDGE_RIM_PTS, MOUTH_EDGE_CURVE_SAMPLES, _edgePtsBotU, _edgePtsBotV, _edgePtsTopU, _edgePtsTopV, _liveMouthEdgeContour, _lowerRevealScratch, _meshMouthLive, _rgbScratch, _rimPtsDv, _rimPtsNom, _rimPtsU, cheekVertDispU, cheekVertDispV, cheekVertShade, computeLowerTeethExposureInto, cornerMusclePullFactors, drawLowerTeethLocal, drawTongueLocal, drawUpperTeethLocal, lutChinDropW, lutEdgeBotDv, lutEdgeBotU01, lutEdgeTopDv, lutEdgeTopU01, lutLowerArch, lutRestChinV, lutRestInnerBot, lutRestInnerTop, lutRestTop, lutRestBot, lutRestThickBot, lutRestThickTop, lutUpperArch, muscleCouplingFactors, sampleLipLut, stepCheekSoftTissueInto, stepJawSilhouette } from './mouth';
 import { bigLaughFactors, oPuckerFactors, type WeightedEdgeViseme } from './expressivePose';
 import { R } from './state';
 import { getReusableRoiBuffers } from './warp';
@@ -357,6 +357,7 @@ const _mouthWarpParams: MouthWarpParams = {
   invUpperReach: 0,
   sideOPoutPx: 0,
   sideISpreadRetractPx: 0,
+  cornerMusclePull: 1,
   hasEdge: false,
   eaMlV: 0,
   eaMrV: 0,
@@ -416,7 +417,7 @@ const _mouthWarpParams: MouthWarpParams = {
 
 /** Deform the mouth/jaw ROI and composite the oral cavity. */
 export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
-  const { sourcePixels, width, height, landmarks, mouthStyle, timeSec, isLive, skinLuminance, teethBalance, teethGap, dentalConfig, editingAnchors, showMeshDeformOverlay, activeOcular, cg, chin, chinSpan, cosT, ctx, dentalHash, effIsLive, expressiveCfg, halfW, hasHeadPose, hbLub, hfCrispness, labiodental, le, lipPress, ll, ml, mouthCenterX, mouthCenterY, mouthWidth, mr, openness, perspCfg, perspEnabled, perspFarDampen, perspPitchDeg, perspYawDeg, re, roundness, widthScale = 1.0, sinT, size, spread, theta, tongueBlade, tongueCurl, tongueLift, tongueProtrusion, jawTeethGap = 0, tongueBack = 0, tongue, ul, edgeOffsets, hasEdgeAnchors = false, activeEdgeVisemes, activeEdgeVisemeCount = 0, hasExtraEdgeAnchors = false, emotionCorner = 0, micro = null } = frame;
+  const { sourcePixels, width, height, landmarks, mouthStyle, timeSec, isLive, skinLuminance, teethBalance, teethGap, dentalConfig, editingAnchors, showMeshDeformOverlay, activeOcular, cg, chin, chinSpan, cosT, ctx, dentalHash, effIsLive, expressiveCfg, halfW, hasHeadPose, hbLub, hfCrispness, labiodental, le, lipPress, ll, ml, mouthCenterX, mouthCenterY, mouthWidth, mr, openness, perspCfg, perspEnabled, perspFarDampen, perspPitchDeg, perspYawDeg, re, roundness, widthScale = 1.0, sinT, size, spread, theta, tongueBlade, tongueCurl, tongueLift, tongueProtrusion, jawTeethGap = -1, tongueBack = 0, tongue, ul, edgeOffsets, hasEdgeAnchors = false, activeEdgeVisemes, activeEdgeVisemeCount = 0, hasExtraEdgeAnchors = false, emotionCorner = 0, micro = null } = frame;
   const liveRingBins = showMeshDeformOverlay ? new LiveRingBins() : null;
   const tunedWidthScale = Math.max(0.5, Math.min(1.65, widthScale));
   const hasEdge = Boolean(hasEdgeAnchors && edgeOffsets);
@@ -468,6 +469,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
   // = 0.65x amplitude, 0.72x rate (gentler than the previous behaviour).
   const muscleCoupling = muscleCouplingFactors(speechSkinCfg.muscleCouplingSensitivity);
   const couplingGain = muscleCoupling.gain;
+  const cornerPull = cornerMusclePullFactors(speechSkinCfg.cornerMusclePull);
+  const inwardPullScale = cornerPull.inwardCheekScale;
   const anatomical = mouthStyle === 'lips';
   const speaker = anatomical && speechSkinCfg.enabled && !editingAnchors && !hasEdgeAnchors
     ? speechSkinCfg : undefined;
@@ -791,17 +794,10 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       let cavData: Uint8ClampedArray | null = null;
 
 
-      // Dental arch tracks the (clamped) mouth width modulation so teeth
-      // narrow with a pucker and widen with a laugh instead of staying put.
-      // const oralWidthScale = Math.max(0.55, Math.min(1.25, widthMod));
-      // const teethSpreadScale = Math.max(
-      const oralWidthScale = anatomical ? 1 : Math.max(0.55, Math.min(1.25, widthMod));
-      const teethSpreadRaw =
-        (1 + posSpreadVal * 0.32 * laughFactors.widthGain) * (1 + (tunedWidthScale - 1) * 0.35);
-      const teethSpreadScale = anatomical ? 1 : Math.max(
-        0.65,
-        teethSpreadRaw <= 1.52 ? teethSpreadRaw : 1.52 + 0.35 * (teethSpreadRaw - 1.52)
-      ) * oralWidthScale;
+      // Maxillary and mandibular bone arches are rigid: never stretch/shrink horizontally
+      // with soft lip puckers or smiles, and never lift skull-fixed upper teeth during laughs.
+      const oralWidthScale = 1;
+      const teethSpreadScale = 1;
       // Soft saturation: 牙齿内隐 stays monotonic across 0..1 (the old
       // linear form already hit the cap at the 0.78 default).
       const puckerTeethHide =
@@ -812,8 +808,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
               1.6
           )) *
         Math.max(0, 1 - Math.max(0, effectiveOpenness - 0.68) * 1.15);
-      // const laughTeethReveal = laughStrength * expressiveCfg.bigLaugh.upperTeethReveal;
-      const laughTeethReveal = anatomical ? 0 : laughStrength * laughFactors.teethGain;
+      const laughTeethReveal = 0;
       const jawShearSlope = cg.jawShearSlope;
       const sideProfileMix = cg.sideProfileMix;
       const perspTeethYaw = perspEnabled ? perspYawDeg * perspCfg.teethTongueSync : 0;
@@ -840,20 +835,23 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         cavSubW = Math.max(2, cavSubR - cavSubX);
         cavSubH = Math.max(2, cavSubB - cavSubY);
 
-        const qCavRelX = Math.round((localOriginX + cavAnchorShiftU * cosT - cavSubX) * 4);
-        const qCavRelY = Math.round((localOriginY + cavAnchorShiftU * sinT - cavSubY) * 4);
-        const qCavTheta = Math.round(theta * 200);
-        const qCavTop = Math.round(cavTop * 4);
-        const qCavBot = Math.round(cavBot * 4);
-        const qCavMouthW = Math.round(mouthWidth * 4);
-        const qCavOpen = Math.round(effectiveOpenness * 120);
-        const qCavRound = Math.round(roundness * 48);
-        const qCavTLift = Math.round(tipLift * 48);
-        const qCavTCurl = Math.round(tongueCurl * 48);
-        const qCavTBlade = Math.round(tongueBlade * 48);
-        const qCavTProt = Math.round(tongueProtrusion * 48);
-        const qCavJawGap = Math.round(Math.max(0, Math.min(1, jawTeethGap)) * 48);
-        const qCavTBack = Math.round(Math.max(0, Math.min(1, tongueBack)) * 48);
+        const cavQuant = Math.max(0.25, Math.min(2.5, getParamValue('mouth.perf.cavityQuant')));
+        const invCavQuant = 1 / cavQuant;
+        const cavLiveHz = getParamValue('mouth.perf.cavityLiveHz');
+        const qCavRelX = Math.round((localOriginX + cavAnchorShiftU * cosT - cavSubX) * 4 * invCavQuant);
+        const qCavRelY = Math.round((localOriginY + cavAnchorShiftU * sinT - cavSubY) * 4 * invCavQuant);
+        const qCavTheta = Math.round(theta * 200 * invCavQuant);
+        const qCavTop = Math.round(cavTop * 4 * invCavQuant);
+        const qCavBot = Math.round(cavBot * 4 * invCavQuant);
+        const qCavMouthW = Math.round(mouthWidth * 4 * invCavQuant);
+        const qCavOpen = Math.round(effectiveOpenness * 120 * invCavQuant);
+        const qCavRound = Math.round(roundness * 48 * invCavQuant);
+        const qCavTLift = Math.round(tipLift * 48 * invCavQuant);
+        const qCavTCurl = Math.round(tongueCurl * 48 * invCavQuant);
+        const qCavTBlade = Math.round(tongueBlade * 48 * invCavQuant);
+        const qCavTProt = Math.round(tongueProtrusion * 48 * invCavQuant);
+        const qCavJawGap = jawTeethGap < 0 ? -1 : Math.round(Math.max(0, Math.min(1, jawTeethGap)) * 48 * invCavQuant);
+        const qCavTBack = Math.round(Math.max(0, Math.min(1, tongueBack)) * 48 * invCavQuant);
         const qCavTongueModel = tongue
           ? (Math.round(tongue.groove * 24) * 73856093) ^
             (Math.round(tongue.lateral * 24) * 19349663) ^
@@ -861,16 +859,16 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             (Math.round(tongue.tipFront * 24) * 297121507) ^
             (Math.round(tongue.bodyUp * 24) * 433494437)
           : 0;
-        const qCavLabio = Math.round(labioTuck * 48);
-        const qCavCorner = Math.round(cornerLift * 4);
+        const qCavLabio = Math.round(labioTuck * 48 * invCavQuant);
+        const qCavCorner = Math.round(cornerLift * 4 * invCavQuant);
         const qCavLum = Math.round(lumScale * 50);
         const qCavBal = Math.round(teethBalance * 100);
         const qCavGap = Math.round(teethGap * 100);
-        const qCavTime4 = effIsLive && effectiveOpenness > 0.08 ? Math.floor(timeSec * 2) : 0;
-        const qCavTeethSpread = Math.round(teethSpreadScale * 50);
-        const qCavSpread = Math.round(spread * 24);
-        const qCavPuckerHide = Math.round(puckerTeethHide * 40);
-        const qCavLaughReveal = Math.round(laughTeethReveal * 30);
+        const qCavTime4 = effIsLive && effectiveOpenness > 0.08 && cavLiveHz > 0 ? Math.floor(timeSec * cavLiveHz) : 0;
+        const qCavTeethSpread = Math.round(teethSpreadScale * 50 * invCavQuant);
+        const qCavSpread = Math.round(spread * 24 * invCavQuant);
+        const qCavPuckerHide = Math.round(puckerTeethHide * 40 * invCavQuant);
+        const qCavLaughReveal = Math.round(laughTeethReveal * 30 * invCavQuant);
         const qCavYaw = Math.abs(perspTeethYaw) < 1 ? 0 : Math.round(perspTeethYaw * 0.5);
         const qCavPitch = Math.abs(perspTeethPitch) < 1 ? 0 : Math.round(perspTeethPitch * 0.5);
         const qCavEdgeHash = hasEdge
@@ -976,7 +974,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
 
             // 3D deep pharyngeal vault, soft palate, faucial pillars, subtle uvula & buccal walls
             // Rendered inside the cached cavity canvas so steady/cached frames cost zero extra work.
-            if (effectiveOpenness > 0.08 && mouthStyle !== 'beak') {
+            if (getParamValue('mouth.perf.cavityDetail') >= 0.5 && effectiveOpenness > 0.08 && mouthStyle !== 'beak') {
               const openDepthMix = Math.min(1, (effectiveOpenness - 0.08) / 0.30);
               const oExtraMix = roundness > 0.18 ? Math.min(1, (roundness - 0.18) / 0.52) : 0;
               const cavLumMul = Math.max(0.70, Math.min(1.22, lumScale));
@@ -1223,77 +1221,49 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           const topEdgeCenter = Math.min(topEdgeCenterRaw, 0.5 * (topEdgeCenterRaw + botEdgeCenterRaw));
           const botEdgeCenter = Math.max(botEdgeCenterRaw, 0.5 * (topEdgeCenterRaw + botEdgeCenterRaw));
 
-          // Upper teeth hang fixed from the maxilla/skull: anchor to the rest inner-lip LUT centre.
-          // Wide spread lifts the upper lip upward (never drops the skull-fixed upper teeth down over lower incisors).
+          // Upper teeth & upper gum are rigidly anchored to the maxilla/cranium (ulInnerRestC).
+          // Soft upper lip lift, smile, or laugh reveals more enamel without lifting the upper bone.
           const upperTeethAnchorY =
-            ulInnerRestC -
-            upperToothH * (mouthStyle === 'lips' ? 0.34 : 0.28) -
-            laughTeethReveal * upperToothH * 0.14;
+            ulInnerRestC - upperToothH * (mouthStyle === 'lips' ? 0.34 : 0.28);
           // Match central incisor crown extension (1.045x in mouthUpperTeeth for 'lips')
           const upperTeethEdgeY =
-            // upperTeethAnchorY + upperToothH * (mouthStyle === 'lips' ? 1.03 : 1.0);
             upperTeethAnchorY + upperToothH * (anatomical ? 1.045 : 1.0);
           // Match lower central incisor edge offset (-0.96 * toothH in mouthLowerTeeth)
           const lowerCrownOffset = lowerToothH * 0.96;
-          // Natural Class I overbite clamp prevents lower incisors from crashing up past upper gumline
+          // Natural Class I overbite prevents lower incisors from crossing past the upper labial face
           const hasCustomUnderbite =
             Boolean(dentalConfig?.lower?.some((t) => t.enabled && (t.type === 'snaggle' || t.offsetY < -0.22)));
-          const lipTrackedBottomY = botEdgeCenter + (mouthStyle === 'lips' ? 1.4 : 1.0);
-          const gapCrownY =
-            upperTeethEdgeY + Math.max(0, Math.min(1, jawTeethGap)) * mouthWidth * 0.20;
-          const gapBottomY = gapCrownY + lowerCrownOffset;
-          const rawLowerBottomY =
-            jawTeethGap > 0.01
-              ? Math.max(
-                  upperTeethEdgeY + lowerToothH * 0.5,
-                  Math.min(lipTrackedBottomY + mouthWidth * 0.03, lipTrackedBottomY * 0.45 + gapBottomY * 0.55)
-                )
-              : lipTrackedBottomY;
-          const minLowerCrownY =
-            !hasCustomUnderbite && upperToothH > 0
-              ? upperTeethEdgeY - upperToothH * (mouthStyle === 'lips' ? 0.32 : 0.22)
-              : -1e6;
-          // const lowerTeethCrownY = Math.max(minLowerCrownY, rawLowerBottomY - lowerCrownOffset);
-          const lowerTeethCrownY = anatomical
-            ? upperTeethEdgeY + incisorGapPx(
-                 mouthWidth, jawDropCenter, jawTeethGap, hasCustomUnderbite ? 0 : upperToothH * 0.24
-            )
-            : Math.max(minLowerCrownY, rawLowerBottomY - lowerCrownOffset);
+          const overbitePx = hasCustomUnderbite ? 0 : upperToothH * (anatomical ? 0.24 : 0.18);
+          // Lower teeth & lower gum are driven strictly by the mandible (occlusal gap from maxilla plane)
+          // across all toothed styles rather than glued to the soft lower lip.
+          const lowerTeethCrownY =
+            lowerToothH > 0
+              ? upperTeethEdgeY + incisorGapPx(mouthWidth, jawDropCenter, jawTeethGap, overbitePx)
+              : botEdgeCenter + 1.0 - lowerCrownOffset;
 
           const lowerTeethBottomY = lowerTeethCrownY + lowerCrownOffset;
           const interDentalGapPx = lowerTeethCrownY - upperTeethEdgeY;
+          const isBitingContact =
+            lowerToothH > 0 && jawTeethGap >= 0 && interDentalGapPx <= Math.max(0.8, upperToothH * 0.14);
 
-          // const palateContactY =
-          const palateContactY = anatomical ? ulInnerRestC :
-            mouthStyle === 'beak'
-              ? cavityMidV - upLiftCenter + 1.2
-              : Math.min(
-                  topEdgeCenter + 1.8,
-                  cavityMidV - upLiftCenter + 2.0
-                );
-          // const tongueFloorY = botEdgeCenter + 1.6;
-          const tongueFloorY = anatomical ? lowerTeethBottomY: botEdgeCenter + 1.6;
+          const palateContactY =
+            mouthStyle === 'beak' ? cavityMidV - upLiftCenter + 1.2 : ulInnerRestC;
+          const tongueFloorY = lowerToothH > 0 ? lowerTeethBottomY : botEdgeCenter + 1.6;
           cavCtx.restore();
-
-          // const isInterdentalLayer =
-          //   tongueProtrusion > 0.20 &&
-          //   effectiveOpenness >= 0.05 &&
-          //   (mouthStyle !== 'lips' || interDentalGapPx > 0.8);
 
           const tipReach = anatomical
             ? tongueProtrusion * tongueClearance(interDentalGapPx, mouthWidth)
             : tongueProtrusion;
-          const isInterdentalLayer = tipReach > 0.20 && effectiveOpenness >= 0.05;
-        
+          const isInterdentalLayer = tipReach > 0.20 && effectiveOpenness >= 0.05 && !isBitingContact;
 
-          // Note: callers default unset jawTeethGap to 0, so treat <= 0.001 as unset (-1)
+          // Preserve explicit jawTeethGap = 0 (true biting/clenching); only < 0 means unset legacy caller.
           const lowerReveal = computeLowerTeethExposureInto(
             effectiveOpenness,
             spread,
             roundness,
             bilabialSeal,
             labioTuck,
-            jawTeethGap > 0.001 ? jawTeethGap : -1,
+            jawTeethGap >= 0 ? jawTeethGap : -1,
             _lowerRevealScratch
           );
           const lowerPuckerHide = Math.min(0.95, puckerTeethHide * 0.55 + labioTuck * 0.90);
@@ -1324,7 +1294,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
               lowerReveal.exposure,
               lowerReveal.lipCover,
               // lowerReveal.recessFrac
-              anatomical ? 0 : lowerReveal.recessFrac
+              anatomical || isBitingContact ? 0 : lowerReveal.recessFrac
             );
             targetCtx.restore();
           };
@@ -1365,7 +1335,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             cavCtx.save();
             cavCtx.translate(localOriginX + cavAnchorShiftU * cosT - cavSubX, localOriginY + cavAnchorShiftU * sinT - cavSubY);
             cavCtx.rotate(theta);
-            if (anatomical && perspEnabled) cavCtx.translate(-jawShearSlope * jawDropCenter * 0.25, 0);
+            if (perspEnabled) cavCtx.translate(-jawShearSlope * jawDropCenter * 0.25, 0);
             drawUpperTeethLocal(
               cavCtx,
               upperTeethAnchorY,
@@ -1836,7 +1806,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           : 0;
       const speechNasoDu =
         speechCheekK *
-        (0.018 * cPosSpread * laughFactors.widthGain - 0.010 * cRound);
+        (0.018 * cPosSpread * laughFactors.widthGain - 0.010 * cRound * inwardPullScale);
       const speechNasoDv =
         speechCheekK *
         (0.022 * cOpen * (1 - 0.35 * cRound) +
@@ -1849,17 +1819,15 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       const speechBuccalDu =
         speechCheekK *
         (0.016 * cPosSpread * (0.35 + 0.65 * cSmileGate) -
-          0.012 * cNegSpread -
-          0.010 * cRound);
+          (0.012 * cNegSpread + 0.010 * cRound) * inwardPullScale);
 
       // Nasolabial & alar (nostril wing): subtle alar flare on wide vowels & F/V, gentle smile lift, mild O/U draw-in
       const nasoDu =
-        ((smileCheekSpread * 0.115 * laughFactors.widthGain -
-          cNegSpread * 0.045 +
+        ((smileCheekSpread * 0.115 * laughFactors.widthGain +
           openDrive * 0.044 +
           cLabioTuck * 0.042 +
           cPressFactor * 0.020 -
-          cRound * 0.10 * puckerPinchGain) *
+          (cNegSpread * 0.045 + cRound * 0.10 * puckerPinchGain) * inwardPullScale) *
           couplingGain +
           speechNasoDu) *
         mouthWidth *
@@ -1878,8 +1846,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         (openDrive * 0.032 +
           smileCheekSpread * 0.125 * laughCheekGain +
           ocularCheekSmile * 0.040 -
-          cNegSpread * 0.024 -
-          cRound * 0.050 * puckerPinchGain) *
+          (cNegSpread * 0.024 + cRound * 0.050 * puckerPinchGain) * inwardPullScale) *
         couplingGain *
         mouthWidth *
         cheekStyleGain;
@@ -1894,15 +1861,17 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
 
       // Buccinator mid-cheek: smooth jaw elongation & O/U draw-in without high-frequency side shaking
       const buccalDu =
-        ((cSpread * 0.115 * (cSpread > 0 ? laughFactors.widthGain : puckerPinchGain) -
-          cRound * 0.155 * puckerPinchGain -
-          (openDrive * 0.088 + cCondyleSlide * 0.030) -
-          cPressFactor * 0.030) *
+        (((cSpread > 0 ? cSpread * laughFactors.widthGain : cSpread * puckerPinchGain * inwardPullScale) * 0.115 -
+          (cRound * 0.155 * puckerPinchGain +
+            openDrive * 0.088 +
+            cCondyleSlide * 0.030 +
+            cPressFactor * 0.030) *
+            inwardPullScale) *
           couplingGain +
           speechBuccalDu) *
         mouthWidth *
         cheekStyleGain +
-        (muscle.puff * 0.022 - Math.max(0, muscle.jawLag) * 0.03) * muscleGain;
+        (muscle.puff * 0.022 - Math.max(0, muscle.jawLag) * 0.03 * inwardPullScale) * muscleGain;
       const buccalDv =
         (cJawDropEst * (0.34 + 0.05 * cCondyleSlide) -
           cCornerLift * 0.20 +
@@ -1914,10 +1883,12 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
 
       // Mentalis / chin-pad & lateral mandibular border: follows smooth jaw drop + lip-seal mentalis elevation
       const jawDu =
-        (cSpread * 0.052 -
-          openDrive * 0.074 -
-          cRound * 0.050 * puckerPinchGain -
-          (cPressFactor * 0.026 + cLabioTuck * 0.022)) *
+        ((cSpread > 0 ? cSpread : cSpread * inwardPullScale) * 0.052 -
+          (openDrive * 0.074 +
+            cRound * 0.050 * puckerPinchGain +
+            cPressFactor * 0.026 +
+            cLabioTuck * 0.022) *
+            inwardPullScale) *
         couplingGain *
         mouthWidth *
         cheekStyleGain;
@@ -2070,11 +2041,12 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       const microNasoDriveR = microNasoR * (farSideSign > 0 ? farNasoGain : 1)
         * (1 - 0.55 * existFoldR);
       const hasSpeechCreases =
-        creaseNasoDrive > 0.001 ||
-        creaseCornerDrive > 0.001 ||
-        creaseMalarDrive > 0.001 ||
-        microNasoDriveL > 0.001 || microNasoDriveR > 0.001 ||
-        microDimpleL > 0.001 || microDimpleR > 0.001;
+        getParamValue('mouth.perf.creaseEnabled') >= 0.5 &&
+        (creaseNasoDrive > 0.001 ||
+          creaseCornerDrive > 0.001 ||
+          creaseMalarDrive > 0.001 ||
+          microNasoDriveL > 0.001 || microNasoDriveR > 0.001 ||
+          microDimpleL > 0.001 || microDimpleR > 0.001);
 
       const cWNaso = cg.cheekWNaso;
       const cWMalar = cg.cheekWMalar;
@@ -2600,6 +2572,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       wp.invUpperReach = invUpperReach;
       wp.sideOPoutPx = sideOPoutPx;
       wp.sideISpreadRetractPx = sideISpreadRetractPx;
+      wp.cornerMusclePull = cornerPull.pull;
       wp.hasEdge = hasEdge;
       wp.eaMlV = eaMlV;
       wp.eaMrV = eaMrV;
@@ -2655,6 +2628,10 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       wp.microCheekL = microCheekL;
       wp.microCheekR = microCheekR;
       wp.liveRingBins = liveRingBins;
+      const perfLevelTolDeg = getParamValue('mouth.perf.levelTolDeg');
+      wp.levelTolSin = perfLevelTolDeg > 0 ? Math.sin((perfLevelTolDeg * Math.PI) / 180) : 0;
+      wp.fastBilinear = getParamValue('mouth.perf.warpQuality') < 0.5;
+      wp.skipDiffPx = getParamValue('mouth.perf.skipDiffPx');
       warpMouthPixels(wp);
 
       const dirtyW = Math.max(1, pxMax - pxMin + 1);

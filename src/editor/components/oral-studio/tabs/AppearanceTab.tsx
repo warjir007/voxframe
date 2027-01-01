@@ -1,13 +1,10 @@
-/** 外观页签：牙龈/口腔/舌头外观 + 舌形舌动 + 折叠表达专项（大笑/O嘟嘴/唇周联动）。 */
+/** 外观页签：口腔内壁外观 + 折叠表达专项（大笑/O嘟嘴/唇周联动）。牙齿与牙龈收口至「牙齿编排」，舌头收口至「舌头编排」。 */
 import React from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ArrowRight, ChevronDown, ChevronUp } from 'lucide-react';
 import type { OralStudioViewModel } from '../types';
 import { Section } from '../shell/Section';
 import { AppearanceHeader } from '../panels/AppearanceHeader';
-import { GumsCard } from '../panels/GumsCard';
 import { OralCavityCard } from '../panels/OralCavityCard';
-import { TongueCard } from '../panels/TongueCard';
-import { TongueShapeMotionPanel } from '../panels/TongueShapeMotionPanel';
 import { BigLaughCard } from '../panels/BigLaughCard';
 import { OPuckerCard } from '../panels/OPuckerCard';
 import { SpeechSkinCard } from '../panels/SpeechSkinCard';
@@ -17,6 +14,8 @@ export interface AppearanceTabProps extends Pick<OralStudioViewModel,
   'onToggleOralDebugActive' | 'onToggleOralDebugAutoCycle' | 'onChangeOralParams' | 'onPreviewExpression'> {
   showExpressionCards: boolean;
   onToggleExpressionCards: () => void;
+  onOpenTeethStudio?: () => void;
+  onOpenTongueStudio?: () => void;
 }
 
 export const AppearanceTab: React.FC<AppearanceTabProps> = (p) => {
@@ -31,14 +30,34 @@ export const AppearanceTab: React.FC<AppearanceTabProps> = (p) => {
   return (
     <div className="space-y-3.5">
       <AppearanceHeader dentalConfig={p.dentalConfig} onChangeDentalConfig={p.onChangeDentalConfig} />
-      <div className="grid min-w-0 grid-cols-1 xl:grid-cols-3 gap-3 [&>*]:min-w-0">
-        <Section id="gums"><GumsCard dentalConfig={p.dentalConfig} onChangeDentalConfig={p.onChangeDentalConfig} /></Section>
-        <Section id="oral-cavity"><OralCavityCard dentalConfig={p.dentalConfig} onChangeDentalConfig={p.onChangeDentalConfig} /></Section>
-        <Section id="tongue"><TongueCard dentalConfig={p.dentalConfig} onChangeDentalConfig={p.onChangeDentalConfig} /></Section>
-      </div>
-      <Section id="tongue-motion">
-        <TongueShapeMotionPanel dentalConfig={p.dentalConfig} onChangeDentalConfig={p.onChangeDentalConfig} />
-      </Section>
+      <Section id="oral-cavity"><OralCavityCard dentalConfig={p.dentalConfig} onChangeDentalConfig={p.onChangeDentalConfig} /></Section>
+      {(p.onOpenTeethStudio || p.onOpenTongueStudio) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-[11px] text-slate-600">
+          <span>牙齿、牙龈与舌头的专业塑形/弧度/音素动作已独立分区，操作更集中直观：</span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {p.onOpenTeethStudio && (
+              <button
+                type="button"
+                onClick={p.onOpenTeethStudio}
+                className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-medium text-blue-700 hover:bg-blue-50 cursor-pointer whitespace-nowrap"
+              >
+                前往牙齿与牙龈编排
+                <ArrowRight className="h-3 w-3" />
+              </button>
+            )}
+            {p.onOpenTongueStudio && (
+              <button
+                type="button"
+                onClick={p.onOpenTongueStudio}
+                className="inline-flex items-center gap-1 rounded-md border border-pink-200 bg-white px-2.5 py-1 text-[11px] font-medium text-pink-700 hover:bg-pink-50 cursor-pointer whitespace-nowrap"
+              >
+                前往舌头形状与调试台
+                <ArrowRight className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
         <button type="button" onClick={p.onToggleExpressionCards} aria-expanded={p.showExpressionCards}
           className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left hover:bg-slate-50 cursor-pointer">

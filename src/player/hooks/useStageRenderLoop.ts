@@ -41,6 +41,8 @@ import type { AfterPortraitBufferAudioLogic } from './usePortraitBufferAudioLogi
 const _oneEuroOut = { next: 0, vel: 0 };
 const _spreadSpring: HorizontalSpringState = { x: 0, v: 0 };
 const _roundSpring: HorizontalSpringState = { x: 0, v: 0 };
+const _spreadSpringOpts = { attackOmega: 19, releaseOmega: 15.5, vMax: 3.6, omegaScale: 1, targetVel: 0, leadSec: 0 };
+const _roundSpringOpts = { attackOmega: 22, releaseOmega: 17.5, vMax: 4.2, omegaScale: 1, targetVel: 0, leadSec: 0 };
 // Smoothed jaw teeth separation / tongue-root raise (single stage loop)
 let _smoothJawTeethGap = 0;
 let _smoothTongueBack = 0;
@@ -804,6 +806,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               Math.min(1, (rawMicLift - 0.10) / 0.62)
             );
             targetTongueProtrusion = 0; // Never protrude tongue unprompted in raw mic mode
+            targetJawTeethGap = targetOpen * 0.8;
             if (sensitivityRef.current > 0.05 && targetOpen < 0.085 && smoothOpenRef.current > 0.13) {
               micStopHoldRef.current = Math.min(2, micStopHoldRef.current + 1);
             } else {
@@ -862,9 +865,29 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
           const dtSec = dtMs / 1000;
           const clampedVelDt = Math.max(0.008, Math.min(0.042, dtSec));
           smoothedVelDtSec += (clampedVelDt - smoothedVelDtSec) * 0.25;
+          const trSpringScale = getParamValue('mouth.transition.springScale');
+          const trLeadSec = getParamValue('mouth.transition.leadMs') / 1000;
+          const trFastFollow = getParamValue('mouth.transition.fastFollow');
+          const dynOpenMinCut = getParamValue('mouth.dynamics.openMinCut');
+          const dynShapeMinCut = getParamValue('mouth.dynamics.shapeMinCut');
+          const dynOpenBeta = getParamValue('mouth.dynamics.openBeta');
+          const dynOpenMaxStep = getParamValue('mouth.dynamics.openMaxStep');
+          const dynSoftCloseRatio = getParamValue('mouth.dynamics.softCloseRatio');
+          const dynBilabialSnap = getParamValue('mouth.dynamics.bilabialSnap');
+          const dynTongueSpeed = getParamValue('mouth.dynamics.tongueSpeed');
+          const dynSpreadAtk = getParamValue('mouth.dynamics.spreadAttackOmega');
+          const dynSpreadRel = getParamValue('mouth.dynamics.spreadReleaseOmega');
+          const dynRoundAtk = getParamValue('mouth.dynamics.roundAttackOmega');
+          const dynRoundRel = getParamValue('mouth.dynamics.roundReleaseOmega');
+          const dynSpringVMax = getParamValue('mouth.dynamics.springVMax');
+          const fastRateBoost = 1 + Math.max(0, rateGain - 1.0) * 0.65 * trFastFollow;
+          const fastBrakeKeep = Math.max(0, 1 - trFastFollow * 0.75);
           const baseEffS = isPrecomputedSource ? s * 0.32 : s * 0.78;
-          // Preserve baseline smoothing floor at fast speech rates so rapid syllable flips don't chatter
-          const effS = Math.max(0, baseEffS / Math.pow(Math.min(1.22, rateGain), 0.35));
+          // Preserve baseline smoothing floor while relaxing cap at fast speech rates so rapid syllables track cleanly
+          const effS = Math.max(
+            0,
+            baseEffS / Math.pow(Math.min(1.22 + 0.65 * trFastFollow, rateGain), 0.35)
+          );
           const fastJitterMix = smoothstep01((rateGain - 1.14) / 0.52);
           const dtAlpha = (alpha60: number) =>
             1 - Math.pow(1 - Math.min(0.995, Math.max(0.02, alpha60)), dtFrames);
@@ -873,24 +896,29 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             return r / (r + 1);
           };
 
-          // Coarticulatory lateral damping at fast speeds prevents left-right corner buzzing/whipping
-          // while preserving full vertical mouth openness, expressiveness, and bilabial closures.
+          // Coarticulatory lateral damping at fast speeds eases out as fastFollow rises
+          // so rapid connected syllables keep full spread/round targets without mushing.
           const fastShapeDamp =
-            1 - Math.min(0.20, Math.max(0, rateGain - 1.18) * 0.30) * (0.45 + 0.55 * damp);
+            1 -
+            Math.min(0.08, Math.max(0, rateGain - 1.25) * 0.16) *
+              (0.45 + 0.55 * damp) *
+              Math.max(0, 1 - trFastFollow * 0.85);
           const adjTargetSpread = targetSpread * fastShapeDamp;
           const adjTargetRound = targetRound * fastShapeDamp;
 
           const baseDCutoff = isPrecomputedSource ? 21 : 19;
           const dAlpha = oneEuroAlpha(
-            (baseDCutoff * (1 - fastJitterMix * 0.14)) * Math.max(0.82, Math.min(1.45, resp))
+            (baseDCutoff * (1 - fastJitterMix * 0.14 * fastBrakeKeep)) *
+              Math.max(0.82, Math.min(1.45, resp)) *
+              Math.min(1.45, fastRateBoost)
           );
-          const reversalBoost = 1.35 - fastJitterMix * 0.22;
+          const reversalBoost = 1.35 - fastJitterMix * 0.22 * fastBrakeKeep;
           const velState = smoothVelRef.current;
           const prevTgt = smoothPrevTargetRef.current;
           const reversalVelScale =
             (isPrecomputedSource ? 1 - damp * 0.18 : 1 - damp * 0.22) *
-            (1 - fastJitterMix * (0.16 + 0.10 * damp));
-          const fastVelDamp = 1 - fastJitterMix * (0.14 + 0.10 * damp);
+            (1 - fastJitterMix * (0.16 + 0.10 * damp) * fastBrakeKeep);
+          const fastVelDamp = 1 - fastJitterMix * (0.14 + 0.10 * damp) * fastBrakeKeep;
 
           const smoothGain = Math.max(
             0.52,
@@ -917,57 +945,60 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
           const valleyCrispMix = Math.max(0, Math.min(1, (targetOpen - 0.04) / 0.13));
           const rateCrispMix = Math.max(0, Math.min(1, (rateGain - 0.95) / 0.30));
           const softCloseCut =
-            (0.76 + 0.18 * Math.max(valleyCrispMix * 0.72, rateCrispMix * 0.85)) *
+            (dynSoftCloseRatio + 0.18 * Math.max(valleyCrispMix * 0.72, rateCrispMix * 0.85)) *
             (1 - fastJitterMix * 0.12);
           const openClosingCutoffScale = 1.0 + (softCloseCut - 1.0) * softCloseW;
           // Gently raise min cutoff up to ~1.20x for crispness and plateau smoothly above it (never subtract below baseline)
           const minCutRateBump =
             Math.min(0.24, Math.max(0, rateGain - 1.0)) * 4.2;
           const openMinCut =
-            ((isPrecomputedSource ? 16.5 : 15.5) + minCutRateBump) *
+            ((isPrecomputedSource ? dynOpenMinCut : Math.max(8, dynOpenMinCut - 2.0)) + minCutRateBump) *
             smoothGain *
-            precompCutoffBoost;
-          const neutralOpenBeta = 3.5 * fastVelDamp;
-          const softCloseBeta = 2.9 * fastVelDamp;
+            precompCutoffBoost *
+            fastRateBoost;
+          const neutralOpenBeta = dynOpenBeta * fastVelDamp;
+          const softCloseBeta = dynOpenBeta * (2.9 / 3.5) * fastVelDamp;
           const blendedOpenBetaBase =
             neutralOpenBeta +
             (softCloseBeta - neutralOpenBeta) * softCloseW +
-            (4.3 - neutralOpenBeta) * bilabReleaseW +
-            (4.9 - neutralOpenBeta) * bilabCloseW;
+            (4.3 * dynBilabialSnap - neutralOpenBeta) * bilabReleaseW +
+            (4.9 * dynBilabialSnap - neutralOpenBeta) * bilabCloseW;
           const openBeta = blendedOpenBetaBase * resp;
-          const cappedStepRate = Math.min(1.32, rateGain);
-          const baseOpenStep = isPrecomputedSource ? 0.26 : 0.27;
+          const cappedStepRate = Math.min(1.32 + 0.55 * trFastFollow, rateGain);
+          const baseOpenStep = isPrecomputedSource ? dynOpenMaxStep : dynOpenMaxStep + 0.01;
           const softCloseStep = 0.19 + 0.045 * valleyCrispMix;
           const blendedOpenStepBase =
             baseOpenStep +
             (softCloseStep - baseOpenStep) * softCloseW +
-            (0.32 - baseOpenStep) * bilabReleaseW +
-            (0.34 - baseOpenStep) * bilabCloseW;
+            (0.32 * dynBilabialSnap - baseOpenStep) * bilabReleaseW +
+            (0.34 * dynBilabialSnap - baseOpenStep) * bilabCloseW;
           const openMaxStep =
             (blendedOpenStepBase + 0.055 * cappedStepRate) *
             (0.68 + 0.44 * resp) *
-            (1.06 - 0.16 * damp);
+            (1.06 - 0.16 * damp) *
+            Math.min(1.6, fastRateBoost);
           const shapeMinCut =
-            ((isPrecomputedSource ? 13.0 : 12.0) + minCutRateBump * 0.75) *
+            ((isPrecomputedSource ? dynShapeMinCut : Math.max(6, dynShapeMinCut - 1.0)) + minCutRateBump * 0.75) *
             smoothGain *
             precompCutoffBoost *
+            fastRateBoost *
             (1.0 - 0.15 * softCloseW);
 
           // Anatomically staggered tongue responsiveness: tip (lift/protrusion) > curl > blade/dorsum
           const tongueUpW = smooth01(-0.04, 0.04, targetTongueLift - smoothTongueLiftRef.current);
-          const tAlphaUp = Math.max(0.48, Math.min(0.94, (0.82 - effS * 0.22) * (0.88 + 0.12 * resp)));
-          const tAlphaDn = Math.max(0.38, Math.min(0.88, (0.72 - effS * 0.22) * (0.88 + 0.12 * resp)));
+          const tAlphaUp = Math.max(0.48, Math.min(0.94, (0.82 - effS * 0.22) * (0.88 + 0.12 * resp) * dynTongueSpeed));
+          const tAlphaDn = Math.max(0.38, Math.min(0.88, (0.72 - effS * 0.22) * (0.88 + 0.12 * resp) * dynTongueSpeed));
           const tongueAlpha = dtAlpha(tAlphaDn + (tAlphaUp - tAlphaDn) * tongueUpW);
           const tongueProtAlpha = dtAlpha(
-            Math.max(0.44, Math.min(0.90, (0.78 - effS * 0.20) * (0.88 + 0.12 * resp)))
+            Math.max(0.44, Math.min(0.90, (0.78 - effS * 0.20) * (0.88 + 0.12 * resp) * dynTongueSpeed))
           );
           const tongueCurlAlpha = dtAlpha(
-            Math.max(0.40, Math.min(0.88, (0.74 - effS * 0.20) * (0.88 + 0.12 * resp)))
+            Math.max(0.40, Math.min(0.88, (0.74 - effS * 0.20) * (0.88 + 0.12 * resp) * dynTongueSpeed))
           );
           const tongueBladeAlpha = dtAlpha(
-            Math.max(0.36, Math.min(0.84, (0.67 - effS * 0.20) * (0.88 + 0.12 * resp)))
+            Math.max(0.36, Math.min(0.84, (0.67 - effS * 0.20) * (0.88 + 0.12 * resp) * dynTongueSpeed))
           );
-          const maxTongueStep = Math.min(0.4, 0.22 * rateGain * (0.65 + 0.38 * resp) * dtFrames);
+          const maxTongueStep = Math.min(0.4, 0.22 * rateGain * (0.65 + 0.38 * resp) * dynTongueSpeed * dtFrames);
           const dampLimited = (cur: number, target: number, alpha: number) =>
             cur + softClampStep((target - cur) * alpha, maxTongueStep);
 
@@ -1031,11 +1062,11 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               prevTgt.open = targetOpen;
               // Minimal stage-2 polish without double phase lag (smoothly blended into bilabial seal)
               const baseStage2 =
-                ((isPrecomputedSource ? 0.99 : 0.96) - damp * 0.06) *
-                (1 - fastJitterMix * 0.06);
+                ((isPrecomputedSource ? 0.995 : 0.97) - damp * 0.05) *
+                (1 - fastJitterMix * 0.05);
               const softCloseStage2 =
-                (0.91 + 0.05 * valleyCrispMix - damp * 0.08) *
-                (1 - fastJitterMix * 0.06);
+                (0.92 + 0.05 * valleyCrispMix - damp * 0.07) *
+                (1 - fastJitterMix * 0.05);
               const rawStage2 =
                 baseStage2 +
                 (softCloseStage2 - baseStage2) * softCloseW +
@@ -1047,35 +1078,40 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               // Horizontal channels use a critically-damped spring instead of
               // One-Euro: corner travel accelerates gradually, is speed-capped
               // softly, settles without overshoot, and carried velocity picks
-              // up the next phoneme mid-stroke. Bilabial closure boosts the
-              // spring so spread still returns to neutral fast enough to seal.
+              // up the next phoneme mid-stroke. Precomputed timelines are
+              // already C2 spring-smoothed offline, so track them crisply
+              // without stacking ~83ms of extra causal lag.
               const horizScale =
-                (isPrecomputedSource ? 1.15 : 0.95) *
-                (0.72 + 0.38 * resp) *
-                (1 - 0.22 * damp) *
-                (1 - 0.25 * effS) *
-                (0.9 + 0.18 * Math.min(rateGain, 1.6));
-              const horizLeadSec = isPrecomputedSource ? 0.016 : 0.012;
+                (isPrecomputedSource ? 2.35 : 1.85) *
+                trSpringScale *
+                (0.78 + 0.34 * resp) *
+                (1 - 0.16 * damp) *
+                (1 - 0.18 * effS) *
+                (0.94 + 0.18 * Math.min(rateGain, 1.85)) *
+                fastRateBoost;
+              const horizLeadSec = trLeadSec;
               _spreadSpring.x = smoothSpreadRef.current;
               _spreadSpring.v = velState.spread;
-              stepHorizontalSpring(_spreadSpring, adjTargetSpread, dtSec, {
-                ...SPREAD_SPRING,
-                omegaScale: horizScale * (1 + 1.1 * bilabCloseW),
-                targetVel: (adjTargetSpread - prevTgt.spread) / smoothedVelDtSec,
-                leadSec: horizLeadSec,
-              });
+              _spreadSpringOpts.attackOmega = dynSpreadAtk;
+              _spreadSpringOpts.releaseOmega = dynSpreadRel;
+              _spreadSpringOpts.vMax = SPREAD_SPRING.vMax * dynSpringVMax;
+              _spreadSpringOpts.omegaScale = horizScale * (1 + 1.1 * bilabCloseW * dynBilabialSnap);
+              _spreadSpringOpts.targetVel = (adjTargetSpread - prevTgt.spread) / smoothedVelDtSec;
+              _spreadSpringOpts.leadSec = horizLeadSec;
+              stepHorizontalSpring(_spreadSpring, adjTargetSpread, dtSec, _spreadSpringOpts);
               smoothSpreadRef.current = _spreadSpring.x;
               velState.spread = _spreadSpring.v;
               prevTgt.spread = adjTargetSpread;
 
               _roundSpring.x = smoothRoundRef.current;
               _roundSpring.v = velState.round;
-              stepHorizontalSpring(_roundSpring, adjTargetRound, dtSec, {
-                ...ROUND_SPRING,
-                omegaScale: horizScale * (1 + 0.7 * bilabCloseW),
-                targetVel: (adjTargetRound - prevTgt.round) / smoothedVelDtSec,
-                leadSec: horizLeadSec,
-              });
+              _roundSpringOpts.attackOmega = dynRoundAtk;
+              _roundSpringOpts.releaseOmega = dynRoundRel;
+              _roundSpringOpts.vMax = ROUND_SPRING.vMax * dynSpringVMax;
+              _roundSpringOpts.omegaScale = horizScale * (1 + 0.7 * bilabCloseW * dynBilabialSnap);
+              _roundSpringOpts.targetVel = (adjTargetRound - prevTgt.round) / smoothedVelDtSec;
+              _roundSpringOpts.leadSec = horizLeadSec;
+              stepHorizontalSpring(_roundSpring, adjTargetRound, dtSec, _roundSpringOpts);
               smoothRoundRef.current = _roundSpring.x;
               velState.round = _roundSpring.v;
               prevTgt.round = adjTargetRound;
@@ -1257,6 +1293,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               smoothTongueProtrusionRef.current = p.tongueProtrusion;
               smoothLipPressRef.current = p.lipPress;
               smoothLabiodentalRef.current = p.labiodental;
+              _smoothJawTeethGap = p.teethGap ?? p.openness * 0.8;
             } else {
               const p = oralDebugParamsRef.current;
               smoothOpenRef.current = p.openness;
@@ -2207,14 +2244,9 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
                 liveBpmTextRef.current.textContent = `${heartbeat.bpm} BPM`;
               }
             }
-            // Guard before setState: a functional update returning prev
-            // still renders App+AppShell, so unguarded this was a 10 Hz
-            // full-tree render even when the expression never changed.
-            // (avatarExpressionRef is overwritten with rigExpression every
-            // tick above, so track the last pushed state in uiCache.)
-            if (autoExpressionRef.current && uiCache.pushedExpression !== rigExpression) {
-              uiCache.pushedExpression = rigExpression;
-              setAvatarExpression(rigExpression);
+            if (autoExpressionRef.current) {
+              const currAutoExpr = rigExpression;
+              setAvatarExpression((prev) => (prev === currAutoExpr ? prev : currAutoExpr));
             }
             const nextGestureText = gesturesEnabledRef.current
               ? isLiveRef.current
@@ -2251,12 +2283,6 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
         void audioCtxRef.current.resume().catch(() => {});
       }
       const nowMs = performance.now();
-      // Hidden tab with no PiP/capture consumer: rendering 720x720 into an
-      // invisible canvas is pure battery/thermal cost; audio continues
-      // independently. PiP and captureStream tracks still get frames.
-      const needsBackgroundFrames =
-        isPipActiveRef.current || pipVideoTrackRef.current?.readyState === 'live';
-      if (document.hidden && !needsBackgroundFrames) return;
       // Drive at 60Hz when tab is hidden or rAF is throttled/stalled (>24ms), avoiding rAF collision in foreground
       if ((document.hidden || nowMs - lastRafMs > 24) && nowMs - lastRenderedMs >= 11) {
         runTick(nowMs, true);
@@ -2305,9 +2331,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
       ) {
         void audioCtxRef.current.resume().catch(() => {});
       }
-      const needsBackgroundFrames =
-        isPipActiveRef.current || pipVideoTrackRef.current?.readyState === 'live';
-      if (!document.hidden || needsBackgroundFrames) {
+      if (isPipActiveRef.current || document.hidden) {
         startBgTicker();
       } else {
         stopBgTicker();

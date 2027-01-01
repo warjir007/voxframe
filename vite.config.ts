@@ -12,10 +12,6 @@ export default defineConfig(() => {
       },
     },
     build: {
-      // Modern evergreen target: less syntax lowering, smaller output.
-      // No modulepreload polyfill (all target browsers support it).
-      target: 'es2022',
-      modulePreload: {polyfill: false},
       rolldownOptions: {
         input: {
           main: path.resolve(import.meta.dirname, 'index.html'),
@@ -27,8 +23,9 @@ export default defineConfig(() => {
             if (!id.includes('node_modules')) return undefined;
             if (id.includes('/react-dom/') || id.includes('/react/')) return 'vendor-react';
             if (id.includes('/firebase/')) return 'vendor-firebase';
-            // No lucide manual chunk: it forced ~85 lazy-panel-only icons
-            // into the initial preload. Let rolldown split icons per chunk.
+            if (id.includes('/@google/genai/')) return 'vendor-genai';
+            if (id.includes('/lucide-react/')) return 'vendor-icons';
+            if (id.includes('/motion/') || id.includes('/framer-motion/')) return 'vendor-motion';
             if (id.includes('/@mediapipe/')) return 'vendor-mediapipe';
             return undefined;
           },

@@ -9,7 +9,7 @@
 // setCharacterKey() and overrides follow the character.
 
 import {
-  clampParam, getParamDef, migrateParams, paramDefault,
+  PARAM_DEFS, clampParam, getParamDef, migrateParams, paramDefault,
   type ParamValues, type ParamWarning,
 } from './registry';
 
@@ -28,7 +28,28 @@ let characterKey = 'current';
 let loaded = false;
 let loadWarnings: ParamWarning[] = [];
 const listeners = new Set<() => void>();
-let resolvedCache: ParamValues | null = null;
+let resolvedFullCache: Record<string, number> | null = null;
+
+function buildResolvedFullCache(): Record<string, number> {
+  const out: Record<string, number> = Object.create(null);
+  const globalOverrides = state.global;
+  const charOverrides = state.characters[characterKey];
+  for (let i = 0; i < PARAM_DEFS.length; i++) {
+    const def = PARAM_DEFS[i];
+    const id = def.id;
+    let v = def.default;
+    const gv = globalOverrides[id];
+    if (gv !== undefined && Number.isFinite(gv)) v = gv;
+    if (charOverrides) {
+      const cv = charOverrides[id];
+      if (cv !== undefined && Number.isFinite(cv)) v = cv;
+    }
+    if (v < def.min) v = def.min;
+    else if (v > def.max) v = def.max;
+    out[id] = v;
+  }
+  return out;
+}
 
 function load(): void {
   if (loaded) return;
@@ -52,7 +73,7 @@ function load(): void {
 }
 
 function persist(): void {
-  resolvedCache = null;
+  resolvedFullCache = null;
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -69,7 +90,7 @@ export function subscribeTuning(fn: () => void): () => void {
 export function setCharacterKey(key: string): void {
   if (key && key !== characterKey) {
     characterKey = key;
-    resolvedCache = null;
+    resolvedFullCache = null;
     for (const fn of listeners) fn();
   }
 }
@@ -111,11 +132,15 @@ export function mergedTuningOverrides(): ParamValues {
 
 /**
  * Current effective value: registry default -> global -> character.
- * Cheap enough for per-frame reads (cached merge, invalidated on edit).
+ * O(1) direct table read (all registry values pre-resolved and pre-clamped on edit).
  */
 export function getParamValue(id: string): number {
-  load();
-  if (!resolvedCache) resolvedCache = mergedTuningOverrides();
-  const v = resolvedCache[id];
-  return v !== undefined && Number.isFinite(v) ? clampParam(id, v) : paramDefault(id);
+  if (!loaded) load();
+  let cache = resolvedFullCache;
+  if (cache === null) {
+    cache = buildResolvedFullCache();
+    resolvedFullCache = cache;
+  }
+  const v = cache[id];
+  return v !== undefined ? v : paramDefault(id);
 }

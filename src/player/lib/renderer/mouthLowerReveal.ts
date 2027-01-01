@@ -89,15 +89,20 @@ export function computeLowerTeethExposureInto(
   // Unrounded parted-lip alveolar/interdental baseline (T/D/N/L, TH)
   const unroundedParted = smooth01(0.10, 0.26, safeOpen) * nonRoundMask;
 
+  // Explicit tight bite / clench (e.g. teethGap 0..0.12 with parted lips, even at neutral spread)
+  const tightBite = hasGap ? 1 - smooth01(0.02, 0.14, jawTeethGap) : 0;
+  const clenchReveal = tightBite * nonRoundMask * smooth01(0.08, 0.22, safeOpen);
+
   const rawReveal = clamp01(
     0.16 +
       0.56 * wideOpenReveal +
       0.14 * unroundedParted +
       0.22 * spreadReveal +
       0.40 * sibilantBoost +
-      0.30 * flareReveal
+      0.30 * flareReveal +
+      0.46 * clenchReveal
   );
-  const openGate = Math.max(openGateRaw, sibilantBoost * 0.92);
+  const openGate = Math.max(openGateRaw, sibilantBoost * 0.92, clenchReveal * 0.92);
 
   // Lip covering / tucking:
   // - Bilabial M/B/P: sealed closed (100% hidden)

@@ -12,20 +12,20 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI } from '@google/genai';
-import type { ServerContext } from './server/context';
-import { createTtsCache } from './server/ttsCache';
-import { registerAnalyzeFaceRoutes } from './server/analyzeFaceRoutes';
-import { registerRefineFaceRoutes } from './server/refineFaceRoutes';
-import { registerEmotionRoutes } from './server/emotionRoutes';
-import { registerRefineHandsRoutes } from './server/refineHandsRoutes';
-import { registerRefineHandZoomRoutes } from './server/refineHandZoomRoutes';
-import { registerTtsRoutes } from './server/ttsRoutes';
-import { registerElevenLabsRoutes } from './server/elevenlabsRoutes';
-import { registerTranscribeRoutes } from './server/transcribeRoutes';
-import { registerAvatarChatRoutes } from './server/avatarChatRoutes';
-import { registerMeetRoutes } from './server/meetRoutes';
-import { registerSyncExportRoutes } from './server/syncExportRoutes';
-import { attachLiveCallWebSocket } from './server/liveCall';
+import type { ServerContext } from './server/context.ts';
+import { createTtsCache } from './server/ttsCache.ts';
+import { registerAnalyzeFaceRoutes } from './server/analyzeFaceRoutes.ts';
+import { registerRefineFaceRoutes } from './server/refineFaceRoutes.ts';
+import { registerEmotionRoutes } from './server/emotionRoutes.ts';
+import { registerRefineHandsRoutes } from './server/refineHandsRoutes.ts';
+import { registerRefineHandZoomRoutes } from './server/refineHandZoomRoutes.ts';
+import { registerTtsRoutes } from './server/ttsRoutes.ts';
+import { registerElevenLabsRoutes } from './server/elevenlabsRoutes.ts';
+import { registerTranscribeRoutes } from './server/transcribeRoutes.ts';
+import { registerAvatarChatRoutes } from './server/avatarChatRoutes.ts';
+import { registerMeetRoutes } from './server/meetRoutes.ts';
+import { registerSyncExportRoutes } from './server/syncExportRoutes.ts';
+import { attachLiveCallWebSocket } from './server/liveCall.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -34,10 +34,15 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
 
-const geminiApiKey = (process.env.GEMINI_API_KEY || '').trim() || undefined;
+const geminiApiKey = (
+  process.env.GEMINI_API_KEY ||
+  process.env.API_KEY ||
+  process.env.GOOGLE_API_KEY ||
+  ''
+).trim() || undefined;
 
 const ai = new GoogleGenAI({
-  apiKey: geminiApiKey,
+  apiKey: geminiApiKey || 'AIzaSyMissingKeyPlaceholder',
   apiVersion: 'v1beta',
   httpOptions: {
     headers: {
@@ -47,7 +52,7 @@ const ai = new GoogleGenAI({
 });
 
 const liveAi = new GoogleGenAI({
-  apiKey: geminiApiKey,
+  apiKey: geminiApiKey || 'AIzaSyMissingKeyPlaceholder',
   apiVersion: 'v1beta',
   httpOptions: {
     headers: {
@@ -89,24 +94,8 @@ async function startServer() {
   const isProd = process.env.NODE_ENV === 'production' && fs.existsSync(distDir);
 
   if (isProd) {
-    // Hashed build assets are content-addressed: cache forever. HTML must
-    // revalidate so a new deploy is picked up immediately; other public
-    // files (dictionaries, images) get a short shared cache.
-    app.use(
-      express.static(distDir, {
-        setHeaders: (res, filePath) => {
-          if (filePath.endsWith('.html')) {
-            res.setHeader('Cache-Control', 'no-cache');
-          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
-            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-          } else {
-            res.setHeader('Cache-Control', 'public, max-age=86400');
-          }
-        },
-      }),
-    );
+    app.use(express.static(distDir));
     app.get('/{*splat}', (_req: Request, res: Response) => {
-      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   } else {

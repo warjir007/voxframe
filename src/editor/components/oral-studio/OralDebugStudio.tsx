@@ -15,6 +15,7 @@ import { WorkbenchNav } from './shell/WorkbenchNav';
 import { PreviewColumn } from './shell/PreviewColumn';
 import { VisemeTab } from './tabs/VisemeTab';
 import { TeethTab } from './tabs/TeethTab';
+import { TongueTab } from './tabs/TongueTab';
 import { AppearanceTab } from './tabs/AppearanceTab';
 import { OralHeader } from './panels/OralHeader';
 import { PhonemeLibraryPanel } from './panels/PhonemeLibraryPanel';
@@ -52,7 +53,11 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = (props) => {
       <OralHeader {...debugToggles} onChangeOralParams={onChangeOralParams} isLive={isLive}
         onDownloadLipSyncShapeJson={onDownloadLipSyncShapeJson}
         onOpenLipSyncShapeModal={buildCurrentLipSyncShape && onApplyLipSyncShape
-          ? (tab) => s.setShapeModalState({ open: true, tab }) : undefined} />
+          ? (tab) => s.setShapeModalState({ open: true, tab }) : undefined}
+        isTeethTabActive={s.activeTab === 'teeth'}
+        onOpenTeethStudio={() => s.handleSwitchTab('teeth')}
+        isTongueTabActive={s.activeTab === 'tongue'}
+        onOpenTongueStudio={() => s.handleSwitchTab('tongue')} />
 
       <WorkbenchNav activeTab={s.activeTab} onSwitchTab={s.handleSwitchTab} onJumpToSection={s.jumpToSection} />
 
@@ -97,17 +102,36 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = (props) => {
             </div>
           )}
           {s.activeTab === 'teeth' && (
-            <TeethTab mouthStyle={mouthStyle} dentalConfig={dentalConfig} onChangeDentalConfig={onChangeDentalConfig}
+            <TeethTab {...debugToggles} mouthStyle={mouthStyle} dentalConfig={dentalConfig} onChangeDentalConfig={onChangeDentalConfig}
               teethBalance={teethBalance} onChangeTeethBalance={onChangeTeethBalance}
               teethGap={teethGap} onChangeTeethGap={onChangeTeethGap}
+              onChangeOralParams={onChangeOralParams}
               activeArch={s.tooth.activeArch} setActiveArch={s.tooth.setActiveArch}
               setSelectedIndex={s.tooth.setSelectedIndex} activeRow={s.tooth.activeRow} safeIndex={s.tooth.safeIndex}
               selectedTooth={s.tooth.selectedTooth} updateSelectedTooth={s.tooth.updateSelectedTooth}
               handleSelectToothType={s.tooth.handleSelectToothType} handleMoveTooth={s.tooth.handleMoveTooth}
               handleAddTooth={s.tooth.handleAddTooth} handleRemoveTooth={s.tooth.handleRemoveTooth}
               handleMirrorToPair={s.tooth.handleMirrorToPair} handleApplyTypeToArch={s.tooth.handleApplyTypeToArch}
+              handleMirrorArchSymmetry={s.tooth.handleMirrorArchSymmetry}
+              handleAlignUpperLowerSymmetry={s.tooth.handleAlignUpperLowerSymmetry}
               previewMode={s.previewMode}
-              onToggleSchematicPreview={() => s.setPreviewMode((m) => (m === 'schematic' ? 'real' : 'schematic'))} />
+              onToggleSchematicPreview={() => s.setPreviewMode((m) => (m === 'schematic' ? 'real' : 'schematic'))}
+              onChangePreviewMode={s.setPreviewMode}
+              onOpenTongue={() => s.handleSwitchTab('tongue')}
+              onOpenAppearance={() => s.handleSwitchTab('appearance')} />
+          )}
+          {s.activeTab === 'tongue' && (
+            <TongueTab
+              {...debugToggles}
+              dentalConfig={dentalConfig}
+              onChangeDentalConfig={onChangeDentalConfig}
+              oralParams={oralParams}
+              onChangeOralParams={onChangeOralParams}
+              previewMode={s.previewMode}
+              onChangePreviewMode={s.setPreviewMode}
+              onOpenTeeth={() => s.handleSwitchTab('teeth')}
+              onOpenAppearance={() => s.handleSwitchTab('appearance')}
+            />
           )}
           {s.activeTab === 'appearance' && (
             <AppearanceTab dentalConfig={dentalConfig} onChangeDentalConfig={onChangeDentalConfig}
@@ -115,7 +139,9 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = (props) => {
               onToggleOralDebugActive={onToggleOralDebugActive} onToggleOralDebugAutoCycle={onToggleOralDebugAutoCycle}
               onChangeOralParams={onChangeOralParams} onPreviewExpression={onPreviewExpression}
               showExpressionCards={s.showExpressionCards}
-              onToggleExpressionCards={() => s.setShowExpressionCards((v) => !v)} />
+              onToggleExpressionCards={() => s.setShowExpressionCards((v) => !v)}
+              onOpenTeethStudio={() => s.handleSwitchTab('teeth')}
+              onOpenTongueStudio={() => s.handleSwitchTab('tongue')} />
           )}
         </div>
       </div>
