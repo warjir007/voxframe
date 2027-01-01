@@ -40,4 +40,17 @@ for (const p of ORAL_VISEME_PRESETS) {
   }
 }
 
-console.log('oralXray.test ok');
+// 一键伸舌： tip exits past lips monotonically, whole tongue shifts out,
+// mouth unseals, retract returns exactly to the resting geometry.
+const rest = buildOralXrayGeometry(pose('bpm'), 0);
+const half = buildOralXrayGeometry(pose('bpm'), 0.5);
+const full = buildOralXrayGeometry(pose('bpm'), 1);
+assert.ok(rest.tipBeyondLips < 0 && half.tipBeyondLips > rest.tipBeyondLips);
+assert.ok(full.tipBeyondLips > 30, `tip beyond lips ${full.tipBeyondLips}`);
+assert.ok(full.tongue[0].x > rest.tongue[0].x + 25); // root pulled forward
+assert.ok(full.lipGap > 10 && !full.contacts.lipClosure); // unsealed
+assert.equal(buildOralXrayGeometry(pose('bpm'), 0).tongueTip.x, rest.tongueTip.x);
+for (const pt of [...full.tongue, ...full.tongueUnderside, full.tongueTip]) {
+  assert.ok(pt.x >= 0 && pt.x <= full.viewW && pt.y >= 0 && pt.y <= full.viewH);
+}
+console.log('oralXray.test ok', { tipBeyondLips: full.tipBeyondLips.toFixed(1) });

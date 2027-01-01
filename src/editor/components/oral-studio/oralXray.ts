@@ -23,7 +23,13 @@ export interface OralXrayGeometry {
   lowerTeeth: { x: number; y: number; w: number; h: number };
   /** Tongue outline control points, root -> body -> blade -> tip. */
   tongue: XrayPoint[];
+  /** Tongue underside, tip -> root (visible in full when protruded). */
+  tongueUnderside: XrayPoint[];
   tongueTip: XrayPoint;
+  /** 0 = tongue inside mouth, 1 = fully protruded （一键伸舌）. */
+  protrude: number;
+  /** How far the tip sits beyond the lip plane, px (negative = inside). */
+  tipBeyondLips: number;
   /** Hard palate curve points, teeth -> velum. */
   palate: XrayPoint[];
   /** Velum (soft palate) tip; lowers for nasal-ish/back poses. */
@@ -43,11 +49,13 @@ export interface OralXrayGeometry {
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
 
-export function buildOralXrayGeometry(pose: OralDebugPoseParams): OralXrayGeometry {
-  const openness = clamp01(pose.openness);
-  const roundness = clamp01(pose.roundness);
-  const lipPress = clamp01(pose.lipPress);
-  const labiodental = clamp01(pose.labiodental);
+export function buildOralXrayGeometry(pose: OralDebugPoseParams, protrudeInput = 0): OralXrayGeometry {
+  const protrude = clamp01(protrudeInput);
+  // 一键伸舌： mouth opens, lips unseal/unround so the whole tongue can exit.
+  const openness = Math.max(clamp01(pose.openness), protrude * 0.58);
+  const roundness = clamp01(pose.roundness) * (1 - protrude * 0.75);
+  const lipPress = clamp01(pose.lipPress) * (1 - protrude);
+  const labiodental = clamp01(pose.labiodental) * (1 - protrude);
   const teethGap = clamp01(pose.teethGap ?? openness * 0.8);
 
   // Jaw rotates down/back around a condyle pivot left of the teeth.
@@ -79,16 +87,33 @@ export function buildOralXrayGeometry(pose: OralDebugPoseParams): OralXrayGeomet
   const bodyFront = clamp01(t?.bodyFront ?? 0.5 - clamp01(pose.tongueBack ?? 0) * 0.4);
   const curl = clamp01(t?.curl ?? Math.max(0, pose.tongueCurl));
   const floorY = 158 + jawDrop * 0.75;
-  const tongueTip: XrayPoint = {
+  const restTip: XrayPoint = {
     x: 196 + tipFront * 82 - curl * 26,
     y: floorY - 8 - tipUp * 52 - curl * 10,
   };
+  // Fully out: tip well past the lips, slight downward drape, root pulled
+  // forward/up so root, body, blade and tip are all visible （看全貌）.
+  const outTip: XrayPoint = { x: 344, y: mouthMidY + 26 };
+  const tongueTip: XrayPoint = {
+    x: restTip.x + (outTip.x - restTip.x) * protrude,
+    y: restTip.y + (outTip.y - restTip.y) * protrude,
+  };
+  const shift = [34, 48, 62, 76].map((v) => v * protrude);
+  const lift = [10, 8, 6, 4].map((v) => v * protrude);
   const tongue: XrayPoint[] = [
-    { x: 104, y: floorY + 16 }, // root, down toward hyoid
-    { x: 118 + bodyFront * 26, y: floorY - 14 - bodyUp * 30 - clamp01(pose.tongueBack ?? 0) * 8 },
-    { x: 168 + bodyFront * 30, y: floorY - 16 - Math.max(bodyUp, bladeUp * 0.8) * 34 },
-    { x: 216, y: floorY - 12 - bladeUp * 40 },
+    { x: 104 + shift[0], y: floorY + 16 - lift[0] }, // root, down toward hyoid
+    { x: 118 + bodyFront * 26 + shift[1], y: floorY - 14 - bodyUp * 30 - clamp01(pose.tongueBack ?? 0) * 8 - lift[1] },
+    { x: 168 + bodyFront * 30 + shift[2], y: floorY - 16 - Math.max(bodyUp, bladeUp * 0.8) * 34 - lift[2] },
+    { x: 216 + shift[3], y: floorY - 12 - bladeUp * 40 - lift[3] },
     tongueTip,
+  ];
+  const thick = 15 + protrude * 5;
+  const tongueUnderside: XrayPoint[] = [
+    { x: tongueTip.x - 4, y: tongueTip.y + 7 },
+    { x: tongue[3].x + 14, y: tongue[3].y + thick + 8 },
+    { x: tongue[2].x + 8, y: tongue[2].y + thick + 14 },
+    { x: tongue[1].x, y: tongue[1].y + thick + 16 },
+    { x: tongue[0].x - 4, y: tongue[0].y + 18 },
   ];
 
   // Hard palate: alveolar ridge behind upper teeth arching back to velum.
@@ -117,7 +142,10 @@ export function buildOralXrayGeometry(pose: OralDebugPoseParams): OralXrayGeomet
     upperTeeth,
     lowerTeeth,
     tongue,
+    tongueUnderside,
     tongueTip,
+    protrude,
+    tipBeyondLips: tongueTip.x - Math.max(upperLip.x, lowerLip.x),
     palate,
     velumTip,
     pharynxX: 66,
