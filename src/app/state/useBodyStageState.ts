@@ -56,6 +56,16 @@ export function useBodyStageState(appCtx: AfterPerformanceLiveState) {
 
   const [anchorEditTarget, setAnchorEditTarget] = useState<'face' | 'body'>('face');
 
+  const anchorEditTargetRef = useRef(anchorEditTarget);
+
+  const [hoveredBodyAnchorId, setHoveredBodyAnchorId] = useState<string | null>(null);
+
+  const [showBodyMuscleOverlay, setShowBodyMuscleOverlay] = useState<boolean>(true);
+
+  const showBodyMuscleOverlayRef = useRef(showBodyMuscleOverlay);
+
+  const activeBodyJointIdRef = useRef<string | null>(null);
+
   const [bodyDragMode, setBodyDragMode] = useState<'setup' | 'ik' | 'preview'>('setup');
 
   const [headTurnDebug, setHeadTurnDebug] = useState({
@@ -181,7 +191,7 @@ export function useBodyStageState(appCtx: AfterPerformanceLiveState) {
     panX: number;
     panY: number;
   } | null>(null);
-  return { telemetryDbRef, telemetryHzRef, telemetryOpenPctRef, telemetryBarRef, stageMicMeterBarRef, stageMicDbRef, liveBpmTextRef, activeGestureLabelRef, liveUiCacheRef, bodyRig, setBodyRig, isDetectingBodyRig, setIsDetectingBodyRig, bodyRigNotice, setBodyRigNotice, anchorEditTarget, setAnchorEditTarget, bodyDragMode, setBodyDragMode, headTurnDebug, setHeadTurnDebug, headTurnDebugRef, compatibleSecondaryKeys, maxMultiInsertable, showBodySkeleton, setShowBodySkeleton, showHandAnchorStudio, setShowHandAnchorStudio, showMotionStudio, setShowMotionStudio, handAnchorStudioSide, setHandAnchorStudioSide, manualGestureOverride, setManualGestureOverride, showExternalDrivePanel, setShowExternalDrivePanel, externalDriveFrame, setExternalDriveFrame, externalDriveJson, setExternalDriveJson, externalDriveError, setExternalDriveError, characterAnimations, setCharacterAnimations, activeAnimationId, setActiveAnimationId, animationLoopMode, setAnimationLoopMode, animationLoopModeRef, characterAnimationsRef, activeAnimationIdRef, animationStartTimeRef, evaluatedAnimationRef, stageViewportRef, stageInnerTransformRef, zoomPctBadgeRef, marqueeBoxElRef, marqueeRectRef, isDraggingAnchorOverlayRef, standbyDrawRafRef, deferredBodySegTimerRef, wheelCommitTimerRef, anchorZoomRef, anchorPanRef, anchorTouchPtsRef, pinchStartRef, marqueeStartRef, panDragStartRef };
+  return { telemetryDbRef, telemetryHzRef, telemetryOpenPctRef, telemetryBarRef, stageMicMeterBarRef, stageMicDbRef, liveBpmTextRef, activeGestureLabelRef, liveUiCacheRef, bodyRig, setBodyRig, isDetectingBodyRig, setIsDetectingBodyRig, bodyRigNotice, setBodyRigNotice, anchorEditTarget, setAnchorEditTarget, anchorEditTargetRef, hoveredBodyAnchorId, setHoveredBodyAnchorId, showBodyMuscleOverlay, setShowBodyMuscleOverlay, showBodyMuscleOverlayRef, activeBodyJointIdRef, bodyDragMode, setBodyDragMode, headTurnDebug, setHeadTurnDebug, headTurnDebugRef, compatibleSecondaryKeys, maxMultiInsertable, showBodySkeleton, setShowBodySkeleton, showHandAnchorStudio, setShowHandAnchorStudio, showMotionStudio, setShowMotionStudio, handAnchorStudioSide, setHandAnchorStudioSide, manualGestureOverride, setManualGestureOverride, showExternalDrivePanel, setShowExternalDrivePanel, externalDriveFrame, setExternalDriveFrame, externalDriveJson, setExternalDriveJson, externalDriveError, setExternalDriveError, characterAnimations, setCharacterAnimations, activeAnimationId, setActiveAnimationId, animationLoopMode, setAnimationLoopMode, animationLoopModeRef, characterAnimationsRef, activeAnimationIdRef, animationStartTimeRef, evaluatedAnimationRef, stageViewportRef, stageInnerTransformRef, zoomPctBadgeRef, marqueeBoxElRef, marqueeRectRef, isDraggingAnchorOverlayRef, standbyDrawRafRef, deferredBodySegTimerRef, wheelCommitTimerRef, anchorZoomRef, anchorPanRef, anchorTouchPtsRef, pinchStartRef, marqueeStartRef, panDragStartRef };
 }
 
 export type AfterBodyStageState = AfterPerformanceLiveState & ReturnType<typeof useBodyStageState>;
