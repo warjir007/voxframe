@@ -405,6 +405,28 @@ export function drawTongueLocal(
   const gBody = Math.min(230, Math.round(tBodyRgb[1] * lumScale * retractShade));
   const bBody = Math.min(234, Math.round(tBodyRgb[2] * lumScale * retractShade));
 
+  // The dorsum and root are already behind the lower arch. Repainting them
+  // inside the overlap mask puts posterior tissue and shadows on the incisors.
+  if (tipOnly && mouthStyle === 'lips' && tongueStyle === 'anatomical' && tc.forkDepth < 1) {
+    const reach = Math.min(clipFloorY, tipApexY + mouthSpan * 0.13 * tc.lengthScale);
+    const depth = unit * (1.4 + 2.6 * effProt);
+    const top = Math.max(teethEdgeY, lowerTeethCrownY - depth);
+    const end = Math.min(reach, lowerTeethCrownY + depth);
+    if (interDentalGapPx > 0 && end > lowerTeethCrownY && extension > 0) {
+      const halfWidth = Math.min(mouthSpan * 0.105, tongueW * (0.25 - tc.tipSharpness * 0.06));
+      const roll = ctx.createLinearGradient(0, top, 0, end);
+      roll.addColorStop(0, `rgba(${rTip},${gTip},${bTip},0)`);
+      roll.addColorStop(0.48, `rgba(${rTip},${gTip},${bTip},${vis})`);
+      roll.addColorStop(1, `rgba(${rBody},${gBody},${bBody},${vis * 0.8})`);
+      ctx.fillStyle = roll;
+      ctx.beginPath();
+      ctx.ellipse(tipMidX, (top + end) * 0.5, halfWidth, (end - top) * 0.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+
   const rRoot = Math.min(210, Math.round(tRootRgb[0] * lumScale * oRootRetractShade));
   const gRoot = Math.min(198, Math.round(tRootRgb[1] * lumScale * oRootRetractShade));
   const bRoot = Math.min(204, Math.round(tRootRgb[2] * lumScale * oRootRetractShade));

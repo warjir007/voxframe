@@ -32,7 +32,8 @@ export function traceAndFillSingleTooth(
   openness: number,
   toothRole: AnatomicalToothRole = 'central',
   isRealisticStyle: boolean = true,
-  skipStaticOverbite: boolean = false
+  skipStaticOverbite: boolean = false,
+  archPhi: number = phiMid
 ) {
   if (spec && (!spec.enabled || spec.type === 'missing')) {
     return;
@@ -90,7 +91,10 @@ export function traceAndFillSingleTooth(
       : pointiness;
 
   // Anatomical mesial vs distal asymmetry: distal incisal corner rounds subtly softer than mesial
-  const isRightSide = phiMid >= 0;
+  // Lighting rotates with the camera; the mesial corner stays toward the midline.
+  const natural = isRealisticStyle && spec;
+  const isRightSide = (natural ? archPhi : phiMid) >= 0;
+  const isIncisor = natural && (toothRole === 'central' || toothRole === 'lateral');
   const mesialInset = wDraw * (toothRole === 'lateral' ? 0.12 : 0.08);
   const distalInset = wDraw * (toothRole === 'lateral' ? 0.19 : 0.13);
   const leftIncInset = isRightSide ? mesialInset : distalInset;
@@ -128,6 +132,13 @@ export function traceAndFillSingleTooth(
       sCtx.lineTo(xR - wDraw * 0.04, botYR - localH * 0.04);
       sCtx.lineTo(xL + wDraw * 0.04, botYL - localH * 0.04);
       sCtx.closePath();
+    } else if (isIncisor) {
+      // Broad cutting edge with small rounded corners rather than a single cusp.
+      sCtx.quadraticCurveTo(xR + wDraw * 0.025, topYR + localH * 0.46, xR, botYR - localH * 0.16);
+      sCtx.quadraticCurveTo(xR, botYR, xR - rightIncInset, botYR);
+      sCtx.lineTo(xL + leftIncInset, botYL);
+      sCtx.quadraticCurveTo(xL, botYL, xL, botYL - localH * 0.12);
+      sCtx.quadraticCurveTo(xL - wDraw * 0.025, topYL + localH * 0.46, xL + gumInset, topYL);
     } else {
       const cuspDip =
         toothRole === 'canine'
@@ -167,6 +178,14 @@ export function traceAndFillSingleTooth(
       sCtx.lineTo(xR - wDraw * 0.05, topYR + localH * 0.04);
       sCtx.lineTo(xR - wDraw * 0.08, botYR);
       sCtx.lineTo(xL + wDraw * 0.08, botYL);
+    } else if (isIncisor) {
+      sCtx.moveTo(xL + leftIncInset, topYL);
+      sCtx.lineTo(xR - rightIncInset, topYR);
+      sCtx.quadraticCurveTo(xR, topYR, xR, topYR + localH * 0.10);
+      sCtx.quadraticCurveTo(xR + wDraw * 0.02, topYR + localH * 0.54, xR - gumInset, topYR);
+      sCtx.quadraticCurveTo(xMid, crownBotY + localH * 0.06, xL + gumInset, botYL);
+      sCtx.quadraticCurveTo(xL - wDraw * 0.02, topYL + localH * 0.54, xL, topYL + localH * 0.10);
+      sCtx.quadraticCurveTo(xL, topYL, xL + leftIncInset, topYL);
     } else {
       const cuspRise =
         toothRole === 'canine'

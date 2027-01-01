@@ -637,7 +637,9 @@ export function drawUpperTeethLocal(
         teethVisibility,
         openness,
         role,
-        mouthStyle === 'lips'
+        mouthStyle === 'lips',
+        false,
+        phiMid
       );
 
       if (i < teethCount - 1 && gap > 0.1) {
