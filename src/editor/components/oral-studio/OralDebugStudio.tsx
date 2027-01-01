@@ -663,6 +663,7 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
                         onToggleOralDebugActive={onToggleOralDebugActive}
                         onToggleOralDebugAutoCycle={onToggleOralDebugAutoCycle}
                         onChangeOralParams={onChangeOralParams}
+                        onPreviewExpression={onPreviewExpression}
                       />
                       <OPuckerCard
                         mouthExpressiveConfig={mouthExpressiveConfig}

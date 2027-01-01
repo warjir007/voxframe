@@ -9,14 +9,34 @@ export const BigLaughCard: React.FC<Pick<
     'onChangeMouthExpressiveConfig' |
     'onToggleOralDebugActive' |
     'onToggleOralDebugAutoCycle' |
-    'onChangeOralParams'
+    'onChangeOralParams' |
+    'onPreviewExpression'
   >> = ({
   mouthExpressiveConfig,
   onChangeMouthExpressiveConfig,
   onToggleOralDebugActive,
   onToggleOralDebugAutoCycle,
   onChangeOralParams,
+  onPreviewExpression,
 }) => {
+  // Every slider auto-enters the pose that makes it visible (same fix as
+  // the O-pucker card): the laugh sliders only scale laugh channels, so at
+  // idle neutral dragging them changed nothing and the card looked dead.
+  const previewFor = (key: string) => {
+    onToggleOralDebugActive(true);
+    onToggleOralDebugAutoCycle(false);
+    if (key === 'idleAmount' || key === 'emotionCoupling') {
+      onChangeOralParams({
+        openness: 0, spread: 0, roundness: 0, lipPress: 0, labiodental: 0,
+        tongueLift: 0.04, tongueCurl: 0, tongueBlade: 0, tongueProtrusion: 0,
+      });
+      onPreviewExpression?.(key === 'emotionCoupling' ? 'joy' : 'neutral');
+    } else {
+      const preset = ORAL_VISEME_PRESETS.find((p) => p.id === 'big-laugh');
+      if (preset) onChangeOralParams(preset.pose);
+      onPreviewExpression?.('neutral');
+    }
+  };
   return (
     <>
           <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-3.5 space-y-3">
@@ -24,7 +44,7 @@ export const BigLaughCard: React.FC<Pick<
               <div>
                 <div className="text-xs font-semibold text-amber-950">大笑配置（Big Laugh）</div>
                 <div className="text-[10.5px] text-amber-800/80">
-                  控制开心/欢呼及高展唇口型的横向张力、嘴角上挑弧度与露齿亮度
+                  拖动任意滑杆会自动预览对应口型；开心/欢呼及高展唇口型时自动生效
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
@@ -126,15 +146,16 @@ export const BigLaughCard: React.FC<Pick<
                       max={ctrl.max}
                       step={ctrl.step}
                       value={val}
-                      onChange={(e) =>
+                      onChange={(e) => {
                         onChangeMouthExpressiveConfig({
                           ...mouthExpressiveConfig,
                           bigLaugh: {
                             ...mouthExpressiveConfig.bigLaugh,
                             [ctrl.key]: Number(e.target.value),
                           },
-                        })
-                      }
+                        });
+                        previewFor(ctrl.key);
+                      }}
                       className="mt-1 h-1.5 w-full accent-amber-600 cursor-pointer"
                     />
                   </div>

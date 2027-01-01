@@ -10,7 +10,7 @@ import {
 } from '../phoneme/customLibrary';
 import { smoothstep } from './math';
 import { stepMouthTemporalPredictor } from './mouth';
-import type { AvatarExpression, MouthExpressiveConfig, OPuckerConfig, TongueShapeConfig, VisemeEdgeAnchors, VisemeTuningEntry } from '../../../core/types';
+import type { AvatarExpression, BigLaughConfig, MouthExpressiveConfig, OPuckerConfig, TongueShapeConfig, VisemeEdgeAnchors, VisemeTuningEntry } from '../../../core/types';
 
 export interface WeightedEdgeViseme {
   weight: number;
@@ -153,6 +153,45 @@ export function oPuckerFactors(cfg: OPuckerConfig): {
   };
 }
 
+/**
+ * Big-laugh slider gains with soft knees instead of the old hard caps
+ * (width/corner min(1.6), teeth min(1.5), cheek drive caps), which made
+ * the top of every 大笑 slider a dead zone. Below each knee — including
+ * all defaults (1.35/1.35/1.30/1.25) — the gain is the raw slider value,
+ * so default geometry is unchanged; above the knee it keeps rising at a
+ * reduced slope, monotonic across the whole range.
+ */
+function softKneeGain(value: number, knee: number, slope: number): number {
+  return value <= knee ? value : knee + slope * (value - knee);
+}
+
+export function bigLaughFactors(cfg: BigLaughConfig): {
+  widthGain: number;
+  cornerGain: number;
+  teethGain: number;
+  cheekGain: number;
+} {
+  const width = Number.isFinite(cfg.widthBoost) ? cfg.widthBoost : 1.35;
+  const corner = Number.isFinite(cfg.cornerLift) ? cfg.cornerLift : 1.35;
+  const teeth = Number.isFinite(cfg.upperTeethReveal) ? cfg.upperTeethReveal : 1.3;
+  const cheek = Number.isFinite(cfg.cheekLift) ? cfg.cheekLift : 1.25;
+  return {
+    widthGain: softKneeGain(width, 1.6, 0.45),
+    cornerGain: softKneeGain(corner, 1.6, 0.45),
+    teethGain: softKneeGain(teeth, 1.5, 0.5),
+    cheekGain: softKneeGain(cheek, 1.25, 0.6),
+  };
+}
+
+/**
+ * Soft cap for the emotion/idle laugh bias: identical up to the old hard
+ * cap 1.05 (default 情绪联动 0.70 joy bias ≈0.58), then keeps rising so
+ * coupling 1.27–1.50 is no longer a dead zone.
+ */
+export function laughBiasSoftCap(bias: number): number {
+  return bias <= 1.05 ? bias : 1.05 + 0.35 * (bias - 1.05);
+}
+
 /** Scale speaking roundness (o/u/ü) by the user 圆拢敏感度; default 1 = unchanged. */
 export function applyRoundSensitivity(rawRoundness: number, sensitivity: number | undefined): number {
   const sens = Number.isFinite(sensitivity) ? Math.max(0, Math.min(2.5, sensitivity as number)) : 1;
@@ -267,7 +306,7 @@ export function resolveExpressiveOralPose(frame: ExpressiveOralPoseContext): Exp
 
     const idleLaugh = expressiveCfg.bigLaugh.idleAmount;
     const idlePucker = expressiveCfg.oPucker.idleAmount;
-    const laughBias = Math.min(1.05, Math.max(idleLaugh, emoLaugh)) * speechBiasDamp;
+    const laughBias = laughBiasSoftCap(Math.max(idleLaugh, emoLaugh)) * speechBiasDamp;
     const puckerBias = Math.min(1.05, Math.max(idlePucker, emoPucker)) * speechBiasDamp;
 
     const puckerBlend =
