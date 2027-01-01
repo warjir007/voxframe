@@ -1,0 +1,470 @@
+// 校准板块 · kinematics 领域分区（自 CastTab 拆分，JSX 与行为保持不变；窄 props）。
+import { VISUAL_AUDIO_LEAD_FRAMES_25FPS } from '../../../../player/api/audioFeatures';
+import type { CastTabProps } from '../types';
+
+export type KinematicsSectionProps = Pick<
+  CastTabProps,
+  'activeAnchorConfig' |
+  'horizontalSensitivity' |
+  'horizontalSensitivityInput' |
+  'isLiveRef' |
+  'mouthDamping' |
+  'mouthResponse' |
+  'sensitivity' |
+  'sensitivityInput' |
+  'setHorizontalSensitivity' |
+  'setHorizontalSensitivityInput' |
+  'setMouthDamping' |
+  'setMouthResponse' |
+  'setOralDebugActive' |
+  'setSensitivity' |
+  'setSensitivityInput' |
+  'setSmoothing' |
+  'setStudioInspectorTab' |
+  'setVerticalSensitivity' |
+  'setVerticalSensitivityInput' |
+  'setVisualLeadFrames' |
+  'setVisualLeadInput' |
+  'smoothing' |
+  'verticalSensitivity' |
+  'verticalSensitivityInput' |
+  'visualLeadFrames' |
+  'visualLeadInput'
+>;
+
+export function KinematicsSection(props: KinematicsSectionProps) {
+  const {
+    activeAnchorConfig,
+    horizontalSensitivity,
+    horizontalSensitivityInput,
+    isLiveRef,
+    mouthDamping,
+    mouthResponse,
+    sensitivity,
+    sensitivityInput,
+    setHorizontalSensitivity,
+    setHorizontalSensitivityInput,
+    setMouthDamping,
+    setMouthResponse,
+    setOralDebugActive,
+    setSensitivity,
+    setSensitivityInput,
+    setSmoothing,
+    setStudioInspectorTab,
+    setVerticalSensitivity,
+    setVerticalSensitivityInput,
+    setVisualLeadFrames,
+    setVisualLeadInput,
+    smoothing,
+    verticalSensitivity,
+    verticalSensitivityInput,
+    visualLeadFrames,
+    visualLeadInput,
+  } = props;
+  return (
+    <>
+      {/* Group C: Lip & Teeth Kinematics */}
+      <div className="py-5 space-y-4">
+        <div className="-mx-1 flex flex-wrap items-center justify-between gap-2 bg-white/95 px-1 py-2 backdrop-blur">
+          <div className="flex flex-col gap-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-semibold text-slate-900">
+                口型动力学
+              </h3>
+              <span className="text-[11px] text-slate-400">·</span>
+              <span className="text-[11px] font-medium text-blue-700">
+                {activeAnchorConfig ? activeAnchorConfig.name : 'Custom Profile'}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              灵敏度、响应速度、抗抖阻尼与音频提前的唯一入口（口齿舌头页不再重复）；侧脸透视在锚点编辑器嘴巴部位调
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setSensitivity(1.25);
+                setSensitivityInput('1.25');
+                setVerticalSensitivity(1.0);
+                setVerticalSensitivityInput('1.00');
+                setHorizontalSensitivity(1.0);
+                setHorizontalSensitivityInput('1.00');
+                setSmoothing(0.25);
+                setMouthResponse(1.25);
+                setMouthDamping(0.25);
+                setVisualLeadFrames(VISUAL_AUDIO_LEAD_FRAMES_25FPS);
+                setVisualLeadInput(VISUAL_AUDIO_LEAD_FRAMES_25FPS.toFixed(2));
+              }}
+              className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 min-h-[44px] sm:min-h-[36px] cursor-pointer whitespace-nowrap"
+            >
+              恢复动力学默认
+            </button>
+          </div>
+        </div>
+
+
+        <div className="grid grid-cols-1 gap-x-5 gap-y-3.5 sm:grid-cols-2">
+          <div>
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <label
+                htmlFor="jaw-sensitivity"
+                title="Direct lip & jaw opening sensitivity multiplier"
+                className="font-medium text-slate-700"
+              >
+                Lip Sensitivity
+              </label>
+              <div className="flex items-center gap-1">
+                <input
+                  id="jaw-sensitivity-number"
+                  type="number"
+                  min={0}
+                  max={3.0}
+                  step={0.05}
+                  value={sensitivityInput}
+                  aria-label="Lip Sensitivity multiplier"
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setSensitivityInput(raw);
+                    if (raw.trim() === '' || raw === '.' || raw === '-.') {
+                      return;
+                    }
+                    const num = Number(raw);
+                    if (Number.isFinite(num)) {
+                      const clamped = Math.round(Math.max(0, Math.min(3.0, num)) * 100) / 100;
+                      setSensitivity(clamped);
+                    }
+                  }}
+                  onBlur={() => {
+                    const num = Number(sensitivityInput);
+                    const next = Number.isFinite(num)
+                      ? Math.round(Math.max(0, Math.min(3.0, num)) * 100) / 100
+                      : sensitivity;
+                    setSensitivity(next);
+                    setSensitivityInput(next.toFixed(2));
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      (e.currentTarget as HTMLInputElement).blur();
+                    }
+                  }}
+                  className="w-16 rounded border border-slate-200 bg-white min-h-[44px] sm:min-h-[32px] px-1.5 py-0.5 text-right font-mono text-[11px] tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+                <span className="font-mono text-[11px] text-slate-500">x</span>
+              </div>
+            </div>
+            <input
+              id="jaw-sensitivity"
+              type="range"
+              min={0}
+              max={2.2}
+              step={0.05}
+              value={sensitivity}
+              onChange={(e) => {
+                const next = Math.round(Number(e.target.value) * 100) / 100;
+                setSensitivity(next);
+                setSensitivityInput(next.toFixed(2));
+              }}
+              title="Master lip & jaw sensitivity multiplier"
+              className="mt-2 h-1.5 w-full cursor-pointer"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <label
+                htmlFor="vertical-jaw-sensitivity"
+                title="Vertical jaw drop & mouth aperture opening sensitivity (纵向敏感度)"
+                className="font-medium text-slate-700"
+              >
+                纵向敏感度 Vertical
+              </label>
+              <div className="flex items-center gap-1">
+                <input
+                  id="vertical-jaw-sensitivity-number"
+                  type="number"
+                  min={0}
+                  max={2.5}
+                  step={0.05}
+                  value={verticalSensitivityInput}
+                  aria-label="Vertical lip-sync sensitivity multiplier"
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setVerticalSensitivityInput(raw);
+                    if (raw.trim() === '' || raw === '.' || raw === '-.') {
+                      return;
+                    }
+                    const num = Number(raw);
+                    if (Number.isFinite(num)) {
+                      const clamped = Math.round(Math.max(0, Math.min(2.5, num)) * 100) / 100;
+                      setVerticalSensitivity(clamped);
+                    }
+                  }}
+                  onBlur={() => {
+                    const num = Number(verticalSensitivityInput);
+                    const next = Number.isFinite(num)
+                      ? Math.round(Math.max(0, Math.min(2.5, num)) * 100) / 100
+                      : verticalSensitivity;
+                    setVerticalSensitivity(next);
+                    setVerticalSensitivityInput(next.toFixed(2));
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      (e.currentTarget as HTMLInputElement).blur();
+                    }
+                  }}
+                  className="w-16 rounded border border-slate-200 bg-white min-h-[44px] sm:min-h-[32px] px-1.5 py-0.5 text-right font-mono text-[11px] tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+                <span className="font-mono text-[11px] text-slate-500">x</span>
+              </div>
+            </div>
+            <input
+              id="vertical-jaw-sensitivity"
+              type="range"
+              min={0}
+              max={2.5}
+              step={0.05}
+              value={verticalSensitivity}
+              onChange={(e) => {
+                const next = Math.round(Number(e.target.value) * 100) / 100;
+                setVerticalSensitivity(next);
+                setVerticalSensitivityInput(next.toFixed(2));
+              }}
+              title="Vertical jaw drop & mouth opening sensitivity (纵向敏感度)"
+              className="mt-2 h-1.5 w-full cursor-pointer"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <label
+                htmlFor="horizontal-lip-sensitivity"
+                title="Horizontal corner spread, smile stretch & O-pucker width sensitivity (横向敏感度)"
+                className="font-medium text-slate-700"
+              >
+                横向敏感度 Horizontal
+              </label>
+              <div className="flex items-center gap-1">
+                <input
+                  id="horizontal-lip-sensitivity-number"
+                  type="number"
+                  min={0}
+                  max={2.5}
+                  step={0.05}
+                  value={horizontalSensitivityInput}
+                  aria-label="Horizontal lip-sync sensitivity multiplier"
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setHorizontalSensitivityInput(raw);
+                    if (raw.trim() === '' || raw === '.' || raw === '-.') {
+                      return;
+                    }
+                    const num = Number(raw);
+                    if (Number.isFinite(num)) {
+                      const clamped = Math.round(Math.max(0, Math.min(2.5, num)) * 100) / 100;
+                      setHorizontalSensitivity(clamped);
+                    }
+                  }}
+                  onBlur={() => {
+                    const num = Number(horizontalSensitivityInput);
+                    const next = Number.isFinite(num)
+                      ? Math.round(Math.max(0, Math.min(2.5, num)) * 100) / 100
+                      : horizontalSensitivity;
+                    setHorizontalSensitivity(next);
+                    setHorizontalSensitivityInput(next.toFixed(2));
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      (e.currentTarget as HTMLInputElement).blur();
+                    }
+                  }}
+                  className="w-16 rounded border border-slate-200 bg-white min-h-[44px] sm:min-h-[32px] px-1.5 py-0.5 text-right font-mono text-[11px] tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+                <span className="font-mono text-[11px] text-slate-500">x</span>
+              </div>
+            </div>
+            <input
+              id="horizontal-lip-sensitivity"
+              type="range"
+              min={0}
+              max={2.5}
+              step={0.05}
+              value={horizontalSensitivity}
+              onChange={(e) => {
+                const next = Math.round(Number(e.target.value) * 100) / 100;
+                setHorizontalSensitivity(next);
+                setHorizontalSensitivityInput(next.toFixed(2));
+              }}
+              title="Horizontal lip corner spread & O-pucker width sensitivity (横向敏感度)"
+              className="mt-2 h-1.5 w-full cursor-pointer"
+            />
+            <p className="mt-1 text-[11px] text-slate-500">1.00x 为自然档（推荐）；曲线已柔和，调大只缓增、不再横向拉扯脸颊</p>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between text-xs">
+              <label
+                htmlFor="mouth-response"
+                title="Jaw & lip tracking speed — raise for zero-lag snappy speech transitions, lower for heavier inertia"
+                className="font-medium text-slate-700"
+              >
+                Jaw Response
+              </label>
+              <span className="font-mono tabular-nums text-slate-900">
+                {mouthResponse.toFixed(2)}x
+              </span>
+            </div>
+            <input
+              id="mouth-response"
+              type="range"
+              min={0.5}
+              max={2.5}
+              step={0.05}
+              value={mouthResponse}
+              onChange={(e) => setMouthResponse(Number(e.target.value))}
+              title="Jaw & lip tracking speed — raise for zero-lag snappy transitions"
+              className="mt-2 h-1.5 w-full cursor-pointer"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between text-xs">
+              <label
+                htmlFor="mouth-damping"
+                title="Anti-jitter & C1 turnaround damping — 0% disables extra corner/mic-envelope delay; raise to smooth fast wide chatter"
+                className="font-medium text-slate-700"
+              >
+                Anti-Jitter Damping
+              </label>
+              <span className="font-mono tabular-nums text-slate-900">
+                {Math.round(mouthDamping * 100)}%
+              </span>
+            </div>
+            <input
+              id="mouth-damping"
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={mouthDamping}
+              onChange={(e) => setMouthDamping(Number(e.target.value))}
+              title="Anti-jitter & C1 turnaround damping — 0% for lowest lag, raise to tame rapid jitter"
+              className="mt-2 h-1.5 w-full cursor-pointer"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between text-xs">
+              <label
+                htmlFor="mouth-smoothing"
+                title="Filter smoothing strength — 0% passes direct curves cleanly; raise to blend noisy mic audio"
+                className="font-medium text-slate-700"
+              >
+                Smoothing
+              </label>
+              <span className="font-mono tabular-nums text-slate-900">
+                {Math.round(smoothing * 100)}%
+              </span>
+            </div>
+            <input
+              id="mouth-smoothing"
+              type="range"
+              min={0}
+              max={0.85}
+              step={0.05}
+              value={smoothing}
+              onChange={(e) => setSmoothing(Number(e.target.value))}
+              className="mt-2 h-1.5 w-full cursor-pointer"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <label
+                htmlFor="visual-lead-frames"
+                title="Shifts mouth keyframes relative to audio at 25fps (+ = mouth leads audio, - = mouth delays; 0.05f = 2ms)"
+                className="font-medium text-slate-700"
+              >
+                Audio Lead
+              </label>
+              <div className="flex items-center gap-1">
+                <span className="font-mono text-[10px] tabular-nums text-slate-400">
+                  ({Math.round(visualLeadFrames * 40) >= 0 ? '+' : ''}
+                  {Math.round(visualLeadFrames * 40)}ms)
+                </span>
+                <input
+                  id="visual-lead-number"
+                  type="number"
+                  min={-10}
+                  max={15}
+                  step={0.05}
+                  value={visualLeadInput}
+                  aria-label="Audio Lead in frames (25fps)"
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setVisualLeadInput(raw);
+                    if (raw.trim() === '' || raw === '-' || raw === '.' || raw === '-.') {
+                      return;
+                    }
+                    const num = Number(raw);
+                    if (Number.isFinite(num)) {
+                      const clamped = Math.round(Math.max(-10, Math.min(15, num)) * 100) / 100;
+                      setVisualLeadFrames(clamped);
+                    }
+                  }}
+                  onBlur={() => {
+                    const num = Number(visualLeadInput);
+                    const next = Number.isFinite(num)
+                      ? Math.round(Math.max(-10, Math.min(15, num)) * 100) / 100
+                      : visualLeadFrames;
+                    setVisualLeadFrames(next);
+                    setVisualLeadInput(next.toFixed(2));
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      (e.currentTarget as HTMLInputElement).blur();
+                    }
+                  }}
+                  className="w-16 rounded border border-slate-200 bg-white min-h-[44px] sm:min-h-[32px] px-1.5 py-0.5 text-right font-mono text-[11px] tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+                <span className="font-mono text-[11px] text-slate-500">f</span>
+              </div>
+            </div>
+            <input
+              id="visual-lead-frames"
+              type="range"
+              min={-10}
+              max={15}
+              step={0.05}
+              value={visualLeadFrames}
+              onChange={(e) => {
+                const next = Math.round(Number(e.target.value) * 100) / 100;
+                setVisualLeadFrames(next);
+                setVisualLeadInput(next.toFixed(2));
+              }}
+              className="mt-2 h-1.5 w-full cursor-pointer"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+          <span className="text-[11px] text-slate-500">
+            牙齿、牙龈、舌头与大笑/O 型嘟嘴在口齿舌头页调
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setStudioInspectorTab('oral');
+              if (!isLiveRef.current) setOralDebugActive(true);
+            }}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline whitespace-nowrap cursor-pointer"
+          >
+            去口齿舌头 →
+          </button>
+        </div>
+
+      </div>
+
+    </>
+  );
+}
