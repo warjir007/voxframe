@@ -269,6 +269,8 @@ export interface MouthWarpParams {
   levelTolSin?: number;
   fastBilinear?: boolean;
   skipDiffPx?: number;
+  /** Normalized 2D TMJ posterior arc recession (0 at rest..~0.14 wide open). */
+  jawTmjRecess?: number;
 }
 
 // Reusable per-column cache for the dominant level-mouth path (sinT ≈ 0).
@@ -824,7 +826,7 @@ function buildLevelColCache(
 
     let topEdge = restMidOut - (restMidOut - restTopOut) * restRimBlend - p.upLiftCenter * upperArch - labioTuckTopOffset - smileLiftUpper + edgeTopDv;
     let botEdge = restMidOut + (restBotOut - restMidOut) * restRimBlend + p.jawDropCenter * lowerArch - labioTuckBotOffset - smileLiftLower + edgeBotDv;
-    if (hasEdge && botEdge < topEdge && lipArch > 0.02) {
+    if (botEdge < topEdge) {
       const midFlip = 0.5 * (topEdge + botEdge);
       topEdge = midFlip;
       botEdge = midFlip;
@@ -885,7 +887,8 @@ function buildLevelColCache(
     const restChinV = chinU01 <= 0 ? lutRestChinV[0] : chinU01 >= 1 ? lutRestChinV[LIP_LUT_N] : lutLip(lutRestChinV, chinU01);
     const chinArchW = chinU01 <= 0 || chinU01 >= 1 ? 0 : lutLip(lutChinDropW, chinU01) * frontAirClamp;
     const effMandibleW = chinArchW > jawArch * 0.82 ? chinArchW : jawArch * 0.82;
-    const chinDropAtU = p.jawDropSilhouette * effMandibleW - p.pressOffset * 0.45 * effMandibleW - p.labioTuck * p.mouthWidth * 0.014 * effMandibleW - smileLiftLower * 0.28;
+    const jawTmjRecessCol = p.jawTmjRecess ?? 0;
+    const chinDropAtU = p.jawDropSilhouette * effMandibleW * (1 - jawTmjRecessCol * 0.22) - p.pressOffset * 0.45 * effMandibleW - p.labioTuck * p.mouthWidth * 0.014 * effMandibleW - smileLiftLower * 0.28;
     const minBodyChinV = outerBotEdge + minBodyGap;
     const deformedChinV = minBodyChinV > restChinV + chinDropAtU ? minBodyChinV : restChinV + chinDropAtU;
     const effRestChinV = restChinV > tOutBot + 4 ? restChinV : tOutBot + 4;
@@ -1433,6 +1436,11 @@ function writeCavityPixel(
     const upperCornerBias = distTop < distBot ? 1.12 : 0.94;
     const cs = 1 - p.cornerDarkDepth * upperCornerBias * ctClamp * (0.65 + 0.35 * ctClamp);
     cornerShadow = cs > 0.18 ? cs : 0.18;
+  }
+  const tightAperture = distTop + distBot;
+  if (!isFrontProfileRim && tightAperture < p.featherPx * 1.45) {
+    const slitMask = tightAperture / (p.featherPx * 1.45);
+    cornerShadow *= slitMask < 0 ? 0 : slitMask;
   }
   const out = p.out;
   if (minEdgeDist >= p.featherPx) {
@@ -2094,8 +2102,14 @@ function warpChinSimpleRow(
   const hasCheek = p.hasCheekActive && _rowCheekActive;
   const hasVol = p.hasMouthVolShading;
   const hasLipWrap = hasVol && p.lipWrapFalloffGain > 0.005;
-  const hasMentPad = p.pressFactor > 0.22 || p.labioTuck > 0.22;
-  const mentPadDrive = p.pressFactor > p.labioTuck ? p.pressFactor : p.labioTuck;
+  const jawTmjRecess = p.jawTmjRecess ?? 0;
+  const hasTmjRecess = jawTmjRecess > 0.0005;
+  const openMentDrive = p.effectiveOpenness > 0.42 ? (p.effectiveOpenness - 0.42) * 0.55 : 0;
+  const roundMentDrive = p.roundness > 0.35 ? (p.roundness - 0.35) * 0.65 : 0;
+  const pressOrLabioMax = p.pressFactor > p.labioTuck ? p.pressFactor : p.labioTuck;
+  const rawMent = pressOrLabioMax > openMentDrive ? pressOrLabioMax : openMentDrive;
+  const mentPadDrive = rawMent > roundMentDrive ? rawMent : roundMentDrive;
+  const hasMentPad = mentPadDrive > 0.12;
   const openClamped = p.effectiveOpenness < 1 ? p.effectiveOpenness : 1;
   const gy = _rowGy;
   const gyOff = _rowGyOff;
@@ -2236,6 +2250,9 @@ function warpChinSimpleRow(
         if (v <= deformedChinV) {
           const invSpan = colInvBodySpan[c];
           const tBody = invSpan > 0 ? vDist * invSpan : 1;
+          if (hasTmjRecess && effMandibleW > 0.05) {
+            srcU += colUFromPiv[c] * jawTmjRecess * effMandibleW * 0.34 * bell(LUT_SIN_BELL, tBody);
+          }
           srcV = tOutBot + (effRestChinV - tOutBot) * tBody;
           if (hasVol) {
             if (lipMentoShadowGain > 0.008 && hx < 0.82 && vDist < puckerBotBand125) {
@@ -2246,7 +2263,7 @@ function warpChinSimpleRow(
             }
           }
           if (hasMentPad && hx < 0.72 && tBody > 0.22 && tBody < 0.88) {
-            shade += 0.028 * mentPadDrive * bell(LUT_SIN_BELL, (tBody - 0.22) * (1 / 0.66)) * (1 - hx * 0.75);
+            shade += (0.028 * mentPadDrive - (openMentDrive > 0.02 && tBody > 0.56 ? 0.014 * openMentDrive : 0)) * bell(LUT_SIN_BELL, (tBody - 0.22) * (1 / 0.66)) * (1 - hx * 0.75);
           }
           if (effectiveOpenness > 0.18 && tBody > 0.72 && effMandibleW > 0.15) {
             shade -= 0.042 * openClamped * ((tBody - 0.72) * (1 / 0.28)) * effMandibleW;
@@ -2394,8 +2411,14 @@ function warpChinRow(
   const hasZBulge = p.zBulgePinch > 0.008;
   const hasJawShear = p.jawShearSlope !== 0;
   const hasLipWrap = hasVol && p.lipWrapFalloffGain > 0.005;
-  const hasMentPad = p.pressFactor > 0.22 || p.labioTuck > 0.22;
-  const mentPadDrive = p.pressFactor > p.labioTuck ? p.pressFactor : p.labioTuck;
+  const jawTmjRecess = p.jawTmjRecess ?? 0;
+  const hasTmjRecess = jawTmjRecess > 0.0005;
+  const openMentDrive = p.effectiveOpenness > 0.42 ? (p.effectiveOpenness - 0.42) * 0.55 : 0;
+  const roundMentDrive = p.roundness > 0.35 ? (p.roundness - 0.35) * 0.65 : 0;
+  const pressOrLabioMax = p.pressFactor > p.labioTuck ? p.pressFactor : p.labioTuck;
+  const rawMent = pressOrLabioMax > openMentDrive ? pressOrLabioMax : openMentDrive;
+  const mentPadDrive = rawMent > roundMentDrive ? rawMent : roundMentDrive;
+  const hasMentPad = mentPadDrive > 0.12;
   const openClamped = p.effectiveOpenness < 1 ? p.effectiveOpenness : 1;
   const gy = _rowGy;
   const gyOff = _rowGyOff;
@@ -2557,6 +2580,9 @@ function warpChinRow(
           }
           const invSpan = colInvBodySpan[c];
           const tBody = invSpan > 0 ? vDist * invSpan : 1;
+          if (hasTmjRecess && effMandibleW > 0.05) {
+            srcU += colUFromPiv[c] * jawTmjRecess * effMandibleW * 0.34 * bell(LUT_SIN_BELL, tBody);
+          }
           srcV = tOutBot + (effRestChinV - tOutBot) * tBody;
           if (hasJawShear) srcU -= jawShearSlope * (v - srcV);
           if (hasVol) {
@@ -2568,7 +2594,7 @@ function warpChinRow(
             }
           }
           if (hasMentPad && hx < 0.72 && tBody > 0.22 && tBody < 0.88) {
-            shade += 0.028 * mentPadDrive * bell(LUT_SIN_BELL, (tBody - 0.22) * (1 / 0.66)) * (1 - hx * 0.75);
+            shade += (0.028 * mentPadDrive - (openMentDrive > 0.02 && tBody > 0.56 ? 0.014 * openMentDrive : 0)) * bell(LUT_SIN_BELL, (tBody - 0.22) * (1 / 0.66)) * (1 - hx * 0.75);
           }
           if (effectiveOpenness > 0.18 && tBody > 0.72 && effMandibleW > 0.15) {
             shade -= 0.042 * openClamped * ((tBody - 0.72) * (1 / 0.28)) * effMandibleW;
@@ -2737,6 +2763,8 @@ function warpBandFlankSpan(
   const hasCheek = p.hasCheekActive && _rowCheekActive;
   const hasHeadPose = p.hasHeadPose;
   const hasJawShear = p.jawShearSlope !== 0;
+  const jawTmjRecess = p.jawTmjRecess ?? 0;
+  const hasTmjRecess = jawTmjRecess > 0.0005;
   const openClamped = p.effectiveOpenness < 1 ? p.effectiveOpenness : 1;
   const gy = _rowGy;
   const gyOff = _rowGyOff;
@@ -2935,6 +2963,9 @@ function warpBandFlankSpan(
         if (v <= deformedChinV) {
           const invBody = colInvBodySpan[c];
           const tBody = invBody > 0 ? vDist * invBody : 1;
+          if (hasTmjRecess && effMandibleW > 0.05) {
+            srcU += colUFromPiv[c] * jawTmjRecess * effMandibleW * 0.34 * bell(LUT_SIN_BELL, tBody);
+          }
           srcV = tOutBot + (effRestChinV - tOutBot) * tBody;
           if (hasJawShear) srcU -= jawShearSlope * (v - srcV);
           if (effectiveOpenness > 0.18 && tBody > 0.72 && effMandibleW > 0.15) {
@@ -3114,8 +3145,14 @@ function warpBandCenterRow(
     : 0;
   const lip3dBaseK = p.lip3dVal * lip3dActive;
   const hasLip3dEff = lip3dBaseK > 0.002;
-  const hasMentPad = p.pressFactor > 0.22 || p.labioTuck > 0.22;
-  const mentPadDrive = p.pressFactor > p.labioTuck ? p.pressFactor : p.labioTuck;
+  const jawTmjRecess = p.jawTmjRecess ?? 0;
+  const hasTmjRecess = jawTmjRecess > 0.0005;
+  const openMentDrive = p.effectiveOpenness > 0.42 ? (p.effectiveOpenness - 0.42) * 0.55 : 0;
+  const roundMentDrive = p.roundness > 0.35 ? (p.roundness - 0.35) * 0.65 : 0;
+  const pressOrLabioMax = p.pressFactor > p.labioTuck ? p.pressFactor : p.labioTuck;
+  const rawMent = pressOrLabioMax > openMentDrive ? pressOrLabioMax : openMentDrive;
+  const mentPadDrive = rawMent > roundMentDrive ? rawMent : roundMentDrive;
+  const hasMentPad = mentPadDrive > 0.12;
   const cornerDimAmt = p.effectiveOpenness * 1.12 < 1
     ? (p.effectiveOpenness * 1.12 > p.laughStrength * 0.72 ? p.effectiveOpenness * 1.12 : p.laughStrength * 0.72)
     : 1;
@@ -3432,6 +3469,9 @@ function warpBandCenterRow(
         }
         const invBody = colInvBodySpan[c];
         const tBody = invBody > 0 ? vDist * invBody : 1;
+        if (hasTmjRecess && effMandibleW > 0.05) {
+          srcU += uFromPiv * jawTmjRecess * effMandibleW * 0.34 * bell(LUT_SIN_BELL, tBody);
+        }
         srcV = tOutBot + (effRestChinV - tOutBot) * tBody;
         if (hasJawShear) srcU -= jawShearSlope * (v - srcV);
         if (hasVol) {
@@ -3443,7 +3483,7 @@ function warpBandCenterRow(
           }
         }
         if (hasMentPad && hx < 0.72 && tBody > 0.22 && tBody < 0.88) {
-          shade += 0.028 * mentPadDrive * bell(LUT_SIN_BELL, (tBody - 0.22) * (1 / 0.66)) * (1 - hx * 0.75);
+          shade += (0.028 * mentPadDrive - (openMentDrive > 0.02 && tBody > 0.56 ? 0.014 * openMentDrive : 0)) * bell(LUT_SIN_BELL, (tBody - 0.22) * (1 / 0.66)) * (1 - hx * 0.75);
         }
         if (effectiveOpenness > 0.18 && tBody > 0.72 && effMandibleW > 0.15) {
           shade -= 0.042 * openClamped * ((tBody - 0.72) * (1 / 0.28)) * effMandibleW;
@@ -3893,8 +3933,14 @@ function warpMouthRotated(p: MouthWarpParams): void {
   const lip3dActive = Math.min(1, Math.max(p.effectiveOpenness * 3, p.roundness * 1.8));
   const lip3dBaseK = p.lip3dVal * lip3dActive;
   const lip3dLowMul = 0.125 * (1 + 0.45 * p.roundness);
+  const jawTmjRecess = p.jawTmjRecess ?? 0;
+  const hasTmjRecess = jawTmjRecess > 0.0005;
+  const openMentDrive = p.effectiveOpenness > 0.42 ? (p.effectiveOpenness - 0.42) * 0.55 : 0;
+  const roundMentDrive = p.roundness > 0.35 ? (p.roundness - 0.35) * 0.65 : 0;
   const pressOrLabioMax = p.pressFactor > p.labioTuck ? p.pressFactor : p.labioTuck;
-  const hasPressOrLabioBody = p.pressFactor > 0.22 || p.labioTuck > 0.22;
+  const rawMent = pressOrLabioMax > openMentDrive ? pressOrLabioMax : openMentDrive;
+  const mentPadDrive = rawMent > roundMentDrive ? rawMent : roundMentDrive;
+  const hasPressOrLabioBody = mentPadDrive > 0.12;
   const openShadow042 = 0.042 * Math.min(1, p.effectiveOpenness);
   const openShadow055 = 0.055 * Math.min(1, p.effectiveOpenness);
   const openEv048 = 0.048 * Math.min(1, p.effectiveOpenness * 1.25) * p.vol3DGain;
@@ -4067,7 +4113,7 @@ function warpMouthRotated(p: MouthWarpParams): void {
 
       let topEdge = restMidOut - (restMidOut - restTopOut) * restRimBlend - upLiftCenter * upperArch - labioTuckTopOffset - smileLiftUpper + edgeTopDv;
       let botEdge = restMidOut + (restBotOut - restMidOut) * restRimBlend + jawDropCenter * lowerArch - labioTuckBotOffset - smileLiftLower + edgeBotDv;
-      if (hasEdge && botEdge < topEdge && lipArch > 0.02) {
+      if (botEdge < topEdge) {
         const midFlip = 0.5 * (topEdge + botEdge); topEdge = midFlip; botEdge = midFlip;
       }
       const sidePerspThickMul =
@@ -4088,7 +4134,7 @@ function warpMouthRotated(p: MouthWarpParams): void {
       const restChinV = chinU01 <= 0 ? lutRestChinV[0] : chinU01 >= 1 ? lutRestChinV[LIP_LUT_N] : lutLip(lutRestChinV, chinU01);
       const chinArchW = chinU01 <= 0 || chinU01 >= 1 ? 0 : lutLip(lutChinDropW, chinU01) * frontAirClamp;
       const effMandibleW = chinArchW > jawArch * 0.82 ? chinArchW : jawArch * 0.82;
-      const chinDropAtU = jawDropSilhouette * effMandibleW - pressOffset * 0.45 * effMandibleW - labioTuck * mouthWidth * 0.014 * effMandibleW - smileLiftLower * 0.28;
+      const chinDropAtU = jawDropSilhouette * effMandibleW * (1 - jawTmjRecess * 0.22) - pressOffset * 0.45 * effMandibleW - labioTuck * mouthWidth * 0.014 * effMandibleW - smileLiftLower * 0.28;
       const minBodyChinV = outerBotEdge + chinSpanMinBody;
       const deformedChinV = minBodyChinV > restChinV + chinDropAtU ? minBodyChinV : restChinV + chinDropAtU;
 
@@ -4269,6 +4315,9 @@ function warpMouthRotated(p: MouthWarpParams): void {
           }
           const bodySpan = deformedChinV - outerBotEdge;
           const tBody = bodySpan > 0.5 ? vDist / bodySpan : 1;
+          if (hasTmjRecess && effMandibleW > 0.05) {
+            srcU += uFromPiv * jawTmjRecess * effMandibleW * 0.34 * bell(LUT_SIN_BELL, tBody);
+          }
           srcV = tOutB + (effRestChinV - tOutB) * tBody;
           if (hasJawShear) srcU -= jawShearSlope * (v - srcV);
           if (hasMouthVolShading) {
@@ -4280,7 +4329,7 @@ function warpMouthRotated(p: MouthWarpParams): void {
             }
           }
           if (hasPressOrLabioBody && hx < 0.72 && tBody > 0.22 && tBody < 0.88) {
-            shade += 0.028 * pressOrLabioMax * bell(LUT_SIN_BELL, (tBody - 0.22) * inv066) * (1 - hx * 0.75);
+            shade += (0.028 * mentPadDrive - (openMentDrive > 0.02 && tBody > 0.56 ? 0.014 * openMentDrive : 0)) * bell(LUT_SIN_BELL, (tBody - 0.22) * inv066) * (1 - hx * 0.75);
           }
           if (openShadow042 > 0 && effectiveOpenness > 0.18 && tBody > 0.72 && effMandibleW > 0.15) {
             shade -= openShadow042 * ((tBody - 0.72) * inv028) * effMandibleW;

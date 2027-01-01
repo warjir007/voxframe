@@ -88,9 +88,17 @@ export function buildOralXrayGeometry(pose: OralDebugPoseParams, protrudeInput =
   const bodyFront = clamp01(t?.bodyFront ?? 0.5 - clamp01(pose.tongueBack ?? 0) * 0.4);
   const curl = clamp01(t?.curl ?? Math.max(0, pose.tongueCurl));
   const floorY = 158 + jawDrop * 0.75;
+  const rawTipX = 196 + tipFront * 82 - curl * 26;
+  const rawTipY = floorY - 8 - tipUp * 52 - curl * 10;
+  // When lifting/curling without interdental protrusion, tip elevates to meet the actual alveolar ridge/palate curve
+  const alvPull =
+    clamp01((Math.max(tipUp, curl * 0.92) - 0.35) / 0.65) *
+    (1 - clamp01((tipFront - 0.82) / 0.16));
+  const alvTargetX = 256 - curl * 24;
+  const alvTargetY = 85 - curl * 6;
   const restTip: XrayPoint = {
-    x: 196 + tipFront * 82 - curl * 26,
-    y: floorY - 8 - tipUp * 52 - curl * 10,
+    x: rawTipX + (alvTargetX - rawTipX) * (alvPull * 0.82),
+    y: rawTipY + (alvTargetY - rawTipY) * (alvPull * 0.92),
   };
   // Fully out: tip well past the lips, slight downward drape, root pulled
   // forward/up so root, body, blade and tip are all visible （看全貌）.
@@ -101,11 +109,13 @@ export function buildOralXrayGeometry(pose: OralDebugPoseParams, protrudeInput =
   };
   const shift = [34, 48, 62, 76].map((v) => v * protrude);
   const lift = [10, 8, 6, 4].map((v) => v * protrude);
+  const bodyPalateLift = jawDrop * 0.45 * clamp01(bodyUp);
+  const bladePalateLift = jawDrop * 0.52 * clamp01(Math.max(bladeUp, tipUp * 0.45));
   const tongue: XrayPoint[] = [
     { x: 104 + shift[0], y: floorY + 16 - lift[0] }, // root, down toward hyoid
-    { x: 118 + bodyFront * 26 + shift[1], y: floorY - 14 - bodyUp * 30 - clamp01(pose.tongueBack ?? 0) * 8 - lift[1] },
-    { x: 168 + bodyFront * 30 + shift[2], y: floorY - 16 - Math.max(bodyUp, bladeUp * 0.8) * 34 - lift[2] },
-    { x: 216 + shift[3], y: floorY - 12 - bladeUp * 40 - lift[3] },
+    { x: 118 + bodyFront * 26 + shift[1], y: floorY - 14 - bodyUp * 34 - clamp01(pose.tongueBack ?? 0) * 8 - bodyPalateLift * 0.6 - lift[1] },
+    { x: 168 + bodyFront * 30 + shift[2], y: floorY - 16 - Math.max(bodyUp, bladeUp * 0.85) * 42 - bodyPalateLift - lift[2] },
+    { x: 216 + shift[3], y: floorY - 12 - bladeUp * 48 - bladePalateLift - lift[3] },
     tongueTip,
   ];
   const thick = 15 + protrude * 5;

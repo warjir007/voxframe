@@ -21,7 +21,9 @@ const drops = [0, 0.25, 0.5, 0.75, 1].map(
 for (let i = 1; i < drops.length; i++) assert.ok(drops[i] > drops[i - 1]);
 
 // Tongue tip reaches alveolar ridge for d/t/n/l, protrudes for th.
-assert.ok(buildOralXrayGeometry(pose('dtnl')).contacts.tongueTipAlveolar);
+const dtnlXray = buildOralXrayGeometry(pose('dtnl'));
+assert.ok(dtnlXray.contacts.tongueTipAlveolar);
+assert.ok(dtnlXray.tongueTip.y < 96, `expected dtnl tongueTip.y to contact alveolar ridge (<96), got ${dtnlXray.tongueTip.y}`);
 assert.ok(
   buildOralXrayGeometry(pose('th')).tongueTip.x >
     buildOralXrayGeometry(pose('aa')).tongueTip.x + 30,

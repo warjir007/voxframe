@@ -3,6 +3,7 @@
 import { DentalArchConfig, MouthStyle } from '../../../core/types';
 import { getTongueShapeConfigFast, resolveOralPaletteFast } from '../../../core/dentalConfig';
 import type { TongueArticulation } from '../../../core/phoneme/types';
+import { tongueVisibilityFromGap } from './mouthMotion';
 
 export function drawTongueLocal(
   ctx: CanvasRenderingContext2D,
@@ -30,15 +31,26 @@ export function drawTongueLocal(
 ) {
   const tc = getTongueShapeConfigFast(dentalConfig);
   if (!tc.visible) return;
-  if (openness < 0.05) return;
+  if (openness < 0.04) return;
   const cavityH = bottomY - palateY;
   if (cavityH < 3.0) return;
 
-  // Preserve tongue legibility inside rounded vowels ("OO/OH") + staged initial cavity depth reveal:
-  // at openness 0.05..0.18, expose deep oral cavity darkness first before tongue emerges along its slope.
-  const roundOcc = 1 - Math.min(0.22, roundness * 0.24);
-  const visRaw = Math.min(1, (openness - 0.05) / 0.09) * roundOcc;
-  if (visRaw < 0.04) return;
+  const hasUpperArch =
+    mouthStyle !== 'beak' && (dentalConfig ? dentalConfig.upperShow : mouthStyle !== 'chibi');
+  const hasLowerArch =
+    mouthStyle !== 'beak' && (dentalConfig ? dentalConfig.lowerShow : mouthStyle !== 'bunny');
+  const interDentalGapPx = lowerTeethCrownY - teethEdgeY;
+
+  // Smoothstep visibility combining lip aperture & inter-dental pixel clearance:
+  // avoids abrupt flicker and hides tongue authentically when teeth clench shut.
+  const visRaw = tongueVisibilityFromGap(
+    interDentalGapPx,
+    mouthSpan,
+    openness,
+    roundness,
+    hasUpperArch && hasLowerArch
+  );
+  if (visRaw < 0.02) return;
 
   const smooth01 = (edge0: number, edge1: number, x: number) => {
     const span = edge1 - edge0;
@@ -92,13 +104,10 @@ export function drawTongueLocal(
   const bodyFront = Math.max(0, Math.min(1, tongue?.bodyFront ?? 0.5 + blade * 0.4 - back * 0.45));
   const tipFront = Math.max(0, Math.min(1, tongue?.tipFront ?? 0.55 + prot * 0.45));
 
-  // Actual vertical clearance between upper and lower incisors:
+  // Actual vertical clearance between upper and lower incisors (already computed above):
   // Only retract intra-oral tongue lift/curl when incisors physically overlap/close tight,
   // preserving crisp alveolar (d/t/n/l) and retroflex (zh/ch/sh/r) posture at natural Chinese openings,
   // while keeping interdental protrusion strictly gated behind wider clearance.
-  const interDentalGapPx = lowerTeethCrownY - teethEdgeY;
-  // const closedTeethFactor = mouthStyle === 'lips' ? smooth01(1.3, -1.4, interDentalGapPx) : 0;
-  // const closedProtFactor = mouthStyle === 'lips' ? smooth01(2.2, 0.25, interDentalGapPx) : 0;
   const closedTeethFactor = mouthStyle === 'lips' ? smooth01(0.013, -0.014, interDentalGapPx / mouthSpan) : 0;
   // Responsive reach curves with balanced intra-oral clearance
   const rawUp = Math.max(lift, curlUp * 0.94);
@@ -109,11 +118,19 @@ export function drawTongueLocal(
   const bladeReach = smooth01(0.14, 0.86, bladeDominance) * (1 - closedTeethFactor * 0.32);
   // const effProt = prot * (1 - closedProtFactor);
   const effProt = prot;
+  // Palate-press engagement: distinguishes alveolar/retroflex tip press & palatal blade press
+  const palateTipPress = smooth01(0.24, 0.72, Math.max(upReach, curlDrive * 0.96));
+  const palateBladePress = smooth01(0.30, 0.78, Math.max(bladeReach, bodyUp * bodyFront * 0.85));
+  const palateContactStrength = Math.max(palateTipPress, palateBladePress * 0.88);
 
   // Staged initial depth emergence: initial jaw opening reveals dark cavity depth first, then tongue emerges smoothly
   const depthEmergence = smooth01(0.08, 0.26, openness);
-  const consonantEmergence = Math.max(smooth01(0.28, 0.72, upReach), smooth01(0.20, 0.65, effProt));
-  const depthRevealScale = Math.max(depthEmergence, consonantEmergence * 0.88);
+  const consonantEmergence = Math.max(
+    smooth01(0.22, 0.64, upReach),
+    smooth01(0.20, 0.65, effProt),
+    smooth01(0.32, 0.75, bladeReach) * 0.85
+  );
+  const depthRevealScale = Math.max(depthEmergence, consonantEmergence * 0.92);
   const vis = visRaw * (0.28 + 0.72 * depthRevealScale);
   if (vis < 0.03) return;
   const depthAmbientScale = 0.56 + 0.44 * depthRevealScale;
@@ -212,18 +229,14 @@ export function drawTongueLocal(
       : rawTongueW;
 
   // Hard dental anti-clipping envelope: tongue tip and dorsum must stay inside upper & lower teeth limits
-  const hasUpperArch =
-    mouthStyle !== 'beak' && (dentalConfig ? dentalConfig.upperShow : mouthStyle !== 'chibi');
-  const hasLowerArch =
-    mouthStyle !== 'beak' && (dentalConfig ? dentalConfig.lowerShow : mouthStyle !== 'bunny');
   const unit = mouthStyle === 'lips' ? mouthSpan / 100 : 1;
   const extension = mouthStyle === 'lips' ? smooth01(0.12, 0.32, effProt) : effProt > 0.18 ? 1 : 0;
   const safePalateY = palateY + (mouthStyle === 'beak' ? 0.9 : 0.45 * unit);
   const dentalSafeTopY = hasUpperArch
-    ? Math.max(safePalateY, teethEdgeY - unit * (upReach > 0.42 ? 0.85 : 0.15))
+    ? Math.max(safePalateY, teethEdgeY - unit * (upReach > 0.42 ? 0.45 : 0.15))
     : safePalateY;
   const dentalSafeBotY = hasLowerArch
-    ? Math.min(bottomY - 0.6 * unit, lowerTeethCrownY + unit * (1 + 0.6 * extension))
+    ? Math.min(bottomY - 0.6 * unit, lowerTeethCrownY + unit * (1 + 0.6 * extension + 0.45 * palateTipPress))
     : bottomY - 0.6 * unit;
 
   
@@ -237,13 +250,13 @@ export function drawTongueLocal(
   // while remaining linearly tunable via user "舌位" (restHeight).
   const tongueHeightNorm01 = Math.max(
     0.04,
-    Math.min(0.96, 0.72 + 0.16 * openWide * (1 - upReach) - restHeightBias * 0.72)
+    Math.min(0.96, 0.52 + 0.14 * openWide * (1 - upReach) - restHeightBias * 0.72)
   );
   const neutralTongueLevelY = safeClampTopY + cavSpanSafe * tongueHeightNorm01;
-  // Upper alveolar contact point sits naturally tucked behind the upper incisors (now guaranteed by Z-order)
+  // Upper alveolar contact crest: reaches right up to upper incisal margin so palatal contact ("舌头顶上颚") stays clearly visible
   const upperPalateTargetY = Math.max(
     safeClampTopY,
-    Math.min(safeClampBotY - 1.6, safeClampTopY + Math.max(0.35, cavSpanSafe * 0.10))
+    Math.min(safeClampBotY - 1.6, safeClampTopY + Math.max(0.25, cavSpanSafe * 0.08))
   );
   const lowerFloorRestY = Math.max(
     upperPalateTargetY + 1.4,
@@ -315,10 +328,10 @@ export function drawTongueLocal(
   );
 
   // 3) 舌背/舌身 (Dorsum Spatial Slope): arches UP and FORWARD from deep root pivot;
-  // stays low and broad on open vowels ("a/o") so the dark palatal cavity vault reads clearly above it.
+  // rises clearly toward hard palate on blade press ("i/j/q/x"), while leaving palatal vault air gap on "a/o".
   const dorsalArchY = Math.max(
-    upperPalateTargetY + 0.8,
-    safeClampTopY + Math.max(1.2, cavSpanSafe * (0.20 - 0.06 * bladeReach))
+    upperPalateTargetY + 0.35 * unit,
+    safeClampTopY + Math.max(0.8 * unit, cavSpanSafe * (0.18 - 0.10 * Math.max(bladeReach, palateBladePress * 0.85)))
   );
   const slopeArchTargetY = Math.max(
     dorsalArchY + 0.5,
@@ -357,9 +370,12 @@ export function drawTongueLocal(
     upReach * (1 - bladeReach * 0.7) * (1 - effProt * 0.55),
     curlDrive * 0.95
   );
-  const subArchFactor = Math.max(0, (tipAirDrive - 0.30) / 0.70);
-  const subArchLift = subArchFactor * Math.min(10.5, cavityH * 0.34);
-  const underCenterY = Math.max(tipApexY + 2.2, Math.min(floorEdgeY, safeClampBotY + 1.2) - subArchLift);
+  const subArchFactor = Math.max(0, (tipAirDrive - 0.34) / 0.66);
+  const subArchLift = subArchFactor * Math.min(5.8, Math.max(0, cavSpanSafe * 0.42), cavityH * 0.20);
+  const underCenterY = Math.max(
+    Math.min(floorEdgeY, safeClampBotY + 1.0),
+    Math.max(tipApexY + Math.max(2.6, cavSpanSafe * 0.52), Math.min(floorEdgeY, safeClampBotY + 1.2) - subArchLift)
+  );
 
   ctx.save();
 
@@ -376,19 +392,32 @@ export function drawTongueLocal(
   ctx.beginPath();
   ctx.rect(-mouthSpan * 0.62, clipRoofY, mouthSpan * 1.24, Math.max(2 * unit, clipFloorY - clipRoofY));
   ctx.clip();
+  // Anterior interdental tip pass drawn above lower teeth (`上牙 > 舌尖 > 下牙`):
+  // strictly reserved for protruding interdental poses ("TH"), never painting a detached pink patch over lower teeth during intra-oral speech.
+  const tipOverlapStrength = extension;
   if (tipOnly) {
-    // Only the central tip can overlap the lower incisors, never the dorsum.
-    const depth = unit * (1.4 + 2.6 * effProt);
+    const depth = unit * (1.8 + 2.8 * effProt);
+    const tipBandCenterY = lowerTeethCrownY;
     ctx.beginPath();
-    ctx.ellipse(tipMidX, lowerTeethCrownY, mouthSpan * 0.105 * tc.tipWidthScale, depth, 0, 0, Math.PI * 2);
+    ctx.ellipse(
+      tipMidX,
+      tipBandCenterY,
+      mouthSpan * (0.135 + 0.055 * (1 - extension)) * tc.tipWidthScale,
+      depth * 1.15,
+      0,
+      0,
+      Math.PI * 2
+    );
     ctx.clip();
-    ctx.globalAlpha *= extension;
+    ctx.globalAlpha *= tipOverlapStrength;
   }
 
-  // Mucosal palette calibrated to portrait luminance, custom color palette & recessed depth
-  const retractShade = (1 - closedTeethFactor * 0.28) * depthAmbientScale;
+  // Mucosal palette calibrated to portrait luminance & custom color palette (unified cohesive tone across dorsum & tip)
+  const retractShade = (1 - closedTeethFactor * 0.24) * depthAmbientScale;
   const oRootRetractShade = retractShade * (1 - oTongueFlatten * 0.12);
-  const tipGain = (0.96 + Math.max(upReach, curlDrive * 0.8, bladeReach * 0.45, effProt * 0.85) * 0.12) * retractShade;
+  const tipGain =
+    (0.98 + Math.max(upReach * 0.35, bladeReach * 0.35, effProt * 0.65) * 0.08) *
+    retractShade;
   const muzzleBoost =
     (mouthStyle === 'muzzle' || mouthStyle === 'cat') && !pal.isCustomTongueColor ? 1.04 : 1.0;
   const tTipRgb = pal.tongueTip;
@@ -397,31 +426,37 @@ export function drawTongueLocal(
   const tSulcusRgb = pal.tongueSulcus;
   const tHighRgb = pal.tongueHighlight;
 
-  const rTip = Math.min(248, Math.round(tTipRgb[0] * muzzleBoost * lumScale * tipGain));
-  const gTip = Math.min(238, Math.round(tTipRgb[1] * muzzleBoost * lumScale * tipGain));
-  const bTip = Math.min(240, Math.round(tTipRgb[2] * muzzleBoost * lumScale * tipGain));
+  const rTip = Math.min(244, Math.round(tTipRgb[0] * muzzleBoost * lumScale * tipGain));
+  const gTip = Math.min(234, Math.round(tTipRgb[1] * muzzleBoost * lumScale * tipGain));
+  const bTip = Math.min(236, Math.round(tTipRgb[2] * muzzleBoost * lumScale * tipGain));
 
-  const rBody = Math.min(240, Math.round(tBodyRgb[0] * lumScale * retractShade));
-  const gBody = Math.min(230, Math.round(tBodyRgb[1] * lumScale * retractShade));
-  const bBody = Math.min(234, Math.round(tBodyRgb[2] * lumScale * retractShade));
+  const rBody = Math.min(242, Math.round(tBodyRgb[0] * lumScale * retractShade));
+  const gBody = Math.min(232, Math.round(tBodyRgb[1] * lumScale * retractShade));
+  const bBody = Math.min(236, Math.round(tBodyRgb[2] * lumScale * retractShade));
 
-  // The dorsum and root are already behind the lower arch. Repainting them
-  // inside the overlap mask puts posterior tissue and shadows on the incisors.
-  if (tipOnly && mouthStyle === 'lips' && tongueStyle === 'anatomical' && tc.forkDepth < 1) {
-    const reach = Math.min(clipFloorY, tipApexY + mouthSpan * 0.13 * tc.lengthScale);
-    const depth = unit * (1.4 + 2.6 * effProt);
-    const top = Math.max(teethEdgeY, lowerTeethCrownY - depth);
-    const end = Math.min(reach, lowerTeethCrownY + depth);
-    if (interDentalGapPx > 0 && end > lowerTeethCrownY && extension > 0) {
-      const halfWidth = Math.min(mouthSpan * 0.105, tongueW * (0.25 - tc.tipSharpness * 0.06));
-      const roll = ctx.createLinearGradient(0, top, 0, end);
-      roll.addColorStop(0, `rgba(${rTip},${gTip},${bTip},0)`);
-      roll.addColorStop(0.48, `rgba(${rTip},${gTip},${bTip},${vis})`);
-      roll.addColorStop(1, `rgba(${rBody},${gBody},${bBody},${vis * 0.8})`);
-      ctx.fillStyle = roll;
-      ctx.beginPath();
-      ctx.ellipse(tipMidX, (top + end) * 0.5, halfWidth, (end - top) * 0.5, 0, 0, Math.PI * 2);
-      ctx.fill();
+  // In tipOnly (above lower incisors, strictly below upper incisors), NEVER fall through into full posterior root/dorsum.
+  if (tipOnly) {
+    if (interDentalGapPx > 0.35 && tipOverlapStrength > 0.02 && extension > 0.12) {
+      const reach = Math.min(clipFloorY, Math.max(lowerTeethCrownY + unit * 1.4, tipApexY + mouthSpan * 0.14 * tc.lengthScale));
+      const depth = unit * (1.8 + 2.8 * effProt);
+      const halfWidth = Math.min(
+        mouthSpan * (0.145 + 0.05 * (1 - extension)),
+        tongueW * (0.30 - tc.tipSharpness * 0.06)
+      );
+      // Interdental ("TH") anterior blade projecting between upper and lower teeth
+      const bandBotY = lowerTeethCrownY;
+      const top = Math.max(teethEdgeY - 0.2 * unit, bandBotY - depth);
+      const end = Math.min(reach, bandBotY + depth * (0.4 + 0.6 * extension));
+      if (end > top + 0.4) {
+        const roll = ctx.createLinearGradient(0, top, 0, end);
+        roll.addColorStop(0, `rgba(${rTip},${gTip},${bTip},0.18)`);
+        roll.addColorStop(0.35, `rgba(${rTip},${gTip},${bTip},${0.92 * vis})`);
+        roll.addColorStop(1, `rgba(${rBody},${gBody},${bBody},${0.84 * vis})`);
+        ctx.fillStyle = roll;
+        ctx.beginPath();
+        ctx.ellipse(tipMidX, (top + end) * 0.5, halfWidth, (end - top) * 0.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
     return;
@@ -656,7 +691,10 @@ export function drawTongueLocal(
         lateral * 0.14 -
         Math.max(0, 0.45 - tipFront) * 0.18
     );
-  const tipDepth = Math.max(2.6, Math.min(cavityH * 0.42, mouthSpan * 0.13 * tc.lengthScale));
+  // 2D longitudinal perspective foreshortening when tip lifts/curls backward toward palate
+  const foreshorten2D = 1 - Math.min(0.28, 0.18 * curlDrive + 0.08 * upReach * (1 - effProt));
+  const minPalateTipDepth = palateTipPress > 0.1 ? Math.min(cavityH * 0.52, 3.0 * unit) : 2.4;
+  const tipDepth = Math.max(minPalateTipDepth, Math.min(cavityH * 0.46, mouthSpan * 0.13 * tc.lengthScale) * foreshorten2D);
   const tipRearY =
     isTipRaised
       ? Math.min(bodyBaseY, tipApexY + tipDepth)
@@ -721,7 +759,7 @@ export function drawTongueLocal(
     ctx.restore();
   }
 
-  // Unified Muscular Dorsum (posterior lateral shoulders sweeping organically to anterior apex)
+  // Unified Muscular Dorsum (single continuous organ smoothly reaching upturned tip / alveolar palate when raised)
   ctx.save();
   ctx.beginPath();
   if (mouthStyle === 'beak') {
@@ -733,37 +771,49 @@ export function drawTongueLocal(
     ctx.quadraticCurveTo(bodyMidX * 0.5, underCenterY, -bodyW * 0.46 * leftSideScale, bodyBaseY);
   } else {
     // Single unified continuous bezier morph from resting forward-sloping dorsum to raised/curled alveolar arch
-    // Eliminates the previous hard topology flip at raiseBlend === 0.5!
     const restShoulderW = bodyW * (0.43 + bladeReach * 0.04 - sharp * 0.06 - uGroovePinch * 0.30);
-    const raisedShoulderW = bodyW * (0.38 + bladeReach * 0.05 - curlDrive * 0.04);
+    const raisedShoulderW = Math.max(tipWidth * tipShoulderFactor, bodyW * (0.34 - sharp * 0.05 - curlDrive * 0.03));
     const shoulderW = restShoulderW + (raisedShoulderW - restShoulderW) * raiseBlend;
+    const dorsalApexY = dorsalVisibleTopY;
+    const dorsalApexX = bodyMidX + (tipMidX - bodyMidX) * raiseBlend;
     const restShoulderY = bodyTopY + cavityH * (0.045 + (1 - effectiveLift) * 0.03) * (1 - oTongueFlatten * 0.42);
-    const raisedShoulderY = bodyTopY + cavityH * 0.04;
+    const raisedShoulderY = dorsalApexY + Math.max(1.2, (bodyBaseY - dorsalApexY) * 0.18);
     const shoulderY = restShoulderY + (raisedShoulderY - restShoulderY) * raiseBlend;
-    const marginY = bodyTopY + Math.max(1.5, (dorsalVisibleBotY - bodyTopY) * 0.34);
+    const marginY = dorsalApexY + Math.max(1.5, (dorsalVisibleBotY - dorsalApexY) * 0.34);
     const waistW = uniHalfW * (0.94 - sharp * 0.16 - uGroovePinch * 0.42);
+    const liftedBottomDipY = underCenterY - Math.min(2.0, cavityH * 0.055) * raiseBlend * (0.35 + 0.65 * curlDrive);
     ctx.moveTo(-bodyHalfLW, bodyBaseY);
-    ctx.bezierCurveTo(
-      -bodyHalfLW * 0.96,
-      shoulderY,
-      -shoulderW * leftSideScale + bodyMidX,
-      bodyTopY,
-      bodyMidX,
-      bodyTopY
-    );
-    ctx.bezierCurveTo(
-      shoulderW * rightSideScale + bodyMidX,
-      bodyTopY,
-      bodyHalfRW * 0.96,
-      shoulderY,
-      bodyHalfRW,
-      bodyBaseY
-    );
-    if (effFork > 0.04 && raiseBlend < 0.85) {
+    if (effFork > 0.04 && raiseBlend >= 0.5) {
+      const forkSpan = Math.max(1.2, Math.min(tipRearY - dorsalApexY, bodyBaseY - dorsalApexY));
+      const forkCleftY = dorsalApexY + Math.max(1.0, forkSpan * Math.min(0.62, 0.18 + effFork * 0.44));
+      const prongX = tipWidth * (0.26 - sharp * 0.06);
+      ctx.quadraticCurveTo(-shoulderW * leftSideScale + dorsalApexX * 0.6, shoulderY, dorsalApexX - prongX * leftSideScale, dorsalApexY);
+      ctx.quadraticCurveTo(dorsalApexX - prongX * 0.35 * leftSideScale, forkCleftY, dorsalApexX, forkCleftY);
+      ctx.quadraticCurveTo(dorsalApexX + prongX * 0.35 * rightSideScale, forkCleftY, dorsalApexX + prongX * rightSideScale, dorsalApexY);
+      ctx.quadraticCurveTo(shoulderW * rightSideScale + dorsalApexX * 0.6, shoulderY, bodyHalfRW, bodyBaseY);
+    } else {
+      ctx.bezierCurveTo(
+        -bodyHalfLW * (0.96 - 0.10 * raiseBlend),
+        shoulderY,
+        -shoulderW * leftSideScale + dorsalApexX,
+        dorsalApexY,
+        dorsalApexX,
+        dorsalApexY
+      );
+      ctx.bezierCurveTo(
+        shoulderW * rightSideScale + dorsalApexX,
+        dorsalApexY,
+        bodyHalfRW * (0.96 - 0.10 * raiseBlend),
+        shoulderY,
+        bodyHalfRW,
+        bodyBaseY
+      );
+    }
+    if (effFork > 0.04 && raiseBlend < 0.5) {
       const forkSpan = Math.max(1.2, dorsalVisibleBotY - marginY);
       const forkCleftY = tipApexY - Math.max(0.8, forkSpan * Math.min(0.62, 0.16 + effFork * 0.44));
       const prongX = tipWidth * (0.26 - sharp * 0.06);
-      const forkApexY = tipApexY + (underCenterY - tipApexY) * raiseBlend;
+      const forkApexY = tipApexY + (liftedBottomDipY - tipApexY) * raiseBlend;
       ctx.quadraticCurveTo(tipWidth * 0.45 * rightSideScale + tipMidX, forkApexY + 0.5, tipMidX + prongX * rightSideScale, forkApexY + 1.0);
       ctx.quadraticCurveTo(tipMidX + prongX * 0.35 * rightSideScale, forkCleftY, tipMidX, forkCleftY);
       ctx.quadraticCurveTo(tipMidX - prongX * 0.35 * leftSideScale, forkCleftY, tipMidX - prongX * leftSideScale, forkApexY + 1.0);
@@ -773,8 +823,8 @@ export function drawTongueLocal(
       const restCtrlY = Math.max(marginY, restApexY - (restApexY - marginY) * (0.18 + sharp * 0.22));
       const restCtrlX = waistW;
       const restEndCtrlX = tipWidth * tipShoulderFactor;
-      const morphApexY = restApexY + (underCenterY - restApexY) * raiseBlend;
-      const morphCtrlY = restCtrlY + (underCenterY - restCtrlY) * raiseBlend;
+      const morphApexY = restApexY + (liftedBottomDipY - restApexY) * raiseBlend;
+      const morphCtrlY = restCtrlY + (liftedBottomDipY - restCtrlY) * raiseBlend;
       const morphCtrlXR = restCtrlX + (bodyHalfRW * 0.45 - restCtrlX) * raiseBlend;
       const morphCtrlXL = restCtrlX + (bodyHalfLW * 0.45 - restCtrlX) * raiseBlend;
       const morphEndXR = restEndCtrlX + (bodyMidX * 0.35 + tipWidth * 0.12 - restEndCtrlX) * raiseBlend;
@@ -805,22 +855,36 @@ export function drawTongueLocal(
   } else {
     const bodyGrad = ctx.createLinearGradient(0, dorsalVisibleTopY, 0, dorsalVisibleBotY);
     const rb = raiseBlend;
-    const stop0R = Math.round(rRoot * 0.82 + (rBody - rRoot * 0.82) * rb);
-    const stop0G = Math.round(gRoot * 0.74 + (gBody - gRoot * 0.74) * rb);
-    const stop0B = Math.round(bRoot * 0.78 + (bBody - bRoot * 0.78) * rb);
-    const stopMidPos = 0.42 + (0.58 - 0.42) * rb;
-    const stopMidR = Math.round(rBody + (rBody * 0.84 - rBody) * rb);
-    const stopMidG = Math.round(gBody + (gBody * 0.75 - gBody) * rb);
-    const stopMidB = Math.round(bBody + (bBody * 0.78 - bBody) * rb);
-    const stop1R = Math.round(rTip + (rRoot * 0.78 - rTip) * rb);
-    const stop1G = Math.round(gTip + (gRoot * 0.70 - gTip) * rb);
-    const stop1B = Math.round(bTip + (bRoot * 0.74 - bTip) * rb);
-    bodyGrad.addColorStop(0, `rgba(${stop0R}, ${stop0G}, ${stop0B}, ${(0.99 - 0.01 * rb) * vis})`);
-    bodyGrad.addColorStop(stopMidPos, `rgba(${stopMidR}, ${stopMidG}, ${stopMidB}, ${0.99 * vis})`);
-    bodyGrad.addColorStop(1, `rgba(${stop1R}, ${stop1G}, ${stop1B}, ${0.99 * vis})`);
+    const bp = palateBladePress;
+    // Exposed top crest uses warm living coral-rose (rBody blended smoothly from root only in deep back),
+    // never dark root maroon across the entire front window!
+    const restTopMix = 0.58 + 0.32 * bp;
+    const restTopR = rRoot + (rBody - rRoot) * restTopMix;
+    const restTopG = gRoot + (gBody - gRoot) * restTopMix;
+    const restTopB = bRoot + (bBody - bRoot) * restTopMix;
+    const stop0R = Math.round(restTopR + (rTip - restTopR) * rb);
+    const stop0G = Math.round(restTopG + (gTip - restTopG) * rb);
+    const stop0B = Math.round(restTopB + (bTip - restTopB) * rb);
+    const stopMidPos = 0.42 + (0.50 - 0.42) * rb;
+    const stopMidR = Math.round(rBody + (rTip * 0.35 + rBody * 0.65 - rBody) * rb);
+    const stopMidG = Math.round(gBody + (gTip * 0.35 + gBody * 0.65 - gBody) * rb);
+    const stopMidB = Math.round(bBody + (bTip * 0.35 + bBody * 0.65 - bBody) * rb);
+    const stop1R = Math.round(rTip + (rBody * 0.80 - rTip) * rb);
+    const stop1G = Math.round(gTip + (gBody * 0.72 - gTip) * rb);
+    const stop1B = Math.round(bTip + (bBody * 0.76 - bTip) * rb);
+    bodyGrad.addColorStop(0, `rgba(${stop0R}, ${stop0G}, ${stop0B}, ${(0.99 * vis).toFixed(3)})`);
+    bodyGrad.addColorStop(stopMidPos, `rgba(${stopMidR}, ${stopMidG}, ${stopMidB}, ${(0.99 * vis).toFixed(3)})`);
+    bodyGrad.addColorStop(1, `rgba(${stop1R}, ${stop1G}, ${stop1B}, ${(0.99 * vis).toFixed(3)})`);
     ctx.fillStyle = bodyGrad;
   }
   ctx.fill();
+
+  // Soft outer rim definition on the single unified organ while Part 2's outer path is still active
+  ctx.strokeStyle = `rgba(${tSulcusRgb[0]}, ${tSulcusRgb[1]}, ${tSulcusRgb[2]}, ${
+    ((tongueStyle === 'anime-flat' ? 0.56 : 0.14) * vis).toFixed(3)
+  })`;
+  ctx.lineWidth = tongueStyle === 'anime-flat' ? 1.1 : 0.72;
+  ctx.stroke();
 
   ctx.save();
   ctx.clip();
@@ -883,24 +947,36 @@ export function drawTongueLocal(
       troughGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = troughGrad;
       ctx.fillRect(-bodyW * 0.36 + troughCenterX, dorsalVisibleTopY, bodyW * 0.72, dorsalVisibleBotY - dorsalVisibleTopY + 2);
+
+      // Subtle central spoon-cup concavity AO for relaxed wide-open A/O vowels
+      if (openness > 0.38 && upReach < 0.35 && cavityH > 6.0 && restBlend > 0.12) {
+        const cupR = Math.max(2.0, bodyW * 0.28);
+        const cupY = bodyTopY + (dorsalVisibleBotY - bodyTopY) * 0.44;
+        const cupAlpha = Math.min(0.14, smooth01(0.38, 0.85, openness) * 0.14 * restBlend) * vis;
+        const cupGrad = ctx.createRadialGradient(troughCenterX, cupY, Math.max(0.4, cupR * 0.12), troughCenterX, cupY, cupR);
+        cupGrad.addColorStop(0, `rgba(${tSulcusRgb[0]}, ${tSulcusRgb[1]}, ${tSulcusRgb[2]}, ${cupAlpha.toFixed(3)})`);
+        cupGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = cupGrad;
+        ctx.fillRect(-bodyW * 0.38 + troughCenterX, dorsalVisibleTopY, bodyW * 0.76, dorsalVisibleBotY - dorsalVisibleTopY);
+      }
     }
 
-    // Natural velvety mucosal dorsal coating (slightly paler pink center transitioning to moister coral-rose lateral margins)
+    // Subtle natural dorsal texture brightness modulation (soft rose transition, no blotchy pink circle)
     if (tongueStyle === 'anatomical' && restBlend > 0.08 && openness > 0.16 && cavityH > 6.2) {
-      const coatR = Math.max(2.0, bodyW * 0.30);
+      const coatR = Math.max(2.0, bodyW * 0.34);
       const coatY = bodyTopY + (dorsalVisibleBotY - bodyTopY) * 0.46;
       const coatGrad = ctx.createRadialGradient(
         bodyMidX * 0.6 + yawInteriorShift * 0.35,
         coatY,
-        Math.max(0.4, coatR * 0.12),
+        Math.max(0.4, coatR * 0.14),
         bodyMidX * 0.6 + yawInteriorShift * 0.35,
         coatY,
         coatR
       );
-      const coatAlpha = Math.min(0.18, 0.15 * restBlend * retractShade * vis);
+      const coatAlpha = Math.min(0.10, 0.09 * restBlend * retractShade * vis);
       coatGrad.addColorStop(
         0,
-        `rgba(${Math.min(252, rTip + 24)}, ${Math.min(226, gTip + 26)}, ${Math.min(226, bTip + 26)}, ${coatAlpha.toFixed(3)})`
+        `rgba(${Math.min(246, rTip + 14)}, ${Math.min(220, gTip + 16)}, ${Math.min(222, bTip + 16)}, ${coatAlpha.toFixed(3)})`
       );
       coatGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = coatGrad;
@@ -946,17 +1022,19 @@ export function drawTongueLocal(
   }
 
   // Curved upper-dental / palatal horseshoe ambient occlusion over upper dorsum & lateral buccal margins
+  // Attenuates smoothly when tongue elevates into the illuminated anterior vestibule ("舌头顶上颚 / 舌面贴腭")
+  const vaultDarkAtten = 1 - 0.62 * palateContactStrength;
   if (tongueStyle === 'anime-flat') {
-    const palateShadowH = Math.max(2.4, Math.min(7.0, cavityH * 0.16));
+    const palateShadowH = Math.max(1.4, Math.min(7.0, cavityH * (0.16 - 0.07 * palateContactStrength)));
     const palateOcclusion = ctx.createLinearGradient(0, dorsalVisibleTopY - 0.5, 0, dorsalVisibleTopY + palateShadowH);
-    palateOcclusion.addColorStop(0, `rgba(14, 2, 5, ${(0.44 + closedTeethFactor * 0.22) * vis})`);
+    palateOcclusion.addColorStop(0, `rgba(14, 2, 5, ${(0.44 * vaultDarkAtten + closedTeethFactor * 0.18) * vis})`);
     palateOcclusion.addColorStop(1, 'rgba(14, 2, 5, 0)');
     ctx.fillStyle = palateOcclusion;
     ctx.fillRect(-uniHalfW * 1.15, dorsalVisibleTopY - 1, uniHalfW * 2.3, palateShadowH + 1);
   } else {
-    const palateShadowH = Math.max(3.0, Math.min(9.5, cavityH * 0.29));
-    const archTopY = dorsalVisibleTopY + palateShadowH * 0.28;
-    const archDepth = palateShadowH * 0.85;
+    const palateShadowH = Math.max(1.2, Math.min(7.5, cavityH * (0.20 - 0.10 * palateContactStrength)));
+    const archTopY = dorsalVisibleTopY + palateShadowH * 0.24;
+    const archDepth = palateShadowH * 0.80;
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(-uniHalfW * 1.18, dorsalVisibleTopY - 2);
@@ -965,18 +1043,23 @@ export function drawTongueLocal(
     ctx.quadraticCurveTo(bodyMidX * 0.45, archTopY - archDepth * 0.15, -uniHalfW * 1.18, archTopY + archDepth * 0.95);
     ctx.closePath();
     const archGrad = ctx.createLinearGradient(0, dorsalVisibleTopY - 1, 0, dorsalVisibleTopY + palateShadowH + 1.5);
-    archGrad.addColorStop(0, `rgba(12, 2, 4, ${(0.54 + closedTeethFactor * 0.22) * vis})`);
-    archGrad.addColorStop(0.65, `rgba(16, 3, 6, ${(0.22 + closedTeethFactor * 0.12) * vis})`);
+    archGrad.addColorStop(0, `rgba(12, 2, 4, ${(0.36 * vaultDarkAtten + closedTeethFactor * 0.16) * vis})`);
+    archGrad.addColorStop(0.65, `rgba(16, 3, 6, ${(0.14 * vaultDarkAtten + closedTeethFactor * 0.08) * vis})`);
     archGrad.addColorStop(1, 'rgba(16, 3, 6, 0)');
     ctx.fillStyle = archGrad;
     ctx.fill();
     ctx.restore();
 
-    // Dynamic upper-incisor cast shadow tracking teethEdgeY to ground the anterior tongue behind the upper arch
+    // Dynamic upper-incisor cast shadow tracking teethEdgeY (tight crisp rim when tongue presses palate)
     if (hasUpperArch && mouthStyle === 'lips' && openness > 0.12 && teethEdgeY < dorsalVisibleBotY - 1.0) {
-      const incY0 = Math.max(dorsalVisibleTopY - 1.0, teethEdgeY - 0.8);
-      const incH = Math.max(2.2, Math.min(6.4, cavityH * 0.18 + closedTeethFactor * 2.2));
-      const incAlpha = Math.min(0.42, (0.18 + closedTeethFactor * 0.22 + smooth01(0.12, 0.42, openness) * 0.08) * vis);
+      const incY0 = Math.max(dorsalVisibleTopY - 1.0, teethEdgeY - 0.6 * unit);
+      const incH = Math.max(1.0 * unit, Math.min(4.8, (cavityH * 0.14 + closedTeethFactor * 1.8) * (1 - 0.56 * palateTipPress)));
+      const incAlpha = Math.min(
+        0.30,
+        (0.14 + closedTeethFactor * 0.16 + smooth01(0.12, 0.42, openness) * 0.06) *
+          (1 - 0.42 * palateTipPress) *
+          vis
+      );
       const incSpanW = Math.min(uniHalfW * 0.92, mouthSpan * 0.34);
       const incGrad = ctx.createLinearGradient(0, incY0, 0, incY0 + incH);
       incGrad.addColorStop(0, `rgba(14, 2, 5, ${incAlpha.toFixed(3)})`);
@@ -1204,7 +1287,7 @@ export function drawTongueLocal(
     ctx.stroke();
   }
 
-  // Soft blade overhang occlusion & resting tip highlight (smoothly crossfaded with restBlend)
+  // Soft blade overhang occlusion & restrained organic tip dampness (never a bright pasted-on oval)
   if (restBlend > 0.04) {
     const restVis = vis * restBlend;
     if (bladeReach > 0.2) {
@@ -1217,146 +1300,71 @@ export function drawTongueLocal(
     }
 
     const tipSheenAlpha =
-      ((tongueStyle === 'cute-round' || tongueStyle === 'anime-flat' || tongueStyle === 'heart' ? 0.22 : 0.14) +
-        effProt * 0.06) *
+      ((tongueStyle === 'cute-round' || tongueStyle === 'anime-flat' || tongueStyle === 'heart' ? 0.18 : 0.085) +
+        effProt * 0.04) *
       tc.sheenIntensity *
       retractShade *
       restVis;
     if (tipSheenAlpha > 0.008) {
-      ctx.fillStyle = `rgba(${tHighRgb[0]}, ${tHighRgb[1]}, ${tHighRgb[2]}, ${Math.min(0.75, tipSheenAlpha).toFixed(3)})`;
+      ctx.fillStyle = `rgba(${tHighRgb[0]}, ${tHighRgb[1]}, ${tHighRgb[2]}, ${Math.min(0.45, tipSheenAlpha).toFixed(3)})`;
       ctx.beginPath();
       ctx.ellipse(
         -tipWidth * 0.06 + tipMidX + yawInteriorShift * 0.22,
         tipApexY - Math.max(1.1, cavityH * 0.05),
-        Math.max(1.0, tipWidth * (tongueStyle === 'cute-round' ? 0.24 : 0.18)),
-        Math.max(0.75, Math.min(2.0, cavityH * 0.042)),
+        Math.max(0.85, tipWidth * (tongueStyle === 'cute-round' ? 0.20 : 0.13)),
+        Math.max(0.55, Math.min(1.6, cavityH * 0.032)),
         -0.08,
         0,
         Math.PI * 2
       );
       ctx.fill();
-      if (tongueStyle !== 'anime-flat' && tongueStyle !== 'cute-round' && cavityH > 6.5) {
-        ctx.fillStyle = `rgba(255, 246, 247, ${Math.min(0.45, tipSheenAlpha * 1.9).toFixed(3)})`;
-        ctx.beginPath();
-        ctx.ellipse(
-          -tipWidth * 0.10 + tipMidX + yawInteriorShift * 0.22,
-          tipApexY - Math.max(1.2, cavityH * 0.052),
-          Math.max(0.55, tipWidth * 0.07),
-          Math.max(0.38, cavityH * 0.017),
-          -0.12,
-          0,
-          Math.PI * 2
-        );
-        ctx.fill();
-      }
     }
-
-    // Soft peripheral muscular edge definition (bold outline for anime-flat, gentle ambient rim for realistic)
-    ctx.strokeStyle = `rgba(${tSulcusRgb[0]}, ${tSulcusRgb[1]}, ${tSulcusRgb[2]}, ${
-      ((tongueStyle === 'anime-flat' ? 0.56 : 0.13) * restVis).toFixed(3)
-    })`;
-    ctx.lineWidth = tongueStyle === 'anime-flat' ? 1.1 : 0.72;
-    ctx.stroke();
   }
 
-  ctx.restore();
-  ctx.restore();
-
-  // -------------------------------------------------------------------------
-  // PART 3 (Raised / Curled Mode): Upturned Anterior Blade + Ventral Sublingual Anatomy
-  // Continuously crossfaded by raiseBlend so d/t/n/l and zh/ch/sh/r never pop or look pasted on!
-  // -------------------------------------------------------------------------
+  // Integrated Raised / Curled Tip Surface & Ventral Anatomy strictly inside unified organ clip (zero pasted-on sticker!)
   if (isTipRaised) {
     const tipVis = vis * raiseBlend;
-    ctx.save();
-    ctx.beginPath();
-    if (effFork > 0.04) {
-      const forkCleftY = tipApexY + Math.max(1.0, (tipRearY - tipApexY) * Math.min(0.68, 0.18 + effFork * 0.48));
-      const prongX = tipWidth * (0.26 - sharp * 0.06);
-      ctx.moveTo(-tipWidth * 0.48 * leftSideScale, tipRearY);
-      ctx.quadraticCurveTo(-tipWidth * (0.40 - sharp * 0.08) * leftSideScale + tipMidX, tipApexY + 1.0, tipMidX - prongX * leftSideScale, tipApexY - 0.5);
-      ctx.quadraticCurveTo(tipMidX - prongX * 0.35 * leftSideScale, forkCleftY, tipMidX, forkCleftY);
-      ctx.quadraticCurveTo(tipMidX + prongX * 0.35 * rightSideScale, forkCleftY, tipMidX + prongX * rightSideScale, tipApexY - 0.5);
-      ctx.quadraticCurveTo(tipWidth * (0.40 - sharp * 0.08) * rightSideScale + tipMidX, tipApexY + 1.0, tipWidth * 0.48 * rightSideScale, tipRearY);
-      ctx.quadraticCurveTo(tipMidX * 0.4, Math.min(underCenterY, tipRearY + 1.5), -tipWidth * 0.48 * leftSideScale, tipRearY);
-    } else {
-      ctx.moveTo(-tipWidth * 0.52 * leftSideScale, tipRearY);
-      ctx.bezierCurveTo(
-        -tipWidth * (0.5 - sharp * 0.12) * leftSideScale,
-        tipApexY + (tipRearY - tipApexY) * (0.18 + sharp * 0.22),
-        -tipWidth * tipShoulderFactor * leftSideScale + tipMidX,
-        tipApexY,
-        tipMidX,
-        tipApexY - sharp * 0.8
-      );
-      ctx.bezierCurveTo(
-        tipWidth * tipShoulderFactor * rightSideScale + tipMidX,
-        tipApexY,
-        tipWidth * (0.5 - sharp * 0.12) * rightSideScale,
-        tipApexY + (tipRearY - tipApexY) * (0.18 + sharp * 0.22),
-        tipWidth * 0.52 * rightSideScale,
-        tipRearY
-      );
-      ctx.quadraticCurveTo(tipMidX * 0.4, Math.min(underCenterY, tipRearY + 1.5), -tipWidth * 0.52 * leftSideScale, tipRearY);
-    }
-    ctx.closePath();
+    const tipTopY = dorsalVisibleTopY;
+    const tipTopX = bodyMidX + (tipMidX - bodyMidX) * raiseBlend;
 
-    if (tongueStyle === 'anime-flat') {
-      ctx.fillStyle = `rgba(${rTip}, ${gTip}, ${bTip}, ${(0.98 * tipVis).toFixed(3)})`;
-    } else {
-      const tipGrad = ctx.createLinearGradient(0, tipApexY, 0, Math.max(tipApexY + 1, tipRearY) + 1);
-      tipGrad.addColorStop(0, `rgba(${rTip}, ${gTip}, ${bTip}, ${(0.98 * tipVis).toFixed(3)})`);
-      tipGrad.addColorStop(0.54, `rgba(${rBody}, ${gBody}, ${bBody}, ${(0.94 * tipVis).toFixed(3)})`);
-      tipGrad.addColorStop(
-        0.84,
-        `rgba(${Math.round(rBody * 0.82)}, ${Math.round(gBody * 0.70)}, ${Math.round(bBody * 0.75)}, ${(0.58 * tipVis).toFixed(3)})`
-      );
-      // Fade cleanly to 0 at posterior merge boundary so Part 3 blends seamlessly into Part 2 dorsum
-      tipGrad.addColorStop(
-        1,
-        `rgba(${Math.round(rBody * 0.80)}, ${Math.round(gBody * 0.68)}, ${Math.round(bBody * 0.73)}, 0)`
-      );
-      ctx.fillStyle = tipGrad;
-    }
-    ctx.fill();
-
-    ctx.save();
-    ctx.clip();
-
-    // Soft curved fold roll shading right below upturned anterior border (makes tip bend smoothly like muscle!)
+    // Gentle anterior muscle fold curvature shading without harsh neon bands
     if (tongueStyle !== 'anime-flat' && mouthStyle !== 'beak') {
-      const rollH = Math.max(1.8, Math.min(5.0, (tipRearY - tipApexY) * 0.34));
-      const rollGrad = ctx.createLinearGradient(0, tipApexY, 0, tipApexY + rollH);
-      rollGrad.addColorStop(0, `rgba(${Math.min(255, rTip + 18)}, ${Math.min(220, gTip + 10)}, ${Math.min(214, bTip + 6)}, ${(0.28 * tipVis).toFixed(3)})`);
-      rollGrad.addColorStop(0.6, 'rgba(0, 0, 0, 0)');
-      rollGrad.addColorStop(1, `rgba(60, 14, 22, ${(0.22 * tipVis).toFixed(3)})`);
+      const rollStartY = Math.max(tipTopY, hasUpperArch ? teethEdgeY + 0.15 * unit : tipTopY);
+      const rollH = Math.max(1.8, Math.min(4.8, (tipRearY - rollStartY) * 0.44));
+      const foldShadowBoost = 0.12 + 0.10 * curlDrive + 0.05 * upReach;
+      const rollGrad = ctx.createLinearGradient(0, rollStartY, 0, rollStartY + rollH);
+      rollGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      rollGrad.addColorStop(1, `rgba(46, 10, 18, ${(Math.min(0.24, foldShadowBoost) * tipVis).toFixed(3)})`);
       ctx.fillStyle = rollGrad;
-      ctx.fillRect(-tipWidth * 0.6 * leftSideScale + tipMidX, tipApexY - 0.5, tipWidth * 1.2 * (leftSideScale + rightSideScale) * 0.5, rollH + 1.0);
+      ctx.fillRect(-bodyW * 0.52 + tipTopX * 0.5, rollStartY, bodyW * 1.04, rollH + 0.8);
     }
 
-    if (mouthStyle !== 'beak' && curlDrive > 0.20 && cavityH > 5.2) {
-      const curlAlpha = Math.min(1, (curlDrive - 0.20) / 0.50) * tipVis;
-      const underH = Math.max(2.2, Math.min(cavityH * 0.32, (underCenterY - tipApexY) * (0.52 + 0.22 * thicknessWeight)));
-      const underMidY = tipApexY + underH * 0.80;
+    const ventralDetailDrive = Math.max(curlDrive, smooth01(0.38, 0.92, upReach) * 0.65);
+    if (mouthStyle !== 'beak' && ventralDetailDrive > 0.20 && cavityH > 4.8) {
+      const curlAlpha = Math.min(1, (ventralDetailDrive - 0.20) / 0.52) * tipVis;
+      const underH = Math.max(2.0, Math.min(cavityH * 0.30, (underCenterY - tipTopY) * (0.50 + 0.20 * thicknessWeight)));
+      const contactClearY = hasUpperArch ? Math.max(tipTopY + 1.4 * unit, teethEdgeY + 1.6 * unit) : tipTopY + 1.4 * unit;
+      const underMidY = Math.max(contactClearY, tipTopY + underH * 0.88);
 
-      // Sublingual ventral concave shadow with feathered radial falloff
+      // Sublingual ventral concave shadow recessed beneath upturned anterior rim
+      const ventDarkAlpha = Math.min(0.38, 0.22 + 0.16 * curlDrive);
       const ventGrad = ctx.createRadialGradient(
         tipMidX * 0.6 + yawInteriorShift * 0.25,
         underMidY,
         Math.max(0.4, tipWidth * 0.08),
         tipMidX * 0.6,
         underMidY,
-        Math.max(1.4, tipWidth * 0.42)
+        Math.max(1.4, bodyW * 0.42)
       );
-      ventGrad.addColorStop(0, `rgba(70, 18, 30, ${(0.56 * curlAlpha).toFixed(3)})`);
-      ventGrad.addColorStop(0.68, `rgba(88, 26, 38, ${(0.34 * curlAlpha).toFixed(3)})`);
+      ventGrad.addColorStop(0, `rgba(54, 12, 22, ${(ventDarkAlpha * curlAlpha).toFixed(3)})`);
+      ventGrad.addColorStop(0.68, `rgba(82, 22, 34, ${(0.22 * curlAlpha).toFixed(3)})`);
       ventGrad.addColorStop(1, 'rgba(88, 26, 38, 0)');
       ctx.fillStyle = ventGrad;
       ctx.beginPath();
       ctx.ellipse(
         tipMidX * 0.6,
         underMidY,
-        Math.max(1.2, tipWidth * 0.40),
+        Math.max(1.2, bodyW * 0.38),
         Math.max(1.0, underH * 0.68),
         0,
         0,
@@ -1367,153 +1375,74 @@ export function drawTongueLocal(
       if (tongueStyle !== 'anime-flat') {
         // Bilateral Deep Lingual Veins (舌下深静脉 — soft bluish-plum vascular hints under ventral mucosa)
         if (cavityH > 6.5) {
-          ctx.strokeStyle = `rgba(116, 72, 118, ${0.38 * curlAlpha})`;
-          ctx.lineWidth = Math.max(0.75, mouthSpan * 0.011);
+          ctx.strokeStyle = `rgba(116, 72, 118, ${(0.34 * curlAlpha).toFixed(3)})`;
+          ctx.lineWidth = Math.max(0.75, mouthSpan * 0.010);
           ctx.lineCap = 'round';
           ctx.beginPath();
           ctx.moveTo(-tipWidth * 0.14 + tipMidX * 0.6, underMidY + underH * 0.45);
-          ctx.quadraticCurveTo(-tipWidth * 0.18 + tipMidX * 0.8, underMidY, -tipWidth * 0.08 + tipMidX, tipApexY + 2.2);
+          ctx.quadraticCurveTo(-tipWidth * 0.18 + tipMidX * 0.8, underMidY, -tipWidth * 0.08 + tipTopX, tipTopY + 2.2);
           ctx.moveTo(tipWidth * 0.14 + tipMidX * 0.6, underMidY + underH * 0.45);
-          ctx.quadraticCurveTo(tipWidth * 0.18 + tipMidX * 0.8, underMidY, tipWidth * 0.08 + tipMidX, tipApexY + 2.2);
+          ctx.quadraticCurveTo(tipWidth * 0.18 + tipMidX * 0.8, underMidY, tipWidth * 0.08 + tipTopX, tipTopY + 2.2);
           ctx.stroke();
 
-          // Plica fimbriata (伞襞黏膜浅折纹) flanking deep lingual veins
-          ctx.strokeStyle = `rgba(${Math.min(238, rTip)}, ${Math.min(190, gTip)}, ${Math.min(198, bTip)}, ${0.28 * curlAlpha})`;
-          ctx.lineWidth = Math.max(0.6, mouthSpan * 0.007);
+          // Plica fimbriata (伞襞黏膜浅折纹)
+          ctx.strokeStyle = `rgba(${Math.min(234, rTip)}, ${Math.min(186, gTip)}, ${Math.min(194, bTip)}, ${(0.22 * curlAlpha).toFixed(3)})`;
+          ctx.lineWidth = Math.max(0.55, mouthSpan * 0.0065);
           ctx.beginPath();
-          ctx.moveTo(-tipWidth * 0.26 + tipMidX * 0.6, underMidY + underH * 0.32);
-          ctx.quadraticCurveTo(-tipWidth * 0.28 + tipMidX * 0.8, underMidY - underH * 0.08, -tipWidth * 0.16 + tipMidX, tipApexY + 2.5);
-          ctx.moveTo(tipWidth * 0.26 + tipMidX * 0.6, underMidY + underH * 0.32);
-          ctx.quadraticCurveTo(tipWidth * 0.28 + tipMidX * 0.8, underMidY - underH * 0.08, tipWidth * 0.16 + tipMidX, tipApexY + 2.5);
+          ctx.moveTo(-tipWidth * 0.25 + tipMidX * 0.6, underMidY + underH * 0.32);
+          ctx.quadraticCurveTo(-tipWidth * 0.27 + tipMidX * 0.8, underMidY - underH * 0.08, -tipWidth * 0.15 + tipTopX, tipTopY + 2.5);
+          ctx.moveTo(tipWidth * 0.25 + tipMidX * 0.6, underMidY + underH * 0.32);
+          ctx.quadraticCurveTo(tipWidth * 0.27 + tipMidX * 0.8, underMidY - underH * 0.08, tipWidth * 0.15 + tipTopX, tipTopY + 2.5);
           ctx.stroke();
         }
 
-        // Midline ventral frenular crest merging down toward floor
-        ctx.strokeStyle = `rgba(196, 112, 126, ${0.56 * curlAlpha})`;
-        ctx.lineWidth = Math.max(0.95, mouthSpan * 0.012);
+        // Midline ventral frenular crest merging down toward sublingual floor
+        ctx.strokeStyle = `rgba(186, 102, 118, ${(0.48 * curlAlpha).toFixed(3)})`;
+        ctx.lineWidth = Math.max(0.9, mouthSpan * 0.011);
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(tipMidX, tipApexY + 2.0);
+        ctx.moveTo(tipTopX, tipTopY + 2.0);
         ctx.lineTo(tipMidX * 0.38, Math.min(underCenterY - 0.3, underMidY + underH * 0.78));
         ctx.stroke();
       }
-
-      // Upturned muscular tip lip-roll meniscus catching wet overhead highlight
-      ctx.strokeStyle = `rgba(${tHighRgb[0]}, ${tHighRgb[1]}, ${tHighRgb[2]}, ${Math.min(0.68, 0.42 * curlAlpha * tc.sheenIntensity)})`;
-      ctx.lineWidth = Math.max(1.1, mouthSpan * 0.014);
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-tipWidth * 0.29 + tipMidX, tipApexY + 1.7);
-      ctx.quadraticCurveTo(tipMidX, tipApexY + 0.35, tipWidth * 0.29 + tipMidX, tipApexY + 1.7);
-      ctx.stroke();
-
-      // Soft warm ventral bounce rim along the curled underside margin for translucent 3D depth
-      if (tongueStyle !== 'anime-flat' && cavityH > 6.4) {
-        ctx.strokeStyle = `rgba(${Math.min(255, rTip + 22)}, ${Math.min(188, gTip + 8)}, ${Math.min(194, bTip + 10)}, ${(0.24 * curlAlpha).toFixed(3)})`;
-        ctx.lineWidth = Math.max(0.75, mouthSpan * 0.010);
-        ctx.beginPath();
-        ctx.moveTo(-tipWidth * 0.30 + tipMidX * 0.7, Math.min(underCenterY - 0.5, underMidY + underH * 0.46));
-        ctx.quadraticCurveTo(tipMidX * 0.65, Math.min(underCenterY - 0.2, underMidY + underH * 0.64), tipWidth * 0.30 + tipMidX * 0.7, Math.min(underCenterY - 0.5, underMidY + underH * 0.46));
-        ctx.stroke();
-      }
     }
 
-    if (upReach > 0.40) {
-      const contactAlpha = Math.min(0.40, (upReach - 0.40) * 0.62) * tipVis;
-      const palContactGrad = ctx.createLinearGradient(0, tipApexY - 0.6, 0, tipApexY + 2.6);
-      palContactGrad.addColorStop(0, `rgba(18, 3, 6, ${contactAlpha.toFixed(3)})`);
+    if (upReach > 0.30) {
+      const contactStrength = smooth01(0.30, 0.82, upReach);
+      // Natural upper-incisor / alveolar palatal contact shadow right at teethEdgeY ("舌头顶上颚")
+      const contactLineY = hasUpperArch ? Math.max(tipTopY, teethEdgeY - 0.2 * unit) : tipTopY;
+      const creaseSpan = Math.max(0.9 * unit, 1.3 * unit);
+      const palContactGrad = ctx.createLinearGradient(0, contactLineY - 0.3 * unit, 0, contactLineY + creaseSpan);
+      palContactGrad.addColorStop(0, `rgba(18, 3, 6, ${(0.22 * contactStrength * tipVis).toFixed(3)})`);
       palContactGrad.addColorStop(1, 'rgba(18, 3, 6, 0)');
       ctx.fillStyle = palContactGrad;
-      ctx.fillRect(-tipWidth * 0.6 + tipMidX, tipApexY - 0.6, tipWidth * 1.2, 3.2);
-
-      // Subtle wet saliva meniscus sheen right below the alveolar/palatal contact shadow
-      if (tongueStyle !== 'anime-flat' && cavityH > 6.2) {
-        const menAlpha = Math.min(0.32, (upReach - 0.40) * 0.50 * tc.sheenIntensity) * tipVis;
-        ctx.strokeStyle = `rgba(255, 244, 246, ${menAlpha.toFixed(3)})`;
-        ctx.lineWidth = Math.max(0.55, Math.min(1.15, mouthSpan * 0.008));
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(-tipWidth * 0.24 + tipMidX, tipApexY + 1.55);
-        ctx.quadraticCurveTo(tipMidX, tipApexY + 0.85, tipWidth * 0.24 + tipMidX, tipApexY + 1.55);
-        ctx.stroke();
-      }
+      ctx.fillRect(-bodyW * 0.52 + tipTopX * 0.5, contactLineY - 0.3 * unit, bodyW * 1.04, creaseSpan + 0.4 * unit);
     }
 
+    // Single restrained moist specular sheen across the upturned muscle fold (no stacked opaque white pills)
     const tipSheenAlpha =
-      ((tongueStyle === 'cute-round' || tongueStyle === 'anime-flat' || tongueStyle === 'heart' ? 0.22 : 0.14) +
-        effectiveLift * 0.06 +
-        effProt * 0.05) *
+      ((tongueStyle === 'cute-round' || tongueStyle === 'anime-flat' || tongueStyle === 'heart' ? 0.17 : 0.10) +
+        effectiveLift * 0.04) *
       tc.sheenIntensity *
       retractShade *
       tipVis;
     if (tipSheenAlpha > 0.008) {
-      ctx.fillStyle = `rgba(${tHighRgb[0]}, ${tHighRgb[1]}, ${tHighRgb[2]}, ${Math.min(0.75, tipSheenAlpha).toFixed(3)})`;
+      ctx.strokeStyle = `rgba(${tHighRgb[0]}, ${tHighRgb[1]}, ${tHighRgb[2]}, ${Math.min(0.36, tipSheenAlpha * 1.5).toFixed(3)})`;
+      ctx.lineWidth = Math.max(0.85, mouthSpan * 0.011);
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.ellipse(
-        -tipWidth * 0.05 + tipMidX + yawInteriorShift * 0.20,
-        tipApexY + Math.max(1.3, cavityH * 0.075),
-        Math.max(1.0, tipWidth * (tongueStyle === 'cute-round' ? 0.25 : 0.18)),
-        Math.max(0.75, Math.min(2.1, cavityH * 0.044)),
-        -0.08,
-        0,
-        Math.PI * 2
+      ctx.moveTo(-tipWidth * 0.24 + tipTopX + yawInteriorShift * 0.15, tipTopY + Math.max(1.4, cavityH * 0.075));
+      ctx.quadraticCurveTo(
+        tipTopX + yawInteriorShift * 0.15,
+        tipTopY + Math.max(0.5, cavityH * 0.032),
+        tipWidth * 0.24 + tipTopX + yawInteriorShift * 0.15,
+        tipTopY + Math.max(1.4, cavityH * 0.075)
       );
-      ctx.fill();
-      if (tongueStyle !== 'anime-flat' && tongueStyle !== 'cute-round' && cavityH > 6.5) {
-        ctx.fillStyle = `rgba(255, 246, 247, ${Math.min(0.46, tipSheenAlpha * 1.9).toFixed(3)})`;
-        ctx.beginPath();
-        ctx.ellipse(
-          -tipWidth * 0.10 + tipMidX + yawInteriorShift * 0.20,
-          tipApexY + Math.max(1.1, cavityH * 0.068),
-          Math.max(0.55, tipWidth * 0.072),
-          Math.max(0.38, cavityH * 0.018),
-          -0.12,
-          0,
-          Math.PI * 2
-        );
-        ctx.fill();
-      }
+      ctx.stroke();
     }
-
-    ctx.restore();
-
-    // Open perimeter rim stroke (never stroke across tipRearY so raised tip blends seamlessly into dorsum)
-    ctx.strokeStyle = `rgba(${tSulcusRgb[0]}, ${tSulcusRgb[1]}, ${tSulcusRgb[2]}, ${
-      ((tongueStyle === 'anime-flat' ? 0.56 : 0.16) * tipVis).toFixed(3)
-    })`;
-    ctx.lineWidth = tongueStyle === 'anime-flat' ? 1.1 : 0.78;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    if (effFork > 0.04) {
-      const forkCleftY = tipApexY + Math.max(1.0, (tipRearY - tipApexY) * Math.min(0.68, 0.18 + effFork * 0.48));
-      const prongX = tipWidth * (0.26 - sharp * 0.06);
-      ctx.moveTo(-tipWidth * 0.48 * leftSideScale, tipRearY);
-      ctx.quadraticCurveTo(-tipWidth * (0.40 - sharp * 0.08) * leftSideScale + tipMidX, tipApexY + 1.0, tipMidX - prongX * leftSideScale, tipApexY - 0.5);
-      ctx.quadraticCurveTo(tipMidX - prongX * 0.35 * leftSideScale, forkCleftY, tipMidX, forkCleftY);
-      ctx.quadraticCurveTo(tipMidX + prongX * 0.35 * rightSideScale, forkCleftY, tipMidX + prongX * rightSideScale, tipApexY - 0.5);
-      ctx.quadraticCurveTo(tipWidth * (0.40 - sharp * 0.08) * rightSideScale + tipMidX, tipApexY + 1.0, tipWidth * 0.48 * rightSideScale, tipRearY);
-    } else {
-      ctx.moveTo(-tipWidth * 0.52 * leftSideScale, tipRearY);
-      ctx.bezierCurveTo(
-        -tipWidth * (0.5 - sharp * 0.12) * leftSideScale,
-        tipApexY + (tipRearY - tipApexY) * (0.18 + sharp * 0.22),
-        -tipWidth * tipShoulderFactor * leftSideScale + tipMidX,
-        tipApexY,
-        tipMidX,
-        tipApexY - sharp * 0.8
-      );
-      ctx.bezierCurveTo(
-        tipWidth * tipShoulderFactor * rightSideScale + tipMidX,
-        tipApexY,
-        tipWidth * (0.5 - sharp * 0.12) * rightSideScale,
-        tipApexY + (tipRearY - tipApexY) * (0.18 + sharp * 0.22),
-        tipWidth * 0.52 * rightSideScale,
-        tipRearY
-      );
-    }
-    ctx.stroke();
-
-    ctx.restore();
   }
+
+  ctx.restore();
+  ctx.restore();
   ctx.restore();
 }

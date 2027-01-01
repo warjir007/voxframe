@@ -250,12 +250,12 @@ export function stepMouthTemporalPredictor(
       buf.velocities[c] = 0;
     }
     if (canSmoothTongue) {
-      // Anatomically staggered muscular inertia: agile tip (lift/prot) > curled anterior body > heavy posterior dorsum (blade)
+      // Anatomically staggered & asymmetric muscular inertia: fast onset attack, slower elastic release
       const baseRate = 36 - 24 * safeTongueSmooth;
-      const aLift = 1 - Math.exp(-dt * baseRate * 1.14);
-      const aCurl = 1 - Math.exp(-dt * baseRate * 0.92);
-      const aBlade = 1 - Math.exp(-dt * baseRate * 0.78);
-      const aProt = 1 - Math.exp(-dt * baseRate * 1.04);
+      const aLift = 1 - Math.exp(-dt * baseRate * 1.14 * (rawTongueLift > p5 ? 1.18 : 0.80));
+      const aCurl = 1 - Math.exp(-dt * baseRate * 0.92 * (rawTongueCurl > p6 ? 1.16 : 0.80));
+      const aBlade = 1 - Math.exp(-dt * baseRate * 0.78 * (rawTongueBlade > p7 ? 1.12 : 0.82));
+      const aProt = 1 - Math.exp(-dt * baseRate * 1.04 * (rawTongueProtrusion > p8 ? 1.18 : 0.80));
       buf.filtered[5] = p5 + (rawTongueLift - p5) * aLift;
       buf.filtered[6] = p6 + (rawTongueCurl - p6) * aCurl;
       buf.filtered[7] = p7 + (rawTongueBlade - p7) * aBlade;
@@ -439,17 +439,29 @@ export function stepMouthTemporalPredictor(
     const tongueChannelMult =
       c === 5 ? 1.14 : c === 8 ? 1.04 : c === 6 ? 0.92 : c === 7 ? 0.78 : 1.0;
     const tongueCutScale = c >= 5 ? (1 - safeTongueSmooth * 0.56) * tongueChannelMult : 1;
-    // Biomechanical asymmetry: active syllable onset/shaping attacks crisply while trailing releases settle smoothly
+    // Biomechanical asymmetry across jaw, lips, and tongue:
+    // - Jaw opening (c === 0): fast attack, slower viscoelastic closing (bilabial seal override below preserves M/B/P snaps)
+    // - Lip shape (c === 1, 2): moderate stretch/pucker attack, elastic release
+    // - Tongue (c >= 5): crisp articulatory onset, smooth follow-through release
     const isAttacking = Math.abs(predTarget) > Math.abs(buf.filtered[c]);
     const isHorizontal = c === 1 || c === 2;
-    // Horizontal: attack gently, release slower still (elastic settle).
+    const isJawChannel = c === 0;
+    const isTongueChannel = c >= 5;
     const asymScale = isHorizontal
       ? isAttacking
         ? 0.98
-        : 0.78
-      : isAttacking
-        ? 1.0 + 0.14 * cohLeadGate
-        : 0.90 + 0.10 * cohLeadGate;
+        : 0.72
+      : isJawChannel
+        ? isAttacking
+          ? 1.18 + 0.14 * cohLeadGate
+          : 0.72 + 0.08 * cohLeadGate
+        : isTongueChannel
+          ? isAttacking
+            ? 1.14 + 0.12 * cohLeadGate
+            : 0.78 + 0.08 * cohLeadGate
+          : isAttacking
+            ? 1.04 + 0.14 * cohLeadGate
+            : 0.86 + 0.10 * cohLeadGate;
     const baseCutoff =
       (c === 1
         ? 12 + 8 * coherence + (1 - hfCrispness) * 3

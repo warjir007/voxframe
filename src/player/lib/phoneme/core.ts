@@ -233,8 +233,8 @@ export function interpArticulationInto(
   } else if (aIsLabio && !bIsLabio && b.openness >= 0.36) {
     sOpen = burstOutEase01(clampedU);
   } else if (isVowelPair && (aIsOpenVowel !== bIsOpenVowel)) {
-    // Jaw accelerates slightly faster opening/closing across wide-to-close vowel jumps (A <-> I/U)
-    sOpen = smoothLead01(clampedU, 1.18);
+    // Asymmetric jaw trajectory: opening accelerates briskly; closing settles with softer viscoelastic drag
+    sOpen = b.openness > a.openness ? smoothLead01(clampedU, 1.24) : softGlideEase01(clampedU);
   }
 
   // Continuous bidirectional rounding/spread decoupling (eliminates threshold pops and stretched-pucker overlap):
@@ -308,6 +308,10 @@ export function interpArticulationInto(
     if (zh) {
       const zhJawDelay = !aIsOpenVowel && bIsOpenVowel ? 0.025 : 0.045;
       sOpen = quintic01(Math.max(0, (clampedU - zhJawDelay) / (1 - zhJawDelay)));
+    } else if (b.openness > a.openness + 0.04) {
+      sOpen = smoothLead01(clampedU, 1.22);
+    } else if (b.openness < a.openness - 0.04) {
+      sOpen = softGlideEase01(clampedU) * 0.55 + s * 0.45;
     } else {
       sOpen = sOpen * 0.78 + softGlideEase01(clampedU) * 0.22;
     }
@@ -335,12 +339,16 @@ export function interpArticulationInto(
         ? s
         : s;
 
-  // Anatomically staggered tongue musculature:
-  // tip (lift/protrusion) is fastest -> retroflex curl is intermediate -> heavy blade/dorsum glides smoothest
+  // Anatomically staggered & asymmetric tongue musculature:
+  // tip attacks rapidly on elevation/protrusion and settles smoothly on passive drop; dorsum glides smoothest
+  const tipAttack =
+    b.tongueLift > a.tongueLift + 0.06 || (b.tongueProtrusion ?? 0) > (a.tongueProtrusion ?? 0) + 0.06;
   const sTip =
     (aIsStopOrAffricate && b.openness >= 0.38) || (bIsStopOrAffricate && a.openness >= 0.38)
       ? fastInEase01(clampedU)
-      : smoothLead01(clampedU, tipRate);
+      : tipAttack
+        ? smoothLead01(clampedU, tipRate)
+        : s * 0.65 + softGlideEase01(clampedU) * 0.35;
   const sCurl =
     (a.tongueCurl ?? 0) >= 0.55 && b.spread >= 0.45
       ? smoothLead01(clampedU, 1.24)

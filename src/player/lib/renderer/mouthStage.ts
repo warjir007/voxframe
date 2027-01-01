@@ -11,7 +11,7 @@ import { getGlassesProtectMask } from './eye';
 import { evalPchipN, evalPchipZeroAlloc, sampleBellLut, sampleCrispBicubicInto, smoothstep } from './math';
 
 // import { JAW_DROP_HEADROOM, jawDropGain } from './mouthMotion';
-import { JAW_DROP_HEADROOM, incisorGapPx, jawDropGain, lipVolumeScale, tongueClearance } from './mouthMotion'; 
+import { JAW_DROP_HEADROOM, incisorGapPx, jawDropGain, lipVolumeScale, projectTmjArc2D, tongueClearance } from './mouthMotion'; 
 
 import { warpMouthPixels, type MouthWarpParams } from './mouthWarpKernel';
 import { CHEEK_GRID_NX, CHEEK_GRID_NY, CHEEK_GRID_STRIDE, CHEEK_VERTS, LIP_LUT_N, LUT_COS_BELL, LUT_JAW_ARCH, LUT_SIN_BELL, MAX_EDGE_RIM_PTS, MOUTH_EDGE_CURVE_SAMPLES, _edgePtsBotU, _edgePtsBotV, _edgePtsTopU, _edgePtsTopV, _liveMouthEdgeContour, _lowerRevealScratch, _meshMouthLive, _rgbScratch, _rimPtsDv, _rimPtsNom, _rimPtsU, cheekVertDispU, cheekVertDispV, cheekVertShade, computeLowerTeethExposureInto, cornerMusclePullFactors, drawLowerTeethLocal, drawTongueLocal, drawUpperTeethLocal, lutChinDropW, lutEdgeBotDv, lutEdgeBotU01, lutEdgeTopDv, lutEdgeTopU01, lutLowerArch, lutRestChinV, lutRestInnerBot, lutRestInnerTop, lutRestTop, lutRestBot, lutRestThickBot, lutRestThickTop, lutUpperArch, muscleCouplingFactors, sampleLipLut, stepCheekSoftTissueInto, stepJawSilhouette } from './mouth';
@@ -1357,8 +1357,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           };
 
           // Anatomically true depth order (back -> front) drawn directly into cavCtx:
-          //   Normal speech:     口腔 -> 舌头 (behind both arches) -> 下牙 -> 上牙 (Class I overbite on top)
-          //   Interdental (TH):  口腔 -> 下牙 (below tip) -> 舌尖 (between teeth) -> 上牙 (on top casting bite shadow)
+          //   Strict Z-index: 上唇(外遮罩) > 上牙 > 舌体(前缘越齿) > 下牙 > 舌根 > 下唇(外遮罩) > 口腔内壁阴影
           if (isInterdentalLayer && !anatomical) {
             drawLowerArchOn(cavCtx);
             drawTongueOnCav();
@@ -1366,7 +1365,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           } else {
             drawTongueOnCav();
             drawLowerArchOn(cavCtx);
-            if (anatomical && tipReach > 0.12 && interDentalGapPx > 0) drawTongueOnCav(true);
+            const showAnteriorTipOverLower = anatomical && tipReach > 0.08;
+            if (showAnteriorTipOverLower) drawTongueOnCav(true);
             drawUpperTeethOnCav();
           }
 
@@ -1488,7 +1488,6 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         cg.lastArchSpread = posSpreadVal;
         cg.lastArchLabio = labioTuck;
         cg.lastArchPress = pressFactor;
-        const cupidFlatten = 1 - 0.55 * smoothstep(0.45, 1.0, effectiveOpenness);
         const oCircleMix =
           Math.max(0, Math.min(1, (ringRoundWeight - 0.08) / 0.46)) *
           (mouthStyle === 'beak' ? 0.35 : 1.0);
@@ -1496,6 +1495,8 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           mouthStyle === 'lips'
             ? smoothstep(0.18, 0.90, posSpreadVal) * (1 - oCircleMix * 0.85) * (1 - pressFactor * 0.85)
             : 0;
+        const cupidFlatten =
+          (1 - 0.55 * smoothstep(0.45, 1.0, effectiveOpenness)) * (1 - 0.42 * spreadRimMix);
         const retroFlareMix =
           mouthStyle === 'lips'
             ? smoothstep(0.14, 0.34, ringRoundWeight) *
@@ -1510,15 +1511,15 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             : 0;
         const pressSealMix = smoothstep(0.08, 0.65, pressFactor);
         const upperArchExp = Math.max(
-          0.44,
-          1.04 - ringRoundWeight * 0.44 - laughArchWeight * 0.28 - openArchBroadMix * 0.14 - spreadRimMix * 0.12 - retroFlareMix * 0.12
+          0.42,
+          1.04 - ringRoundWeight * 0.44 - laughArchWeight * 0.28 - openArchBroadMix * 0.14 - spreadRimMix * 0.20 - retroFlareMix * 0.12
         );
         // Wide-open mouths need a broad, rounded lower rim (ellipse-like U), not
         // the peaked cos^1.16 hump that made "ah" an inverted triangle.
         const openRoundLower = smoothstep(0.28, 0.96, effectiveOpenness) * (1 - Math.min(1, laughArchWeight * 0.6));
         const lowerArchExp = Math.max(
-          0.46,
-          1.04 - ringRoundWeight * 0.38 + laughArchWeight * 0.12 - 0.46 * openRoundLower - spreadRimMix * 0.18 - retroFlareMix * 0.14
+          0.44,
+          1.04 - ringRoundWeight * 0.38 + laughArchWeight * 0.12 - 0.46 * openRoundLower - spreadRimMix * 0.24 - retroFlareMix * 0.14
         );
         const restCurveAtten = (1 - oCircleMix * 0.85) * cupidFlatten * (1 - pressSealMix * 0.35);
         const spanTopL = cg.spanTopL;
@@ -1540,7 +1541,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
               cupidFlatten *
               (1 - pressSealMix * 0.72) *
               (1 - labioGate * 0.48) *
-              (1 + spreadRimMix * 0.14)
+              (1 - spreadRimMix * 0.50)
             : 0;
         const isCatArch = mouthStyle === 'cat';
         const isBunnyArch = mouthStyle === 'bunny';
@@ -2056,6 +2057,10 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       const cPin = cg.cheekPin;
       const cPinNorm = cg.cheekWNorm;
 
+      const absSinYawCheek = perspEnabled ? Math.abs(Math.sin((perspYawDeg * Math.PI) / 180)) : 0;
+      const farCheekYawScale = perspEnabled ? Math.max(0.42, 1 - absSinYawCheek * 0.48) : 1;
+      const pitchCheekPersp = perspEnabled ? Math.max(0.75, Math.cos((perspPitchDeg * Math.PI) / 180)) : 1;
+
       for (let vIdx = 0; vIdx < CHEEK_VERTS; vIdx++) {
         const pin = cPin[vIdx];
         if (pin <= 0.0005) {
@@ -2069,16 +2074,26 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         const wb = cWBuccal[vIdx];
         const wj = cWJaw[vIdx];
         const pn = cPinNorm[vIdx];
-        // Apple-cheek raise per side rides the existing CHEEK mesh malar
-        // weights (distance falloff via wm/pin), no new deformation.
+        // Apple-cheek & nasolabial FACS projection synced with head Yaw/Pitch 2.5D perspective
         const sideCheek = cSide[vIdx] < 0 ? microCheekL : microCheekR;
         const sideNaso = cSide[vIdx] < 0 ? microNasoL : microNasoR;
+        const isFarCheek = farSideSign !== 0 && cSide[vIdx] * farSideSign > 0;
+        const sideYawGain = isFarCheek ? farCheekYawScale : 1;
+        const sideNasoPersp = isFarCheek ? farNasoGain : 1;
         cheekVertDispU[vIdx] =
-          (wn * nasoDu + wm * (malarDu + sideCheek * mouthWidth * 0.03) + wb * buccalDu + wj * jawDu) * pn * cSide[vIdx];
+          (wn * nasoDu + wm * (malarDu + sideCheek * mouthWidth * 0.03) + wb * buccalDu + wj * jawDu) *
+          pn *
+          cSide[vIdx] *
+          sideYawGain;
         cheekVertDispV[vIdx] =
-          (wn * nasoDv + wm * (malarDv - sideCheek * mouthWidth * 0.055) + wb * buccalDv + wj * jawDv) * pn;
+          (wn * nasoDv + wm * (malarDv - sideCheek * mouthWidth * 0.055) + wb * buccalDv + wj * jawDv) *
+          pn *
+          sideYawGain *
+          pitchCheekPersp;
         cheekVertShade[vIdx] =
-          (malarShadeGain * wm + sideCheek * 0.02 * wm - (nasoShadeGain + sideNaso * 0.02) * wn - buccalShadeGain * wb) * pin;
+          (malarShadeGain * wm + sideCheek * 0.02 * wm - (nasoShadeGain + sideNaso * 0.02) * wn - buccalShadeGain * wb) *
+          pin *
+          sideNasoPersp;
       }
 
       const cheekSpanU = cg.cheekSpanU;
@@ -2323,12 +2338,14 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       );
       const thickScaleBot = Math.max(
         0.58,
-        //Math.min(2.04, (1 + 0.66 * poutThickGain) * (1 - smileThinGain * 1.05 - pressThinGain - labioThinBot))
-        // Real lips thicken only modestly when pursed; more stretches "O" into a long triangle.
-        Math.min(anatomical ? Math.min(1.1, 0.3 + 0.75 * widthMod) : 2.04, tissueScale * (1 + 0.66 * poutThickGain * shapeWeight + 0.09 * purse) *
-            (1 - smileThinGain * 1.05 * shapeWeight - pressThinGain - labioThinBot))
+        Math.min(
+          anatomical ? 1.38 : 2.04,
+          tissueScale *
+            (1 + 0.66 * poutThickGain * shapeWeight + 0.09 * purse) *
+            (1 - smileThinGain * 1.05 * shapeWeight - pressThinGain - labioThinBot)
+        )
       );
-      const zBulgePinch = Math.min(0.16, puckerRollGain * 0.085);
+      const zBulgePinch = Math.min(0.22, puckerRollGain * 0.125);
       const lipCheekMarginTop = Math.max(6, mouthWidth * 0.10);
       const lipCheekMarginBot = Math.max(7, mouthWidth * 0.12);
       const lipCheekFeatherV = Math.max(7, mouthWidth * 0.10);
@@ -2550,7 +2567,11 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       wp.restRimBlend = restRimBlend;
       wp.upLiftCenter = upLiftCenter;
       wp.jawDropCenter = jawDropCenter;
+      const tmjOpenNorm =
+        jawTeethGap >= 0 ? Math.min(effectiveOpenness, jawTeethGap * 1.15) : effectiveOpenness;
+      const jawTmjProj = projectTmjArc2D(tmjOpenNorm);
       wp.jawDropSilhouette = jawDropSilhouette;
+      wp.jawTmjRecess = jawTmjProj.recessNorm;
       wp.pressOffset = pressOffset;
       wp.pressFactor = pressFactor;
       wp.thickScaleTop = thickScaleTop;

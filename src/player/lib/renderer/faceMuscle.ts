@@ -41,15 +41,25 @@ export function stepFaceMuscle(
     s.jawVel = s.mentalis = s.pressure = 0;
     return { jawLag: 0, mentalis: 0, puff: 0 };
   }
-  // ~5.2 Hz, damping 0.64: natural soft-tissue lag trailing the jaw with subtle organic settle.
-  const w = 2 * Math.PI * 5.2;
+  // ~5.2 Hz asymmetric soft-tissue spring: brisk opening attack, softer viscoelastic closing settle.
+  const wBase = 2 * Math.PI * 5.2;
+  const jawAttacking = open >= s.jaw;
+  const w = jawAttacking ? wBase * 1.06 : wBase * 0.92;
+  const damp = jawAttacking ? 0.64 : 0.72;
   const steps = Math.max(1, Math.ceil(dt / 0.004));
   for (let i = 0; i < steps; i++) {
     const h = dt / steps;
-    s.jawVel += (w * w * (open - s.jaw) - 2 * 0.64 * w * s.jawVel) * h;
+    s.jawVel += (w * w * (open - s.jaw) - 2 * damp * w * s.jawVel) * h;
     s.jaw += s.jawVel * h;
   }
-  s.mentalis = ease(s.mentalis, Math.min(1, Math.max(press, labio * 0.8, round * 0.55)), 0.036, 0.11, dt);
+  const jawStretchChin = Math.max(0, (open - 0.45) * 0.42);
+  s.mentalis = ease(
+    s.mentalis,
+    Math.min(1, Math.max(press, labio * 0.8, round * 0.55, jawStretchChin)),
+    0.036,
+    0.11,
+    dt
+  );
   s.pressure = ease(s.pressure, smooth01(0.32, 0.72, press), 0.042, 0.085, dt);
   return {
     jawLag: Math.max(-0.22, Math.min(0.22, s.jaw - open)),
