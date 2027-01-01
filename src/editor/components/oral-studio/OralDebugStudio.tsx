@@ -26,6 +26,7 @@ import { OralHeader } from './panels/OralHeader';
 import { MouthStyleSelector } from './panels/MouthStyleSelector';
 import { RealMouthPreview } from './panels/RealMouthPreview';
 import { SchematicPreview } from './panels/SchematicPreview';
+import { OralXrayPanel } from './panels/OralXrayPanel';
 import { VisemePresetColumn } from './panels/VisemePresetColumn';
 import { ToothArchHeader } from './panels/ToothArchHeader';
 import { ArchSwitcherControls } from './panels/ArchSwitcherControls';
@@ -87,7 +88,7 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
   const [selectedEmotionExpr, setSelectedEmotionExpr] = useState<AvatarExpression>(
     focusRequest?.emotionId ?? (avatarExpression && avatarExpression !== 'neutral' ? avatarExpression : 'happy')
   );
-  const [previewMode, setPreviewMode] = useState<'real' | 'schematic'>(
+  const [previewMode, setPreviewMode] = useState<'real' | 'schematic' | 'xray'>(
     canRealPreview ? 'real' : 'schematic'
   );
   const [mobilePreviewCollapsed, setMobilePreviewCollapsed] = useState(false);
@@ -362,6 +363,17 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
               >
                 结构选牙
               </button>
+              <button
+                type="button"
+                onClick={() => setPreviewMode('xray')}
+                className={`rounded-md px-2 py-1 font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  previewMode === 'xray'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                🩻 口腔透视
+              </button>
             </div>
 
             <div className="flex items-center gap-1.5 min-w-0">
@@ -391,7 +403,9 @@ export const OralDebugStudio: React.FC<OralDebugStudioProps> = ({
           </div>
 
           <div className={mobilePreviewCollapsed ? 'hidden lg:block' : 'block'}>
-            {previewMode === 'real' && sourceCanvasRef && landmarks ? (
+            {previewMode === 'xray' ? (
+              <OralXrayPanel oralParams={oralParams} visemeLabel={activePreviewLabel} />
+            ) : previewMode === 'real' && sourceCanvasRef && landmarks ? (
               <RealMouthPreview
                 compact
                 sourceCanvasRef={sourceCanvasRef}
