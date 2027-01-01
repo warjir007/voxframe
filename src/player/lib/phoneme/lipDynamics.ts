@@ -87,6 +87,34 @@ const CHANNEL_KEYS: readonly (keyof typeof CHANNELS)[] = [
   'labiodental',
 ];
 
+let _dynCap = 0;
+let _dynHold = new Float32Array(0);
+let _dynSrc = new Float32Array(0);
+let _dynFwd = new Float32Array(0);
+let _dynBwd = new Float32Array(0);
+let _rampLutSize = -1;
+let _rampLut = new Float32Array(0);
+
+function ensureDynBuffers(n: number): void {
+  if (n <= _dynCap) return;
+  _dynCap = Math.max(256, n + 128);
+  _dynHold = new Float32Array(_dynCap);
+  _dynSrc = new Float32Array(_dynCap);
+  _dynFwd = new Float32Array(_dynCap);
+  _dynBwd = new Float32Array(_dynCap);
+}
+
+function getRampLut(ramp: number): Float32Array {
+  if (ramp === _rampLutSize) return _rampLut;
+  _rampLutSize = ramp;
+  _rampLut = new Float32Array(ramp + 1);
+  const rampInv = 1 / (ramp + 1);
+  for (let d = 0; d <= ramp; d++) {
+    _rampLut[d] = 0.5 + 0.5 * Math.cos(Math.PI * d * rampInv);
+  }
+  return _rampLut;
+}
+
 export function applyLipDynamics<T extends LipFrame>(
   frames: T[],
   fps: number,
@@ -95,18 +123,21 @@ export function applyLipDynamics<T extends LipFrame>(
   const n = frames.length;
   if (n < 3 || !(fps > 0)) return frames;
   const ramp = Math.max(1, Math.round(fps * 0.025));
-  const hold = new Float32Array(n);
-  const rampInv = 1 / (ramp + 1);
+  ensureDynBuffers(n);
+  const hold = _dynHold.subarray(0, n);
+  hold.fill(0);
+  const rampLut = getRampLut(ramp);
   for (let i = 0; i < n; i++) {
     const f = frames[i];
     const sealPeak = f.lipPress > f.labiodental ? f.lipPress : f.labiodental;
     if (sealPeak <= 0.28) continue;
     // Continuous seal strength (exact 0 below 0.28, exact 1 above 0.60) prevents abrupt hold pops
     const sealStrength = smooth01(0.28, 0.60, sealPeak);
-    const dStart = Math.max(0, i - ramp);
-    const dEnd = Math.min(n - 1, i + ramp);
+    const dStart = i > ramp ? i - ramp : 0;
+    const dEnd = i + ramp < n ? i + ramp : n - 1;
     for (let j = dStart; j <= dEnd; j++) {
-      const w = (0.5 + 0.5 * Math.cos(Math.PI * (j - i) * rampInv)) * sealStrength;
+      const dist = j >= i ? j - i : i - j;
+      const w = rampLut[dist] * sealStrength;
       if (w > hold[j]) hold[j] = w;
     }
   }
@@ -120,9 +151,9 @@ export function applyLipDynamics<T extends LipFrame>(
   }
 
   const dt = 1 / fps;
-  const src = new Float32Array(n);
-  const fwd = new Float32Array(n);
-  const bwd = new Float32Array(n);
+  const src = _dynSrc.subarray(0, n);
+  const fwd = _dynFwd.subarray(0, n);
+  const bwd = _dynBwd.subarray(0, n);
   for (let ki = 0; ki < CHANNEL_KEYS.length; ki++) {
     const key = CHANNEL_KEYS[ki];
     const c = CHANNELS[key];

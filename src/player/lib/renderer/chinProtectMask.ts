@@ -127,7 +127,7 @@ export function getChinProtectMaskRaster(
  * 0 = allow normal deformation, 1 = 100% locked against distortion.
  */
 export function sampleChinProtectMask01(
-  alpha: Uint8Array,
+  alpha: Uint8Array | Uint8ClampedArray,
   maskW: number,
   maskH: number,
   px: number,
