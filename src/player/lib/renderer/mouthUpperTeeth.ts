@@ -128,9 +128,9 @@ export function drawUpperTeethLocal(
     if (upperTeethSprite.canvas.width !== spriteW || upperTeethSprite.canvas.height !== spriteH) {
       upperTeethSprite.canvas.width = spriteW;
       upperTeethSprite.canvas.height = spriteH;
-      upperTeethSprite.ctx = upperTeethSprite.canvas.getContext('2d', { willReadFrequently: true });
+      upperTeethSprite.ctx = upperTeethSprite.canvas.getContext('2d');
     } else if (!upperTeethSprite.ctx) {
-      upperTeethSprite.ctx = upperTeethSprite.canvas.getContext('2d', { willReadFrequently: true });
+      upperTeethSprite.ctx = upperTeethSprite.canvas.getContext('2d');
     }
     const sCtx = upperTeethSprite.ctx;
     if (!sCtx) return;
@@ -637,9 +637,7 @@ export function drawUpperTeethLocal(
         teethVisibility,
         openness,
         role,
-        mouthStyle === 'lips',
-        false,
-        phiMid
+        mouthStyle === 'lips'
       );
 
       if (i < teethCount - 1 && gap > 0.1) {

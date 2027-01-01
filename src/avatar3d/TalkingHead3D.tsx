@@ -993,7 +993,15 @@ export function TalkingHead3D(props: Props) {
             params.faceOnly = true;
             params.faceOnlyRect = dirtyOut;
             renderLipSyncFrame(params);
-            uploadFaceRegion(frame, dirtyOut.w > 0 && dirtyOut.h > 0 ? dirtyOut : null);
+            // Anchor-mesh mode displays anchorMesh's own texture, not
+            // `texture`: uploading here was a wasted dirty-rect GPU upload
+            // every speaking frame. Force a full re-upload if the fit mode
+            // later switches back to a texture-backed face.
+            if (anchorPlane) {
+              texAllocated = false;
+            } else {
+              uploadFaceRegion(frame, dirtyOut.w > 0 && dirtyOut.h > 0 ? dirtyOut : null);
+            }
             if (anchorMesh && source) anchorFaceUploaded = true;
           }
           if (anchorHead && anchorMesh && source) {

@@ -43,3 +43,14 @@ modulepreloads referenced by `dist/index.html`.
   re-rendering the whole shell; anchor-drag commit throttling.
 - TalkingHead3D chunk: lazy HairGroom/GLTFLoader/OrbitControls inside
   the 3D panel; named three imports experiment.
+
+## Render-loop batch (same day)
+
+- TalkingHead3D anchor-mesh mode no longer uploads the unused face
+  texture every speaking frame (dirty-rect GPU upload eliminated;
+  full re-upload forced when switching fit mode back).
+- Hidden tab without PiP/captureStream consumer no longer renders
+  720x720 frames into an invisible canvas (battery/thermals); PiP and
+  capture tracks still receive background frames, audio unaffected.
+- Teeth sprite canvases dropped `willReadFrequently` (never read back;
+  was forcing CPU rasterization).

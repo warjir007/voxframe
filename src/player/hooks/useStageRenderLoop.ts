@@ -2251,6 +2251,12 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
         void audioCtxRef.current.resume().catch(() => {});
       }
       const nowMs = performance.now();
+      // Hidden tab with no PiP/capture consumer: rendering 720x720 into an
+      // invisible canvas is pure battery/thermal cost; audio continues
+      // independently. PiP and captureStream tracks still get frames.
+      const needsBackgroundFrames =
+        isPipActiveRef.current || pipVideoTrackRef.current?.readyState === 'live';
+      if (document.hidden && !needsBackgroundFrames) return;
       // Drive at 60Hz when tab is hidden or rAF is throttled/stalled (>24ms), avoiding rAF collision in foreground
       if ((document.hidden || nowMs - lastRafMs > 24) && nowMs - lastRenderedMs >= 11) {
         runTick(nowMs, true);
@@ -2299,7 +2305,9 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
       ) {
         void audioCtxRef.current.resume().catch(() => {});
       }
-      if (isPipActiveRef.current || document.hidden) {
+      const needsBackgroundFrames =
+        isPipActiveRef.current || pipVideoTrackRef.current?.readyState === 'live';
+      if (!document.hidden || needsBackgroundFrames) {
         startBgTicker();
       } else {
         stopBgTicker();
