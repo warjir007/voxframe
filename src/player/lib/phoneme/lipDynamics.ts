@@ -1,6 +1,6 @@
 /**
  * Final shaping of the precomputed lip trajectory: zero-lag spring smoothing,
- * a soft clamp. Offline (the whole segment
+ * velocity / acceleration limits and a soft clamp. Offline (the whole segment
  * is known), so it adds no latency. Lip closures (b p m, f v) stay pinned.
  */
 interface LipFrame {
@@ -11,14 +11,13 @@ interface LipFrame {
   labiodental: number;
 }
 
-// halfLife (s). The filter bandwidth alone bounds speed: hard velocity or
-// acceleration caps act unevenly on the two passes and make the mouth lag.
+// halfLife (s), max speed (units/s), max acceleration (units/s^2)
 const CHANNELS = {
-  openness: { halfLife: 0.027 },
-  spread: { halfLife: 0.034 },
-  roundness: { halfLife: 0.039 },
-  lipPress: { halfLife: 0.012 },
-  labiodental: { halfLife: 0.0135 },
+  openness: { halfLife: 0.0135, vMax: 10.6, aMax: 255 },
+  spread: { halfLife: 0.019, vMax: 8.4, aMax: 195 },
+  roundness: { halfLife: 0.022, vMax: 7.8, aMax: 175 },
+  lipPress: { halfLife: 0.008, vMax: 24, aMax: 750 },
+  labiodental: { halfLife: 0.009, vMax: 22, aMax: 680 },
 } as const;
 
 function smooth01(edge0: number, edge1: number, x: number): number {
@@ -30,6 +29,8 @@ function smooth01(edge0: number, edge1: number, x: number): number {
 function followInPlace(
   target: Float32Array,
   omega: number,
+  vMax: number,
+  aMax: number,
   sub: number,
   h: number,
   out: Float32Array,
@@ -44,7 +45,12 @@ function followInPlace(
     for (let i = 0; i < n; i++) {
       const ti = target[i];
       for (let k = 0; k < sub; k++) {
-        v += (omegaSq * (ti - x) - twoOmega * v) * h;
+        let a = omegaSq * (ti - x) - twoOmega * v;
+        if (a > aMax) a = aMax;
+        else if (a < -aMax) a = -aMax;
+        v += a * h;
+        if (v > vMax) v = vMax;
+        else if (v < -vMax) v = -vMax;
         x += v * h;
       }
       out[i] = x;
@@ -55,7 +61,12 @@ function followInPlace(
     for (let i = n - 1; i >= 0; i--) {
       const ti = target[i];
       for (let k = 0; k < sub; k++) {
-        v += (omegaSq * (ti - x) - twoOmega * v) * h;
+        let a = omegaSq * (ti - x) - twoOmega * v;
+        if (a > aMax) a = aMax;
+        else if (a < -aMax) a = -aMax;
+        v += a * h;
+        if (v > vMax) v = vMax;
+        else if (v < -vMax) v = -vMax;
         x += v * h;
       }
       out[i] = x;
@@ -111,7 +122,7 @@ export function applyLipDynamics<T extends LipFrame>(
   const dt = 1 / fps;
   const src = new Float32Array(n);
   const fwd = new Float32Array(n);
-  const smoothed = new Float32Array(n);
+  const bwd = new Float32Array(n);
   for (let ki = 0; ki < CHANNEL_KEYS.length; ki++) {
     const key = CHANNEL_KEYS[ki];
     const c = CHANNELS[key];
@@ -119,30 +130,28 @@ export function applyLipDynamics<T extends LipFrame>(
     const sub = Math.max(1, Math.ceil((dt * omega) / 0.25));
     const h = dt / sub;
     for (let i = 0; i < n; i++) src[i] = frames[i][key];
-    // Backward pass runs over the forward result, so the lags cancel and each
-    // transition stays a single S-curve. (Averaging two independent passes
-    // leaves a half-way plateau that reads as a two-step mouth movement.)
-    followInPlace(src, omega, sub, h, fwd, false);
-    followInPlace(fwd, omega, sub, h, smoothed, true);
+    // Forward and backward passes averaged: their lags cancel.
+    followInPlace(src, omega, c.vMax, c.aMax, sub, h, fwd, false);
+    followInPlace(src, omega, c.vMax, c.aMax, sub, h, bwd, true);
     if (key === 'openness') {
       for (let i = 0; i < n; i++) {
         const wi = hold[i];
-        const y = wi * src[i] + (1 - wi) * smoothed[i];
+        const y = wi * src[i] + (1 - wi) * ((fwd[i] + bwd[i]) * 0.5);
         out[i].openness = softClamp(y > 0 ? y : 0);
       }
     } else if (key === 'spread') {
       for (let i = 0; i < n; i++) {
-        const y = smoothed[i];
+        const y = (fwd[i] + bwd[i]) * 0.5;
         out[i].spread = y < -1 ? -1 : y > 1 ? 1 : y;
       }
     } else if (key === 'roundness') {
       for (let i = 0; i < n; i++) {
-        const y = smoothed[i];
+        const y = (fwd[i] + bwd[i]) * 0.5;
         out[i].roundness = softClamp(y > 0 ? y : 0);
       }
     } else if (key === 'lipPress') {
       for (let i = 0; i < n; i++) {
-        const y = smoothed[i];
+        const y = (fwd[i] + bwd[i]) * 0.5;
         const s = src[i];
         // Keep firm bilabial peaks pinned while spring-smoothing entry/release flanks
         const keep = smooth01(0.42, 0.72, s);
@@ -151,7 +160,7 @@ export function applyLipDynamics<T extends LipFrame>(
       }
     } else {
       for (let i = 0; i < n; i++) {
-        const y = smoothed[i];
+        const y = (fwd[i] + bwd[i]) * 0.5;
         const s = src[i];
         const keep = smooth01(0.40, 0.70, s);
         const blended = y + (s - y) * keep;

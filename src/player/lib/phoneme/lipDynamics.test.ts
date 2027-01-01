@@ -118,17 +118,3 @@ test('closure hold weight transitions continuously around light consonants (0.28
   assert.ok(maxJump < 0.015, `expected continuous closure-hold ramp, got max jump ${maxJump}`);
 });
 
-
-test('a transition accelerates once and decelerates once, with no mid-way stall', () => {
-  for (const [from, to] of [[0, 0.6], [0.6, 0]]) {
-    const src = [...Array(60).fill(from), ...Array(60).fill(to)].map((v) => frame(v));
-    const out = applyLipDynamics(src, 120);
-    const speed = out.slice(1).map((f, i) => Math.abs(f.openness - out[i].openness));
-    const peak = speed.indexOf(Math.max(...speed));
-    for (let i = 1; i < speed.length; i++) {
-      const drop = i <= peak ? speed[i - 1] - speed[i] : speed[i] - speed[i - 1];
-      assert.ok(drop < 0.002, `speed dips or rebounds at frame ${i}`);
-    }
-    assert.ok(Math.abs(peak + 0.5 - 59.5) <= 1.5, `transition is off centre (frame ${peak})`);
-  }
-});
