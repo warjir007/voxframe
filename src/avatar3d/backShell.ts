@@ -405,21 +405,24 @@ export function unifiedShellGeometry(
 
   // Interior fill: closed smooth 3D volumetric core without planar disc artifacts.
   // Front pole -> smooth expanding ellipsoidal rings -> back pole.
+  // Both poles are single vertices + triangle fans so the fill is a closed manifold
+  // (boundaryEdges === 0). This seals the hollow between the front/back shells.
   const frontZ = N ? Math.max(...frontBoundary.map((p) => p.z)) : 0;
   const backZ = Math.min(...core.rimZ) - rz * 0.85;
   const cz = (frontZ + backZ) / 2;
   const depthSpan = Math.max(10, Math.abs(frontZ - backZ) / 2);
   const fillStart = pos.length / 3;
-  const fillRings: { x: number; y: number; z: number }[][] = [];
   const FILL_STEPS = 16;
+  // Intermediate latitude rings only (exclude exact poles; poles are single verts).
+  const midRings: { x: number; y: number; z: number }[][] = [];
 
-  for (let j = 0; j <= FILL_STEPS; j++) {
-    const theta = (j / FILL_STEPS) * Math.PI; // 0 = front pole, PI = back pole
+  for (let j = 1; j < FILL_STEPS; j++) {
+    const theta = (j / FILL_STEPS) * Math.PI; // (0, PI) exclusive
     const sinT = Math.sin(theta);
     const cosT = Math.cos(theta);
     const z = cz + cosT * depthSpan * 0.82;
     const radScale = sinT * 0.86;
-    fillRings.push(Array.from({ length: stride }, (_, i) => {
+    midRings.push(Array.from({ length: stride }, (_, i) => {
       const a = i % ANGLES, ang = (a / ANGLES) * Math.PI * 2;
       const f = frontAt(ang);
       const bx = base.pos[a * 3], by = base.pos[a * 3 + 1];
@@ -433,31 +436,65 @@ export function unifiedShellGeometry(
     }));
   }
 
-  for (const ring of fillRings) {
+  // Front pole (single vertex)
+  const frontPoleIdx = pos.length / 3;
+  pos.push(cx, cy, cz + depthSpan * 0.82);
+  uvBack.push(base.uvBack[base.rings * stride * 2], base.uvBack[base.rings * stride * 2 + 1]);
+  uvFront.push(cx / size, cy / size);
+  blend.push(0); fgAlpha.push(1); fill.push(1);
+
+  // Mid rings (each still stride = ANGLES+1 verts, last coincides with first)
+  for (const ring of midRings) {
     for (const pt of ring) {
       pos.push(pt.x, pt.y, pt.z);
-      // Sample the back photo centre (hair) for a solid interior tone.
       uvBack.push(base.uvBack[base.rings * stride * 2], base.uvBack[base.rings * stride * 2 + 1]);
       uvFront.push(cx / size, cy / size);
-      blend.push(0);
-      fgAlpha.push(1);
-      fill.push(1);
+      blend.push(0); fgAlpha.push(1); fill.push(1);
     }
   }
-  for (let j = 0; j < fillRings.length - 1; j++) {
+
+  // Back pole (single vertex)
+  const backPoleIdx = pos.length / 3;
+  pos.push(cx, cy, cz - depthSpan * 0.82);
+  uvBack.push(base.uvBack[base.rings * stride * 2], base.uvBack[base.rings * stride * 2 + 1]);
+  uvFront.push(cx / size, cy / size);
+  blend.push(0); fgAlpha.push(1); fill.push(1);
+
+  const midStart = frontPoleIdx + 1;
+  // Fan: front pole -> first mid ring (use a .. a+1, same as original side winding)
+  if (midRings.length > 0) {
     for (let i = 0; i < ANGLES; i++) {
-      const a = fillStart + j * stride + i, b = a + stride;
+      const a = midStart + i;
+      index.push(frontPoleIdx, a, a + 1);
+    }
+  }
+  // Side walls between consecutive mid rings
+  for (let j = 0; j < midRings.length - 1; j++) {
+    for (let i = 0; i < ANGLES; i++) {
+      const a = midStart + j * stride + i;
+      const b = midStart + (j + 1) * stride + i;
       index.push(a, b, a + 1, a + 1, b, b + 1);
     }
   }
-  const fillTris = (fillRings.length - 1) * ANGLES * 6;
+  // Fan: last mid ring -> back pole
+  if (midRings.length > 0) {
+    const lastRing = midStart + (midRings.length - 1) * stride;
+    for (let i = 0; i < ANGLES; i++) {
+      index.push(lastRing + i, backPoleIdx, lastRing + i + 1);
+    }
+  }
+
+  const fanTris = midRings.length > 0 ? ANGLES * 2 * 3 : 0;
+  const sideTris = Math.max(0, midRings.length - 1) * ANGLES * 6;
+  const fillTris = fanTris + sideTris;
 
   return {
     ...base, pos, uvBack, uvFront, blend, fgAlpha, index, fill,
     bridgeRings: BRIDGE_RINGS, bridgeStart, fillStart,
     topology: meshTopologyStats(pos, index),
     fillTopology: meshTopologyStats(
-      pos.slice(fillStart * 3), index.slice(index.length - fillTris).map((v) => v - fillStart),
+      pos.slice(fillStart * 3),
+      index.slice(index.length - fillTris).map((v) => v - fillStart),
     ),
   };
 }
