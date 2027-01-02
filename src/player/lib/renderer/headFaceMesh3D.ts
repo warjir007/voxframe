@@ -169,7 +169,15 @@ void main() {
     }
     rotRel += hangDelta * hangBand;
   }
-  vec3 world = mix(worldRest, uPivot + rotRel, aFollow);
+  vec3 world = uPivot + rotRel;
+  if (aFollow < 1.0) {
+    // Rotate each section on an arc, not a chord that narrows the neck on turns.
+    vec4 q = normalize(vec4(uRot[1].z - uRot[2].y, uRot[2].x - uRot[0].z,
+      uRot[0].y - uRot[1].x, 1.0 + uRot[0].x + uRot[1].y + uRot[2].z));
+    q = normalize(mix(vec4(0.0, 0.0, 0.0, 1.0), q, aFollow));
+    vec3 arm = mix(worldRest, posed, aFollow) - uPivot;
+    world = uPivot + arm + 2.0 * cross(q.xyz, cross(q.xyz, arm) + q.w * arm);
+  }
 
   // Perspective based purely on rotation-induced depth displacement (dz) around
   // the skull center (uProjCenter) so pose=0 has zero jump and pitch never stretches
@@ -492,11 +500,7 @@ function drawWeldedNeck(
     }
   }
   const smooth = (t: number) => { const c = Math.max(0, Math.min(1, t)); return c * c * (3 - 2 * c); };
-  // Plan D: no pad beyond the neck silhouette; columns clamp inside the edges.
-  const pad = 0;
-  const neckCx = (neck.edgeL + neck.edgeR) / 2;
-  const neckHalf = Math.max(1, (neck.edgeR - neck.edgeL) / 2);
-  const band = neck.faceH * neckBand();
+  const band = Math.max(4, neck.faceH * neckBand());
   const verts = new Float32Array((NECK_ROWS + 1) * cols * NECK_FLOATS);
   let vp = 0;
   for (let r = 0; r <= NECK_ROWS; r++) {
@@ -504,19 +508,16 @@ function drawWeldedNeck(
     for (let c = 0; c < cols; c++) {
       const [jx, jy, jz] = state.jaw[c];
       const side = c === 0 || c === cols - 1;
-      const targetX = neck.edgeL - pad + (neck.edgeR - neck.edgeL + 2 * pad) * c / (cols - 1);
-      const bottomY = Math.min(neck.collarY, jy + Math.max(4, band));
-      const restX = jx + (targetX - jx) * smooth(t);
+      const targetX = neck.edgeL + (neck.edgeR - neck.edgeL) * c / (cols - 1);
+      const span = Math.max(0, neck.collarY - jy);
+      const taper = smooth(t * Math.max(1, span / band));
+      const restX = jx + (targetX - jx) * taper;
       verts[vp++] = restX;
-      verts[vp++] = jy + (bottomY - jy) * t;
+      verts[vp++] = jy + span * t;
       verts[vp++] = jz + (sphere.pivotZ - jz) * smooth(t);
-      verts[vp++] = (side ? 1 - smooth(t * 3) : 1) * (1 - smooth((t - 0.45) / 0.55));
+      verts[vp++] = (side ? 1 - smooth(t * 3) : 1) * (1 - smooth((t - 0.65) / 0.35));
       verts[vp++] = 0;
-      // Plan C: side contour stays locked, only the centre under the chin
-      // transitions; top row (r=0) follows fully so it never detaches.
-      const nx = Math.abs(restX - neckCx) / neckHalf;
-      const sideLock = 1 - smooth((nx - 0.6) / 0.35);
-      verts[vp++] = (1 - smooth(t)) * (r === 0 ? 1 : 1 - smooth(t * 3) * (1 - sideLock));
+      verts[vp++] = 1 - smooth(t);
     }
   }
   const tris: number[] = [];

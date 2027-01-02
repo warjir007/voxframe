@@ -239,10 +239,13 @@ export function renderLipSyncFrame({
         layerCache: null,
         applyHeadAffineToCtx: () => {},
       }
-    : resolveHeadPose(headPoseFrameCtx);
+    : resolveHeadPose({
+        ...headPoseFrameCtx, output: outCtx,
+        chestRoll: isMacroCloseUp ? totalTilt + totalSwayX / height : -Math.atan(groundedShearX),
+        chestLift: (breatheY + speechBob + animSpineY + (isBounceMode || isMacroCloseUp ? bodyFloatY : 0)) / height,
+      });
 
-  // 1d-2. Stationary neck & collar lock: do not warp or rotate the neck/collar
-  // mesh during head turns so neck skin and surrounding collars remain 100% still.
+  // 1d-2. The neck bends in torso space; its base stays on the collar.
   // One neck layer beneath the head; the mesh's optional second neck stays off.
   // Prefer the fitted jaw strip; never stack two animated necks.
   const neckPose = headPose.hasHeadPose && headPose.sphere && headPose.layerCache

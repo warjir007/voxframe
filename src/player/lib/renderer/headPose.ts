@@ -27,6 +27,9 @@ import type { OcularFrameState } from '../ocularExpression';
 export type ApplyHeadAffine = (targetCtx: CanvasRenderingContext2D) => void;
 
 export interface HeadPoseContext {
+  output?: CanvasRenderingContext2D;
+  chestRoll?: number;
+  chestLift?: number;
   sourceCanvas: HTMLCanvasElement;
   sourcePixels: Uint8ClampedArray | undefined;
   width: number;
@@ -71,7 +74,7 @@ export interface HeadPoseResolved {
 }
 
 const NOOP_AFFINE: ApplyHeadAffine = () => {};
-const _headPoseLatch = { active: false, quietSince: -1 };
+const poses = new WeakMap<CanvasRenderingContext2D, ReturnType<typeof createPortraitPose>>();
 
 export function resolveRestingHeadSphereGeometry(
   frame: Pick<
@@ -228,8 +231,16 @@ export function resolveHeadPose(frame: HeadPoseContext): HeadPoseResolved {
     (!editingAnchors || htdActive) &&
     (allowEyeOverlay || htdActive);
 
-  // Temporal smoothing (critically-damped style, tau~55ms).
+  const output = frame.output ?? ctx;
+  let state = poses.get(output);
+  if (!state || state.source !== sourceCanvas || !poseActiveInput || !sourcePixels) {
+    state = createPortraitPose(sourceCanvas);
+    poses.set(output, state);
+  }
+  const _headPoseLatch = state.latch;
+  const follow = poseActiveInput && !htd && !editingAnchors;
   const sm = smoothHeadPose(
+    state, follow ? frame.chestRoll ?? 0 : 0, follow ? frame.chestLift ?? 0 : 0,
     poseActiveInput ? rawHeadPitch : 0,
     poseActiveInput ? rawHeadYaw : 0,
     poseActiveInput ? rawHeadRoll : 0,
@@ -240,9 +251,9 @@ export function resolveHeadPose(frame: HeadPoseContext): HeadPoseResolved {
   // into missing backside geometry.
   const portraitYawDeg = Math.abs(cg.autoEstYawDeg) >= 8 ? cg.autoEstYawDeg : 0;
   const safe = computeHeadSafeLimits(portraitYawDeg);
-  const satPitch = softSaturateRange(sm.pitch, safe.pitchMin, safe.pitchMax);
+  const satPitch = softSaturateRange(sm.pitch + (follow ? sm.nod : 0), safe.pitchMin, safe.pitchMax);
   const satYaw = softSaturateRange(sm.yaw, safe.yawMin, safe.yawMax);
-  const satRoll = softSaturateRange(sm.roll, safe.rollMin, safe.rollMax);
+  const satRoll = softSaturateRange(sm.roll + (follow ? sm.lean : 0), safe.rollMin, safe.rollMax);
   // Corner-of-the-box poses (all axes near limit) over-stretch the fusion;
   // ease the whole pose back to the combined ellipsoid budget.
   const budgeted = applyCombinedPoseBudget(satYaw, satPitch, satRoll);
@@ -415,19 +426,27 @@ export function renderThroatMicroLayer(
   }
 }
 
-const _poseSmooth = { pitch: 0, yaw: 0, roll: 0, t: -1, init: false };
-function smoothHeadPose(pitch: number, yaw: number, roll: number, timeSec: number) {
-  const s = _poseSmooth;
-  if (!s.init || !Number.isFinite(timeSec)) {
-    s.pitch = pitch; s.yaw = yaw; s.roll = roll; s.t = timeSec; s.init = true;
-    return s;
-  }
+export function createPortraitPose(source: HTMLCanvasElement) {
+  return { source, pitch: 0, yaw: 0, roll: 0, t: NaN, chest: 0, lift: 0, lean: 0, nod: 0,
+    latch: { active: false, quietSince: -1 } };
+}
+
+export function smoothHeadPose(s: ReturnType<typeof createPortraitPose>, chest: number, lift: number,
+  pitch: number, yaw: number, roll: number, timeSec: number) {
   const dt = timeSec - s.t;
-  if (Math.abs(dt) <= 0.0005) return s; // same frame, another render target
-  if (dt < -0.0005 || dt > 0.5) { // rewind / loop / seek / tab switch: snap
+  if (!Number.isFinite(dt) || dt < 0 || dt > 0.5) {
     s.pitch = pitch; s.yaw = yaw; s.roll = roll; s.t = timeSec;
+    s.chest = chest; s.lift = lift; s.lean = s.nod = 0;
+    s.latch.active = false; s.latch.quietSince = -1;
     return s;
   }
+  if (Math.abs(dt) <= 0.0005) return s; // same frame, another render target
+  // The canvas already carries the torso. Only its transient lag belongs on the skull.
+  const b = 1 - Math.exp(-dt / 0.105);
+  s.chest += (chest - s.chest) * b;
+  s.lift += (lift - s.lift) * b;
+  s.lean = Math.max(-0.035, Math.min(0.035, (s.chest - chest) * 0.7));
+  s.nod = Math.max(-0.024, Math.min(0.024, (lift - s.lift) * 1.6));
   const a = 1 - Math.exp(-dt / 0.055);
   s.pitch += (pitch - s.pitch) * a;
   s.yaw += (yaw - s.yaw) * a;
