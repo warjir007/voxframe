@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { HairstyleProfile } from './hairReconstruct';
 import { acquireHairCardAtlas } from './hairCardAtlas';
-import { createHairShaderMaterial, type HairShaderMaterialHandle } from './hairMaterial';
+import { createHairShaderMaterial, type HairShaderMaterialHandle, type HairClearance } from './hairMaterial';
+import { createHairSpringState, stepHairSpring } from '../player/lib/renderer/hairSystem3D';
 
 /** Ellipsoid bounds of the head in world/rest space (structurally compatible with TargetSurface). */
 export interface HairHeadBounds {
@@ -74,6 +75,8 @@ export interface BuiltHairGroom {
   setColor: (hex: string) => void;
   setSheen: (sheen: number) => void;
   setSway: (timeSec: number, amp?: number) => void;
+  setPose: (timeSec: number, yaw: number, pitch: number, roll: number, enabled: boolean) => void;
+  setClearance: (value: HairClearance | null) => void;
   dispose: () => void;
 }
 
@@ -863,6 +866,8 @@ export function buildHairFromGroom(
   const cy = (target.minY + target.maxY) * 0.5;
   const skullCenter = new THREE.Vector3(target.centerX, cy, target.centerZ);
   const headRadius = (rx + ry + rz) / 3;
+  const spring = createHairSpringState();
+  const skull = { center: skullCenter, radii: new THREE.Vector3(rx, ry, rz) };
 
   const baseHalfW = headRadius * 0.145 * clamp(groom.cardWidth, 0.4, 2.0);
   const clumpCount = Math.max(0, Math.min(6, Math.round(groom.clumpDensity)));
@@ -984,10 +989,12 @@ export function buildHairFromGroom(
       pass: 'cutout',
       alphaTest: 0.30,
       swayAmp: headRadius * 0.028,
+      skull,
     });
     handles.push(h);
     const m = new THREE.Mesh(cutoutGeo, h.material);
     m.name = 'groom-hair-cutout';
+    m.frustumCulled = false;
     m.userData.generatedHair = true;
     m.renderOrder = 3;
     group.add(m);
@@ -1001,10 +1008,12 @@ export function buildHairFromGroom(
       sheen: groom.sheen,
       pass: 'wispy',
       swayAmp: headRadius * 0.042,
+      skull,
     });
     handles.push(h);
     const m = new THREE.Mesh(wispyGeo, h.material);
     m.name = 'groom-hair-wispy';
+    m.frustumCulled = false;
     m.userData.generatedHair = true;
     m.renderOrder = 4;
     group.add(m);
@@ -1026,6 +1035,18 @@ export function buildHairFromGroom(
     },
     setSway: (timeSec: number, amp?: number) => {
       handles.forEach((h, i) => h.setSway(timeSec, amp !== undefined ? amp * (i === 1 ? 1.45 : 1) : undefined));
+    },
+    setPose: (timeSec, yaw, pitch, roll, enabled) => {
+      stepHairSpring(spring, yaw, pitch, roll, timeSec, 12, 0.72, enabled);
+      const lag = (target: number, value: number) => enabled ? clamp(value - target, -0.06, 0.06) : 0;
+      handles.forEach((h, i) => {
+        h.setMotion(-lag(pitch, spring.pitch), lag(yaw, spring.yaw), -lag(roll, spring.roll));
+        h.setSway(Number.isFinite(timeSec) ? timeSec : 0,
+          enabled ? headRadius * (i === 1 ? 0.042 : 0.028) : 0);
+      });
+    },
+    setClearance: (value) => {
+      handles.forEach((h) => h.setClearance(value));
     },
     dispose: () => {
       group.parent?.remove(group);

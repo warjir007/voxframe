@@ -2875,12 +2875,13 @@ export async function detectHeadCapsuleWithMediaPipe(
               if (hairConf) {
                 hairProbW = hairConf.width;
                 hairProbH = hairConf.height;
-                hairProb = hairConf.getAsFloat32Array();
+                hairProb = new Float32Array(hairConf.getAsFloat32Array());
               }
             } finally {
               hairRes.close?.();
             }
-          } catch {
+          } catch (error) {
+            console.warn('[head-fit] Hair confidence segmentation failed; using multiclass mask.', error);
             hairProb = null;
           }
         }

@@ -470,12 +470,18 @@ export function TalkingHead3D(props: Props) {
     let anchorLocalCenter: THREE.Vector3 | null = null;
     let anchorHeadObj: THREE.Object3D | null = null;
     let anchorBoxSize = new THREE.Vector3(0.2, 0.26, 0.2);
+    let groomBounds: HairHeadBounds | null = null;
+    const neckStart = new THREE.Vector3(), neckEnd = new THREE.Vector3();
+    const shoulderStart = new THREE.Vector3(), shoulderEnd = new THREE.Vector3(), neckScale = new THREE.Vector3();
 
     const disposeHair = () => {
       if (builtGroom) {
         builtGroom.dispose();
         builtGroom = null;
       }
+      groomBounds = null;
+      anchorMesh?.setPhotoHair(photoHairEarsRef.current, hairOnlyMask);
+      projected?.setPhotoHair(true);
     };
 
     const targetFromBox = (b: THREE.Box3): HairHeadBounds => {
@@ -494,10 +500,28 @@ export function TalkingHead3D(props: Props) {
 
     const rebuildHair = () => {
       disposeHair();
-      if (anchorPlane) return; // anchor renderer already draws the photo hair
       if (!hairOn || !hairTarget || !hairBox || dead) return;
+      if ((anchorPlane || (projected && photoHairEarsRef.current)) && !hairOnlyMask) {
+        setHairStyle('等待独立头发遮罩；保留照片头发以避免重复轮廓');
+        return;
+      }
 
-      const surface = faceMeta?.targetSurface ?? targetFromBox(hairBox);
+      const surface = anchorPlane ? targetFromBox(hairBox) : faceMeta?.targetSurface ?? targetFromBox(hairBox);
+      const attachGroom = (built: BuiltHairGroom) => {
+        groomBounds = surface;
+        if (anchorMesh) {
+          anchorMesh.mesh.add(built.group);
+          anchorMesh.setPhotoHair(false, hairOnlyMask);
+        } else if (restHeadInv) {
+          built.group.applyMatrix4(restHeadInv);
+          hairTarget!.add(built.group);
+        } else {
+          scene.add(built.group);
+          hairTarget!.attach(built.group);
+        }
+        builtGroom = built;
+        projected?.setPhotoHair(false);
+      };
       skullSpecRef.current = extractSkullGeometrySpec(surface, live.current.landmarks);
       const maxAniso = renderer.capabilities.getMaxAnisotropy();
       const custom = customGroomRef.current;
@@ -508,9 +532,7 @@ export function TalkingHead3D(props: Props) {
           sheen: hairSheenRef.current,
         };
         const built = buildHairFromGroom(groomData, surface, { maxAnisotropy: maxAniso });
-        if (restHeadInv) built.group.applyMatrix4(restHeadInv);
-        hairTarget.add(built.group);
-        builtGroom = built;
+        attachGroom(built);
         setHairStyle(`3D 精修 · ${built.strandCount} 束 / ${built.cardCount} 发片`);
         return;
       }
@@ -531,14 +553,7 @@ export function TalkingHead3D(props: Props) {
         })),
       };
       const built = buildHairFromGroom(scaledGroom, surface, { maxAnisotropy: maxAniso });
-      if (restHeadInv) {
-        built.group.applyMatrix4(restHeadInv);
-        hairTarget.add(built.group);
-      } else {
-        scene.add(built.group);
-        hairTarget.attach(built.group);
-      }
-      builtGroom = built;
+      attachGroom(built);
       setHairStyle(`${profile.style} · 立体发束`);
     };
     rebuildHairRef.current = rebuildHair;
@@ -550,6 +565,8 @@ export function TalkingHead3D(props: Props) {
 
     updatePhotoHairEarsRef.current = (enabled: boolean) => {
       projected?.setPhotoHairEars(enabled);
+      if (projected && !hairOnlyMask) rebuildHair();
+      anchorMesh?.setPhotoHair(enabled && !builtGroom, hairOnlyMask);
       if (hairCapMesh) hairCapMesh.visible = !anchorPlane && !hairOnRef.current && !enabled;
     };
     updateAdamsAppleRef.current = (prominence: number) => {
@@ -1016,7 +1033,7 @@ export function TalkingHead3D(props: Props) {
             appliedBackAlign = backAlignKey;
             anchorMesh.setBack(appliedBack, backAlignRef.current);
           }
-          if (rearCap) rearCap.visible = !appliedBack;
+          if (rearCap) rearCap.visible = !appliedBack && !builtGroom;
           if (anchorHead && anchorMesh && source) {
             // Same live face, geometry and pose matrix as the anchor editor.
             // Uniforms update every frame on the GPU; texture re-uploads only when faceDirty.
@@ -1064,6 +1081,7 @@ export function TalkingHead3D(props: Props) {
               lastUnderlayCropKey = cropKey;
             }
             }
+            if (underlayPlane) underlayPlane.visible = photoHairEarsRef.current && !builtGroom;
           }
           faceHandle?.setJawOpen(params.openness);
           if (projected) {
@@ -1137,9 +1155,7 @@ export function TalkingHead3D(props: Props) {
         }
       }
       controls.update();
-      if (builtGroom && hairSwayRef.current) {
-        builtGroom.setSway(now);
-      }
+      builtGroom?.setPose(now, pose.yaw, pose.pitch, pose.roll, hairSwayRef.current);
       if (tonePending && source && faceHandle) {
         tonePending = false;
         if (projected) {
@@ -1177,6 +1193,29 @@ export function TalkingHead3D(props: Props) {
         anchorPlane.position.copy(center);
         anchorPlane.scale.set(plateW, plateH, plateW);
         anchorMesh?.syncBridge();
+        if (builtGroom && groomBounds) anchorMesh?.syncHair(builtGroom.group, groomBounds);
+      }
+      if (builtGroom && genBones && genNeckMesh) {
+        const neck = genBones.get('Neck'), head = genBones.get('Head');
+        const left = genBones.get('LeftShoulder'), right = genBones.get('RightShoulder');
+        if (neck && head && left && right) {
+          neck.getWorldPosition(neckStart);
+          head.getWorldPosition(neckEnd);
+          neckEnd.lerp(neckStart, 0.2);
+          left.getWorldPosition(shoulderStart);
+          right.getWorldPosition(shoulderEnd);
+          genNeckMesh.getWorldScale(neckScale);
+          if (!genNeckMesh.geometry.boundingBox) genNeckMesh.geometry.computeBoundingBox();
+          const bounds = genNeckMesh.geometry.boundingBox!;
+          const radius = Math.max(bounds.max.x - bounds.min.x, bounds.max.z - bounds.min.z)
+            * 0.5 * Math.max(Math.abs(neckScale.x), Math.abs(neckScale.z));
+          builtGroom.setClearance({
+            neck: [neckStart, neckEnd, radius],
+            shoulders: [shoulderStart, shoulderEnd, radius],
+          });
+        } else {
+          builtGroom.setClearance(null);
+        }
       }
       renderer.render(scene, camera);
       raf = requestAnimationFrame(loop);

@@ -20,7 +20,7 @@ import {
   FACE_MESH_VERTEX_COUNT,
 } from './faceMeshTopology';
 import { drawHeadPivotCrosshair, uploadHeadTexToGl, type HeadDirtyRect, type HeadSphereGeometry } from './headSphere3D';
-import { stepHairSpring, type HairSpringState } from './hairSystem3D';
+import { createHairSpringState, stepHairSpring, type HairSpringState } from './hairSystem3D';
 import { computeFaceOuterRings, OUTER_RING_FRACS } from './faceOuterRing';
 
 export interface HeadFaceMeshRenderParams {
@@ -667,12 +667,9 @@ function buildRefinedTopology(): void {
 }
 
 // 2nd-order spring-damper physics states for mid-length hair and lower shoulder-drape tips.
-const _hairMidSpring: HairSpringState = {
-  yaw: 0, pitch: 0, roll: 0, vy: 0, vp: 0, vr: 0, t: -1, init: false,
-};
-const _hairDrapeSpring: HairSpringState = {
-  yaw: 0, pitch: 0, roll: 0, vy: 0, vp: 0, vr: 0, t: -1, init: false,
-};
+const hairSprings = new WeakMap<CanvasRenderingContext2D, {
+  source: HTMLCanvasElement; mesh: number[]; mid: HairSpringState; drape: HairSpringState;
+}>();
 
 function compileShader(gl: WebGLRenderingContext, type: number, src: string): WebGLShader | null {
   const s = gl.createShader(type);
@@ -873,26 +870,34 @@ export function fillRotMat3(yaw: number, pitch: number, roll: number, out: Float
 }
 
 function updateHairSprings(
+  ctx: CanvasRenderingContext2D,
+  source: HTMLCanvasElement,
+  mesh: number[],
   yaw: number,
   pitch: number,
   roll: number,
   timeSec: number,
   hairSway: number
 ) {
+  let springs = hairSprings.get(ctx);
+  if (!springs || springs.source !== source || springs.mesh !== mesh) {
+    springs = { source, mesh, mid: createHairSpringState(), drape: createHairSpringState() };
+    hairSprings.set(ctx, springs);
+  }
   const active = hairSway > 0.01;
   // Mid-length hair: responsive damped spring (crisp inertia + gentle follow-through).
   const omegaMid = 15.5 - Math.min(4.5, hairSway * 3.0);
   const zetaMid = 0.68 - Math.min(0.14, hairSway * 0.08);
-  stepHairSpring(_hairMidSpring, yaw, pitch, roll, timeSec, omegaMid, zetaMid, active);
+  stepHairSpring(springs.mid, yaw, pitch, roll, timeSec, omegaMid, zetaMid, active);
 
   // Lower shoulder-drape tips: softer spring, lags slightly behind mid-length hair.
   const omegaDrape = 10.5 - Math.min(3.5, hairSway * 2.2);
   const zetaDrape = 0.56 - Math.min(0.14, hairSway * 0.09);
-  stepHairSpring(_hairDrapeSpring, yaw, pitch, roll, timeSec, omegaDrape, zetaDrape, active);
+  stepHairSpring(springs.drape, yaw, pitch, roll, timeSec, omegaDrape, zetaDrape, active);
 
   return {
-    mid: _hairMidSpring,
-    drape: _hairDrapeSpring,
+    mid: springs.mid,
+    drape: springs.drape,
   };
 }
 
@@ -1287,7 +1292,7 @@ export function renderHeadFaceMesh3D(params: HeadFaceMeshRenderParams): void {
     fillRotMat3(yaw, pitch, roll, _hairRotMat3);
     fillRotMat3(yaw, pitch, roll, _hairHangRotMat3);
   } else {
-    const springs = updateHairSprings(yaw, pitch, roll, timeSec, hairSway);
+    const springs = updateHairSprings(outCtx, headCanvas, meshData.verts, yaw, pitch, roll, timeSec, hairSway);
     // Cohesive hair follow: hair tracks head rotation smoothly as ONE whole with only
     // subtle damped secondary micro-motion (never splits or shears away from the skull!).
     const hairYaw = clampLag(yaw, yaw * 0.84 + springs.mid.yaw * 0.16, 0.036);

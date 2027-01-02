@@ -51,6 +51,10 @@ export interface HairSpringState {
   init: boolean;
 }
 
+export function createHairSpringState(): HairSpringState {
+  return { yaw: 0, pitch: 0, roll: 0, vy: 0, vp: 0, vr: 0, t: 0, init: false };
+}
+
 export interface HairThreeSegmentRig {
   midYaw: number;
   midPitch: number;
@@ -138,6 +142,8 @@ export function buildHairAnalysis(params: {
 
   const maskImg = mCtx.getImageData(0, 0, width, height);
   const md = maskImg.data;
+  const originalAlpha = new Uint8Array(width * height);
+  for (let i = 0; i < originalAlpha.length; i++) originalAlpha[i] = md[i * 4 + 3];
 
   // Approximate protected core face oval (never decontaminate or deform eyes, mouth, nose, skin).
   const faceCoreRx = Math.max(16, Math.min(sphereRx * 0.62, faceH * 0.56));
@@ -262,6 +268,7 @@ export function buildHairAnalysis(params: {
         // Strictly target the semi-transparent wispy edge band (never touch solid core or face).
         if (aByte <= 8 || aByte >= 247) continue;
         if (isInsideFaceCore(x, y)) continue;
+        if (hasPaintedHair && samplePainted(x, y) < 0.08) continue;
         // Skip lower chin/neck junction so decontamination never alters neck skin!
         if (y > chinY - faceH * 0.12 && Math.abs(x - sphereCx) < faceCoreRx * 0.95) continue;
 
@@ -273,8 +280,8 @@ export function buildHairAnalysis(params: {
         const xp = x < width - 1 ? x + 1 : x;
         const ym = y > 0 ? y - 1 : y;
         const yp = y < height - 1 ? y + 1 : y;
-        const gaX = md[(rowOff + xp) * 4 + 3] - md[(rowOff + xm) * 4 + 3];
-        const gaY = md[(yp * width + x) * 4 + 3] - md[(ym * width + x) * 4 + 3];
+        const gaX = originalAlpha[rowOff + xp] - originalAlpha[rowOff + xm];
+        const gaY = originalAlpha[yp * width + x] - originalAlpha[ym * width + x];
         const gLen = Math.hypot(gaX, gaY);
         if (gLen < 1.5) continue;
         const nx = gaX / gLen; // points INWARD toward solid hair
@@ -287,7 +294,8 @@ export function buildHairAnalysis(params: {
           const sy = Math.round(y + ny * s);
           if (sx < 0 || sy < 0 || sx >= width || sy >= height) break;
           const sp = (sy * width + sx) * 4;
-          if (md[sp + 3] >= 242 && sourcePixels[sp + 3] >= 220) {
+          if (originalAlpha[sy * width + sx] >= 242 && sourcePixels[sp + 3] >= 220
+            && !isInsideFaceCore(sx, sy) && (!hasPaintedHair || samplePainted(sx, sy) >= 0.35)) {
             fR = sourcePixels[sp];
             fG = sourcePixels[sp + 1];
             fB = sourcePixels[sp + 2];
@@ -304,7 +312,7 @@ export function buildHairAnalysis(params: {
           const sy = Math.round(y - ny * s);
           if (sx < 0 || sy < 0 || sx >= width || sy >= height) break;
           const sp = (sy * width + sx) * 4;
-          if (md[sp + 3] <= 12 && sourcePixels[sp + 3] >= 200) {
+          if (originalAlpha[sy * width + sx] <= 12 && sourcePixels[sp + 3] >= 200) {
             bR = sourcePixels[sp];
             bG = sourcePixels[sp + 1];
             bB = sourcePixels[sp + 2];
@@ -332,8 +340,12 @@ export function buildHairAnalysis(params: {
         const proj = ((cR - bR) * dr + (cG - bG) * dg + (cB - bB) * db) / Math.max(1, fbDist2);
         const origA = aByte / 255;
         const matteA = Math.max(0, Math.min(1, proj));
+        const residual = Math.hypot(cR - bR - matteA * dr, cG - bG - matteA * dg,
+          cB - bB - matteA * db);
+        const fitConfidence = conf * (1 - smoothstep(12, 40, residual));
+        if (fitConfidence <= 0.01) continue;
         // Gentle blend keeps thin wispy strands intact without stripping curl volume.
-        const refinedA = origA + (matteA - origA) * (0.64 * conf);
+        const refinedA = hasPaintedHair ? origA : origA + (matteA - origA) * (0.64 * fitConfidence);
         const newAByte = Math.max(0, Math.min(255, Math.round(refinedA * 255)));
         if (newAByte !== aByte) {
           md[p + 3] = newAByte;
@@ -352,8 +364,8 @@ export function buildHairAnalysis(params: {
         const cleanG = Math.max(0, Math.min(255, rawFg * 0.55 + fG * 0.45));
         const cleanB = Math.max(0, Math.min(255, rawFb * 0.55 + fB * 0.45));
 
-        const fringeW = Math.min(1, conf * (1 - Math.abs(refinedA - 0.5) * 1.45));
-        const outAlpha = Math.round(255 * Math.max(0.25 * conf, Math.min(0.95, fringeW * 1.15)));
+        const fringeW = Math.min(1, fitConfidence * (1 - Math.abs(refinedA - 0.5) * 1.45));
+        const outAlpha = Math.round(255 * Math.max(0.25 * fitConfidence, Math.min(0.95, fringeW * 1.15)));
         if (outAlpha > 4) {
           dd[p] = Math.round(cleanR);
           dd[p + 1] = Math.round(cleanG);
@@ -548,30 +560,21 @@ export function stepHairSpring(
   zeta: number,
   enabled: boolean
 ): void {
-  if (!state.init || !Number.isFinite(timeSec)) {
+  if (!state.init || !Number.isFinite(timeSec) || !enabled
+    || timeSec < state.t || timeSec - state.t > 0.5) {
     state.yaw = targetYaw;
     state.pitch = targetPitch;
     state.roll = targetRoll;
     state.vy = 0;
     state.vp = 0;
     state.vr = 0;
-    state.t = timeSec;
-    state.init = true;
+    state.t = Number.isFinite(timeSec) ? timeSec : 0;
+    state.init = Number.isFinite(timeSec);
     return;
   }
   const rawDt = timeSec - state.t;
   if (Math.abs(rawDt) <= 0.0005) return;
-  if (rawDt < -0.0005 || rawDt > 0.5 || !enabled) {
-    state.yaw = targetYaw;
-    state.pitch = targetPitch;
-    state.roll = targetRoll;
-    state.vy = 0;
-    state.vp = 0;
-    state.vr = 0;
-    state.t = timeSec;
-    return;
-  }
-  const steps = Math.min(4, Math.max(1, Math.ceil(rawDt / (1 / 60))));
+  const steps = Math.max(1, Math.ceil(rawDt / (1 / 120)));
   const dt = rawDt / steps;
   const k = omega * omega;
   const c = 2 * zeta * omega;

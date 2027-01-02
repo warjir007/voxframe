@@ -107,6 +107,7 @@ export interface ProjectedFace {
   setStrength: (s: number) => void;
   /** Toggle bringing over the 2D portrait's hair, temples, and ears (0 CPU cost). */
   setPhotoHairEars: (enabled: boolean) => void;
+  setPhotoHair: (enabled: boolean) => void;
   /** Adjust static 3D Adam's apple protrusion in real time (0=smooth, 1=natural, up to 2.5=prominent). */
   setAdamsApple: (prominence: number) => void;
   /** Adjust front flat chord proportion of the 3D neck cylinder & aligned 2D neck surface (0..0.80, default 0.33). */
@@ -659,6 +660,8 @@ function buildPhotoHairEarShell(
   headMaskTex: THREE.DataTexture,
   uniforms: {
     photoHairEars: { value: number };
+    photoHair: { value: number };
+    hairMask: THREE.DataTexture;
     projStrength: { value: number };
     hairColor: { value: THREE.Color };
     faceAnchor: { value: THREE.Vector4 };
@@ -855,6 +858,8 @@ function buildPhotoHairEarShell(
     shader.uniforms.uLiveFace = { value: portrait };
     shader.uniforms.uHeadMask = { value: headMaskTex };
     shader.uniforms.uPhotoHairEars = uniforms.photoHairEars;
+    shader.uniforms.uPhotoHair = uniforms.photoHair;
+    shader.uniforms.uHairMask = { value: uniforms.hairMask };
     shader.uniforms.uProjStrength = uniforms.projStrength;
     shader.uniforms.uHairColor = uniforms.hairColor;
     shader.uniforms.uFaceAnchor = uniforms.faceAnchor;
@@ -916,6 +921,8 @@ transformed += aAdamsOffset * uAdamsApple;
 uniform sampler2D uLiveFace;
 uniform sampler2D uHeadMask;
 uniform float uPhotoHairEars;
+uniform float uPhotoHair;
+uniform sampler2D uHairMask;
 uniform float uProjStrength;
 uniform vec3 uHairColor;
 uniform vec4 uFaceAnchor;
@@ -973,6 +980,7 @@ if (uPhotoHairEars > 0.001) {
 
   vec4 photo = texture2D(uLiveFace, sampleUv);
   shellAlpha = clamp(mA * photo.a * outerOnly * uProjStrength * uPhotoHairEars, 0.0, 1.0);
+  shellAlpha *= 1.0 - (1.0 - uPhotoHair) * texture2D(uHairMask, vShellUv).a;
   // Crisp alpha edge removes faint translucent halo around the silhouette.
   shellAlpha = smoothstep(0.18, 0.52, shellAlpha);
   if (shellAlpha < 0.02) discard;
@@ -1302,6 +1310,23 @@ export function projectFace(
   const headMaskSize = 512;
   const initMaskBytes = buildHeadMaskAlpha(src, opts.headMask ?? null, headMaskSize);
   const headMaskTex = buildMaskDataTexture(initMaskBytes, headMaskSize);
+  const hairMaskTex = buildMaskDataTexture(new Uint8Array(headMaskSize * headMaskSize), headMaskSize);
+  const photoHairUniform = { value: 1.0 };
+  const updateHairMask = (input: HeadMaskInput | null) => {
+    const hair = input?.hairOnlyMask;
+    const bytes = new Uint8Array(headMaskSize * headMaskSize);
+    if (hair) {
+      for (let y = 0; y < headMaskSize; y++) {
+        for (let x = 0; x < headMaskSize; x++) {
+          const sx = Math.min(hair.width - 1, Math.floor((x + 0.5) * hair.width / headMaskSize));
+          const sy = Math.min(hair.height - 1, Math.floor((y + 0.5) * hair.height / headMaskSize));
+          bytes[y * headMaskSize + x] = hair.alpha[sy * hair.width + sx];
+        }
+      }
+    }
+    updateMaskDataTexture(hairMaskTex, bytes, headMaskSize);
+  };
+  updateHairMask(opts.headMask ?? null);
 
   const cxU = src.cx / 1000;
   const topV = src.y.top / 1000;
@@ -1815,6 +1840,8 @@ float neckPhotoW = 0.0;
         shader.uniforms.uLiveFace = { value: portrait };
         shader.uniforms.uProjStrength = projStrength;
         shader.uniforms.uPhotoHairEars = photoHairEarsUniform;
+        shader.uniforms.uPhotoHair = photoHairUniform;
+        shader.uniforms.uHairMask = { value: hairMaskTex };
         shader.uniforms.uHairColor = hairColorUniform;
         shader.uniforms.uFullMap = fullMapUniform;
         shader.uniforms.uFaceAnchor = faceAnchorUniform;
@@ -1870,6 +1897,8 @@ uniform sampler2D uHeadMask;
 uniform sampler2D uLiveFace;
 uniform float uProjStrength;
 uniform float uPhotoHairEars;
+uniform float uPhotoHair;
+uniform sampler2D uHairMask;
 uniform vec3 uHairColor;
 uniform vec4 uFullMap;
 uniform vec4 uFaceAnchor;
@@ -1913,6 +1942,7 @@ if (uPhotoHairEars > 0.001 && vFaceProj.w > 0.001) {
     if (hMask > 0.08 && outerFrontW > 0.001 && headOnly > 0.001) {
       vec4 fullPhoto = texture2D(uLiveFace, fullUv);
       photoHeadW = clamp(smoothstep(0.22, 0.54, hMask) * headOnly * fullPhoto.a * outerFrontW * vFaceProj.w * uProjStrength * uPhotoHairEars, 0.0, 1.0);
+      photoHeadW *= 1.0 - (1.0 - uPhotoHair) * texture2D(uHairMask, fullUv).a;
       vec3 fullPhotoLin = pow(max(fullPhoto.rgb, vec3(0.0)), vec3(2.2));
       baseHeadRgb = mix(baseHeadRgb, fullPhotoLin, photoHeadW);
     }
@@ -1959,6 +1989,7 @@ if (vFaceProj.z > 0.001 && vFaceProj.w > 0.001 &&
   if (meshCount === 0) {
     warpTex.dispose();
     headMaskTex.dispose();
+    hairMaskTex.dispose();
     return null;
   }
 
@@ -1971,6 +2002,8 @@ if (vFaceProj.z > 0.001 && vFaceProj.w > 0.001 &&
     headMaskTex,
     {
       photoHairEars: photoHairEarsUniform,
+      photoHair: photoHairUniform,
+      hairMask: hairMaskTex,
       projStrength,
       hairColor: hairColorUniform,
       faceAnchor: faceAnchorUniform,
@@ -2003,6 +2036,9 @@ if (vFaceProj.z > 0.001 && vFaceProj.w > 0.001 &&
       photoHairEarsUniform.value = enabled ? 1.0 : 0.0;
       hairEarShell.visible = enabled;
     },
+    setPhotoHair: (enabled: boolean) => {
+      photoHairUniform.value = enabled ? 1 : 0;
+    },
     setAdamsApple: (prominence: number) => {
       adamsAppleUniform.value = clamp(prominence, 0, 2.5);
     },
@@ -2033,6 +2069,7 @@ if (vFaceProj.z > 0.001 && vFaceProj.w > 0.001 &&
       latestMask = mask;
       const bytes = buildHeadMaskAlpha(src, mask, headMaskSize);
       updateMaskDataTexture(headMaskTex, bytes, headMaskSize);
+      updateHairMask(mask);
       applyNeckPortraitFit?.(mask);
     },
     setHairColor: (hex: string) => {
@@ -2063,6 +2100,7 @@ if (vFaceProj.z > 0.001 && vFaceProj.w > 0.001 &&
       (hairEarShell.material as THREE.Material).dispose();
       warpTex.dispose();
       headMaskTex.dispose();
+      hairMaskTex.dispose();
     },
   };
 }

@@ -1,13 +1,14 @@
 // The anchor editor's head mesh as a real Three.js object: same vertices, rings, relief,
 // hair-volume / depth offsets, jaw recession, pivot and yaw/pitch/roll matrix as
 // headFaceMesh3D. Geometry is normalised to the head crop, so the panel's scale applies.
-// Not reproduced: the editor's secondary hair-spring lag.
+// Photographic hair keeps the editor mesh; optional grooms receive their own secondary motion.
 import * as THREE from 'three';
 import { createBackMesh, DEFAULT_BACK_ALIGN, type BackAlign, type BackPhoto } from './backShell';
 import { fitView } from '../core/sideDepth';
 import { sideColorGain } from '../player/lib/renderer/sideTextures';
 import { pickSideViews, type SideView } from '../core/sideViews';
 import { buildHeadMeshGeometry, fillRotMat3 } from '../player/lib/renderer/headFaceMesh3D';
+import type { HairHeadBounds } from './hairStrandEngine';
 
 /**
  * Per-vertex (u, v, weight) in one side photo, for every vertex including the ear and
@@ -96,6 +97,8 @@ const FRAG = `
 uniform sampler2D uFace, uMask, uSideA, uSideB;
 uniform vec3 uGainA, uGainB;
 uniform float uSolid;
+uniform sampler2D uHairMask;
+uniform float uHideHair;
 #ifdef JAW_BRIDGE
 uniform vec3 uSkin;
 varying float vBlend;
@@ -116,6 +119,7 @@ void main() {
   float mask = smoothstep(0.10, 0.74, texture2D(uMask, vUv).a);
   float edgeAlpha = mix(mix(1.0, mask, vOuter) * vEdge, 1.0, uSolid);
   float alpha = col.a * edgeAlpha;
+  alpha *= 1.0 - uHideHair * texture2D(uHairMask, vUv).a;
   if (alpha < 0.004) discard;
   vec3 rgb = col.rgb;
   vec4 sA = texture2D(uSideA, vSideA.xy);
@@ -166,6 +170,7 @@ export function createAnchorMesh(liveFace: HTMLCanvasElement, neck?: THREE.Skinn
     uJawOpen: { value: 0 }, uRelief: { value: 1 }, uVol: { value: 0 },
     uDepthScale: { value: 0 }, uSize: { value: liveFace.width },
     uSolid: { value: 0 },
+    uHairMask: { value: data(null, 0) }, uHideHair: { value: 0 },
   };
   const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
     uniforms,
@@ -211,9 +216,45 @@ export function createAnchorMesh(liveFace: HTMLCanvasElement, neck?: THREE.Skinn
   let lastHairFieldVersion = -1;
   let lastDepthCanvas: HTMLCanvasElement | null = null;
   let lastDepthVersion = -1;
+  let lastHairMask: object | null = null;
+  const sphereCenter = new THREE.Vector3();
+  const sphereRadii = new THREE.Vector3(1, 1, 1);
+  const hairTransform = new THREE.Matrix4(), hairBasis = new THREE.Matrix4();
 
   return {
     mesh,
+    setPhotoHair(enabled: boolean, mask: { width: number; height: number; alpha: ArrayLike<number> } | null) {
+      uniforms.uHideHair.value = !enabled && mask ? 1 : 0;
+      if (mask === lastHairMask) return;
+      lastHairMask = mask;
+      uniforms.uHairMask.value.dispose();
+      if (!mask) {
+        uniforms.uHairMask.value = data(null, 0);
+        return;
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = mask.width;
+      canvas.height = mask.height;
+      const ctx = canvas.getContext('2d')!;
+      const img = ctx.createImageData(mask.width, mask.height);
+      for (let i = 0; i < mask.alpha.length; i++) img.data[i * 4 + 3] = mask.alpha[i];
+      ctx.putImageData(img, 0, 0);
+      uniforms.uHairMask.value = data(canvas, 0);
+    },
+    syncHair(group: THREE.Group, target: HairHeadBounds) {
+      const crop = uniforms.uCrop.value, pivot = uniforms.uPivot.value;
+      // Groom vertices use rest head bounds; the face turn lives in the shader.
+      hairTransform.makeScale(1 / crop.z, -1 / crop.w, 1 / crop.z);
+      hairTransform.multiply(hairBasis.makeTranslation(pivot.x - crop.x, pivot.y - crop.y, 0));
+      hairTransform.multiply(hairBasis.setFromMatrix3(uniforms.uRot.value));
+      hairTransform.multiply(hairBasis.makeTranslation(sphereCenter.x - pivot.x, sphereCenter.y - pivot.y, 0));
+      hairTransform.multiply(hairBasis.makeScale(2 * sphereRadii.x / target.width,
+        -2 * sphereRadii.y / target.height, 2 * sphereRadii.z / target.depth));
+      hairTransform.multiply(hairBasis.makeTranslation(-target.centerX, -(target.minY + target.maxY) / 2, -target.centerZ));
+      group.matrixAutoUpdate = false;
+      group.matrix.copy(hairTransform);
+      group.matrixWorldNeedsUpdate = true;
+    },
     // The shader already turns the face. Move the neck pivot but cancel its
     // extra rotation on the head frame so the face never gets a double turn.
     followNeck(bone: THREE.Bone, head: THREE.Bone) {
@@ -256,6 +297,8 @@ export function createAnchorMesh(liveFace: HTMLCanvasElement, neck?: THREE.Skinn
     },
     update(f: AnchorMeshFrame, faceDirty = true) {
       const [meshData, sphere, , width, height] = f.geometry;
+      sphereCenter.set(sphere.cx, sphere.cy, sphere.pivotZ);
+      sphereRadii.set(sphere.rx, sphere.ry, sphere.rz);
       if (key !== f.geometryKey || builtFrom !== meshData) {
         key = f.geometryKey;
         builtFrom = meshData;
@@ -377,7 +420,7 @@ export function createAnchorMesh(liveFace: HTMLCanvasElement, neck?: THREE.Skinn
       back.dispose();
       mesh.geometry.dispose();
       (mesh.material as THREE.Material).dispose();
-      [face, uniforms.uSideA.value, uniforms.uSideB.value, uniforms.uMask.value, uniforms.uHairField.value, uniforms.uDepth.value].forEach((t) => t.dispose());
+      [face, uniforms.uSideA.value, uniforms.uSideB.value, uniforms.uMask.value, uniforms.uHairField.value, uniforms.uDepth.value, uniforms.uHairMask.value].forEach((t) => t.dispose());
     },
   };
 }

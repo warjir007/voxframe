@@ -25,6 +25,7 @@ export interface HairShaderOptions {
   alphaTest?: number;
   /** Subtle live wind/gravity sway amplitude (default 0.008). */
   swayAmp?: number;
+  skull?: { center: THREE.Vector3; radii: THREE.Vector3 };
 }
 
 export interface HairShaderMaterialHandle {
@@ -32,6 +33,13 @@ export interface HairShaderMaterialHandle {
   setColor: (hex: string) => void;
   setSheen: (sheen: number) => void;
   setSway: (timeSec: number, amp?: number) => void;
+  setMotion: (pitch: number, yaw: number, roll: number) => void;
+  setClearance: (value: HairClearance | null) => void;
+}
+
+export interface HairClearance {
+  neck: [THREE.Vector3, THREE.Vector3, number];
+  shoulders: [THREE.Vector3, THREE.Vector3, number];
 }
 
 const VERTEX_SHADER = /* glsl */ `
@@ -41,6 +49,8 @@ const VERTEX_SHADER = /* glsl */ `
 
   uniform float uSwayTime;
   uniform float uSwayAmp;
+  uniform vec3 uMotion, uSkullCenter, uSkullRadii;
+  uniform vec4 uNeckStart, uNeckEnd, uShoulderStart, uShoulderEnd;
 
   varying vec2 vUv;
   varying vec3 vWorldPos;
@@ -49,12 +59,26 @@ const VERTEX_SHADER = /* glsl */ `
   varying vec3 vTint;
   varying float vTip;
 
+  vec3 outsideCapsule(vec3 p, vec4 start, vec4 end) {
+    if (start.w <= 0.0) return p;
+    vec3 axis = end.xyz - start.xyz;
+    vec3 nearest = start.xyz + axis * clamp(dot(p - start.xyz, axis) / max(dot(axis, axis), 0.000001), 0.0, 1.0);
+    vec3 d = p - nearest;
+    float distance = length(d);
+    if (distance >= start.w) return p;
+    vec3 direction = distance > 0.00001 ? d / distance : vec3(0.0, 0.0, -1.0);
+    return nearest + direction * start.w;
+  }
+
   void main() {
     vUv = uv;
     vTint = aColor;
     vTip = aTipWeight;
 
     vec3 pos = position;
+    vec3 offset = position - uSkullCenter;
+    float tip = aTipWeight * aTipWeight;
+    pos += cross(uMotion, offset) * tip;
     // Ultra-lightweight natural tip breeze (zero CPU overhead in render loop).
     if (uSwayAmp > 0.0001 && aTipWeight > 0.01) {
       float phase = position.x * 18.0 + position.y * 9.0 + position.z * 14.0;
@@ -63,8 +87,19 @@ const VERTEX_SHADER = /* glsl */ `
       pos.x += sw * uSwayAmp * w;
       pos.z += cos(uSwayTime * 1.1 + phase * 0.8) * uSwayAmp * 0.55 * w;
     }
+    if (aTipWeight > 0.01) {
+      vec3 q = (pos - uSkullCenter) / uSkullRadii;
+      float radius = length(q);
+      if (radius > 0.0001 && radius < 1.015) {
+        pos = uSkullCenter + q / radius * uSkullRadii * 1.015;
+      }
+    }
 
     vec4 worldPos = modelMatrix * vec4(pos, 1.0);
+    if (aTipWeight > 0.05) {
+      worldPos.xyz = outsideCapsule(worldPos.xyz, uShoulderStart, uShoulderEnd);
+      worldPos.xyz = outsideCapsule(worldPos.xyz, uNeckStart, uNeckEnd);
+    }
     vWorldPos = worldPos.xyz;
     mat3 worldMat3 = mat3(modelMatrix);
     vWorldNormal = normalize(worldMat3 * normal);
@@ -214,6 +249,11 @@ export function createHairShaderMaterial(opts: HairShaderOptions): HairShaderMat
       uIsCutout: { value: isCutout ? 1.0 : 0.0 },
       uSwayTime: { value: 0 },
       uSwayAmp: { value: opts.swayAmp ?? 0.008 },
+      uMotion: { value: new THREE.Vector3() },
+      uSkullCenter: { value: opts.skull?.center.clone() ?? new THREE.Vector3() },
+      uSkullRadii: { value: opts.skull?.radii.clone() ?? new THREE.Vector3(0.0001, 0.0001, 0.0001) },
+      uNeckStart: { value: new THREE.Vector4() }, uNeckEnd: { value: new THREE.Vector4() },
+      uShoulderStart: { value: new THREE.Vector4() }, uShoulderEnd: { value: new THREE.Vector4() },
     },
     vertexShader: VERTEX_SHADER,
     fragmentShader: FRAGMENT_SHADER,
@@ -236,6 +276,22 @@ export function createHairShaderMaterial(opts: HairShaderOptions): HairShaderMat
     setSway: (timeSec: number, amp?: number) => {
       material.uniforms.uSwayTime.value = timeSec;
       if (amp !== undefined) material.uniforms.uSwayAmp.value = amp;
+    },
+    setMotion: (pitch, yaw, roll) => {
+      material.uniforms.uMotion.value.set(pitch, yaw, roll);
+    },
+    setClearance: (value) => {
+      for (const [pair, start, end] of [
+        [value?.neck, material.uniforms.uNeckStart.value, material.uniforms.uNeckEnd.value],
+        [value?.shoulders, material.uniforms.uShoulderStart.value, material.uniforms.uShoulderEnd.value],
+      ] as const) {
+        if (pair) {
+          start.set(pair[0].x, pair[0].y, pair[0].z, pair[2]);
+          end.set(pair[1].x, pair[1].y, pair[1].z, pair[2]);
+        } else {
+          start.w = end.w = 0;
+        }
+      }
     },
   };
 }
