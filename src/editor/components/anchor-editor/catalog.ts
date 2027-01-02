@@ -35,6 +35,7 @@ export interface AnchorCatalogEntry {
 /** 可搜索的配置区：命中后切到所属部位（专业模式）即可见。 */
 export const ANCHOR_CATALOG: AnchorCatalogEntry[] = [
   { id: 'mouth-anchors', title: '嘴巴锚点', region: 'mouth', keywords: ['嘴巴', '唇边', '嘴角', '一键锚定', 'mouth'], shortcut: true },
+  { id: 'nasolabial-anchors', title: '法令纹锚点', region: 'mouth', keywords: ['法令纹', '鼻唇沟', '苹果肌', 'nasolabial', 'fold', 'apple', 'cheek'], shortcut: true },
   { id: 'phoneme-anchors', title: '音素口型锚点', region: 'mouth', keywords: ['音素', '口型', '唇形', 'phoneme', 'viseme'] },
   { id: 'eyes-anchors', title: '眼睛锚点', region: 'eyes', keywords: ['眼睛', '眼角', '眼睑', '瞳孔', '虹膜', 'eye'], shortcut: true },
   { id: 'brows-anchors', title: '眉毛锚点', region: 'eyebrows', keywords: ['眉毛', '眉形', 'brow'], shortcut: true },

@@ -3,7 +3,8 @@ import { buildLipRings, drawLipRings, LiveRingBins } from './lipRings';
 // (lips, oral slit, jaw & chin ROI), cheek soft tissue and cheek flush.
 // Moved verbatim from renderLipSyncFrame; behaviour unchanged.
 
-import { getGlassesConfigFast } from '../../../core/anchorStorage';
+import { applyNasolabialCheekMesh, deriveNasolabialAnchors, getGlassesConfigFast, getNasolabialConfig, nasolabialSpeechDrive, sanitizeNasolabialApple, sanitizeNasolabialPoints } from '../../../core/anchorStorage';
+import { makeNasoAnchorPath, type NasoAnchorPath } from './mouthSkin';
 import { getParamValue } from '../../../core/params/tuningStore';
 import { resolveOralPaletteFast } from '../../../core/dentalConfig';
 import { getChinProtectMaskRaster } from './chinProtectMask';
@@ -414,6 +415,11 @@ const _mouthWarpParams: MouthWarpParams = {
   microCheekR: 0,
   liveRingBins: null,
 };
+
+// Cached anchored-fold paths: rebuilt only when anchors/geometry move.
+let _nasoPathCacheKey = '';
+let _nasoPathL: NasoAnchorPath | null = null;
+let _nasoPathR: NasoAnchorPath | null = null;
 
 /** Deform the mouth/jaw ROI and composite the oral cavity. */
 export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
@@ -1952,7 +1958,7 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       const wrinkleGain = microWrinklesOn
         ? Math.max(0, Math.min(2, speechSkinCfg.wrinkleIntensity)) * couplingGain
         : 0;
-      const creaseNasoDrive =
+      let creaseNasoDrive =
         wrinkleGain *
         speechSkinGateSoft *
         Math.max(
@@ -1982,6 +1988,59 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
             cPosSpread * 0.75 * (0.3 + 0.7 * cSmileGate) +
             ocularCheekSmile * 0.50
         );
+      // Anchored nasolabial folds （法令纹锚点）: user-dragged polylines driven
+      // by speech corner/cheek movement + emotion smile. Independent of the
+      // opt-in micro-wrinkles switch; when enabled it replaces the legacy
+      // fixed-geometry fold with the anchored path (single fold writer).
+      const nasoCfg = mouthStyle === 'lips' ? getNasolabialConfig(landmarks) : null;
+      const nasoAnchoredOn = Boolean(nasoCfg?.enabled);
+      let nasoPathL: NasoAnchorPath | null = null;
+      let nasoPathR: NasoAnchorPath | null = null;
+      let anchoredNasoDrive = 0;
+      let nasoFoldLmL: { x: number; y: number }[] = [];
+      let nasoFoldLmR: { x: number; y: number }[] = [];
+      let nasoAppleLmL: { x: number; y: number } | null = null;
+      let nasoAppleLmR: { x: number; y: number } | null = null;
+      if (nasoAnchoredOn && nasoCfg) {
+        const derived = deriveNasolabialAnchors(landmarks);
+        const ptsL = sanitizeNasolabialPoints(landmarks.nasolabialLeft);
+        const ptsR = sanitizeNasolabialPoints(landmarks.nasolabialRight);
+        const useL = ptsL.length >= 2 ? ptsL : derived.nasolabialLeft;
+        const useR = ptsR.length >= 2 ? ptsR : derived.nasolabialRight;
+        nasoFoldLmL = useL;
+        nasoFoldLmR = useR;
+        nasoAppleLmL = sanitizeNasolabialApple(landmarks.nasolabialAppleLeft) ?? derived.nasolabialAppleLeft;
+        nasoAppleLmR = sanitizeNasolabialApple(landmarks.nasolabialAppleRight) ?? derived.nasolabialAppleRight;
+        const key = [
+          Math.round(mouthCenterX), Math.round(mouthCenterY), Math.round(mouthWidth),
+          Math.round(theta * 1000), size,
+          ...useL.flatMap((pt) => [Math.round(pt.x * 10), Math.round(pt.y * 10)]),
+          ...useR.flatMap((pt) => [Math.round(pt.x * 10), Math.round(pt.y * 10)]),
+        ].join(',');
+        if (key !== _nasoPathCacheKey) {
+          _nasoPathCacheKey = key;
+          const toLocal = (pts: typeof useL) =>
+            pts.map((pt) => {
+              const dx = (pt.x / 1000) * size - mouthCenterX;
+              const dy = (pt.y / 1000) * size - mouthCenterY;
+              const u = dx * cosT + dy * sinT;
+              const v = -dx * sinT + dy * cosT;
+              return { x: Math.abs(u) / mouthWidth, y: v / mouthWidth };
+            });
+          _nasoPathL = makeNasoAnchorPath(toLocal(useL));
+          _nasoPathR = makeNasoAnchorPath(toLocal(useR));
+        }
+        nasoPathL = _nasoPathL;
+        nasoPathR = _nasoPathR;
+        anchoredNasoDrive = nasolabialSpeechDrive({
+          openness: cOpen,
+          spread: cPosSpread - cNegSpread,
+          roundness: cRound,
+          cheekLift: Math.min(1.5, ocularCheekSmile + cPosSpread * cSmileGate),
+          emotionSmile: Math.max(0, Math.min(1, emotionCorner)),
+          config: nasoCfg,
+        }) * couplingGain;
+      }
       // Existing-fold detection (plan §2): cached per portrait geometry and skipped when naso is inactive.
       let existFoldL = 0;
       let existFoldR = 0;
@@ -2043,13 +2102,15 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         * (1 - 0.55 * existFoldL);
       const microNasoDriveR = microNasoR * (farSideSign > 0 ? farNasoGain : 1)
         * (1 - 0.55 * existFoldR);
+      if (nasoAnchoredOn) creaseNasoDrive = anchoredNasoDrive;
       const hasSpeechCreases =
         getParamValue('mouth.perf.creaseEnabled') >= 0.5 &&
         (creaseNasoDrive > 0.001 ||
           creaseCornerDrive > 0.001 ||
           creaseMalarDrive > 0.001 ||
           microNasoDriveL > 0.001 || microNasoDriveR > 0.001 ||
-          microDimpleL > 0.001 || microDimpleR > 0.001);
+          microDimpleL > 0.001 || microDimpleR > 0.001 ||
+          (nasoAnchoredOn && anchoredNasoDrive > 0.001));
 
       const cWNaso = cg.cheekWNaso;
       const cWMalar = cg.cheekWMalar;
@@ -2096,6 +2157,37 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
           (malarShadeGain * wm + sideCheek * 0.02 * wm - (nasoShadeGain + sideNaso * 0.02) * wn - buccalShadeGain * wb) *
           pin *
           sideNasoPersp;
+      }
+
+      // Anchored apple-cheek + fold tissue motion on the same cheek mesh
+      // (integrated Claude smile-lines displacement): apple bulge rises and
+      // brightens, fold tissue moves out/up with a cheek-side ridge. Same
+      // anchoredNasoDrive/config as the crease shading above, whose dark
+      // line stays the single fold-darkening writer (mesh line shade is
+      // small by design, no double-darkening).
+      if (nasoAnchoredOn && nasoCfg && anchoredNasoDrive > 0.005 && nasoAppleLmL && nasoAppleLmR) {
+        const toLocalPx = (pt: { x: number; y: number }) => {
+          const dx = (pt.x / 1000) * size - mouthCenterX;
+          const dy = (pt.y / 1000) * size - mouthCenterY;
+          return { x: dx * cosT + dy * sinT, y: -dx * sinT + dy * cosT };
+        };
+        applyNasolabialCheekMesh(
+          {
+            count: CHEEK_VERTS,
+            vertex: (i) => [
+              -cg.cheekLatCheekW + ((i % CHEEK_GRID_STRIDE) / CHEEK_GRID_NX) * cg.cheekSpanU,
+              -cheekTopReach + (Math.floor(i / CHEEK_GRID_STRIDE) / CHEEK_GRID_NY) * cg.cheekSpanV,
+            ],
+            pin: cPin, dispU: cheekVertDispU, dispV: cheekVertDispV, shade: cheekVertShade,
+          },
+          [
+            { fold: nasoFoldLmL.map(toLocalPx), apple: toLocalPx(nasoAppleLmL), out: -1, gain: farSideSign < 0 ? farNasoGain : 1 },
+            { fold: nasoFoldLmR.map(toLocalPx), apple: toLocalPx(nasoAppleLmR), out: 1, gain: farSideSign > 0 ? farNasoGain : 1 },
+          ],
+          mouthWidth,
+          anchoredNasoDrive,
+          nasoCfg.width,
+        );
       }
 
       const cheekSpanU = cg.cheekSpanU;
@@ -2650,6 +2742,9 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
       wp.microDimpleR = microDimpleR;
       wp.microCheekL = microCheekL;
       wp.microCheekR = microCheekR;
+      wp.nasoPathL = nasoAnchoredOn ? nasoPathL : null;
+      wp.nasoPathR = nasoAnchoredOn ? nasoPathR : null;
+      wp.nasoWidthMul = nasoCfg?.width ?? 1;
       wp.liveRingBins = liveRingBins;
       const perfLevelTolDeg = getParamValue('mouth.perf.levelTolDeg');
       wp.levelTolSin = perfLevelTolDeg > 0 ? Math.sin((perfLevelTolDeg * Math.PI) / 180) : 0;

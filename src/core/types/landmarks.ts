@@ -120,10 +120,23 @@ export interface FaceLandmarks {
   faceFeatherScale?: number;   // Outer warp feather width multiplier (0.4..2.2, default 1.0)
   faceRigidMargin?: number;    // Extra outward rigid protection margin in norm 0..1000 units (0..60, default 8)
   mouthPerspective?: MouthPerspectiveConfig; // Optional off-axis/side camera perspective sync for speaking
+  nasolabialLeft?: Point2D[];  // Left nasolabial fold polyline anchors, nose wing -> mouth corner (5 pts, 0..1000)
+  nasolabialRight?: Point2D[]; // Right nasolabial fold polyline anchors, nose wing -> mouth corner (5 pts, 0..1000)
+  nasolabialConfig?: NasolabialConfig; // Speech-driven nasolabial fold depth/width/sensitivity
+  nasolabialAppleLeft?: Point2D;  // Left apple-cheek (malar) anchor for cheek bulge lift (0..1000)
+  nasolabialAppleRight?: Point2D; // Right apple-cheek (malar) anchor for cheek bulge lift (0..1000)
   throat?: Point2D;            // Optional larynx / Adam's apple / upper-throat micro-motion center (0..1000)
   throatConfig?: ThroatMotionConfig; // Subtle speech-coupled throat/hyoid micro-motion parameters
   sideViews?: import('../sideViews').SideView[];
   headSphere?: HeadSphereConfig; // Optional user-fitted 3D head sphere bounds & mask anchors (0..1000)
+}
+
+export interface NasolabialConfig {
+  enabled: boolean;      // Drive the anchored nasolabial folds while speaking (default false)
+  depth: number;         // 0..2 fold shadow depth multiplier (default 1)
+  width: number;         // 0.4..2.2 fold softness/width multiplier (default 1)
+  sensitivity: number;   // 0..2 speech drive sensitivity: corner/cheek/emotion (default 1)
+  restDepth: number;     // 0..1 fold visibility at rest/idle (default 0.25)
 }
 
 export interface HeadFaceMeshData {

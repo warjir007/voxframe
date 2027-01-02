@@ -1,4 +1,5 @@
-import { getThroatConfig } from '../../../../core/anchorStorage';
+import { deriveNasolabialAnchors, getNasolabialConfig, getThroatConfig, sanitizeNasolabialApple, sanitizeNasolabialPoints } from '../../../../core/anchorStorage';
+import { buildSmoothOpenPath } from '../overlayPaths';
 import type { OverlayContext } from './types';
 
 /** Mouth overlay: lip wireframe/group drag, mouth rotate handle, jaw/throat axis, perspective yaw indicator. Presentational: all state/handlers arrive via the typed ctx slice. */
@@ -39,6 +40,9 @@ export interface MouthOverlayProps {
   | 'mouthAxisDx'
   | 'mouthAxisDy'
   | 'mouthAxisLen'
+  | 'handleContourExtraPointerDown'
+  | 'handlePointerDown'
+  | 'onSelectAnchorKey'
 >;
 }
 
@@ -78,6 +82,9 @@ export function MouthOverlay({ ctx }: MouthOverlayProps) {
     mouthAxisDx,
     mouthAxisDy,
     mouthAxisLen,
+    handleContourExtraPointerDown,
+    handlePointerDown,
+    onSelectAnchorKey,
   } = ctx;
   return (
     <>
@@ -440,6 +447,53 @@ export function MouthOverlay({ ctx }: MouthOverlayProps) {
             </g>
           );
         })()}
+      {/* Nasolabial fold anchors （法令纹）: draggable L/R polylines, mouth tab only */}
+      {isMouthTabActive && getNasolabialConfig(landmarks).enabled && (() => {
+        const derived = deriveNasolabialAnchors(landmarks);
+        const sides = [
+          { field: 'nasolabialLeft' as const, pts: sanitizeNasolabialPoints(landmarks.nasolabialLeft), fallback: derived.nasolabialLeft, color: '#fbbf24' },
+          { field: 'nasolabialRight' as const, pts: sanitizeNasolabialPoints(landmarks.nasolabialRight), fallback: derived.nasolabialRight, color: '#f59e0b' },
+        ];
+        return (
+          <g opacity={partOpacity(isMouthTabActive) * mouthFadeMult}>
+            {sides.map(({ field, pts, fallback, color }) => {
+              const use = pts.length >= 2 ? pts : fallback;
+              return (
+                <g key={field}>
+                  <path d={buildSmoothOpenPath(use)} fill="none" stroke={color} strokeWidth={2 * invScale} strokeDasharray={`${5 * invScale} ${4 * invScale}`} opacity={0.85} pointerEvents="none" />
+                  {use.map((pt, i) => {
+                    const key = `${field}:${i}`;
+                    const sel = selectedAnchorKey === key;
+                    return (
+                      <g key={key}>
+                        <circle cx={pt.x} cy={pt.y} r={hitRadius(18)} fill="transparent" style={{ cursor: 'grab', touchAction: 'none' }}
+                          onPointerDown={(e) => { onSelectAnchorKey?.(key); handleContourExtraPointerDown(field, i, e); }} />
+                        <circle cx={pt.x} cy={pt.y} r={(sel ? 7 : 5.5) * invScale} fill={sel ? '#fff7ed' : color} stroke="#78350f" strokeWidth={1.6 * invScale} pointerEvents="none" />
+                      </g>
+                    );
+                  })}
+                </g>
+              );
+            })}
+            {/* Apple-cheek anchors （苹果肌）: pink single points, drag/keyboard via key channel */}
+            {([
+              { key: 'nasolabialAppleLeft' as const, pt: sanitizeNasolabialApple(landmarks.nasolabialAppleLeft) ?? derived.nasolabialAppleLeft },
+              { key: 'nasolabialAppleRight' as const, pt: sanitizeNasolabialApple(landmarks.nasolabialAppleRight) ?? derived.nasolabialAppleRight },
+            ]).map(({ key, pt }) => {
+              const sel = selectedAnchorKey === key;
+              return (
+                <g key={key}>
+                  <circle cx={pt.x} cy={pt.y} r={hitRadius(18)} fill="transparent" style={{ cursor: 'grab', touchAction: 'none' }}
+                    onPointerDown={(e) => handlePointerDown(key, e)}>
+                    <title>苹果肌</title>
+                  </circle>
+                  <circle cx={pt.x} cy={pt.y} r={(sel ? 7.5 : 6) * invScale} fill={sel ? '#fff1f2' : '#fb7185'} stroke="#881337" strokeWidth={1.6 * invScale} pointerEvents="none" />
+                </g>
+              );
+            })}
+          </g>
+        );
+      })()}
     </>
   );
 }

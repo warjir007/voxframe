@@ -5,3 +5,4 @@ export * from './anchors/core';
 export * from './anchors/mouthConfig';
 export * from './anchors/headSphere';
 export * from './anchors/types';
+export * from './anchors/nasolabial';

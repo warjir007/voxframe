@@ -1,5 +1,6 @@
 import {
   cloneLandmarks,
+  deriveNasolabialAnchors,
   clearDerivedInnerLipAnchors,
   getEyeCustomConfig,
   type LipAnchorRef,
@@ -250,7 +251,10 @@ export function applyContourExtraEdit(
 ) {
     const { landmarks: curLm, onChange: emit } = latest;
     const next = cloneLandmarks(curLm);
-    const arr = Array.isArray(next[field]) ? [...next[field]!] : [];
+    let arr = Array.isArray(next[field]) ? [...next[field]!] : [];
+    if ((field === 'nasolabialLeft' || field === 'nasolabialRight') && arr.length < 2) {
+      arr = [...deriveNasolabialAnchors(next)[field]];
+    }
     if (index >= 0 && index < arr.length) {
       arr[index] = {
         x: Math.max(10, Math.min(990, Math.round(pt.x * 10) / 10)),

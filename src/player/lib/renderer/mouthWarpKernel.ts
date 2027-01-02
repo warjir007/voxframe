@@ -9,7 +9,7 @@ import {
   sampleCrispBicubicInto,
   smoothstep,
 } from './math';
-import { samplePerioralCreaseShade } from './mouthSkin';
+import { samplePerioralCreaseShade, type NasoAnchorPath } from './mouthSkin';
 import {
   CHEEK_GRID_NX,
   CHEEK_GRID_NY,
@@ -264,6 +264,10 @@ export interface MouthWarpParams {
   microDimpleR: number;
   microCheekL: number;
   microCheekR: number;
+  /** User-anchored nasolabial fold paths (mouth-local normalised), null = legacy fixed geometry. */
+  nasoPathL?: NasoAnchorPath | null;
+  nasoPathR?: NasoAnchorPath | null;
+  nasoWidthMul?: number;
 
   liveRingBins: LiveRingBinsSink | null;
   levelTolSin?: number;
@@ -1614,7 +1618,7 @@ function warpUpperSkinFarRow(
   const invMouthWidth = 1 / Math.max(1, p.mouthWidth);
   const invCheekSpanU = p.invCheekSpanU;
   const vNorm = v * invMouthWidth;
-  const rowHasCreases = p.hasSpeechCreases && vNorm >= -0.66 && vNorm <= 0.24;
+  const rowHasCreases = p.hasSpeechCreases && ((p.nasoPathL || p.nasoPathR) ? vNorm >= -0.95 && vNorm <= 0.45 : vNorm >= -0.66 && vNorm <= 0.24);
 
   let c = loopStartC;
   while (c <= loopEndC) {
@@ -1717,7 +1721,7 @@ function warpUpperSkinFarRow(
 
       if (rowHasCreases && cheekColorGuard > 0.001) {
         const au = colAbsU[c] * invMouthWidth;
-        if (au >= 0.28 && au <= 0.9) {
+        if ((p.nasoPathL || p.nasoPathR) ? au <= 1.15 : au >= 0.28 && au <= 0.9) {
           const isL = u < 0;
           shade += samplePerioralCreaseShade(
             au,
@@ -1725,7 +1729,9 @@ function warpUpperSkinFarRow(
             p.creaseNasoDrive + (isL ? p.microNasoDriveL : p.microNasoDriveR) * 2.2,
             p.creaseCornerDrive + (isL ? p.microDimpleL : p.microDimpleR) * 0.8,
             p.creaseMalarDrive + (isL ? p.microCheekL : p.microCheekR) * 0.5,
-            cheekColorGuard
+            cheekColorGuard,
+            isL ? p.nasoPathL : p.nasoPathR,
+            p.nasoWidthMul ?? 1
           );
         }
       }
@@ -1852,7 +1858,7 @@ function warpUpperSkinNearRow(
   const invMouthWidth = 1 / Math.max(1, p.mouthWidth);
   const invCheekSpanU = p.invCheekSpanU;
   const vNorm = v * invMouthWidth;
-  const rowHasCreases = p.hasSpeechCreases && vNorm >= -0.66 && vNorm <= 0.24;
+  const rowHasCreases = p.hasSpeechCreases && ((p.nasoPathL || p.nasoPathR) ? vNorm >= -0.95 && vNorm <= 0.45 : vNorm >= -0.66 && vNorm <= 0.24);
 
   let c = loopStartC;
   while (c <= loopEndC) {
@@ -1998,7 +2004,7 @@ function warpUpperSkinNearRow(
 
       if (rowHasCreases && cheekColorGuard > 0.001) {
         const au = colAbsU[c] * invMouthWidth;
-        if (au >= 0.28 && au <= 0.9) {
+        if ((p.nasoPathL || p.nasoPathR) ? au <= 1.15 : au >= 0.28 && au <= 0.9) {
           const isL = u < 0;
           shade += samplePerioralCreaseShade(
             au,
@@ -2006,7 +2012,9 @@ function warpUpperSkinNearRow(
             p.creaseNasoDrive + (isL ? p.microNasoDriveL : p.microNasoDriveR) * 2.2,
             p.creaseCornerDrive + (isL ? p.microDimpleL : p.microDimpleR) * 0.8,
             p.creaseMalarDrive + (isL ? p.microCheekL : p.microCheekR) * 0.5,
-            cheekColorGuard
+            cheekColorGuard,
+            isL ? p.nasoPathL : p.nasoPathR,
+            p.nasoWidthMul ?? 1
           );
         }
       }
@@ -2458,7 +2466,7 @@ function warpChinRow(
   const invMouthWidth = 1 / Math.max(1, p.mouthWidth);
   const invCheekSpanU = p.invCheekSpanU;
   const vNorm = v * invMouthWidth;
-  const rowHasCreases = p.hasSpeechCreases && vNorm >= -0.66 && vNorm <= 0.24;
+  const rowHasCreases = p.hasSpeechCreases && ((p.nasoPathL || p.nasoPathR) ? vNorm >= -0.95 && vNorm <= 0.45 : vNorm >= -0.66 && vNorm <= 0.24);
 
   let c = loopStartC;
   while (c <= loopEndC) {
@@ -2652,7 +2660,7 @@ function warpChinRow(
 
       if (rowHasCreases && cheekColorGuard > 0.001) {
         const au = colAbsU[c] * invMouthWidth;
-        if (au >= 0.28 && au <= 0.9) {
+        if ((p.nasoPathL || p.nasoPathR) ? au <= 1.15 : au >= 0.28 && au <= 0.9) {
           const isL = u < 0;
           shade += samplePerioralCreaseShade(
             au,
@@ -2660,7 +2668,9 @@ function warpChinRow(
             p.creaseNasoDrive + (isL ? p.microNasoDriveL : p.microNasoDriveR) * 2.2,
             p.creaseCornerDrive + (isL ? p.microDimpleL : p.microDimpleR) * 0.8,
             p.creaseMalarDrive + (isL ? p.microCheekL : p.microCheekR) * 0.5,
-            cheekColorGuard
+            cheekColorGuard,
+            isL ? p.nasoPathL : p.nasoPathR,
+            p.nasoWidthMul ?? 1
           );
         }
       }
@@ -2799,7 +2809,7 @@ function warpBandFlankSpan(
   const invMouthWidth = 1 / Math.max(1, p.mouthWidth);
   const invCheekSpanU = p.invCheekSpanU;
   const vNorm = v * invMouthWidth;
-  const rowHasCreases = p.hasSpeechCreases && vNorm >= -0.66 && vNorm <= 0.24;
+  const rowHasCreases = p.hasSpeechCreases && ((p.nasoPathL || p.nasoPathR) ? vNorm >= -0.95 && vNorm <= 0.45 : vNorm >= -0.66 && vNorm <= 0.24);
 
   let c = loopStartC;
   while (c <= loopEndC) {
@@ -3024,7 +3034,7 @@ function warpBandFlankSpan(
 
       if (rowHasCreases && cheekColorGuard > 0.001) {
         const au = colAbsU[c] * invMouthWidth;
-        if (au >= 0.28 && au <= 0.9) {
+        if ((p.nasoPathL || p.nasoPathR) ? au <= 1.15 : au >= 0.28 && au <= 0.9) {
           const isL = u < 0;
           shade += samplePerioralCreaseShade(
             au,
@@ -3032,7 +3042,9 @@ function warpBandFlankSpan(
             p.creaseNasoDrive + (isL ? p.microNasoDriveL : p.microNasoDriveR) * 2.2,
             p.creaseCornerDrive + (isL ? p.microDimpleL : p.microDimpleR) * 0.8,
             p.creaseMalarDrive + (isL ? p.microCheekL : p.microCheekR) * 0.5,
-            cheekColorGuard
+            cheekColorGuard,
+            isL ? p.nasoPathL : p.nasoPathR,
+            p.nasoWidthMul ?? 1
           );
         }
       }
@@ -3218,7 +3230,7 @@ function warpBandCenterRow(
   const pressFactor = p.pressFactor;
   const invCheekSpanU = p.invCheekSpanU;
   const vNorm = v * invMouthWidth;
-  const rowHasCreases = p.hasSpeechCreases && vNorm >= -0.66 && vNorm <= 0.24;
+  const rowHasCreases = p.hasSpeechCreases && ((p.nasoPathL || p.nasoPathR) ? vNorm >= -0.95 && vNorm <= 0.45 : vNorm >= -0.66 && vNorm <= 0.24);
 
   const lipMinTop = _lipMinTop;
   const lipMaxBot = _lipMaxBot;
@@ -3563,7 +3575,7 @@ function warpBandCenterRow(
 
     if (rowHasCreases && cheekColorGuard > 0.001 && !(hx < 1.05 && v > outerTopEdge - 1 && v < outerBotEdge + 1)) {
       const au = colAbsU[c] * invMouthWidth;
-      if (au >= 0.28 && au <= 0.9) {
+      if ((p.nasoPathL || p.nasoPathR) ? au <= 1.15 : au >= 0.28 && au <= 0.9) {
         const isL = u < 0;
         shade += samplePerioralCreaseShade(
           au,
@@ -3571,7 +3583,9 @@ function warpBandCenterRow(
           p.creaseNasoDrive + (isL ? p.microNasoDriveL : p.microNasoDriveR) * 2.2,
           p.creaseCornerDrive + (isL ? p.microDimpleL : p.microDimpleR) * 0.8,
           p.creaseMalarDrive + (isL ? p.microCheekL : p.microCheekR) * 0.5,
-          cheekColorGuard
+          cheekColorGuard,
+          isL ? p.nasoPathL : p.nasoPathR,
+          p.nasoWidthMul ?? 1
         );
       }
     }
@@ -4405,7 +4419,9 @@ function warpMouthRotated(p: MouthWarpParams): void {
           p.creaseNasoDrive + (isL ? p.microNasoDriveL : p.microNasoDriveR) * 2.2,
           p.creaseCornerDrive + (isL ? p.microDimpleL : p.microDimpleR) * 0.8,
           p.creaseMalarDrive + (isL ? p.microCheekL : p.microCheekR) * 0.5,
-          cheekColorGuard
+          cheekColorGuard,
+          isL ? p.nasoPathL : p.nasoPathR,
+          p.nasoWidthMul ?? 1
         );
       }
 

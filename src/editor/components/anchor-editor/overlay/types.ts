@@ -63,7 +63,9 @@ export type ContourExtraField =
   | 'hairExtra'
   | 'faceExtra'
   | 'upperInnerLipExtra'
-  | 'lowerInnerLipExtra';
+  | 'lowerInnerLipExtra'
+  | 'nasolabialLeft'
+  | 'nasolabialRight';
 
 export type ActiveDrag =
   | {
@@ -95,7 +97,9 @@ export type ActiveDrag =
         | 'hairExtra'
         | 'faceExtra'
   | 'upperInnerLipExtra'
-  | 'lowerInnerLipExtra';
+  | 'lowerInnerLipExtra'
+  | 'nasolabialLeft'
+  | 'nasolabialRight';
       index: number;
       pointerId: number;
       startPt: Point2D;

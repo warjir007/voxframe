@@ -2,6 +2,7 @@
 import { clearDerivedInnerLipAnchors, deriveChinSubAnchors, deriveFaceContourAnchors, deriveHairAnchors, deriveLipSubAnchors, formatLipAnchorKeyString, getLipAnchorPoint } from './storage';
 import { MAX_EYE_CONTOUR_ANCHORS_PER_EYE, MAX_HIDDEN_LID_ANCHORS_PER_EYE, clampEyeCustomConfig, clampEyeIrisScale, clampEyeMotionConfig, clampEyeNormalizedRadius, clampEyebrowConfig, clampGlassesConfig, deriveEyeSubAnchors, getEyeCustomConfig, getEyeIrisScale, getEyeMotionConfig, getEyeNormalizedRadius, getEyebrowConfig, getGlassesConfig } from './eyeConfig';
 import { clampMouthPerspectiveConfig, clampThroatConfig, deriveThroatAnchor, getMouthPerspectiveConfig, getThroatConfig } from './mouthConfig';
+import { clampNasolabialConfig, deriveNasolabialAnchors, getNasolabialConfig, sanitizeNasolabialApple, sanitizeNasolabialPoints } from './nasolabial';
 import { clampHeadSphereConfig } from './headSphere';
 import { LipAnchorRef, LipFixedIntermediateKey, MultiAnchorContourGroup } from './types';
 import { R } from './state';
@@ -306,6 +307,15 @@ export function resolveFullLandmarks(
     mouthPerspective: getMouthPerspectiveConfig(lm),
     throat: deriveThroatAnchor(lm),
     throatConfig: getThroatConfig(lm),
+    nasolabialLeft: sanitizeNasolabialPoints(lm.nasolabialLeft).length > 0
+      ? sanitizeNasolabialPoints(lm.nasolabialLeft)
+      : deriveNasolabialAnchors(lm).nasolabialLeft,
+    nasolabialRight: sanitizeNasolabialPoints(lm.nasolabialRight).length > 0
+      ? sanitizeNasolabialPoints(lm.nasolabialRight)
+      : deriveNasolabialAnchors(lm).nasolabialRight,
+    nasolabialConfig: getNasolabialConfig(lm),
+    nasolabialAppleLeft: sanitizeNasolabialApple(lm.nasolabialAppleLeft) ?? deriveNasolabialAnchors(lm).nasolabialAppleLeft,
+    nasolabialAppleRight: sanitizeNasolabialApple(lm.nasolabialAppleRight) ?? deriveNasolabialAnchors(lm).nasolabialAppleRight,
     headSphere: lm.headSphere,
     eyeIrisMaskDataUrl:
       typeof lm.eyeIrisMaskDataUrl === 'string' && lm.eyeIrisMaskDataUrl.startsWith('data:image/')
@@ -412,8 +422,19 @@ export function cloneLandmarks(lm: FaceLandmarks): FaceLandmarks {
   if (lm.throatConfig) {
     out.throatConfig = clampThroatConfig(lm.throatConfig);
   }
+  const nasoL = sanitizeNasolabialPoints(lm.nasolabialLeft);
+  if (nasoL.length > 0) out.nasolabialLeft = nasoL;
+  const nasoR = sanitizeNasolabialPoints(lm.nasolabialRight);
+  if (nasoR.length > 0) out.nasolabialRight = nasoR;
+  if (lm.nasolabialConfig) {
+    out.nasolabialConfig = clampNasolabialConfig(lm.nasolabialConfig);
+  }
+  const nasoAppleL = sanitizeNasolabialApple(lm.nasolabialAppleLeft);
+  if (nasoAppleL) out.nasolabialAppleLeft = nasoAppleL;
+  const nasoAppleR = sanitizeNasolabialApple(lm.nasolabialAppleRight);
+  if (nasoAppleR) out.nasolabialAppleRight = nasoAppleR;
 
-  const optionalKeys: Array<Exclude<keyof FaceLandmarks, keyof Pick<FaceLandmarks, 'leftEye' | 'rightEye' | 'leftEyeRadius' | 'rightEyeRadius' | 'leftIrisScale' | 'rightIrisScale' | 'leftEyeConfig' | 'rightEyeConfig' | 'syncBothEyes' | 'eyeMotionConfig' | 'eyebrowConfig' | 'glassesConfig' | 'mouthPerspective' | 'throatConfig' | 'mouthLeft' | 'mouthRight' | 'upperLip' | 'lowerLip' | 'chinBottom' | 'upperLipExtra' | 'lowerLipExtra' | 'upperInnerLipExtra' | 'lowerInnerLipExtra' | 'leftUpperLidExtra' | 'leftLowerLidExtra' | 'rightUpperLidExtra' | 'rightLowerLidExtra' | 'leftHiddenLidExtra' | 'rightHiddenLidExtra' | 'leftBrowExtra' | 'rightBrowExtra' | 'leftEyeContourActive' | 'rightEyeContourActive' | 'leftIrisContourActive' | 'rightIrisContourActive' | 'eyeIrisMaskDataUrl' | 'eyeIrisMaskEnabled'>>> = [
+  const optionalKeys: Array<Exclude<keyof FaceLandmarks, keyof Pick<FaceLandmarks, 'leftEye' | 'rightEye' | 'leftEyeRadius' | 'rightEyeRadius' | 'leftIrisScale' | 'rightIrisScale' | 'leftEyeConfig' | 'rightEyeConfig' | 'syncBothEyes' | 'eyeMotionConfig' | 'eyebrowConfig' | 'glassesConfig' | 'mouthPerspective' | 'throatConfig' | 'nasolabialLeft' | 'nasolabialRight' | 'nasolabialConfig' | 'nasolabialAppleLeft' | 'nasolabialAppleRight' | 'mouthLeft' | 'mouthRight' | 'upperLip' | 'lowerLip' | 'chinBottom' | 'upperLipExtra' | 'lowerLipExtra' | 'upperInnerLipExtra' | 'lowerInnerLipExtra' | 'leftUpperLidExtra' | 'leftLowerLidExtra' | 'rightUpperLidExtra' | 'rightLowerLidExtra' | 'leftHiddenLidExtra' | 'rightHiddenLidExtra' | 'leftBrowExtra' | 'rightBrowExtra' | 'leftEyeContourActive' | 'rightEyeContourActive' | 'leftIrisContourActive' | 'rightIrisContourActive' | 'eyeIrisMaskDataUrl' | 'eyeIrisMaskEnabled'>>> = [
     'leftEyeInner',
     'leftEyeOuter',
     'leftEyeTop',

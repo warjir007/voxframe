@@ -17,7 +17,10 @@ import {
   DEFAULT_VISEME_TUNING_ENTRY,
   findMirrorExtraEdgeAnchor,
   getCoincidentLipPairsSummary,
+  deriveNasolabialAnchors,
   getMouthPerspectiveConfig,
+  getNasolabialConfig,
+  sanitizeNasolabialPoints,
   isVisemeTuningEntryDirty,
   MAX_LIP_CONTOUR_ANCHORS,
   MAX_VISEME_EXTRA_EDGE_ANCHORS,
@@ -109,6 +112,7 @@ export const MouthRegion: React.FC<MouthRegionProps> = (props) => {
     onAutoDetectMouthMediaPipe,
     mediaPipeMouthFitting = false,
     mediaPipeMouthStatus = null,
+    onLandmarksChange,
   } = props;
   const {
     fullLm,
@@ -182,6 +186,76 @@ export const MouthRegion: React.FC<MouthRegionProps> = (props) => {
                   </button>
                 ))}
               </div>
+
+              {/* 法令纹锚点 Nasolabial fold anchors */}
+              {(() => {
+                const nasoCfg = getNasolabialConfig(landmarks);
+                const hasNasoPts =
+                  sanitizeNasolabialPoints(landmarks.nasolabialLeft).length >= 2 &&
+                  sanitizeNasolabialPoints(landmarks.nasolabialRight).length >= 2;
+                const emitNaso = (patch: Partial<typeof nasoCfg>, materialize = false) => {
+                  if (!onLandmarksChange) return;
+                  onPushUndoSnapshot?.();
+                  const derived = deriveNasolabialAnchors(landmarks);
+                  onLandmarksChange({
+                    ...landmarks,
+                    ...(materialize && !hasNasoPts ? derived : {}),
+                    ...(materialize && !landmarks.nasolabialAppleLeft ? { nasolabialAppleLeft: derived.nasolabialAppleLeft } : {}),
+                    ...(materialize && !landmarks.nasolabialAppleRight ? { nasolabialAppleRight: derived.nasolabialAppleRight } : {}),
+                    nasolabialConfig: { ...nasoCfg, ...patch },
+                  });
+                };
+                const previewNaso = () => {
+                  if (isLive) return;
+                  onSetOralDebugActive(true);
+                  onSetOralDebugAutoCycle(false);
+                  onSetOralDebugParams({
+                    openness: 0.38, spread: 0.62, roundness: 0.05,
+                    lipPress: 0, labiodental: 0, tongueLift: 0.2,
+                    tongueCurl: 0, tongueBlade: 0.2, tongueProtrusion: 0,
+                  });
+                };
+                return (
+                  <div className="rounded-xl border border-amber-500/30 bg-amber-950/20 p-2.5 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-amber-300">法令纹锚点（左右各 5 点 + 苹果肌）</span>
+                      <button
+                        type="button"
+                        aria-pressed={nasoCfg.enabled}
+                        onClick={() => { emitNaso({ enabled: !nasoCfg.enabled }, true); if (!nasoCfg.enabled) previewNaso(); }}
+                        className={`min-h-[44px] sm:min-h-[38px] rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap cursor-pointer ${nasoCfg.enabled ? 'bg-amber-500 text-white' : 'bg-white/10 text-slate-300'}`}
+                      >
+                        说话驱动 {nasoCfg.enabled ? '开' : '关'}
+                      </button>
+                    </div>
+                    <p className="text-[10px] leading-snug text-amber-100/85">
+                      开启后主图出现左右两条黄色折线（鼻翼→嘴角）和粉色苹果肌点，逐点拖到照片真实法令纹/苹果肌上；说话时法令纹加深、苹果肌上提。修改即自动保存到当前 Avatar profile。
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button type="button" onClick={() => { emitNaso({ enabled: true }, true); if (onLandmarksChange) { onPushUndoSnapshot?.(); onLandmarksChange({ ...landmarks, ...deriveNasolabialAnchors(landmarks), nasolabialConfig: { ...nasoCfg, enabled: true } }); } previewNaso(); }}
+                        className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/40 cursor-pointer">
+                        按嘴型自动锚定
+                      </button>
+                      <button type="button" onClick={previewNaso}
+                        className="min-h-[44px] sm:min-h-[38px] rounded-lg bg-white/10 px-2.5 py-1 text-[11px] text-slate-200 hover:bg-white/20 cursor-pointer">
+                        预览说话加深
+                      </button>
+                    </div>
+                    {nasoCfg.enabled && (
+                      <div className="space-y-1.5">
+                        <SliderRow label="法令纹深度" value={nasoCfg.depth} min={0} max={2} step={0.05}
+                          onChange={(v) => { emitNaso({ depth: v }); previewNaso(); }} format={(v) => `${v.toFixed(2)}x`} />
+                        <SliderRow label="法令纹宽度" value={nasoCfg.width} min={0.4} max={2.2} step={0.05}
+                          onChange={(v) => { emitNaso({ width: v }); previewNaso(); }} format={(v) => `${v.toFixed(2)}x`} />
+                        <SliderRow label="说话驱动敏感度" value={nasoCfg.sensitivity} min={0} max={2} step={0.05}
+                          onChange={(v) => { emitNaso({ sensitivity: v }); previewNaso(); }} format={(v) => `${v.toFixed(2)}x`} />
+                        <SliderRow label="静息可见度" value={nasoCfg.restDepth} min={0} max={1} step={0.05}
+                          onChange={(v) => emitNaso({ restDepth: v })} format={(v) => v.toFixed(2)} />
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* 嘴唇外沿线锚点 (Outer Lip Border Contours) */}
               {(() => {

@@ -62,6 +62,9 @@ export type LandmarkKey = Exclude<
   | 'faceFeatherScale'
   | 'faceRigidMargin'
   | 'throatConfig'
+  | 'nasolabialLeft'
+  | 'nasolabialRight'
+  | 'nasolabialConfig'
   | 'headSphere'
 >;
 
@@ -253,6 +256,10 @@ export function translateMouthAnchors(
   snapshot.lowerLipExtra?.forEach(expandBounds);
   snapshot.upperInnerLipExtra?.forEach(expandBounds);
   snapshot.lowerInnerLipExtra?.forEach(expandBounds);
+  snapshot.nasolabialLeft?.forEach(expandBounds);
+  snapshot.nasolabialRight?.forEach(expandBounds);
+  if (snapshot.nasolabialAppleLeft) expandBounds(snapshot.nasolabialAppleLeft);
+  if (snapshot.nasolabialAppleRight) expandBounds(snapshot.nasolabialAppleRight);
 
   const dx = Math.round(Math.max(minDx, Math.min(maxDx, rawDx)) * 100) / 100;
   const dy = Math.round(Math.max(minDy, Math.min(maxDy, rawDy)) * 100) / 100;
@@ -275,6 +282,18 @@ export function translateMouthAnchors(
   }
   if (snapshot.lowerInnerLipExtra?.length) {
     base.lowerInnerLipExtra = snapshot.lowerInnerLipExtra.map((pt) => ({ x: pt.x + dx, y: pt.y + dy }));
+  }
+  if (snapshot.nasolabialLeft?.length) {
+    base.nasolabialLeft = snapshot.nasolabialLeft.map((pt) => ({ x: pt.x + dx, y: pt.y + dy }));
+  }
+  if (snapshot.nasolabialRight?.length) {
+    base.nasolabialRight = snapshot.nasolabialRight.map((pt) => ({ x: pt.x + dx, y: pt.y + dy }));
+  }
+  if (snapshot.nasolabialAppleLeft) {
+    base.nasolabialAppleLeft = { x: snapshot.nasolabialAppleLeft.x + dx, y: snapshot.nasolabialAppleLeft.y + dy };
+  }
+  if (snapshot.nasolabialAppleRight) {
+    base.nasolabialAppleRight = { x: snapshot.nasolabialAppleRight.x + dx, y: snapshot.nasolabialAppleRight.y + dy };
   }
   return base;
 }
@@ -604,6 +623,18 @@ export function rotateMouthAnchors(
   if (snapshot.lowerInnerLipExtra?.length) {
     base.lowerInnerLipExtra = snapshot.lowerInnerLipExtra.map((pt) => rotatePointAround(pt, center, cosA, sinA));
   }
+  if (snapshot.nasolabialLeft?.length) {
+    base.nasolabialLeft = snapshot.nasolabialLeft.map((pt) => rotatePointAround(pt, center, cosA, sinA));
+  }
+  if (snapshot.nasolabialRight?.length) {
+    base.nasolabialRight = snapshot.nasolabialRight.map((pt) => rotatePointAround(pt, center, cosA, sinA));
+  }
+  if (snapshot.nasolabialAppleLeft) {
+    base.nasolabialAppleLeft = rotatePointAround(snapshot.nasolabialAppleLeft, center, cosA, sinA);
+  }
+  if (snapshot.nasolabialAppleRight) {
+    base.nasolabialAppleRight = rotatePointAround(snapshot.nasolabialAppleRight, center, cosA, sinA);
+  }
   return base;
 }
 
@@ -641,6 +672,18 @@ export function scaleMouthAnchors(
   }
   if (snapshot.lowerInnerLipExtra?.length) {
     base.lowerInnerLipExtra = snapshot.lowerInnerLipExtra.map(scalePt);
+  }
+  if (snapshot.nasolabialLeft?.length) {
+    base.nasolabialLeft = snapshot.nasolabialLeft.map(scalePt);
+  }
+  if (snapshot.nasolabialRight?.length) {
+    base.nasolabialRight = snapshot.nasolabialRight.map(scalePt);
+  }
+  if (snapshot.nasolabialAppleLeft) {
+    base.nasolabialAppleLeft = scalePt(snapshot.nasolabialAppleLeft);
+  }
+  if (snapshot.nasolabialAppleRight) {
+    base.nasolabialAppleRight = scalePt(snapshot.nasolabialAppleRight);
   }
   delete base.innerCornerLeft;
   delete base.innerCornerRight;
