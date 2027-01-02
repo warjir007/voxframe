@@ -112,6 +112,7 @@ export interface DentalArchConfig {
   tongueColor?: string;   // 'auto' or '#rrggbb' custom tongue color
   tongueStyle?: TongueStyle; // Tongue silhouette & surface style
   tongueConfig?: TongueShapeConfig; // Detailed tongue size, shape, and phoneme motion rules
+  oral3d?: import('../oral3d').Oral3DConfig; // parametric 3D teeth/gums/cavity, whole-mouth 3D toggle
 }
 
 export interface BigLaughConfig {

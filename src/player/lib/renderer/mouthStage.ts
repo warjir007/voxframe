@@ -1366,7 +1366,11 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
 
           // Anatomically true depth order (back -> front) drawn directly into cavCtx:
           //   Strict Z-index: 上唇(外遮罩) > 上牙 > 舌体(前缘越齿) > 下牙 > 舌根 > 下唇(外遮罩) > 口腔内壁阴影
-          if (isInterdentalLayer && !anatomical) {
+          if (dentalConfig?.oral3d?.full) {
+            // Whole oral interior is one 3D scene (teeth/gums/cavity/tongue);
+            // 2D teeth draws are skipped so nothing double-draws.
+            drawTongueOnCav();
+          } else if (isInterdentalLayer && !anatomical) {
             drawLowerArchOn(cavCtx);
             drawTongueOnCav();
             drawUpperTeethOnCav();

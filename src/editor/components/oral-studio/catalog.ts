@@ -33,7 +33,7 @@ export const ORAL_SECTIONS: OralSection[] = [
   { id: 'tooth-inspector', tab: 'teeth', title: '单颗牙齿', keywords: ['单颗', '选牙', '牙型', '尖牙', '虎牙'] },
   { id: 'enamel', tab: 'teeth', title: '牙釉与齿缝', keywords: ['牙釉', '齿缝', '亮度', '内缩', '立体', '浮雕', '厚度', 'enamel', 'relief', '3d'] },
   { id: 'gums', tab: 'teeth', title: '牙肉 / 牙龈', keywords: ['牙肉', '牙龈', '乳头', '扇贝', 'gums'], shortcut: true },
-  { id: 'tongue-3d', tab: 'tongue', title: '3D舌头编排', keywords: ['3d舌头', '舌头编排', '舌头宽度', '舌头长度', '舌尖', '中线沟', '舌背', 'tongue3d'], preview: 'tongue3d', shortcut: true },
+  { id: 'tongue-3d', tab: 'tongue', title: '3D舌头编排', keywords: ['3d舌头', '舌头编排', '舌头宽度', '舌头长度', '舌尖', '中线沟', '舌背', 'tongue3d', '整个口腔', '3d牙齿', '牙龈', '牙肉', '口腔3d'], preview: 'tongue3d', shortcut: true },
   { id: 'tongue-pose', tab: 'tongue', title: '舌头姿态调试', keywords: ['姿态', '抬舌', '卷舌', '伸舌', '贴腭', '舌根', '舌位调试'], preview: 'tongue3d' },
   { id: 'tongue', tab: 'tongue', title: '舌头样式与色泽', keywords: ['舌头', '舌', '样式', '颜色', '分叉舌', '猫舌', 'tongue'], shortcut: true },
   { id: 'tongue-shape', tab: 'tongue', title: '舌头形状尺寸', keywords: ['舌形', '舌体宽度', '舌体长度', '舌尖宽', '分叉', '舌沟', '高光', '蓝图'] },

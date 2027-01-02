@@ -9,6 +9,8 @@ import { tongueVisibilityFromGap } from './mouthMotion';
 import {
   sharedTongueRenderer, TONGUE_GL_H, TONGUE_GL_W, TONGUE_ORIGIN_Y, TONGUE_VIEW_H, TONGUE_VIEW_W,
 } from './tongue3dGl';
+import { sharedOralRenderer } from './oral3dGl';
+import { DEFAULT_TONGUE_3D } from '../../../core/tongue3d';
 
 type RGB = [number, number, number];
 
@@ -105,10 +107,36 @@ export function drawTongueLocal(
 
   const emerge = Math.max(smooth(0.08, 0.26, openness), smooth(0.22, 0.64, tipUp), smooth(0.2, 0.65, prot));
   const vis = visRaw * (0.28 + 0.72 * emerge);
-  if (vis < 0.03) return;
+  // Whole-oral 3D must show teeth/gums even when the tongue itself is hidden.
+  if (vis < 0.03 && !dentalConfig?.oral3d?.full) return;
   if (tipOnly && !(gapPx > 0.35 && extension > 0.12)) return;
 
   const light = lumScale * (1 - closed * 0.24) * (0.66 + 0.34 * emerge);
+  // Whole oral interior in 3D: teeth, gums, palate/cheeks/throat and the
+  // tongue in one depth-tested scene; jaw openness drives the mandible.
+  // mouthStage skips the 2D teeth draws in this mode (single writer).
+  const oral3d = dentalConfig?.oral3d?.full ? dentalConfig.oral3d : null;
+  if (oral3d && !tipOnly) {
+    const glOral = sharedOralRenderer();
+    if (glOral) {
+      const tongueCfg = tc.real3d ?? DEFAULT_TONGUE_3D;
+      glOral.draw(oral3d, tongueCfg, {
+        lift: lift * tc.liftGain, curl: curl * tc.curlGain, blade: blade * tc.bladeGain,
+        back, protrude: extension * tc.protrusionGain,
+      }, openness);
+      const unitPx = mouthSpan * 0.4 * tongueCfg.size;
+      const w = unitPx * TONGUE_VIEW_W, h = unitPx * TONGUE_VIEW_H;
+      const originY = lowerTeethCrownY - unitPx * (0.04 + tongueCfg.offsetY);
+      ctx.save();
+      ctx.globalAlpha *= Math.max(vis, smooth(0.03, 0.2, openness));
+      ctx.filter = `brightness(${Math.max(0.35, Math.min(1.15, light)).toFixed(2)})`;
+      ctx.drawImage(glOral.canvas, 0, 0, TONGUE_GL_W, TONGUE_GL_H,
+        -w / 2, originY - h * TONGUE_ORIGIN_Y, w, h);
+      ctx.restore();
+      return;
+    }
+  }
+  if (oral3d && tipOnly) return; // already drawn with the full scene
   // Real 3D tongue: same visibility, lighting and speech pose, drawn from a WebGL mesh.
   const real = tc.real3d?.enabled ? tc.real3d : null;
   const gl3d = real ? sharedTongueRenderer() : null;

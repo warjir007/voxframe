@@ -10,6 +10,8 @@ import { getTongueShapeConfigFast } from '../../../../core/dentalConfig';
 import type { OralDebugPoseParams } from '../../../../core/oralPresets';
 import type { DentalArchConfig } from '../../../../core/types';
 import { createTongueRenderer, TONGUE_GL_H, TONGUE_GL_W, type TongueView } from '../../../../player/lib/renderer/tongue3dGl';
+import { createOralRenderer } from '../../../../player/lib/renderer/oral3dGl';
+import { DEFAULT_ORAL_3D } from '../../../../core/oral3d';
 
 const VIEWS: Array<{ id: string; label: string; view: TongueView }> = [
   { id: 'front', label: '正面', view: { yaw: 0, pitch: 0.5, zoom: 1 } },
@@ -22,11 +24,13 @@ export const Tongue3DPreview: React.FC<{
   oralParams: OralDebugPoseParams;
 }> = ({ dentalConfig, oralParams }) => {
   const config = getTongueShapeConfigFast(dentalConfig).real3d ?? DEFAULT_TONGUE_3D;
+  const oral = dentalConfig.oral3d ?? DEFAULT_ORAL_3D;
   const [view, setView] = useState<TongueView>({ yaw: 0, pitch: 0.5, zoom: 1 });
   const [activeView, setActiveView] = useState('front');
   const [noGl, setNoGl] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef<ReturnType<typeof createTongueRenderer> | undefined>(undefined);
+  const oralRendererRef = useRef<ReturnType<typeof createOralRenderer> | undefined>(undefined);
   const drag = useRef<{ x: number; y: number } | null>(null);
 
   // 同一姿态源：与真人预览/透视/蓝图共用 oralParams，拖姿态滑杆三处同步。
@@ -44,10 +48,19 @@ export const Tongue3DPreview: React.FC<{
     if (rendererRef.current?.canvas !== canvasRef.current) {
       rendererRef.current = createTongueRenderer(canvasRef.current);
     }
+    if (oral.full) {
+      if (oralRendererRef.current?.canvas !== canvasRef.current) {
+        oralRendererRef.current = createOralRenderer(canvasRef.current);
+      }
+      if (!oralRendererRef.current) { setNoGl(true); return; }
+      setNoGl(false);
+      oralRendererRef.current.draw(oral, config, { lift, curl, blade, back, protrude }, oralParams.openness, view);
+      return;
+    }
     if (!rendererRef.current) { setNoGl(true); return; }
     setNoGl(false);
     rendererRef.current.draw(config, { lift, curl, blade, back, protrude }, view);
-  }, [config, lift, curl, blade, back, protrude, view]);
+  }, [config, oral, oralParams.openness, lift, curl, blade, back, protrude, view]);
 
   return (
     <div className="space-y-1.5">
@@ -70,8 +83,8 @@ export const Tongue3DPreview: React.FC<{
             setView((v) => ({ ...v, yaw: v.yaw + dx * 0.012, pitch: Math.max(-1.5, Math.min(1.5, v.pitch + dy * 0.012)) }));
           }}
         />
-        <span className={`absolute left-2 top-2 rounded-full px-2 py-0.5 text-[10.5px] font-medium ${config.enabled ? 'bg-emerald-500/90 text-white' : 'bg-slate-700/85 text-slate-200'}`}>
-          {config.enabled ? '3D 舌头已启用 · 说话生效' : '未启用 · 仅预览形状'}
+        <span className={`absolute left-2 top-2 rounded-full px-2 py-0.5 text-[10.5px] font-medium ${oral.full || config.enabled ? 'bg-emerald-500/90 text-white' : 'bg-slate-700/85 text-slate-200'}`}>
+          {oral.full ? '整个口腔 3D · 说话生效' : config.enabled ? '3D 舌头已启用 · 说话生效' : '未启用 · 仅预览形状'}
         </span>
         <span className="absolute bottom-2 right-2 rounded bg-slate-800/70 px-1.5 py-0.5 text-[10px] text-slate-300">拖动旋转</span>
         {noGl && (

@@ -1,4 +1,5 @@
 import { clampTongue3D } from './tongue3d';
+import { clampOral3D } from './oral3d';
 import type {
   DentalArchConfig,
   DentalArchCurveConfig,
@@ -989,6 +990,7 @@ export function clampDentalArchConfig(
     tongueColor: sanitizeHexOrAuto(src.tongueColor),
     tongueStyle,
     tongueConfig,
+    ...(src.oral3d ? { oral3d: clampOral3D(src.oral3d) } : {}),
   };
 }
 
@@ -1165,6 +1167,7 @@ export function computeDentalConfigHash(cfg?: DentalArchConfig | null): number {
     h = (h * 31 + Math.round((tc.thicknessGain ?? 1) * 100)) | 0;
     if (tc.real3d) h = hashStr32(h, JSON.stringify(tc.real3d));
   }
+  if (cfg.oral3d) h = hashStr32(h, JSON.stringify(cfg.oral3d));
   const hashRow = (row: ToothSpec[]) => {
     h = (h * 31 + row.length) | 0;
     for (let i = 0; i < row.length; i++) {
