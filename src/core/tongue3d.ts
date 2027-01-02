@@ -70,7 +70,9 @@ const smooth = (a: number, b: number, x: number) => {
  * Closed muscular surface swept from the root (s = 0, back) to the tip (s = 1, front).
  * x right, y up, z toward the viewer. Returns [x, y, z, nx, ny, nz, s, across] per vertex.
  */
-export function buildTongue(c: Tongue3DConfig, pose: TonguePose): { vertices: Float32Array; indices: Uint16Array } {
+export function buildTongue(c: Tongue3DConfig, pose: TonguePose,
+  deformRow?: (s: number, positions: Float32Array, start: number, end: number) => void
+): { vertices: Float32Array; indices: Uint16Array } {
   const cols = TONGUE_AROUND + 1, rows = TONGUE_ALONG + 1;
   const pos = new Float32Array(rows * cols * 3);
   const curl = Math.max(-1, Math.min(1, pose.curl + c.curl));
@@ -114,6 +116,7 @@ export function buildTongue(c: Tongue3DConfig, pose: TonguePose): { vertices: Fl
         ? c.frenulum * 0.05 * Math.exp(-((across / 0.1) ** 2)) * smooth(0.45, 0.7, s) * (1 - smooth(0.85, 0.98, s)) * -up : 0;
       pos.set([x, y + up * thick * (up > 0 ? 1 : 0.8) - sulcus + margin - fren, z], (j * cols + i) * 3);
     }
+    deformRow?.(s, pos, j * cols * 3, (j + 1) * cols * 3);
   }
   const index = new Uint16Array(TONGUE_ALONG * TONGUE_AROUND * 6);
   let n = 0;
@@ -132,6 +135,18 @@ export function buildTongue(c: Tongue3DConfig, pose: TonguePose): { vertices: Fl
     const vx = pos[d] - pos[a], vy = pos[d + 1] - pos[a + 1], vz = pos[d + 2] - pos[a + 2];
     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
     for (const k of [a, b, d]) { normal[k] += nx; normal[k + 1] += ny; normal[k + 2] += nz; }
+  }
+  for (let row = 0; row < rows; row++) {
+    const start = row * cols * 3;
+    const end = start + TONGUE_AROUND * 3;
+    for (let k = 0; k < 3; k++) {
+      let sum = normal[start + k] + normal[end + k];
+      if (row === rows - 1) {
+        for (let p = start + 3; p < end; p += 3) sum += normal[p + k];
+        for (let p = start + 3; p < end; p += 3) normal[p + k] = sum;
+      }
+      normal[start + k] = normal[end + k] = sum;
+    }
   }
   const vertices = new Float32Array(rows * cols * 8);
   for (let v = 0; v < rows * cols; v++) {

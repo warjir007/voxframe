@@ -19,7 +19,7 @@ vec3 turn(vec3 p) {
   return vec3(p.x, cp * p.y - sp * p.z, sp * p.y + cp * p.z);
 }
 void main() {
-  vec3 p = turn(aPos - vec3(0.0, 0.0, mix(-0.1, -0.4, step(uZoom, 0.99)))) * uZoom;
+  vec3 p = turn(aPos - vec3(0.0, 0.0, mix(-0.4, -0.1, smoothstep(0.85, 1.0, uZoom)))) * uZoom;
   vNormal = turn(aNormal);
   vPos = aPos;
   vUv = aUv;
@@ -29,12 +29,20 @@ void main() {
 }`;
 
 const FRAG = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
+#endif
 uniform vec3 uColor;
 uniform float uGloss, uPapillae, uGroove, uWire, uBright, uMat;
 varying vec3 vNormal, vPos;
 varying vec2 vUv;
-float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float hash(vec2 p) {
+  vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
+  q += dot(q, q.yzx + 19.19);
+  return fract((q.x + q.y) * q.z);
+}
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
@@ -45,7 +53,7 @@ void main() {
   vec3 n = normalize(vNormal);
   if (n.z < 0.0) n = -n; // two-sided lighting
   vec3 base = uColor * uBright;
-  float grain = noise(vPos.xz * 38.0 + vPos.y * 17.0);
+  float grain = noise(vUv * vec2(48.0, 36.0));
   float specPow = 40.0, specAmt = uGloss;
   if (uMat < 1.5) {
     // Enamel: warm at the neck, translucent blue-grey at the edge, dark fissures.
@@ -57,21 +65,30 @@ void main() {
       base *= 1.0 - 0.24 * smoothstep(0.7, 1.0, abs(vUv.x));
     }
     base *= 0.97 + 0.06 * grain;
-    specPow = 90.0;
+    float cervical = 1.0 - smoothstep(0.04, 0.34, vUv.y);
+    base *= mix(vec3(1.0), vec3(0.91, 0.81, 0.74), cervical);
+    specPow = mix(52.0, 92.0, smoothstep(0.1, 0.8, vUv.y));
+    specAmt *= (top ? 0.62 : 0.92) * (1.0 - 0.45 * cervical);
   } else if (uMat < 2.5) {
     // Gingiva: redder free margin, stippled coral attached gum, darker mucosa.
     float d = abs(vUv.y - 0.5);
     base *= mix(vec3(0.99, 0.82, 0.84), vec3(1.08, 1.04, 1.0), smoothstep(0.02, 0.12, d));
     base *= mix(vec3(1.0), vec3(0.8, 0.56, 0.6), smoothstep(0.26, 0.44, d));
-    base *= 0.93 + 0.14 * noise(vPos.xy * 90.0 + vPos.z * 55.0);
+    base *= 0.96 + 0.08 * noise(vUv * vec2(185.0, 49.0));
+    specAmt *= 0.65 + 0.45 * smoothstep(0.12, 0.32, d);
   } else if (uMat < 3.5) {
     base *= 0.9 + 0.2 * grain;
   } else {
-    vec2 cell = vec2(vPos.x, vPos.z) * 30.0;
-    float bump = (hash(floor(cell)) - 0.5) * (1.0 - smoothstep(0.15, 0.5, length(fract(cell) - 0.5))) * uPapillae;
-    n = normalize(n + bump * 0.6);
+    vec2 cell = vUv * vec2(52.0, 96.0);
+    float dorsal = smoothstep(0.0, 0.45, sin(vUv.y * 6.2831853));
+    vec2 delta = fract(cell) - 0.5;
+    float bump = (0.4 + 0.6 * hash(floor(cell))) * (1.0 - smoothstep(0.08, 0.48, length(delta))) * uPapillae * dorsal;
+    n = normalize(n + vec3(delta.y, delta.x, 0.0) * bump * 0.24);
     base *= 1.0 + 0.25 * bump + 0.1 * (grain - 0.5);
-    base *= 1.0 - 0.2 * exp(-pow(vPos.x / 0.045, 2.0)) * uGroove;
+    float mid = vPos.x / 0.045;
+    base *= 1.0 - 0.2 * exp(-mid * mid) * uGroove * dorsal;
+    specPow = 56.0 + 32.0 * grain;
+    specAmt *= 1.0 - 0.36 * bump;
   }
   vec3 key = normalize(vec3(0.2, 0.6, 0.77)), fill = normalize(vec3(-0.6, 0.05, 0.8));
   float wrap = uMat < 1.5 ? 0.2 : 0.4;
@@ -146,8 +163,8 @@ export function createOralRenderer(canvas: HTMLCanvasElement) {
   return {
     canvas,
     draw(oral: Oral3DConfig, tongue: Tongue3DConfig, pose: TonguePose, jawOpen: number, view: TongueView & { hideTongue?: boolean } = { yaw: 0, pitch: 0.5 }) {
-      const q = (n: number) => Math.round(n * 120);
-      const key = JSON.stringify([oral, tongue, q(pose.lift), q(pose.curl), q(pose.blade), q(pose.back), q(pose.protrude), q(jawOpen), view]);
+      const jaw = Math.max(0, Math.min(1.5, jawOpen));
+      const key = JSON.stringify([oral, tongue, pose, jaw, view, canvas.width, canvas.height]);
       if (key === last || gl.isContextLost()) return;
       last = key;
       gl.viewport(0, 0, canvas.width, canvas.height);
@@ -168,14 +185,20 @@ export function createOralRenderer(canvas: HTMLCanvasElement) {
       if (view.hideTongue) return;
       // Fit the tongue inside the lower arch and let it ride the mandible; a
       // raised tip stays up toward the palate.
-      const t = buildTongue({ ...tongue, width: tongue.width * 0.78 * oral.archWidth }, pose);
-      const v = t.vertices;
-      for (let i = 0; i < v.length; i += 8) {
-        const tipShare = Math.max(0, (v[i + 6] - 0.6) / 0.4) * Math.max(pose.lift, pose.curl);
-        const p = oralJawTransform([v[i], v[i + 1] - 0.1, v[i + 2]], jawOpen * (1 - 0.7 * tipShare));
-        v[i + 1] = p[1]; v[i + 2] = p[2];
-      }
-      drawMesh(v, t.indices, tongue.color, tongue.gloss, 1, tongue.papillae, tongue.groove, wire, 4);
+      const lift = Math.max(0, Math.min(1, Math.max(pose.lift, pose.curl + tongue.curl)));
+      const t = buildTongue({ ...tongue, width: tongue.width * 0.78 * oral.archWidth }, pose,
+        (s, pos, start, end) => {
+          const u = Math.max(0, (s - 0.55) / 0.45);
+          const follow = jaw * (1 - 0.7 * u * u * (3 - 2 * u) * lift);
+          const origin = oralJawTransform([0, -0.1, pos[start + 2]], follow);
+          const cos = Math.cos(follow * 0.3), sin = Math.sin(follow * 0.3);
+          for (let i = start; i < end; i += 3) {
+            const y = pos[i + 1];
+            pos[i + 1] = origin[1] + y * cos;
+            pos[i + 2] = origin[2] + y * sin;
+          }
+        });
+      drawMesh(t.vertices, t.indices, tongue.color, tongue.gloss, 1, tongue.papillae, tongue.groove, wire, 4);
     },
     dispose() {
       [vbo, ibo, lines].forEach((b) => gl.deleteBuffer(b));

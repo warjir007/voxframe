@@ -220,7 +220,11 @@ const EXPONENT: Record<ToothType, number> = { i: 3, c: 2.3, p: 2.6, m: 3.4 };
 
 /** Occlusal profile as a fraction of crown height; X mesiodistal, Z labial(+), both -1..1. */
 function occlusal(type: ToothType, k: number, X: number, Z: number): number {
-  if (type === 'i') return 1 - (k === 1 ? 0.11 : 0.06) * Math.pow(Math.abs(X), 4);
+  if (type === 'i') {
+    const corner = Math.pow(Math.abs(X), 4);
+    const lobes = Math.sin(X * Math.PI * 1.55);
+    return 1 - (k === 1 ? 0.11 : 0.06) * corner - 0.009 * lobes * lobes - 0.018 * Z * Z;
+  }
   if (type === 'c') return 1.02 - 0.2 * Math.pow(Math.abs(X), 1.4);
   if (type === 'p') {
     const cusp = (cz: number, amp: number) => amp * Math.exp(-(X * X) / 0.34 - ((Z - cz) * (Z - cz)) / 0.14);
@@ -232,7 +236,8 @@ function occlusal(type: ToothType, k: number, X: number, Z: number): number {
       y += (cz > 0 ? 0.14 : 0.11) * Math.exp(-((X - cx) * (X - cx) + (Z - cz) * (Z - cz)) / 0.13);
     }
   }
-  return y;
+  const fissure = Math.exp(-X * X * 65) + Math.exp(-Z * Z * 80);
+  return y - 0.024 * fissure * (1 - smooth(0.45, 0.95, Math.hypot(X, Z)));
 }
 
 function addTooth(mb: MeshBuilder, c: Oral3DConfig, t: ToothSpec, lower: boolean) {
@@ -265,6 +270,11 @@ function addTooth(mb: MeshBuilder, c: Oral3DConfig, t: ToothSpec, lower: boolean
     const cos = Math.cos(th), sin = Math.sin(th);
     const lx = a * Math.sign(cos) * Math.pow(Math.abs(cos), exp);
     let lz = b * Math.sign(sin) * Math.pow(Math.abs(sin), exp);
+    if (front && lz > 0) {
+      const lateral = lx / a;
+      const ridge = Math.cos(lateral * Math.PI * (t.type === 'i' ? 3 : 1));
+      lz *= 1 + (t.type === 'i' ? 0.024 : 0.065) * ridge * (1 - lateral * lateral) * smooth(0, 0.35, v);
+    }
     // Incisors and canines are scooped on the tongue side.
     if (front && lz < 0) lz *= 1 - 0.4 * smooth(0.25, 0.65, v) * (1 - smooth(0.82, 1, v)) * (1 - (lx / a) ** 2);
     return [lx, lz];
@@ -316,10 +326,10 @@ function makeGum(c: Oral3DConfig, lower: boolean) {
     const u = Math.max(-1, Math.min(1, (a - own.s) / (own.w / 2)));
     // Neck height, thickness and crown height blend between neighbouring teeth.
     const next = right[Math.max(0, Math.min(right.length - 1, i + (u > 0 ? 1 : -1)))];
-    const k = Math.abs(u) * 0.5;
+    const k = smooth(0, 1, Math.abs(u)) * 0.5;
     const neck = mix(own.neckY, next.neckY, k), h = mix(own.h, next.h, k);
     const b = mix(own.d, next.d, k) * 0.45;
-    const papilla = Math.pow(Math.abs(u), 3);
+    const papilla = smooth(0.32, 1, Math.abs(u)) ** 2;
     const margin = -h * (0.07 + 0.3 * papilla) * Math.max(0.5, Math.min(1.4, c.gumHeight));
     const edge = b * (1 - 0.34 * papilla) + 0.006;
     // Each root makes a soft ridge under the gum, strongest at the canines.
@@ -381,7 +391,8 @@ function buildSoftTissue(c: Oral3DConfig): { fixed: OralMesh[]; floor: OralMesh[
     const au = Math.abs(u);
     const ruga = 0.012 * Math.max(0, Math.sin(v * 44 + au * 4)) * smooth(0.06, 0.2, au) * (1 - smooth(0.6, 0.9, au))
       * smooth(0.08, 0.18, v) * (1 - smooth(0.34, 0.48, v));
-    return [p[0], p[1] + vault - ruga, p[2]];
+    const raphe = 0.009 * Math.exp(-u * u * 200) * Math.sin(Math.PI * v);
+    return [p[0], p[1] + vault - ruga - raphe, p[2]];
   };
   const palate = new MeshBuilder();
   palate.addGrid(40, 48, (u, v) => hard(u * 2 - 1, v), (u, v) => [u, v * 0.7]);
