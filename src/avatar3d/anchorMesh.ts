@@ -3,6 +3,7 @@
 // headFaceMesh3D. Geometry is normalised to the head crop, so the panel's scale applies.
 // Not reproduced: the editor's secondary hair-spring lag.
 import * as THREE from 'three';
+import { createBackMesh, type BackPhoto } from './backShell';
 import { fitView } from '../core/sideDepth';
 import { sideColorGain } from '../player/lib/renderer/sideTextures';
 import { pickSideViews, type SideView } from '../core/sideViews';
@@ -153,6 +154,11 @@ export function createAnchorMesh(liveFace: HTMLCanvasElement) {
   }));
   mesh.frustumCulled = false;
   mesh.renderOrder = 10;
+  const back = createBackMesh(uniforms);
+  mesh.add(back.mesh);
+  let backPhoto: BackPhoto | null = null;
+  let backDirty = false;
+  let frontVerts: Float32Array | null = null;
   let key: object | null = null;
   let builtFrom: object | null = null;
   let lastMaskCanvas: HTMLCanvasElement | null = null;
@@ -164,12 +170,19 @@ export function createAnchorMesh(liveFace: HTMLCanvasElement) {
 
   return {
     mesh,
+    /** Back-view photo that completes the head (null removes it). */
+    setBack(photo: BackPhoto | null) {
+      backPhoto = photo;
+      backDirty = true;
+    },
     update(f: AnchorMeshFrame, faceDirty = true) {
       const [meshData, sphere, , width, height] = f.geometry;
       if (key !== f.geometryKey || builtFrom !== meshData) {
         key = f.geometryKey;
         builtFrom = meshData;
         const built = buildHeadMeshGeometry(...f.geometry);
+        frontVerts = new Float32Array(built.verts);
+        backDirty = true;
         const inter = new THREE.InterleavedBuffer(new Float32Array(built.verts), 5);
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.InterleavedBufferAttribute(inter, 3, 0));
@@ -216,6 +229,7 @@ export function createAnchorMesh(liveFace: HTMLCanvasElement) {
       const mVer = f.maskVersion ?? 0;
       if (f.maskCanvas !== lastMaskCanvas || mVer !== lastMaskVersion) {
         lastMaskCanvas = f.maskCanvas;
+        backDirty = true;
         lastMaskVersion = mVer;
         uniforms.uMask.value.dispose();
         uniforms.uMask.value = data(f.maskCanvas, 0);
@@ -246,8 +260,16 @@ export function createAnchorMesh(liveFace: HTMLCanvasElement) {
       fillRotMat3(f.pose.yaw, f.pose.pitch, f.pose.roll, rot);
       uniforms.uRot.value.fromArray(rot); // column-major, as uniformMatrix3fv reads it
       if (faceDirty) face.needsUpdate = true;
+      if (backDirty && frontVerts) {
+        backDirty = false;
+        back.set({
+          front: frontVerts, mask: f.maskCanvas, face: liveFace,
+          cx: sphere.cx, cy: sphere.cy, rx: sphere.rx, ry: sphere.ry, rz: sphere.rz, relief: f.relief,
+        }, backPhoto);
+      }
     },
     dispose() {
+      back.dispose();
       mesh.geometry.dispose();
       (mesh.material as THREE.Material).dispose();
       [face, uniforms.uSideA.value, uniforms.uSideB.value, uniforms.uMask.value, uniforms.uHairField.value, uniforms.uDepth.value].forEach((t) => t.dispose());

@@ -9,6 +9,7 @@ import { getLastRenderedHeadTexture, preparePortraitBuffer, renderLipSyncFrame }
 import { harmonizeFace } from './harmonizeFace';
 import { AnchorHeadRenderer } from './anchorHead';
 import { createAnchorMesh } from './anchorMesh';
+import { loadBackPhoto, type BackPhoto } from './backShell';
 import {
   effectiveFaceFitMode, faceFitModeNote, hasAnchorMesh, loadFaceFitMode, saveFaceFitMode,
   type FaceFitMode,
@@ -139,6 +140,11 @@ export function TalkingHead3D(props: Props) {
   live.current = props;
   const [mode, setMode] = useState<'generated' | 'upload'>('generated');
   const [file, setFile] = useState<File | null>(null);
+  const [backPhoto, setBackPhoto] = useState<BackPhoto | null>(null);
+  const [backNote, setBackNote] = useState('');
+  // Read by the render loop, so a new photo never reloads the model.
+  const backPhotoRef = useRef<BackPhoto | null>(null);
+  backPhotoRef.current = backPhoto;
   const [fit, setFit] = useState<FaceFit>(DEFAULT_FIT);
   // How the 2D face goes onto the 3D head: landmark texture projection into
   // the model materials, or the anchor editor's saved 468-pt 3D mesh shell.
@@ -451,6 +457,8 @@ export function TalkingHead3D(props: Props) {
     let anchorHead: AnchorHeadRenderer | null = null;
     let anchorMesh: ReturnType<typeof createAnchorMesh> | null = null;
     let underlayPlane: THREE.Mesh | null = null;
+    let appliedBack: BackPhoto | null = null;
+    let rearCap: THREE.Mesh | null = null;
     let lastUnderlayCanvas: HTMLCanvasElement | null = null;
     let lastUnderlayCropKey = '';
     let anchorPlane: THREE.Mesh | null = null;
@@ -714,6 +722,7 @@ export function TalkingHead3D(props: Props) {
             rear.renderOrder = 1;
             scene.add(rear);
             anchorHeadObj.attach(rear);
+            rearCap = rear;
           }
           fitNote = ' · 锚点编辑同款 3D 网格';
         } else {
@@ -996,6 +1005,11 @@ export function TalkingHead3D(props: Props) {
             uploadFaceRegion(frame, dirtyOut.w > 0 && dirtyOut.h > 0 ? dirtyOut : null);
             if (anchorMesh && source) anchorFaceUploaded = true;
           }
+          if (anchorMesh && appliedBack !== backPhotoRef.current) {
+            appliedBack = backPhotoRef.current;
+            anchorMesh.setBack(appliedBack);
+          }
+          if (rearCap) rearCap.visible = !appliedBack;
           if (anchorHead && anchorMesh && source) {
             // Same live face, geometry and pose matrix as the anchor editor.
             // Uniforms update every frame on the GPU; texture re-uploads only when faceDirty.
@@ -1762,6 +1776,30 @@ export function TalkingHead3D(props: Props) {
         <p className="mt-1 text-xs leading-snug text-slate-400">
           {faceFitModeNote(faceFitMode, verts)}
         </p>
+        {faceFitMode === 'anchor-mesh' && (
+          <div className="mt-2 flex items-center gap-2 text-xs text-slate-300">
+            <label className="min-h-9 cursor-pointer rounded-lg bg-slate-700/80 px-2.5 py-2 font-semibold hover:bg-slate-600">
+              {backPhoto ? '更换背面照' : '上传背面照'}
+              <input type="file" accept="image/*" className="sr-only"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!f) return;
+                  try {
+                    setBackPhoto(await loadBackPhoto(f));
+                    setBackNote('背面已合成，拖动画面转到背后查看。');
+                  } catch {
+                    setBackNote('没有识别到头部：请用纯色背景或抠好图的背面照。');
+                  }
+                }} />
+            </label>
+            {backPhoto && (
+              <button type="button" className="min-h-9 rounded-lg px-2.5 hover:bg-slate-700"
+                onClick={() => { setBackPhoto(null); setBackNote(''); }}>移除</button>
+            )}
+            <span role="status">{backNote}</span>
+          </div>
+        )}
       </div>
     </>
   );
