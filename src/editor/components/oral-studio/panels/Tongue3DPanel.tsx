@@ -1,107 +1,131 @@
-import { useEffect, useRef, useState } from 'react';
-import { clampTongue3D, DEFAULT_TONGUE_3D, TONGUE_3D_RANGES, type Tongue3DConfig, type TonguePose } from '../../../../core/tongue3d';
+/**
+ * 3D 舌头编排控制（只含控件，预览在粘性预览列的 Tongue3DPreview）：
+ * 形状 / 位置 / 外观 / 高级 四组折叠，手机上一次只看一组；
+ * 每项改动立即写入 dentalConfig（自动保存到当前 Avatar profile），
+ * 预览与说话口型同帧生效，无「应用」按钮。
+ */
+import React, { useState } from 'react';
+import { clampTongue3D, DEFAULT_TONGUE_3D, TONGUE_3D_RANGES, type Tongue3DConfig } from '../../../../core/tongue3d';
 import { getTongueShapeConfigFast } from '../../../../core/dentalConfig';
-import { createTongueRenderer, TONGUE_GL_H, TONGUE_GL_W } from '../../../../player/lib/renderer/tongue3dGl';
 import type { OralStudioViewModel } from '../types';
+import { BigSlider, TongueGroup, matchesQuery } from './tongueUi';
 
-const REST: TonguePose = { lift: 0, curl: 0, blade: 0, back: 0, protrude: 0 };
-const POSES: [keyof TonguePose, string, number][] = [
-  ['lift', '抬舌尖 (d t n l)', 0], ['curl', '卷舌 (zh ch sh r)', -1], ['blade', '舌面 (j q x)', 0],
-  ['back', '舌根 (g k)', 0], ['protrude', '伸舌 (th)', 0],
+type RangeKey = keyof typeof TONGUE_3D_RANGES;
+
+const GROUPS: Array<{ title: string; summary: string; keys: RangeKey[]; defaultOpen?: boolean }> = [
+  { title: '形状', summary: '宽 · 长 · 厚 · 舌尖', keys: ['width', 'length', 'thickness', 'tip', 'arch', 'groove'], defaultOpen: true },
+  { title: '位置', summary: '卷曲 · 前伸 · 上下 · 大小', keys: ['curl', 'protrude', 'offsetY', 'size'] },
+  { title: '外观', summary: '高光 · 颗粒 · 颜色', keys: ['gloss', 'papillae'] },
 ];
 
-function Slider(p: { label: string; value: number; min: number; max: number; onChange: (n: number) => void }) {
-  return (
-    <label className="flex items-center gap-2 text-[11px] text-slate-700">
-      <span className="w-28 shrink-0">{p.label}</span>
-      <input type="range" className="min-w-0 flex-1" min={p.min} max={p.max} step={0.01} value={p.value}
-        onChange={(e) => p.onChange(Number(e.target.value))} />
-      <span className="w-9 text-right tabular-nums">{p.value.toFixed(2)}</span>
-    </label>
-  );
-}
-
-/** Real 3D tongue: enable, shape it, and debug poses in a rotatable preview. */
-export function Tongue3DPanel({ dentalConfig, onChangeDentalConfig }: Pick<OralStudioViewModel, 'dentalConfig' | 'onChangeDentalConfig'>) {
+export const Tongue3DPanel: React.FC<
+  Pick<OralStudioViewModel, 'dentalConfig' | 'onChangeDentalConfig'> & { query?: string }
+> = ({ dentalConfig, onChangeDentalConfig, query = '' }) => {
   const tc = getTongueShapeConfigFast(dentalConfig);
   const config = tc.real3d ?? DEFAULT_TONGUE_3D;
-  const [pose, setPose] = useState(REST);
-  const [view, setView] = useState({ yaw: 0, pitch: 0.5, wireframe: false, zoom: 1 });
   const [note, setNote] = useState('');
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const rendererRef = useRef<ReturnType<typeof createTongueRenderer> | undefined>(undefined);
-  const drag = useRef<{ x: number; y: number } | null>(null);
+  const searching = query.trim().length > 0;
 
   const save = (next: Tongue3DConfig) =>
     onChangeDentalConfig({ ...dentalConfig!, tongueConfig: { ...tc, real3d: next } });
 
-  useEffect(() => {
-    if (!config.enabled || !canvasRef.current) return;
-    if (rendererRef.current?.canvas !== canvasRef.current) rendererRef.current = createTongueRenderer(canvasRef.current);
-    if (!rendererRef.current) { setNote('此设备不支持 WebGL，将继续使用 2D 舌头。'); return; }
-    rendererRef.current.draw(config, pose, view);
-  }, [config, pose, view]);
+  const groupVisible = (keys: RangeKey[]) =>
+    keys.some((k) => matchesQuery(query, TONGUE_3D_RANGES[k][2], k));
+  const colorVisible = matchesQuery(query, '颜色', 'color', '外观');
+  const anyVisible = GROUPS.some((g) => groupVisible(g.keys)) || colorVisible
+    || matchesQuery(query, '3d舌头', '启用', '重置', 'json', '高级');
+  if (searching && !anyVisible) return null;
 
-  const button = 'min-h-8 rounded border border-slate-300 bg-white px-2 text-[11px] font-medium';
   return (
-    <div className="space-y-2 rounded-lg border border-pink-200 bg-pink-50/40 p-3">
-      <label className="flex items-center gap-2 text-xs font-semibold text-pink-900">
-        <input type="checkbox" checked={config.enabled} onChange={(e) => save({ ...config, enabled: e.target.checked })} />
-        使用真 3D 舌头
-      </label>
-      {config.enabled && (
-        <>
-          <canvas ref={canvasRef} width={TONGUE_GL_W} height={TONGUE_GL_H} aria-label="3D 舌头预览"
-            className="w-full max-w-sm cursor-grab touch-none rounded-md bg-slate-900"
-            onPointerDown={(e) => { drag.current = { x: e.clientX, y: e.clientY }; e.currentTarget.setPointerCapture(e.pointerId); }}
-            onPointerUp={() => { drag.current = null; }}
-            onPointerCancel={() => { drag.current = null; }}
-            onPointerMove={(e) => {
-              const d = drag.current;
-              if (!d) return;
-              const dx = e.clientX - d.x, dy = e.clientY - d.y;
-              drag.current = { x: e.clientX, y: e.clientY };
-              setView((v) => ({ ...v, yaw: v.yaw + dx * 0.012, pitch: Math.max(-1.5, Math.min(1.5, v.pitch + dy * 0.012)) }));
-            }} />
-          <div className="flex flex-wrap gap-1.5">
-            <button type="button" className={button} onClick={() => setView({ ...view, yaw: 0, pitch: 0.5, zoom: 1 })}>正面</button>
-            <button type="button" className={button} onClick={() => setView({ ...view, yaw: Math.PI / 2, pitch: 0, zoom: 0.72 })}>侧面</button>
-            <button type="button" className={button} onClick={() => setView({ ...view, yaw: 0, pitch: 1.5, zoom: 0.72 })}>俯视</button>
-            <button type="button" className={button} aria-pressed={view.wireframe}
-              onClick={() => setView({ ...view, wireframe: !view.wireframe })}>{view.wireframe ? '隐藏网格' : '显示网格'}</button>
-          </div>
-          <div className="space-y-1">
-            {Object.entries(TONGUE_3D_RANGES).map(([key, [min, max, label]]) => (
-              <Slider key={key} label={label} min={min} max={max} value={config[key as keyof typeof TONGUE_3D_RANGES]}
-                onChange={(n) => save({ ...config, [key]: n })} />
-            ))}
-            <label className="flex items-center gap-2 text-[11px] text-slate-700">
-              <span className="w-28">颜色</span>
-              <input type="color" value={config.color} onChange={(e) => save({ ...config, color: e.target.value })} />
-            </label>
-          </div>
-          <div className="space-y-1 border-t border-pink-200 pt-2">
-            <p className="text-[11px] font-semibold text-slate-700">姿态调试（只影响预览）</p>
-            {POSES.map(([key, label, min]) => (
-              <Slider key={key} label={label} min={min} max={1} value={pose[key]} onChange={(n) => setPose({ ...pose, [key]: n })} />
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            <button type="button" className={button} onClick={() => { save({ ...DEFAULT_TONGUE_3D, enabled: true }); setPose(REST); }}>重置</button>
-            <button type="button" className={button}
-              onClick={() => navigator.clipboard.writeText(JSON.stringify(config, null, 2))
-                .then(() => setNote('参数已复制'), () => setNote('复制失败'))}>复制参数 JSON</button>
-            <button type="button" className={button}
-              onClick={() => {
-                const text = window.prompt('粘贴舌头参数 JSON');
-                if (!text) return;
-                try { save({ ...clampTongue3D(JSON.parse(text)), enabled: true }); setNote('参数已导入'); }
-                catch { setNote('JSON 格式不对'); }
-              }}>导入参数</button>
-          </div>
-        </>
-      )}
-      <p role="status" className="text-[11px] text-slate-600">{note}</p>
+    <div className="space-y-2.5">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={config.enabled}
+        onClick={() => save({ ...config, enabled: !config.enabled })}
+        className={`flex min-h-[52px] w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left cursor-pointer ${config.enabled ? 'border-pink-300 bg-pink-50' : 'border-slate-200 bg-white'}`}
+      >
+        <span>
+          <span className="block text-[13.5px] font-semibold text-slate-900">使用真 3D 舌头</span>
+          <span className="block text-[11px] text-slate-500">
+            {config.enabled ? '说话时用这条舌头，改动实时生效' : '关着也能先编排形状，上方预览实时显示'}
+          </span>
+        </span>
+        <span className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${config.enabled ? 'bg-pink-600' : 'bg-slate-300'}`}>
+          <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${config.enabled ? 'left-[22px]' : 'left-0.5'}`} />
+        </span>
+      </button>
+
+      {GROUPS.map((g) => {
+        if (searching && !groupVisible(g.keys) && !(g.title === '外观' && colorVisible)) return null;
+        return (
+          <TongueGroup key={g.title} title={g.title} summary={g.summary} defaultOpen={g.defaultOpen} forceOpen={searching}>
+            {g.keys
+              .filter((k) => matchesQuery(query, TONGUE_3D_RANGES[k][2], k))
+              .map((k) => {
+                const [min, max, label] = TONGUE_3D_RANGES[k];
+                return (
+                  <BigSlider
+                    key={k}
+                    label={label}
+                    min={min}
+                    max={max}
+                    value={config[k]}
+                    onChange={(n) => save({ ...config, [k]: n })}
+                  />
+                );
+              })}
+            {g.title === '外观' && colorVisible && (
+              <div className="flex min-h-[52px] items-center justify-between gap-3 py-1">
+                <span className="text-[13px] font-medium text-slate-800">舌头颜色</span>
+                <span className="flex items-center gap-2">
+                  <span className="font-mono text-[12px] text-slate-500">{config.color}</span>
+                  <input
+                    type="color"
+                    aria-label="3D 舌头颜色"
+                    value={config.color}
+                    onChange={(e) => save({ ...config, color: e.target.value })}
+                    className="h-11 w-14 cursor-pointer rounded-lg border border-slate-200 bg-white p-1"
+                  />
+                </span>
+              </div>
+            )}
+          </TongueGroup>
+        );
+      })}
+
+      <TongueGroup title="高级" summary="重置 · 参数 JSON" forceOpen={searching && matchesQuery(query, '重置', 'json', '高级')}>
+        <div className="flex flex-col gap-2 pt-1.5">
+          <button
+            type="button"
+            className="min-h-[44px] rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-700 cursor-pointer"
+            onClick={() => { save({ ...DEFAULT_TONGUE_3D, enabled: config.enabled }); setNote('已重置为默认形状'); }}
+          >
+            重置 3D 舌头形状
+          </button>
+          <button
+            type="button"
+            className="min-h-[44px] rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-700 cursor-pointer"
+            onClick={() => navigator.clipboard.writeText(JSON.stringify(config, null, 2))
+              .then(() => setNote('参数已复制'), () => setNote('复制失败'))}
+          >
+            复制参数 JSON
+          </button>
+          <button
+            type="button"
+            className="min-h-[44px] rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-700 cursor-pointer"
+            onClick={() => {
+              const text = window.prompt('粘贴舌头参数 JSON');
+              if (!text) return;
+              try { save({ ...clampTongue3D(JSON.parse(text)), enabled: true }); setNote('参数已导入并启用'); }
+              catch { setNote('JSON 格式不对'); }
+            }}
+          >
+            导入参数 JSON
+          </button>
+        </div>
+      </TongueGroup>
+      {note && <p role="status" className="px-1 text-[12px] text-slate-500">{note}</p>}
     </div>
   );
-}
+};

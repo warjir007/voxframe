@@ -9,6 +9,7 @@ import type { OralPreviewMode } from '../catalog';
 import { RealMouthPreview } from '../panels/RealMouthPreview';
 import { SchematicPreview } from '../panels/SchematicPreview';
 import { OralXrayPanel } from '../panels/OralXrayPanel';
+import { Tongue3DPreview } from '../panels/Tongue3DPreview';
 import type { VisemeEdgeAnchors } from '../../../../core/types';
 
 export interface PreviewColumnProps extends Pick<OralStudioViewModel,
@@ -27,20 +28,21 @@ export interface PreviewColumnProps extends Pick<OralStudioViewModel,
 }
 
 const MODES: Array<{ id: OralPreviewMode; label: string }> = [
-  { id: 'real', label: '真人预览' },
-  { id: 'schematic', label: '结构选牙' },
-  { id: 'xray', label: '🩻 口腔透视' },
+  { id: 'real', label: '真人' },
+  { id: 'schematic', label: '结构' },
+  { id: 'xray', label: '🩻透视' },
+  { id: 'tongue3d', label: '3D舌头' },
 ];
 
 export const PreviewColumn: React.FC<PreviewColumnProps> = (p) => (
   <div className="sticky top-[136px] z-20 rounded-xl border border-slate-200/90 bg-white/95 backdrop-blur-xs p-2 shadow-sm lg:shadow-none lg:bg-transparent lg:border-0 lg:p-0 space-y-2">
     <div className="flex items-center justify-between gap-2">
-      <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100/90 p-0.5 text-[11px]" role="tablist" aria-label="预览模式">
+      <div className="inline-flex min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-100/90 p-0.5 text-[12px]" role="tablist" aria-label="预览模式">
         {MODES.map((m) => (
           <button key={m.id} type="button" role="tab" aria-selected={p.previewMode === m.id}
             disabled={m.id === 'real' && !p.canRealPreview}
             onClick={() => p.onChangePreviewMode(m.id)}
-            className={`rounded-md px-2 py-1 font-medium transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap ${p.previewMode === m.id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
+            className={`min-h-[36px] flex-1 rounded-md px-1.5 py-1 font-medium transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap ${p.previewMode === m.id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'}`}>
             {m.label}
           </button>
         ))}
@@ -56,7 +58,9 @@ export const PreviewColumn: React.FC<PreviewColumnProps> = (p) => (
       </div>
     </div>
     <div className={p.collapsed ? 'hidden lg:block' : 'block'}>
-      {p.previewMode === 'xray' ? (
+      {p.previewMode === 'tongue3d' ? (
+        <Tongue3DPreview dentalConfig={p.dentalConfig} oralParams={p.oralParams} />
+      ) : p.previewMode === 'xray' ? (
         <OralXrayPanel oralParams={p.oralParams} visemeLabel={p.activePreviewLabel} />
       ) : p.previewMode === 'real' && p.sourceCanvasRef && p.landmarks ? (
         <RealMouthPreview compact sourceCanvasRef={p.sourceCanvasRef} landmarks={p.landmarks}

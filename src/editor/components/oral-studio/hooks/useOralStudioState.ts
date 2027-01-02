@@ -112,6 +112,9 @@ export function useOralStudioState(props: OralDebugStudioProps) {
   const handleSwitchTab = useCallback((tab: OralWorkbenchTab) => {
     setActiveTab(tab);
     if ((tab === 'phonemes' || tab === 'visemes' || tab === 'emotionMouth') && canRealPreview) setPreviewMode('real');
+    // 舌头编排默认看 3D 舌头实时预览（粘性预览列，编辑时一直可见）；
+    // 页内切到样式/形状分区时 TongueTab 会再切回真人预览。
+    if (tab === 'tongue') setPreviewMode('tongue3d');
     if (tab === 'emotionMouth') {
       if (!isLive) {
         if (oralDebugAutoCycle) onToggleOralDebugAutoCycle(false);

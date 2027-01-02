@@ -5,7 +5,7 @@
  */
 import type { OralWorkbenchTab } from './types';
 
-export type OralPreviewMode = 'real' | 'schematic' | 'xray';
+export type OralPreviewMode = 'real' | 'schematic' | 'xray' | 'tongue3d';
 
 export interface OralSection {
   id: string;
@@ -33,9 +33,12 @@ export const ORAL_SECTIONS: OralSection[] = [
   { id: 'tooth-inspector', tab: 'teeth', title: '单颗牙齿', keywords: ['单颗', '选牙', '牙型', '尖牙', '虎牙'] },
   { id: 'enamel', tab: 'teeth', title: '牙釉与齿缝', keywords: ['牙釉', '齿缝', '亮度', '内缩', '立体', '浮雕', '厚度', 'enamel', 'relief', '3d'] },
   { id: 'gums', tab: 'teeth', title: '牙肉 / 牙龈', keywords: ['牙肉', '牙龈', '乳头', '扇贝', 'gums'], shortcut: true },
-  { id: 'tongue-studio', tab: 'tongue', title: '舌形实时编排与调试台', keywords: ['舌头编排', '舌头调试', '舌形蓝图', '舌位调试', 'tongue studio'], shortcut: true },
+  { id: 'tongue-3d', tab: 'tongue', title: '3D舌头编排', keywords: ['3d舌头', '舌头编排', '舌头宽度', '舌头长度', '舌尖', '中线沟', '舌背', 'tongue3d'], preview: 'tongue3d', shortcut: true },
+  { id: 'tongue-pose', tab: 'tongue', title: '舌头姿态调试', keywords: ['姿态', '抬舌', '卷舌', '伸舌', '贴腭', '舌根', '舌位调试'], preview: 'tongue3d' },
   { id: 'tongue', tab: 'tongue', title: '舌头样式与色泽', keywords: ['舌头', '舌', '样式', '颜色', '分叉舌', '猫舌', 'tongue'], shortcut: true },
-  { id: 'tongue-motion', tab: 'tongue', title: '舌形与舌动', keywords: ['舌形', '舌动', '卷舌', '伸舌', '舌尖', '舌沟', '拱起', '厚度'] },
+  { id: 'tongue-shape', tab: 'tongue', title: '舌头形状尺寸', keywords: ['舌形', '舌体宽度', '舌体长度', '舌尖宽', '分叉', '舌沟', '高光', '蓝图'] },
+  { id: 'tongue-motion', tab: 'tongue', title: '音素舌动规律', keywords: ['舌动', '音素', '卷舌', '伸舌', '舌尖', '拱起', '厚度', '顺滑'] },
+  { id: 'tongue-studio', tab: 'tongue', title: '舌形蓝图与剖面', keywords: ['蓝图', '剖面', '俯视', '矢状', 'tongue studio'] },
   { id: 'xray', tab: 'tongue', title: '口腔透视 · 一键伸舌', keywords: ['透视', '伸舌', 'xray', '剖面'], preview: 'xray', shortcut: true },
   { id: 'oral-cavity', tab: 'appearance', title: '口腔内壁', keywords: ['口腔', '内壁', 'cavity'] },
   { id: 'big-laugh', tab: 'appearance', title: '大笑配置', keywords: ['大笑', '笑', 'laugh', '苹果肌'], expand: 'expression', shortcut: true },
