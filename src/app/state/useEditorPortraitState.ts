@@ -12,6 +12,7 @@ import { type PortraitCropGeometry } from '../../editor/lib/avatarProfile';
 import { resolveInitialAnchorSetup } from '../../editor/lib/defaults';
 import { type FaceRigMesh, type FaceRigDeformState } from '../../player/api/faceRigMesh';
 import { type PortraitFitFillMode, type PortraitVerticalAlign } from '../../core/helpers/fullPortraitFitter';
+import { isSetupUnlockedInitially } from '../../core/setupAuthGate';
 import { useRef, useState } from 'react';
 
 export function useEditorPortraitState(appCtx: object) {
@@ -132,7 +133,7 @@ export function useEditorPortraitState(appCtx: object) {
 
   const [stageMode, setStageMode] = useState<'clean' | 'setup'>('clean');
 
-  const [setupUnlocked, setSetupUnlocked] = useState(false);
+  const [setupUnlocked, setSetupUnlocked] = useState(isSetupUnlockedInitially);
 
   const [showSetupAuthModal, setShowSetupAuthModal] = useState(false);
 
