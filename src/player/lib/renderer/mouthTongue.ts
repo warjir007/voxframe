@@ -10,6 +10,7 @@ import {
   sharedTongueRenderer, TONGUE_GL_H, TONGUE_GL_W, TONGUE_ORIGIN_Y, TONGUE_VIEW_H, TONGUE_VIEW_W,
 } from './tongue3dGl';
 import { sharedOralRenderer } from './oral3dGl';
+import { ORAL_STAGE_PITCH, solveOralJaw, upperIncisorScreenY } from '../../../core/oral3d';
 import { DEFAULT_TONGUE_3D } from '../../../core/tongue3d';
 
 type RGB = [number, number, number];
@@ -80,7 +81,9 @@ export function drawTongueLocal(
   lowerTeethCrownParam?: number
 ) {
   const tc = getTongueShapeConfigFast(dentalConfig);
-  if (!tc.visible || openness < 0.04) return;
+  // Whole-mouth 3D also draws the teeth, so a hidden tongue must not skip it.
+  const fullOral = Boolean(dentalConfig?.oral3d?.full);
+  if ((!tc.visible && !fullOral) || openness < 0.04) return;
   const cavityH = bottomY - palateY;
   if (cavityH < 3.0) return;
 
@@ -88,7 +91,7 @@ export function drawTongueLocal(
   const hasLower = mouthStyle !== 'beak' && (dentalConfig ? dentalConfig.lowerShow : mouthStyle !== 'bunny');
   const gapPx = lowerTeethCrownY - teethEdgeY;
   const visRaw = tongueVisibilityFromGap(gapPx, mouthSpan, openness, roundness, hasUpper && hasLower);
-  if (visRaw < 0.02) return;
+  if (visRaw < 0.02 && !fullOral) return;
 
   const unit = mouthStyle === 'lips' ? mouthSpan / 100 : 1;
   const closed = mouthStyle === 'lips' ? smooth(0.013, -0.014, gapPx / mouthSpan) : 0;
@@ -120,18 +123,21 @@ export function drawTongueLocal(
     const glOral = sharedOralRenderer();
     if (glOral) {
       const tongueCfg = tc.real3d ?? DEFAULT_TONGUE_3D;
+      // Size the arch to the mouth, then open the 3D jaw until its incisor gap
+      // matches the 2D face, so teeth track the lips exactly.
+      const unitPx = mouthSpan * 0.55;
+      const jaw = solveOralJaw(oral3d, gapPx / unitPx);
+      const yaw = (clamp(yawDeg, -90, 90) * Math.PI) / 180;
       glOral.draw(oral3d, tongueCfg, {
         lift: lift * tc.liftGain, curl: curl * tc.curlGain, blade: blade * tc.bladeGain,
         back, protrude: extension * tc.protrusionGain,
-      }, openness);
-      const unitPx = mouthSpan * 0.4 * tongueCfg.size;
+      }, jaw, { yaw: yaw * 0.6, pitch: ORAL_STAGE_PITCH, hideTongue: !tc.visible });
       const w = unitPx * TONGUE_VIEW_W, h = unitPx * TONGUE_VIEW_H;
-      const originY = lowerTeethCrownY - unitPx * (0.04 + tongueCfg.offsetY);
+      const originY = teethEdgeY + upperIncisorScreenY(oral3d) * unitPx;
       ctx.save();
-      ctx.globalAlpha *= Math.max(vis, smooth(0.03, 0.2, openness));
-      ctx.filter = `brightness(${Math.max(0.35, Math.min(1.15, light)).toFixed(2)})`;
-      ctx.drawImage(glOral.canvas, 0, 0, TONGUE_GL_W, TONGUE_GL_H,
-        -w / 2, originY - h * TONGUE_ORIGIN_Y, w, h);
+      ctx.globalAlpha *= Math.max(vis, smooth(0.04, 0.09, openness));
+      ctx.filter = `brightness(${clamp(lumScale, 0.6, 1.1).toFixed(2)})`;
+      ctx.drawImage(glOral.canvas, Math.sin(yaw) * mouthSpan * 0.04 - w / 2, originY - h * TONGUE_ORIGIN_Y, w, h);
       ctx.restore();
       return;
     }

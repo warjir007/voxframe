@@ -54,13 +54,15 @@ export const Tongue3DPreview: React.FC<{
       }
       if (!oralRendererRef.current) { setNoGl(true); return; }
       setNoGl(false);
-      oralRendererRef.current.draw(oral, config, { lift, curl, blade, back, protrude }, oralParams.openness, view);
+      // Teeth read naturally head-on; the tongue-only view looks further down.
+      oralRendererRef.current.draw(oral, config, { lift, curl, blade, back, protrude }, oralParams.openness,
+        activeView === 'front' ? { ...view, pitch: 0.12 } : view);
       return;
     }
     if (!rendererRef.current) { setNoGl(true); return; }
     setNoGl(false);
     rendererRef.current.draw(config, { lift, curl, blade, back, protrude }, view);
-  }, [config, oral, oralParams.openness, lift, curl, blade, back, protrude, view]);
+  }, [config, oral, oralParams.openness, lift, curl, blade, back, protrude, view, activeView]);
 
   return (
     <div className="space-y-1.5">
