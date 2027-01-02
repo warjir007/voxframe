@@ -5,6 +5,7 @@ import type { OralStudioViewModel } from '../types';
 import type { OralPreviewMode } from '../catalog';
 import { Section } from '../shell/Section';
 import { TongueStudioVisualizerCard } from '../panels/TongueStudioVisualizerCard';
+import { Tongue3DPanel } from '../panels/Tongue3DPanel';
 import { TongueCard } from '../panels/TongueCard';
 import { TongueShapeMotionPanel } from '../panels/TongueShapeMotionPanel';
 
@@ -70,6 +71,8 @@ export const TongueTab: React.FC<TongueTabProps> = (p) => {
           )}
         </div>
       </div>
+
+      <Tongue3DPanel dentalConfig={p.dentalConfig} onChangeDentalConfig={p.onChangeDentalConfig} />
 
       <Section id="tongue-studio">
         <TongueStudioVisualizerCard

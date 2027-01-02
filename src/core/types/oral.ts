@@ -58,6 +58,7 @@ export type TongueMotionPresetId =
   | 'minimal';
 
 export interface TongueShapeConfig {
+  real3d?: import('../tongue3d').Tongue3DConfig; // parametric WebGL tongue
   visible: boolean;           // Toggle tongue rendering inside oral cavity (default true)
   widthScale: number;         // 0.50..1.55 overall tongue body width multiplier (default 1.0)
   lengthScale: number;        // 0.55..1.50 tongue depth / vertical reach multiplier (default 1.0)

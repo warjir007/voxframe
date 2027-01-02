@@ -1,3 +1,4 @@
+import { clampTongue3D } from './tongue3d';
 import type {
   DentalArchConfig,
   DentalArchCurveConfig,
@@ -623,6 +624,7 @@ export function clampTongueShapeConfig(
     microDrift: clampNum(src.microDrift, 0.0, 2.0, def.microDrift),
     archSlopeGain: clampNum(src.archSlopeGain, 0.0, 2.0, def.archSlopeGain ?? 1.0),
     thicknessGain: clampNum(src.thicknessGain, 0.0, 2.0, def.thicknessGain ?? 1.0),
+    ...(src.real3d ? { real3d: clampTongue3D(src.real3d) } : {}),
   };
 }
 
@@ -1161,6 +1163,7 @@ export function computeDentalConfigHash(cfg?: DentalArchConfig | null): number {
     h = (h * 31 + Math.round((tc.microDrift ?? 1) * 100)) | 0;
     h = (h * 31 + Math.round((tc.archSlopeGain ?? 1) * 100)) | 0;
     h = (h * 31 + Math.round((tc.thicknessGain ?? 1) * 100)) | 0;
+    if (tc.real3d) h = hashStr32(h, JSON.stringify(tc.real3d));
   }
   const hashRow = (row: ToothSpec[]) => {
     h = (h * 31 + row.length) | 0;

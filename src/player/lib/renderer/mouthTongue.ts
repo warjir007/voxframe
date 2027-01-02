@@ -6,6 +6,9 @@ import { DentalArchConfig, MouthStyle } from '../../../core/types';
 import { getTongueShapeConfigFast, resolveOralPaletteFast } from '../../../core/dentalConfig';
 import type { TongueArticulation } from '../../../core/phoneme/types';
 import { tongueVisibilityFromGap } from './mouthMotion';
+import {
+  sharedTongueRenderer, TONGUE_GL_H, TONGUE_GL_W, TONGUE_ORIGIN_Y, TONGUE_VIEW_H, TONGUE_VIEW_W,
+} from './tongue3dGl';
 
 type RGB = [number, number, number];
 
@@ -105,10 +108,34 @@ export function drawTongueLocal(
   if (vis < 0.03) return;
   if (tipOnly && !(gapPx > 0.35 && extension > 0.12)) return;
 
+  const light = lumScale * (1 - closed * 0.24) * (0.66 + 0.34 * emerge);
+  // Real 3D tongue: same visibility, lighting and speech pose, drawn from a WebGL mesh.
+  const real = tc.real3d?.enabled ? tc.real3d : null;
+  const gl3d = real ? sharedTongueRenderer() : null;
+  if (real && gl3d) {
+    gl3d.draw(real, {
+      lift: lift * tc.liftGain, curl: curl * tc.curlGain, blade: blade * tc.bladeGain,
+      back, protrude: extension * tc.protrusionGain,
+    });
+    const unitPx = mouthSpan * 0.4 * real.size;
+    const w = unitPx * TONGUE_VIEW_W, h = unitPx * TONGUE_VIEW_H;
+    // y = 0 of the model rests just above the lower incisors.
+    const originY = lowerTeethCrownY - unitPx * (0.04 + real.offsetY);
+    const sx = tipOnly ? 0.25 : 0, sw = tipOnly ? 0.5 : 1;
+    ctx.save();
+    ctx.globalAlpha *= vis;
+    ctx.filter = `brightness(${Math.max(0.35, Math.min(1.15, light)).toFixed(2)})`;
+    ctx.drawImage(
+      gl3d.canvas, sx * TONGUE_GL_W, 0, sw * TONGUE_GL_W, TONGUE_GL_H,
+      (sx - 0.5) * w, originY - h * TONGUE_ORIGIN_Y, sw * w, h,
+    );
+    ctx.restore();
+    return;
+  }
+
   const pal = resolveOralPaletteFast(dentalConfig);
   const style = pal.tongueStyle;
   const flat = style === 'anime-flat';
-  const light = lumScale * (1 - closed * 0.24) * (0.66 + 0.34 * emerge);
   /** Final colour: portrait luminance, then fade into the cavity when barely visible. */
   const tone = (c: ArrayLike<number>, k = 1): RGB =>
     mixRgb(CAVITY, [c[0] * light * k, c[1] * light * k, c[2] * light * k], vis);
