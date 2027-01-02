@@ -122,3 +122,47 @@ test('foregroundMask drops disconnected background noise', () => {
   assert.equal(fg[50 * w + 50], 1);
   assert.equal(fg[10 * w + 90], 0);
 });
+
+import { unifiedShellGeometry, meshTopologyStats } from './backShell.ts';
+
+test('unified shell: bridge stitches front boundary to back rim, interior fill is watertight', () => {
+  const photo = patternedPhoto(), core = frontCore();
+  // Front mesh outer ring: narrower than the mask rim, in front of it (z=-5 vs rimZ=-20).
+  const boundary = Array.from({ length: 72 }, (_, k) => {
+    const t = (k / 72) * Math.PI * 2;
+    const r = 1 / Math.hypot(Math.cos(t) / 68, Math.sin(t) / 96);
+    return { x: core.cx + Math.cos(t) * r, y: core.cy + Math.sin(t) * r, z: -5 };
+  });
+  const g = unifiedShellGeometry(core, photo, { scale: 1, dx: 0, dy: 0 }, boundary);
+  const stride = g.angles + 1;
+
+  // Bridge ring 0 is coincident with the front boundary (angle 0 -> +x point).
+  const b0 = g.bridgeStart;
+  assert.ok(Math.abs(g.pos[b0 * 3] - (core.cx + 68)) < 1.5, `bridge front x ${g.pos[b0 * 3]}`);
+  assert.ok(Math.abs(g.pos[b0 * 3 + 2] - -5) < 0.01);
+  assert.equal(g.blend[b0], 1); // front texture at the stitch
+  // Last bridge ring approaches the back rim and blends to back texture.
+  const blast = g.bridgeStart + (g.bridgeRings - 1) * stride;
+  assert.ok(g.blend[blast] < 0.2);
+  assert.ok(g.pos[blast * 3] > core.cx + 72, 'bridge reaches toward rim radius 80');
+  // Mid-band bulges outward beyond the straight lerp (side volume).
+  const mid = g.bridgeStart + 3 * stride;
+  const lerpX = core.cx + 68 + (80 - 68) * 0.5;
+  assert.ok(g.pos[mid * 3] > lerpX, `mid bridge x ${g.pos[mid * 3]} > lerp ${lerpX}`);
+
+  // Interior fill alone: closed manifold, no boundary/non-manifold edges.
+  assert.equal(g.fillTopology.boundaryEdges, 0, JSON.stringify(g.fillTopology));
+  assert.equal(g.fillTopology.nonManifoldEdges, 0);
+  assert.ok(g.fill.slice(g.fillStart).every((f) => f === 1));
+  assert.ok(g.fill.slice(0, g.fillStart).every((f) => f === 0));
+
+  // Whole back assembly: only boundary edges are the front stitch ring
+  // (128 edges shared with the front mesh), no other holes.
+  assert.equal(g.topology.nonManifoldEdges, 0, JSON.stringify(g.topology));
+  assert.equal(g.topology.boundaryEdges, g.angles, JSON.stringify(g.topology));
+
+  // Back shell alone (old behaviour) had the full rim as boundary: the gap.
+  const shellOnly = shellGeometry(core, photo);
+  const old = meshTopologyStats(shellOnly.pos, shellOnly.index);
+  assert.ok(old.boundaryEdges >= g.angles, `old boundary ${old.boundaryEdges}`);
+});

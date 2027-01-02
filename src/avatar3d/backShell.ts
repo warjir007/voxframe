@@ -260,6 +260,174 @@ export function shellGeometry(core: ShellCore, photo: BackPhoto, align: BackAlig
   return { pos, uvBack, uvFront, blend, fgAlpha, index, fitScale, target: smoothTarget, angles: ANGLES, rings: RINGS };
 }
 
+export interface FrontBoundaryPoint { x: number; y: number; z: number }
+
+/**
+ * Welded-topology stats: coincident vertices (seam duplicates, collapsed pole
+ * ring) are merged by rounded position, then every undirected edge is counted.
+ * A closed manifold has every edge shared by exactly 2 triangles.
+ */
+export function meshTopologyStats(pos: ArrayLike<number>, index: ArrayLike<number>) {
+  const weld = new Map<string, number>();
+  const id: number[] = [];
+  for (let v = 0; v < pos.length / 3; v++) {
+    const key = `${Math.round(pos[v * 3] * 10)},${Math.round(pos[v * 3 + 1] * 10)},${Math.round(pos[v * 3 + 2] * 10)}`;
+    if (!weld.has(key)) weld.set(key, weld.size);
+    id.push(weld.get(key)!);
+  }
+  const edges = new Map<string, number>();
+  let triangles = 0, degenerate = 0;
+  for (let t = 0; t < index.length; t += 3) {
+    const [a, b, c] = [id[index[t]], id[index[t + 1]], id[index[t + 2]]];
+    if (a === b || b === c || a === c) { degenerate++; continue; }
+    triangles++;
+    for (const [p, q] of [[a, b], [b, c], [c, a]] as const) {
+      const key = p < q ? `${p}_${q}` : `${q}_${p}`;
+      edges.set(key, (edges.get(key) ?? 0) + 1);
+    }
+  }
+  let boundaryEdges = 0, nonManifoldEdges = 0;
+  for (const n of edges.values()) {
+    if (n === 1) boundaryEdges++;
+    else if (n !== 2) nonManifoldEdges++;
+  }
+  return { vertices: weld.size, triangles, degenerate, boundaryEdges, nonManifoldEdges };
+}
+
+const BRIDGE_RINGS = 6;
+
+/**
+ * One closed head, not two separated shells. The back shell alone left three
+ * gaps: (1) its rim follows the mask silhouette while the front mesh ends at
+ * its own outer ring — different outlines, so from the side the two shells
+ * floated apart with background between them; (2) alpha cutouts in either
+ * shell showed straight through the hollow interior; (3) nothing capped the
+ * volume. This appends, in the same geometry/draw:
+ *  - a side bridge band stitching the front mesh's actual outer-ring boundary
+ *    (resampled by angle) to the back rim, bulging outward for side volume,
+ *    texture blending front -> back across the band;
+ *  - an interior fill: a closed, slightly inset ellipsoid (hair-toned,
+ *    darkened) so any remaining alpha hole reads as solid head interior,
+ *    never background or a hollow shell.
+ * The bridge's front ring is coincident with the front mesh boundary, so
+ * front + bridge + back form one watertight surface (see meshTopologyStats:
+ * the only boundary edges left are that shared front ring).
+ */
+export function unifiedShellGeometry(
+  core: ShellCore, photo: BackPhoto, align: BackAlign, frontBoundary: FrontBoundaryPoint[],
+) {
+  const base = shellGeometry(core, photo, align);
+  const { cx, cy, rz, size } = core;
+  const pos = [...base.pos], uvBack = [...base.uvBack], uvFront = [...base.uvFront];
+  const blend = [...base.blend], fgAlpha = [...base.fgAlpha], index = [...base.index];
+  const fill = new Array(pos.length / 3).fill(0);
+
+  // Front boundary resampled to ANGLES by polar angle around the head centre.
+  const sorted = [...frontBoundary]
+    .map((p) => ({ ...p, t: Math.atan2(p.y - cy, p.x - cx) }))
+    .sort((a, b) => a.t - b.t);
+  const frontAt = (t: number): FrontBoundaryPoint => {
+    if (!sorted.length) {
+      const a = Math.round(((t / (Math.PI * 2)) % 1 + 1) % 1 * ANGLES) % ANGLES;
+      return { x: cx + Math.cos(t) * core.rim[a], y: cy + Math.sin(t) * core.rim[a], z: core.rimZ[a] };
+    }
+    const angle = t > Math.PI ? t - Math.PI * 2 : t;
+    let n = sorted.findIndex((p) => p.t >= angle);
+    if (n < 0) n = 0;
+    const a = sorted[(n + sorted.length - 1) % sorted.length], b = sorted[n];
+    const turn = Math.PI * 2;
+    const span = (b.t - a.t + turn) % turn;
+    const f = span ? ((angle - a.t + turn) % turn) / span : 0;
+    return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, z: a.z + (b.z - a.z) * f };
+  };
+
+  // Bridge rings: ring 0 = front boundary (coincident with the front mesh),
+  // last ring = back rim (shared indices with the shell's ring 0).
+  const bridgeStart = pos.length / 3;
+  const stride = ANGLES + 1;
+  for (let k = 0; k < BRIDGE_RINGS; k++) {
+    const t = k / BRIDGE_RINGS; // 0 front boundary .. <1 approaching back rim
+    const ease = t * t * (3 - 2 * t);
+    for (let i = 0; i <= ANGLES; i++) {
+      const a = i % ANGLES, ang = (a / ANGLES) * Math.PI * 2;
+      const f = frontAt(ang);
+      const bx = base.pos[a * 3], by = base.pos[a * 3 + 1], bz = base.pos[a * 3 + 2];
+      // Outward bulge mid-band: the side of the head has volume, not a cone.
+      const bulge = Math.sin(Math.PI * t) * 0.05 * core.rim[a];
+      pos.push(
+        f.x + (bx - f.x) * ease + Math.cos(ang) * bulge,
+        f.y + (by - f.y) * ease + Math.sin(ang) * bulge,
+        f.z + (bz - f.z) * ease - Math.sin(Math.PI * t) * rz * 0.06,
+      );
+      uvBack.push(base.uvBack[a * 2], base.uvBack[a * 2 + 1]);
+      uvFront.push(f.x / size, f.y / size);
+      blend.push(1 - ease); // front texture at the stitch, back texture at rim
+      fgAlpha.push(1);
+      fill.push(0);
+    }
+  }
+  for (let k = 0; k < BRIDGE_RINGS; k++) {
+    for (let i = 0; i < ANGLES; i++) {
+      const a = bridgeStart + k * stride + i;
+      const b = k === BRIDGE_RINGS - 1 ? i : bridgeStart + (k + 1) * stride + i;
+      const bNext = k === BRIDGE_RINGS - 1 ? i + 1 : b + 1;
+      index.push(a, b, a + 1, a + 1, b, bNext);
+    }
+  }
+
+  // Interior fill: closed solid following the shell profile, inset so it
+  // never pokes through either shell (an ellipsoid did: fatter than the
+  // shell at mid-depth). Front pole -> inset front boundary -> inset copies
+  // of the back-shell rings -> back pole.
+  const frontZ = sorted.length ? Math.max(...sorted.map((p) => p.z)) : 0;
+  const backZ = Math.min(...core.rimZ) - rz * 0.85;
+  const cz = (frontZ + backZ) / 2;
+  const fillStart = pos.length / 3;
+  const fillRings: { x: number; y: number; z: number }[][] = [];
+  fillRings.push(Array.from({ length: stride }, () => ({ x: cx, y: cy, z: frontZ })));
+  fillRings.push(Array.from({ length: stride }, (_, i) => {
+    const a = i % ANGLES, f = frontAt((a / ANGLES) * Math.PI * 2);
+    return { x: cx + (f.x - cx) * 0.94, y: cy + (f.y - cy) * 0.94, z: f.z };
+  }));
+  for (let k = 0; k <= base.rings; k += 2) {
+    fillRings.push(Array.from({ length: stride }, (_, i) => {
+      const v = k * stride + i;
+      return {
+        x: cx + (base.pos[v * 3] - cx) * 0.88,
+        y: cy + (base.pos[v * 3 + 1] - cy) * 0.88,
+        z: cz + (base.pos[v * 3 + 2] - cz) * 0.92,
+      };
+    }));
+  }
+  for (const ring of fillRings) {
+    for (const pt of ring) {
+      pos.push(pt.x, pt.y, pt.z);
+      // Sample the back photo centre (hair) for a solid interior tone.
+      uvBack.push(base.uvBack[base.rings * stride * 2], base.uvBack[base.rings * stride * 2 + 1]);
+      uvFront.push(cx / size, cy / size);
+      blend.push(0);
+      fgAlpha.push(1);
+      fill.push(1);
+    }
+  }
+  for (let j = 0; j < fillRings.length - 1; j++) {
+    for (let i = 0; i < ANGLES; i++) {
+      const a = fillStart + j * stride + i, b = a + stride;
+      index.push(a, b, a + 1, a + 1, b, b + 1);
+    }
+  }
+  const fillTris = (fillRings.length - 1) * ANGLES * 6;
+
+  return {
+    ...base, pos, uvBack, uvFront, blend, fgAlpha, index, fill,
+    bridgeRings: BRIDGE_RINGS, bridgeStart, fillStart,
+    topology: meshTopologyStats(pos, index),
+    fillTopology: meshTopologyStats(
+      pos.slice(fillStart * 3), index.slice(index.length - fillTris).map((v) => v - fillStart),
+    ),
+  };
+}
+
 export function buildBackShell(input: ShellInput, photo: BackPhoto, align: BackAlign = DEFAULT_BACK_ALIGN) {
   const { front, cx, cy, rz, relief } = input;
   const size = input.mask.width;
@@ -299,13 +467,19 @@ export function buildBackShell(input: ShellInput, photo: BackPhoto, align: BackA
     return sum / 7 - rz * 0.02;
   });
 
-  const geo = shellGeometry({ rim, rimZ, cx, cy, rz, size }, photo, align);
+  // Front mesh outer ring (outerMix = 1) in ring order: the bridge stitches to it.
+  const frontBoundary: FrontBoundaryPoint[] = [];
+  for (let v = 0; v < front.length; v += 5) {
+    if (front[v + 4] > 0.99) frontBoundary.push({ x: front[v], y: front[v + 1], z: front[v + 2] * relief });
+  }
+  const geo = unifiedShellGeometry({ rim, rimZ, cx, cy, rz, size }, photo, align, frontBoundary);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(geo.pos, 3));
   geometry.setAttribute('aUvBack', new THREE.Float32BufferAttribute(geo.uvBack, 2));
   geometry.setAttribute('aUvFront', new THREE.Float32BufferAttribute(geo.uvFront, 2));
   geometry.setAttribute('aBlend', new THREE.Float32BufferAttribute(geo.blend, 1));
   geometry.setAttribute('aFg', new THREE.Float32BufferAttribute(geo.fgAlpha, 1));
+  geometry.setAttribute('aFill', new THREE.Float32BufferAttribute(geo.fill, 1));
   geometry.setIndex(geo.index);
 
   // Match exposure and white balance along the seam, sampling just inside it
@@ -337,12 +511,14 @@ const VERT = `
 attribute vec2 aUvBack, aUvFront;
 attribute float aBlend;
 attribute float aFg;
+attribute float aFill;
 uniform vec3 uPivot;
 uniform mat3 uRot;
 uniform vec4 uCrop;
 varying vec2 vBack, vFront;
 varying float vBlend;
 varying float vFg;
+varying float vFill;
 void main() {
   vec3 w = uPivot + uRot * (position - uPivot);
   vec3 local = vec3((w.x - uCrop.x) / uCrop.z, -(w.y - uCrop.y) / uCrop.w, (w.z - uPivot.z) / uCrop.z);
@@ -350,6 +526,7 @@ void main() {
   vFront = aUvFront;
   vBlend = aBlend;
   vFg = aFg;
+  vFill = aFill;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(local, 1.0);
 }`;
 
@@ -359,8 +536,11 @@ uniform vec3 uGain;
 varying vec2 vBack, vFront;
 varying float vBlend;
 varying float vFg;
+varying float vFill;
 void main() {
   vec3 rgb = mix(texture2D(uBack, vBack).rgb * uGain, texture2D(uFace, vFront).rgb, vBlend);
+  // Interior fill: solid darkened hair tone, so gaps read as head interior.
+  rgb = mix(rgb, rgb * 0.45, vFill);
   gl_FragColor = vec4(rgb, 1.0);
 }`;
 
@@ -371,6 +551,7 @@ export function createBackMesh(shared: Record<'uPivot' | 'uRot' | 'uCrop' | 'uFa
     uniforms, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide, toneMapped: false, transparent: true,
   }));
   mesh.frustumCulled = false;
+  mesh.renderOrder = 9; // after body, before front mesh (10): one closed head
   mesh.visible = false;
   return {
     mesh,
