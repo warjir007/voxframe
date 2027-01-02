@@ -1,4 +1,14 @@
 // Parametric 3D tongue: configuration and pure geometry (no WebGL here).
+//
+// Construction follows the GNM Head tongue's organisation (Google, Apache-2.0):
+// a template tongue plus additive regional deformation modes, with zero pose
+// coefficients = tongue retracted inside the mouth. GNM carries 32 tongue
+// expression components (mean offset + 31 PCA modes); we do not copy its model
+// data — instead the phoneme pose channels below act as semantic basis modes
+// (protrusion/retraction, tip raise, blade raise, dorsum-back raise, curl)
+// applied over anatomical regions root -> body -> blade -> tip, with lateral
+// margins, median sulcus and frenulum shaped in the template. See
+// docs/tongue-gnm-reference.md for the mapping.
 
 export interface Tongue3DConfig {
   enabled: boolean;
@@ -10,20 +20,26 @@ export interface Tongue3DConfig {
   protrude: number; // forward offset
   offsetY: number;  // placement inside the mouth, up positive
   size: number;     // on-screen scale
+  root: number;     // root bulk (posterior third, GNM template root)
+  bladeWidth: number; // blade (anterior dorsum) width vs body
+  lateral: number;  // lateral margin elevation
+  frenulum: number; // underside frenulum ridge
   gloss: number; papillae: number;
   color: string;    // #rrggbb
 }
 
 export const DEFAULT_TONGUE_3D: Tongue3DConfig = {
   enabled: false, width: 1, length: 1, thickness: 1, tip: 0.35, groove: 0.5, arch: 0.3,
-  curl: 0, protrude: 0, offsetY: 0, size: 1, gloss: 0.35, papillae: 0.35, color: '#b4545c',
+  curl: 0, protrude: 0, offsetY: 0, size: 1, root: 1, bladeWidth: 1, lateral: 0.5, frenulum: 0.5,
+  gloss: 0.35, papillae: 0.35, color: '#b4545c',
 };
 
 export const TONGUE_3D_RANGES = {
   width: [0.6, 1.5, '宽度'], length: [0.6, 1.5, '长度'], thickness: [0.5, 1.8, '厚度'],
   tip: [0, 1, '舌尖尖度'], groove: [0, 1, '中线沟'], arch: [0, 1, '舌背拱起'],
   curl: [-1, 1, '舌尖卷曲'], protrude: [0, 1, '前伸'], offsetY: [-0.5, 0.5, '上下位置'],
-  size: [0.6, 1.5, '整体大小'], gloss: [0, 1, '湿润高光'], papillae: [0, 1, '舌面颗粒'],
+  size: [0.6, 1.5, '整体大小'], root: [0.5, 1.6, '舌根体积'], bladeWidth: [0.6, 1.4, '舌面宽度'],
+  lateral: [0, 1, '侧缘隆起'], frenulum: [0, 1, '舌系带'], gloss: [0, 1, '湿润高光'], papillae: [0, 1, '舌面颗粒'],
 } as const;
 
 export function clampTongue3D(raw: unknown): Tongue3DConfig {
@@ -64,21 +80,39 @@ export function buildTongue(c: Tongue3DConfig, pose: TonguePose): { vertices: Fl
     // Blunt root, full blade, rounded-to-pointed tip.
     const front = smooth(0.55, 1, s);
     const taper = Math.sqrt(Math.max(0, 1 - Math.pow(front, 2.4 - 1.5 * c.tip)));
-    const half = 0.8 * c.width * taper * (0.86 + 0.14 * smooth(0, 0.35, s));
-    const thick = 0.24 * c.thickness * Math.sqrt(Math.max(0, 1 - front ** 4)) * (1 - 0.3 * front);
+    // Anatomical regions (GNM template proportions): root s<0.3 broad and
+    // thick, body 0.3-0.65 fullest, blade 0.65-0.88, tip s>0.88 thin.
+    const rootW = 1 - smooth(0.18, 0.42, s);
+    const bladeW = smooth(0.55, 0.75, s) * (1 - smooth(0.88, 1, s));
+    const half = 0.8 * c.width * taper
+      * (0.86 + 0.14 * smooth(0, 0.35, s))
+      * (1 + (c.root - 1) * 0.35 * rootW)
+      * (1 + (c.bladeWidth - 1) * bladeW)
+      // Intrinsic transverse muscle: tip/blade raise narrows the tongue.
+      * (1 - 0.16 * Math.max(pose.lift, pose.blade) * smooth(0.45, 0.9, s));
+    const thick = 0.24 * c.thickness * Math.sqrt(Math.max(0, 1 - front ** 4)) * (1 - 0.3 * front)
+      * (1 + (c.root - 1) * 0.55 * rootW);
     const tipLift = smooth(0.6, 1, s) ** 2 * (pose.lift * 0.45 + curl * 0.35);
     const dorsum = Math.sin(Math.PI * Math.min(1, s * 1.15)) * c.arch * 0.22
       + Math.exp(-(((s - 0.72) / 0.17) ** 2)) * pose.blade * 0.22
       + Math.exp(-(((s - 0.28) / 0.22) ** 2)) * pose.back * 0.32;
-    const y = dorsum + tipLift;
-    const z = -1.1 + s * 1.45 * c.length + reach * 0.55 * smooth(0.35, 1, s) - Math.max(0, curl) * smooth(0.82, 1, s) * 0.18;
+    const y = dorsum + tipLift - 0.16 * (1 - smooth(0, 0.3, s)) * c.root; // root sits lower, toward hyoid
+    const z = -1.1 + s * 1.45 * c.length + reach * (0.18 + 0.42 * smooth(0.2, 1, s)) - Math.max(0, curl) * smooth(0.82, 1, s) * 0.18;
     for (let i = 0; i < cols; i++) {
       const a = (i / TONGUE_AROUND) * Math.PI * 2;
       const across = Math.cos(a), up = Math.sin(a);
       // Flattened superellipse: broad dorsum, softer rounded edges than an oval.
       const x = half * Math.sign(across) * Math.pow(Math.abs(across), 0.8);
-      const sulcus = up > 0 ? c.groove * 0.09 * Math.exp(-((across / 0.16) ** 2)) * Math.sin(Math.PI * s) * up : 0;
-      pos.set([x, y + up * thick * (up > 0 ? 1 : 0.8) - sulcus, z], (j * cols + i) * 3);
+      // Median sulcus deepens with blade raise (grooving for sibilants);
+      // lateral margins rise toward the molars; underside carries the
+      // frenulum ridge on the midline of the anterior half.
+      const sulcus = up > 0
+        ? (c.groove + 0.55 * pose.blade) * 0.09 * Math.exp(-((across / 0.16) ** 2)) * Math.sin(Math.PI * s) * up : 0;
+      const margin = up > 0
+        ? c.lateral * 0.07 * Math.exp(-(((Math.abs(across) - 0.82) / 0.18) ** 2)) * smooth(0.25, 0.6, s) * (1 - smooth(0.9, 1, s)) * up : 0;
+      const fren = up < 0
+        ? c.frenulum * 0.05 * Math.exp(-((across / 0.1) ** 2)) * smooth(0.45, 0.7, s) * (1 - smooth(0.85, 0.98, s)) * -up : 0;
+      pos.set([x, y + up * thick * (up > 0 ? 1 : 0.8) - sulcus + margin - fren, z], (j * cols + i) * 3);
     }
   }
   const index = new Uint16Array(TONGUE_ALONG * TONGUE_AROUND * 6);

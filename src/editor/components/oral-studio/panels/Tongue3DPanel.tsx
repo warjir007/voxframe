@@ -13,7 +13,7 @@ import { BigSlider, TongueGroup, matchesQuery } from './tongueUi';
 type RangeKey = keyof typeof TONGUE_3D_RANGES;
 
 const GROUPS: Array<{ title: string; summary: string; keys: RangeKey[]; defaultOpen?: boolean }> = [
-  { title: '形状', summary: '宽 · 长 · 厚 · 舌尖', keys: ['width', 'length', 'thickness', 'tip', 'arch', 'groove'], defaultOpen: true },
+  { title: '形状', summary: '宽 · 长 · 厚 · 舌根 · 舌面 · 侧缘', keys: ['width', 'length', 'thickness', 'tip', 'arch', 'groove', 'root', 'bladeWidth', 'lateral', 'frenulum'], defaultOpen: true },
   { title: '位置', summary: '卷曲 · 前伸 · 上下 · 大小', keys: ['curl', 'protrude', 'offsetY', 'size'] },
   { title: '外观', summary: '高光 · 颗粒 · 颜色', keys: ['gloss', 'papillae'] },
 ];
