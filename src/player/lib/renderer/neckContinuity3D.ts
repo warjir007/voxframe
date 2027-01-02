@@ -182,6 +182,7 @@ let _rowHalfW: Float32Array | null = null;
 let _shadowCanvas: HTMLCanvasElement | null = null;
 let _shadowCtx: CanvasRenderingContext2D | null = null;
 let _cachedCompositeKey = '';
+let compositeRevision = 0;
 let _cachedSource: HTMLCanvasElement | null = null;
 let _cachedPlugTopY = 0;
 let _cachedCollarY = 0;
@@ -566,7 +567,17 @@ function ensureNeckCompositeCache(
   _cachedPlugTopY = y0;
   _cachedCollarY = y1;
   _cachedCompositeKey = key;
+  compositeRevision++;
   return true;
+}
+
+export function prepareJawBridge(params: NeckContinuityParams) {
+  const { layerCache, sourceCanvas, width, height } = params;
+  const n = layerCache.neckMeta;
+  if (!n?.hasValidNeck || !n.maskCanvas || n.width < 10 || n.collarY <= n.chinY + 4 ||
+    !ensureNeckCompositeCache(sourceCanvas, layerCache, n, width, height) || !_neckTexCanvas) return null;
+  return { source: _neckTexCanvas, edgeL: n.edgeL, edgeR: n.edgeR, collarY: n.collarY,
+    faceH: n.faceH, compositeKey: `neck:${compositeRevision}` };
 }
 
 /**

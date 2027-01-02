@@ -43,6 +43,10 @@ export function sideProjection(
 const VERT = `
 attribute float aEdgeAlpha;
 attribute float aOuterMix;
+#ifdef JAW_BRIDGE
+attribute vec3 aNeck;
+varying float vBlend;
+#endif
 uniform vec3 uPivot;
 uniform mat3 uRot;
 uniform vec4 uCrop;
@@ -67,6 +71,14 @@ void main() {
   vec3 r = uRot * (p - uPivot);
   vec3 w = uPivot + r;
   vec3 local = vec3((w.x - uCrop.x) / uCrop.z, -(w.y - uCrop.y) / uCrop.w, (w.z - uPivot.z) / uCrop.z);
+#ifdef JAW_BRIDGE
+  float t = uv.y;
+  vBlend = smoothstep(0.0, 1.0, t);
+  // Recede under the mandible before running down the neck.
+  local.xz = mix(local.xz, aNeck.xz, vBlend);
+  local.y = mix(local.y, aNeck.y, t * t * (2.0 - t));
+  uv0.y -= (0.004 + 0.012 * t) * uCrop.w / uSize;
+#endif
   vUv = uv0;
   vEdge = aEdgeAlpha;
   vOuter = aOuterMix;
@@ -84,12 +96,23 @@ const FRAG = `
 uniform sampler2D uFace, uMask, uSideA, uSideB;
 uniform vec3 uGainA, uGainB;
 uniform float uSolid;
+#ifdef JAW_BRIDGE
+uniform vec3 uSkin;
+varying float vBlend;
+#endif
 varying vec3 vSideA, vSideB;
 varying float vTurn;
 varying vec2 vUv;
 varying float vEdge, vOuter, vShade;
 void main() {
   vec4 col = texture2D(uFace, vUv);
+#ifdef JAW_BRIDGE
+  float fade = smoothstep(0.62, 1.0, vBlend);
+  vec3 surface = mix(pow(col.rgb, vec3(2.2)), uSkin, max(vBlend, 1.0 - col.a));
+  float occlusion = 1.0 - 0.18 * sin(vBlend * 3.14159);
+  gl_FragColor = vec4(pow(surface * occlusion, vec3(1.0 / 2.2)) * vShade, vEdge * (1.0 - fade));
+  return;
+#endif
   float mask = smoothstep(0.10, 0.74, texture2D(uMask, vUv).a);
   float edgeAlpha = mix(mix(1.0, mask, vOuter) * vEdge, 1.0, uSolid);
   float alpha = col.a * edgeAlpha;
@@ -130,7 +153,7 @@ const data = (canvas: HTMLCanvasElement | null, fallback: number) => {
   return t;
 };
 
-export function createAnchorMesh(liveFace: HTMLCanvasElement) {
+export function createAnchorMesh(liveFace: HTMLCanvasElement, neck?: THREE.SkinnedMesh) {
   const face = data(liveFace, 0);
   const rot = new Float32Array(9);
   const uniforms = {
@@ -157,6 +180,23 @@ export function createAnchorMesh(liveFace: HTMLCanvasElement) {
   }));
   mesh.frustumCulled = false;
   mesh.renderOrder = 10;
+  const grid = neck?.geometry.userData.neckGrid;
+  const bridge = grid && neck && neck.material instanceof THREE.MeshStandardMaterial
+    ? new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
+      uniforms: { ...uniforms, uSkin: { value: neck.material.color } },
+      defines: { JAW_BRIDGE: 1 }, vertexShader: VERT, fragmentShader: FRAG,
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
+    })) : null;
+  if (bridge) {
+    bridge.visible = false;
+    bridge.frustumCulled = false;
+    bridge.renderOrder = 9;
+    mesh.add(bridge);
+  }
+  const rows = 7;
+  let columns = 0;
+  const inverse = new THREE.Matrix4(), point = new THREE.Vector3(), next = new THREE.Vector3();
+  const turn = new THREE.Quaternion(), neutral = new THREE.Quaternion(), basis = new THREE.Matrix4();
   const back = createBackMesh(uniforms);
   mesh.add(back.mesh);
   let backPhoto: BackPhoto | null = null;
@@ -174,6 +214,39 @@ export function createAnchorMesh(liveFace: HTMLCanvasElement) {
 
   return {
     mesh,
+    // The shader already turns the face. Move the neck pivot but cancel its
+    // extra rotation on the head frame so the face never gets a double turn.
+    followNeck(bone: THREE.Bone, head: THREE.Bone) {
+      if (!bridge || !columns) return;
+      turn.setFromRotationMatrix(basis.setFromMatrix3(uniforms.uRot.value)).normalize();
+      turn.x *= -1;
+      turn.z *= -1;
+      turn.slerp(neutral, 0.6);
+      bone.quaternion.multiply(turn);
+      head.quaternion.premultiply(turn.invert());
+    },
+    syncBridge() {
+      if (!bridge || !columns || !neck) return;
+      mesh.updateWorldMatrix(true, false);
+      neck.updateMatrixWorld(true);
+      inverse.copy(mesh.matrixWorld).invert().multiply(neck.matrixWorld);
+      const dest = bridge.geometry.getAttribute('aNeck');
+      const pos = neck.geometry.getAttribute('position');
+      const row = Math.round(grid.heightSegs * 0.61) * (grid.radialSegs + 1);
+      for (let c = 0; c < columns; c++) {
+        const u = c / (columns - 1);
+        const arc = grid.radialSegs * (0.5 - u * 0.5);
+        const i = row + Math.floor(arc);
+        point.fromBufferAttribute(pos, i);
+        next.fromBufferAttribute(pos, i + 1);
+        neck.applyBoneTransform(i, point);
+        neck.applyBoneTransform(i + 1, next);
+        point.lerp(next, arc % 1).applyMatrix4(inverse);
+        for (let r = 0; r <= rows; r++) dest.setXYZ(r * columns + c, point.x, point.y, point.z);
+      }
+      dest.needsUpdate = true;
+      bridge.visible = true;
+    },
     /** Back-view photo that completes the head (null removes it). */
     setBack(photo: BackPhoto | null, align: BackAlign = DEFAULT_BACK_ALIGN) {
       backPhoto = photo;
@@ -187,6 +260,30 @@ export function createAnchorMesh(liveFace: HTMLCanvasElement) {
         key = f.geometryKey;
         builtFrom = meshData;
         const built = buildHeadMeshGeometry(...f.geometry);
+        if (bridge) {
+          bridge.visible = false;
+          bridge.geometry.dispose();
+          const strip = bridge.geometry = new THREE.BufferGeometry();
+          columns = built.jawIds.length;
+          const count = (rows + 1) * columns;
+          const positions = new Float32Array(count * 3), uv = new Float32Array(count * 2);
+          const alpha = new Float32Array(count), indices: number[] = [];
+          for (let r = 0; r <= rows; r++) {
+            for (let c = 0; c < columns; c++) {
+              const k = r * columns + c, j = built.jawIds[c] * 5;
+              positions.set(built.verts.subarray(j, j + 3), k * 3);
+              uv[k * 2 + 1] = r / rows;
+              alpha[k] = c === 0 || c === columns - 1 ? 1 - r / rows : 1;
+              if (r && c) indices.push(k - columns - 1, k - 1, k, k - columns - 1, k, k - columns);
+            }
+          }
+          strip.setIndex(indices);
+          strip.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+          strip.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+          strip.setAttribute('aEdgeAlpha', new THREE.BufferAttribute(alpha, 1));
+          strip.setAttribute('aOuterMix', new THREE.BufferAttribute(new Float32Array(count), 1));
+          strip.setAttribute('aNeck', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+        }
         frontVerts = new Float32Array(built.verts);
         backDirty = true;
         const inter = new THREE.InterleavedBuffer(new Float32Array(built.verts), 5);
@@ -275,6 +372,8 @@ export function createAnchorMesh(liveFace: HTMLCanvasElement) {
       }
     },
     dispose() {
+      bridge?.geometry.dispose();
+      (bridge?.material as THREE.Material | undefined)?.dispose();
       back.dispose();
       mesh.geometry.dispose();
       (mesh.material as THREE.Material).dispose();

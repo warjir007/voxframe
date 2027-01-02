@@ -57,7 +57,7 @@ export interface HeadFaceMeshRenderParams {
   /** Mouth openness 0..1 of the current frame; recesses the 3D jaw so relief follows speech. */
   jawOpen?: number;
   /** Rest-pose portrait + neck bounds: when given, a neck is welded to the jaw line. */
-  neck?: { source: HTMLCanvasElement; edgeL: number; edgeR: number; collarY: number; faceH: number } | null;
+  neck?: { source: HTMLCanvasElement; edgeL: number; edgeR: number; collarY: number; faceH: number; compositeKey?: string } | null;
 }
 
 const VERT_SRC = `
@@ -243,7 +243,10 @@ void main() {
   float outsideTexel = 1.0 - smoothstep(0.02, 0.5, texture2D(uMaskTex, uv).a);
   col = mix(col, texture2D(uHeadTex, suv), uMaskLock * vOuterMix * outsideTexel);
   float alpha = col.a * mix(1.0, maskAlpha, vOuterMix) * vEdgeAlpha;
-  if (uIsNeck > 0.5) alpha *= texture2D(uNeckMask, uv).a;
+  if (uIsNeck > 0.5) {
+    alpha *= texture2D(uNeckMask, uv).a;
+    if (uIsNeck > 1.5) alpha = min(alpha, texture2D(uHeadTex, suv).a);
+  }
   if (alpha < 0.004) discard;
   gl_FragColor = vec4(col.rgb * vShade * alpha, alpha);
 }
@@ -277,6 +280,7 @@ interface FaceMeshGlState {
   lastMeshW: number;
   lastMeshH: number;
   lastSphereKey: string;
+  jaw: number[][];
   locRest: number;
   locEdgeAlpha: number;
   locOuterMix: number;
@@ -330,8 +334,18 @@ const NECK_ROWS = 10;
 /** Height of the flexible strip under the jaw, as a fraction of face height. */
 const neckBand = () => getParamValue('neck.band'); // registry neck.band
 const NECK_FLOATS = 6; // x, y, z, edgeAlpha, outerMix (always 0), follow
-/** Jaw-line vertices (x, y, z) from the last head upload; the neck top row reuses them exactly. */
-let _jawVerts: number[][] = [];
+// Walk the actual boundary around landmark 152; sorting by screen X crosses
+// edges on tilted faces. Reject incomplete attachment arcs.
+export function jawArc(loop: ArrayLike<number>, mask: Set<number>, verts: ArrayLike<number>): number[] {
+  const mid = Array.prototype.indexOf.call(loop, 152);
+  if (mid < 0 || !mask.has(mid) || mask.size === loop.length) return [];
+  let first = mid;
+  while (mask.has((first + loop.length - 1) % loop.length)) first = (first + loop.length - 1) % loop.length;
+  const ids: number[] = [];
+  for (let k = first; mask.has(k); k = (k + 1) % loop.length) ids.push(loop[k]);
+  if (ids.length < 3 || ids.length !== mask.size) return [];
+  return verts[ids[0] * 5] < verts[ids[ids.length - 1] * 5] ? ids : ids.reverse();
+}
 
 interface NeckBuffers {
   vbo: WebGLBuffer; ibo: WebGLBuffer; wire: WebGLBuffer; tex: WebGLTexture; maskTex: WebGLTexture;
@@ -459,7 +473,7 @@ function drawWeldedNeck(
   wireframe: boolean
 ): void {
   const { gl } = state;
-  const cols = _jawVerts.length;
+  const cols = state.jaw.length;
   if (cols < 3) return;
   let buf = _neckBuffers.get(gl);
   if (!buf) {
@@ -482,25 +496,24 @@ function drawWeldedNeck(
   const pad = 0;
   const neckCx = (neck.edgeL + neck.edgeR) / 2;
   const neckHalf = Math.max(1, (neck.edgeR - neck.edgeL) / 2);
-  const x0 = _jawVerts[0][0];
-  const span = Math.max(1, _jawVerts[cols - 1][0] - x0);
+  const band = neck.faceH * neckBand();
   const verts = new Float32Array((NECK_ROWS + 1) * cols * NECK_FLOATS);
   let vp = 0;
   for (let r = 0; r <= NECK_ROWS; r++) {
     const t = r / NECK_ROWS;
     for (let c = 0; c < cols; c++) {
-      const [jx, jy, jz] = _jawVerts[c];
+      const [jx, jy, jz] = state.jaw[c];
       const side = c === 0 || c === cols - 1;
-      const targetX = neck.edgeL - pad + (neck.edgeR - neck.edgeL + 2 * pad) * ((jx - x0) / span);
-      const bottomY = Math.max(jy + 4, Math.min(neck.collarY, jy + neck.faceH * neckBand()));
-      verts[vp++] = jx + (targetX - jx) * smooth(t * 2.5);
+      const targetX = neck.edgeL - pad + (neck.edgeR - neck.edgeL + 2 * pad) * c / (cols - 1);
+      const bottomY = Math.min(neck.collarY, jy + Math.max(4, band));
+      const restX = jx + (targetX - jx) * smooth(t);
+      verts[vp++] = restX;
       verts[vp++] = jy + (bottomY - jy) * t;
       verts[vp++] = jz + (sphere.pivotZ - jz) * smooth(t);
-      verts[vp++] = r === 0 ? 1 : side || r === NECK_ROWS ? 0 : 1;
+      verts[vp++] = (side ? 1 - smooth(t * 3) : 1) * (1 - smooth((t - 0.45) / 0.55));
       verts[vp++] = 0;
       // Plan C: side contour stays locked, only the centre under the chin
       // transitions; top row (r=0) follows fully so it never detaches.
-      const restX = jx + (targetX - jx) * smooth(t * 2.5);
       const nx = Math.abs(restX - neckCx) / neckHalf;
       const sideLock = 1 - smooth((nx - 0.6) / 0.35);
       verts[vp++] = (1 - smooth(t)) * (r === 0 ? 1 : 1 - smooth(t * 3) * (1 - sideLock));
@@ -529,9 +542,9 @@ function drawWeldedNeck(
   }
 
   // Mask + dilated texture generated once per character/size, not per frame.
-  const cacheKey = `${neck.source.width}x${neck.source.height}:${neck.edgeL.toFixed(1)}:${neck.edgeR.toFixed(1)}:${neck.collarY.toFixed(1)}:${neck.faceH.toFixed(1)}`;
+  const cacheKey = neck.compositeKey ?? `${neck.source.width}x${neck.source.height}:${neck.edgeL.toFixed(1)}:${neck.edgeR.toFixed(1)}:${neck.collarY.toFixed(1)}:${neck.faceH.toFixed(1)}`;
   if (buf.cacheKey !== cacheKey || buf.cacheSource !== neck.source) {
-    const built = buildNeckMaskAndTexture(neck);
+    const built = neck.compositeKey ? null : buildNeckMaskAndTexture(neck);
     gl.activeTexture(gl.TEXTURE4);
     gl.bindTexture(gl.TEXTURE_2D, buf.tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, built ? built.dilated : neck.source);
@@ -551,11 +564,13 @@ function drawWeldedNeck(
   gl.bindTexture(gl.TEXTURE_2D, buf.maskTex);
   gl.uniform1i(state.locHeadTex, 4);
   gl.uniform1i(state.locNeckMask, 5);
-  gl.uniform1f(state.locIsNeck, 1.0);
+  gl.uniform1f(state.locIsNeck, neck.compositeKey ? 2 : 1);
   gl.uniform1f(state.locIsWire, 0.0);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buf.ibo);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(tris), gl.DYNAMIC_DRAW);
+  gl.depthMask(false);
   gl.drawElements(gl.TRIANGLES, tris.length, gl.UNSIGNED_SHORT, 0);
+  gl.depthMask(true);
   if (wireframe) {
     gl.depthFunc(gl.LEQUAL);
     gl.uniform1f(state.locIsWire, 1.0);
@@ -801,6 +816,7 @@ function initFaceMeshGl(width: number, height: number): FaceMeshGlState | null {
     lastMeshW: 0,
     lastMeshH: 0,
     lastSphereKey: '',
+    jaw: [],
     locRest: gl.getAttribLocation(program, 'aRest'),
     locEdgeAlpha: gl.getAttribLocation(program, 'aEdgeAlpha'),
     locOuterMix: gl.getAttribLocation(program, 'aOuterMix'),
@@ -975,14 +991,11 @@ export function buildHeadMeshGeometry(
   });
 
   const jawSet = new Set<number>();
-  const jawVerts: number[][] = [];
   for (let k = 0; k < ringCount; k++) {
     if (!outerResult.jawMask[k]) continue;
     jawSet.add(k);
-    const pt = boundaryPts[k];
-    jawVerts.push([pt.x, pt.y, pt.z]);
   }
-  _jawVerts = jawVerts.sort((a, b) => a[0] - b[0]);
+  const jawIds = jawArc(bLoop, jawSet, _vertScratch);
 
   const ringBaseIds: number[] = [
     innerCount,
@@ -1033,7 +1046,7 @@ export function buildHeadMeshGeometry(
   for (let k = 0; k < ringCount; k++) {
     const kNext = (k + 1) % ringCount;
     // Only skip the under-chin head skirt when a welded neck replaces it.
-    if (hasWeldedNeck && jawSet.has(k) && jawSet.has(kNext)) continue;
+    if (hasWeldedNeck && jawIds.length && jawSet.has(k) && jawSet.has(kNext)) continue;
     // Strip 0: boundary oval loop -> Ring 1
     const a0 = bLoop[k];
     const b0 = bLoop[kNext];
@@ -1056,7 +1069,7 @@ export function buildHeadMeshGeometry(
   return {
     verts: _vertScratch.subarray(0, totalVerts * FLOATS_PER_VERT),
     tris: _triScratch.subarray(0, triPtr),
-    innerCount, ringCount, ringBaseIds, jawSet, bLoop,
+    innerCount, ringCount, ringBaseIds, jawSet, bLoop, jawIds,
   };
 }
 
@@ -1072,6 +1085,7 @@ function uploadMeshGeometry(
 ): void {
   const { gl } = state;
   const built = buildHeadMeshGeometry(meshData, sphere, headSphere, width, height, hasWeldedNeck);
+  state.jaw = built.jawIds.map(i => Array.from(built.verts.subarray(i * 5, i * 5 + 3)));
   const { innerCount, ringCount, ringBaseIds, jawSet, bLoop } = built;
   const triPtr = built.tris.length;
   gl.bindBuffer(gl.ARRAY_BUFFER, state.vbo);

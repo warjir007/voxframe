@@ -701,7 +701,8 @@ export function TalkingHead3D(props: Props) {
           // Direct reuse (option A): no Three.js shell, no material paint —
           // the anchor editor's renderer draws the head, plate shows it.
           anchorHead = new AnchorHeadRenderer(SIZE);
-          anchorMesh = createAnchorMesh(frame);
+          const neck = genBones && model.getObjectByName('neck');
+          anchorMesh = createAnchorMesh(frame, neck instanceof THREE.SkinnedMesh ? neck : undefined);
           anchorPlane = anchorMesh.mesh;
           scene.add(anchorPlane);
           anchorHeadObj = head ?? model;
@@ -1028,15 +1029,15 @@ export function TalkingHead3D(props: Props) {
               jawOpen: params.openness,
               timeSec: now,
             }, faceDirty);
-          if (appliedBack) {
-            if (underlayPlane) {
-              (underlayPlane.material as THREE.MeshBasicMaterial).map?.dispose();
-              (underlayPlane.material as THREE.Material).dispose();
-              underlayPlane.geometry.dispose();
-              underlayPlane.removeFromParent();
-              underlayPlane = null;
-            }
-          } else {
+            if (appliedBack) {
+              if (underlayPlane) {
+                (underlayPlane.material as THREE.MeshBasicMaterial).map?.dispose();
+                (underlayPlane.material as THREE.Material).dispose();
+                underlayPlane.geometry.dispose();
+                underlayPlane.removeFromParent();
+                underlayPlane = null;
+              }
+            } else {
             const under = anchorHead.hairUnderlay;
             const c = anchorHead.crop;
             const cropKey = `${Math.round(c.x)}:${Math.round(c.y)}:${Math.round(c.w)}:${Math.round(c.h)}`;
@@ -1062,7 +1063,7 @@ export function TalkingHead3D(props: Props) {
               lastUnderlayCanvas = under;
               lastUnderlayCropKey = cropKey;
             }
-          }
+            }
           }
           faceHandle?.setJawOpen(params.openness);
           if (projected) {
@@ -1096,6 +1097,8 @@ export function TalkingHead3D(props: Props) {
         }
         poseGenerated(genBones, genRest, now, animRef.current.name, now - animRef.current.start,
           anchorPlane ? null : pose);
+        const neck = genBones.get('Neck'), head = genBones.get('Head');
+        if (neck && head) anchorMesh?.followNeck(neck, head);
       }
       mixer?.update(dt);
       // Smoothly damp uniform character scale at 60fps with zero WebGL rebuilds.
@@ -1122,7 +1125,7 @@ export function TalkingHead3D(props: Props) {
       // Head pose mirrors the portrait too: texture head pose is zeroed
       // in mirrorFaceParams, the 3D head bone carries it instead.
       if (anchorPlane) {
-        // Anchor renderer turns the head itself; bone stays neutral.
+        // Face rotation is already in the anchor shader.
       } else if (genBones) {
         // Handled by poseGenerated above.
       } else if (headBone) {
@@ -1146,7 +1149,7 @@ export function TalkingHead3D(props: Props) {
         }
       }
       if (anchorPlane && anchorHead && anchorHeadObj && anchorLocalCenter) {
-        anchorHeadObj.updateMatrixWorld(true);
+        anchorHeadObj.updateWorldMatrix(true, false);
         const center = anchorHeadObj.localToWorld(anchorLocalCenter.clone());
         const rootScale = avatarRoot.scale.x || 1;
         const c = anchorHead.crop;
@@ -1163,9 +1166,17 @@ export function TalkingHead3D(props: Props) {
           + fit.x * anchorBoxSize.y * rootScale;
         center.y -= ((c.y + c.h / 2) - anchorHead.sphereCy) * pxToWorld
           + fit.y * anchorBoxSize.y * rootScale;
+        if (genBones) {
+          const pivot = anchorLocalCenter.clone().applyMatrix4(anchorHeadObj.matrixWorld);
+          anchorHeadObj.getWorldQuaternion(anchorPlane.quaternion);
+          center.sub(pivot).applyQuaternion(anchorPlane.quaternion).add(pivot);
+          if (flip) anchorPlane.rotateY(Math.PI);
+        } else {
+          anchorPlane.rotation.set(0, flip ? Math.PI : 0, 0);
+        }
         anchorPlane.position.copy(center);
-        anchorPlane.rotation.set(0, flip ? Math.PI : 0, 0);
         anchorPlane.scale.set(plateW, plateH, plateW);
+        anchorMesh?.syncBridge();
       }
       renderer.render(scene, camera);
       raf = requestAnimationFrame(loop);

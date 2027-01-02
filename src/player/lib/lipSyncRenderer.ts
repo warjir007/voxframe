@@ -42,7 +42,7 @@ import { renderBodyComposite } from './renderer/bodyComposite';
 import { resolveHeadPose, resolveRestingHeadSphereGeometry, renderThroatMicroLayer } from './renderer/headPose';
 import { getHeadTextureCanvas, renderHeadSphere3D, type HeadDirtyRect } from './renderer/headSphere3D';
 import { renderHeadFaceMesh3D } from './renderer/headFaceMesh3D';
-import { renderJawContactShadow, renderNeckTransitionLayer } from './renderer/neckContinuity3D';
+import { prepareJawBridge, renderJawContactShadow, renderNeckTransitionLayer } from './renderer/neckContinuity3D';
 import { getChinProtectMaskRaster } from './renderer/chinProtectMask';
 import { getDepthMapRaster, getDepthMapStrength } from './renderer/depthMap';
 import { getHairRegionMaskRaster, getHairWindConfig } from './renderer/hairRegionMask';
@@ -244,11 +244,15 @@ export function renderLipSyncFrame({
   // 1d-2. Stationary neck & collar lock: do not warp or rotate the neck/collar
   // mesh during head turns so neck skin and surrounding collars remain 100% still.
   // One neck layer beneath the head; the mesh's optional second neck stays off.
+  // Prefer the fitted jaw strip; never stack two animated necks.
   const neckPose = headPose.hasHeadPose && headPose.sphere && headPose.layerCache
     ? { outCtx: ctx, sourceCanvas, layerCache: headPose.layerCache, sphere: headPose.sphere,
         width, height, yaw: headPose.yaw, pitch: headPose.pitch, roll: headPose.roll, isMiniature, effScale }
     : null;
-  if (neckPose) renderNeckTransitionLayer(neckPose);
+  const head = landmarks.headSphere;
+  const bridge = neckPose && head?.enabled && head.shape === 'facemesh' && head.meshData
+    ? prepareJawBridge(neckPose) : null;
+  if (neckPose && !bridge) renderNeckTransitionLayer(neckPose);
   const depthMap = faceOnly ? null : getDepthMapRaster(landmarks);
   const depthStrength = depthMap ? getDepthMapStrength(landmarks) : 0;
 
@@ -468,7 +472,7 @@ export function renderLipSyncFrame({
         isMiniature,
         effScale,
         showWireframe: showMeshDeformOverlay,
-        neck: null,
+        neck: bridge,
       });
     } else {
       renderHeadSphere3D({
