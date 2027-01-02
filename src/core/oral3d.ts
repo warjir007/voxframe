@@ -213,26 +213,109 @@ function buildGum(c: Oral3DConfig, lower: boolean, jawOpen: number): OralMesh {
   return mb.build(lower ? 'gum-lower' : 'gum-upper', c.gumColor, 0.3);
 }
 
+
+/** Half-width of the dental arch at a given z (arch curve inverted). */
+function archHalfWidthAtZ(c: Oral3DConfig, z: number, lower: boolean): number {
+  const rx = 0.84 * c.archWidth * (lower ? 0.94 : 1);
+  const rz = 1.02 * c.cavityDepth;
+  const cosA = Math.max(-1, Math.min(1, 1 - (0.5 - z) / rz));
+  return rx * Math.sqrt(Math.max(0, 1 - cosA * cosA));
+}
+
+const smoothstep = (a: number, b: number, x: number) => {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * Hard-palate surface. The lateral edges (u = ±1) sit exactly on the upper
+ * arch centreline at gum-centre height, i.e. INSIDE the gum tube, so the
+ * palate is welded to the upper gum/alveolar ridge with no gap — the upper
+ * arch is fixed to the skull and never moves with the jaw. Behind the
+ * molars it narrows and drops as the soft palate into the throat wall.
+ */
+function palatePoint(c: Oral3DConfig, u: number, v: number): V3 {
+  const backZ = -1.24 * c.cavityDepth;
+  const z = 0.46 + (backZ - 0.46) * v;
+  const molarZ = 0.5 - (1 - Math.cos(1.28)) * 1.02 * c.cavityDepth;
+  let halfW: number;
+  if (z >= molarZ) {
+    halfW = Math.max(0.12, archHalfWidthAtZ(c, z, false));
+  } else {
+    const backT = Math.min(1, (molarZ - z) / Math.max(0.2, molarZ - backZ));
+    halfW = archHalfWidthAtZ(c, molarZ, false) * (1 - backT) + 0.52 * c.archWidth * backT;
+  }
+  const edgeY = 0.5 - 0.03 * smoothstep(0, 0.7, v) - 0.19 * smoothstep(0.75, 1, v);
+  const vault = 0.11 * (1 - 0.45 * v) * Math.pow(Math.max(0, 1 - u * u), 0.75);
+  return [u * halfW, edgeY + vault, z];
+}
+
+/** Palate height above a given (x,z), for stitching the alveolar ridge. */
+function palateYAt(c: Oral3DConfig, x: number, z: number): number {
+  const backZ = -1.24 * c.cavityDepth;
+  const v = Math.max(0, Math.min(1, (z - 0.46) / (backZ - 0.46)));
+  const edge = palatePoint(c, 1, v);
+  const u = Math.max(-1, Math.min(1, x / Math.max(0.05, edge[0])));
+  return palatePoint(c, u, v)[1];
+}
+
+/**
+ * Alveolar ridge: a band swept along the arch from the gum's outer face,
+ * over its top, and inward until it lands on the palate (upper) or the
+ * floor of mouth (lower). This is the visible tissue connecting the
+ * teeth/gums to the palate/floor — no floating arch.
+ */
+function buildAlveolarRidge(c: Oral3DConfig, lower: boolean, jawOpen: number): OralMesh {
+  const mb = new MeshBuilder();
+  const centerY = lower ? -0.22 : 0.5;
+  const dir = lower ? -1 : 1; // ridge rises above upper gum, dips below lower gum centre toward floor
+  // Profile: [outward offset from arch centreline, y offset from gum centre]
+  const profile: [number, number][] = [
+    [0.035, 0], [0.0, 0.075], [-0.055, 0.1], [-0.11, 0.085], [-0.17, 0.05], [-0.26, 0.02],
+  ];
+  mb.addGrid(72, profile.length - 1, (u, v) => {
+    const t = u * 2 - 1;
+    const { p, out } = archPoint(c, t * 0.99, lower);
+    const k = v * (profile.length - 1);
+    const i0 = Math.min(profile.length - 2, Math.floor(k));
+    const f = k - i0;
+    const off = profile[i0][0] + (profile[i0 + 1][0] - profile[i0][0]) * f;
+    let yOff = (profile[i0][1] + (profile[i0 + 1][1] - profile[i0][1]) * f) * (lower ? 1 : c.gumHeight);
+    const x = p[0] + out[0] * off;
+    const z = p[2] + out[2] * off;
+    let y = centerY + dir * yOff;
+    // Innermost profile point lands exactly on the palate/floor surface.
+    if (v > 0.98) {
+      y = lower ? -0.24 - 0.06 * Math.max(0, 1 - Math.abs(t)) : palateYAt(c, x, z) + 0.004;
+    }
+    let pt: V3 = [x, y, z];
+    if (lower) pt = jawTransform(pt, jawOpen);
+    return pt;
+  }, lower);
+  return mb.build(lower ? 'floor' : 'palate', c.gumColor, 0.3);
+}
+
 function buildCavity(c: Oral3DConfig, jawOpen: number): OralMesh[] {
   const meshes: OralMesh[] = [];
   const tissue = '#9c4a52';
   const dark = '#6e3038';
-  // Hard palate: vaulted dome inside the upper arch, sloping to soft palate.
+  // Hard palate: vault whose edges are welded inside the upper gum tube
+  // (see palatePoint), plus the alveolar ridge band over the gum top.
   const palate = new MeshBuilder();
-  palate.addGrid(20, 16, (u, v) => {
-    const x = (u * 2 - 1) * 0.72 * c.archWidth;
-    const z = 0.42 - v * 1.55 * c.cavityDepth;
-    const vault = 0.54 - 0.3 * Math.pow(Math.abs(u * 2 - 1), 2.2) - 0.3 * Math.pow(v, 2.4);
-    return [x, vault, z];
-  }, true);
+  palate.addGrid(24, 20, (u, v) => palatePoint(c, u * 2 - 1, v), true);
   meshes.push(palate.build('palate', '#b4656d', 0.25));
+  meshes.push(buildAlveolarRidge(c, false, jawOpen));
   // Inner cheeks: side walls from the arch corners back to the throat.
   for (const side of [-1, 1]) {
     const cheek = new MeshBuilder();
     cheek.addGrid(14, 10, (u, v) => {
-      const z = 0.02 - u * 1.2 * c.cavityDepth;
-      const x = side * (0.8 * c.archWidth - 0.2 * u + 0.04 * Math.sin(v * Math.PI)) * (1 - 0.25 * Math.pow(Math.abs(v - 0.45) * 2, 2));
-      const y = 0.45 - v * (0.85 + jawOpen * 0.3);
+      const z = 0.3 - u * 1.45 * c.cavityDepth;
+      // Inner face hugs the arch (overlapping the gum's outer surface at
+      // the top) and tapers toward the throat behind the molars.
+      const archX = archHalfWidthAtZ(c, Math.max(z, 0.5 - (1 - Math.cos(1.28)) * 1.02 * c.cavityDepth), false);
+      const backTaper = z < -0.23 * c.cavityDepth ? Math.max(0.92, 1 - (-0.23 * c.cavityDepth - z) * 0.08) : 1;
+      const x = side * (archX + 0.09 + 0.04 * Math.sin(v * Math.PI)) * backTaper;
+      const y = 0.58 - v * (0.98 + jawOpen * 0.3);
       return [x, y, z];
     }, side > 0);
     meshes.push(cheek.build('cheek', tissue, 0.2));
@@ -246,15 +329,27 @@ function buildCavity(c: Oral3DConfig, jawOpen: number): OralMesh[] {
     return [x, y, z];
   });
   meshes.push(throat.build('throat', dark, 0.12));
-  // Floor of mouth under the tongue, follows the jaw.
+  // Floor of mouth under the tongue. Lateral/front edges sit on the lower
+  // arch centreline at gum-centre height (inside the lower gum tube) and
+  // the whole sheet takes the SAME jaw transform as the lower teeth/gum,
+  // so the connection holds at every jaw openness while speaking.
   const floor = new MeshBuilder();
-  floor.addGrid(16, 14, (u, v) => {
-    const x = (u * 2 - 1) * 0.62 * c.archWidth;
-    const z = 0.12 - v * 1.25 * c.cavityDepth;
-    const y = -0.34 - 0.1 * (1 - Math.pow(u * 2 - 1, 2)) + 0.12 * v;
-    return jawTransform([x, y, z], jawOpen * 0.85);
+  floor.addGrid(20, 16, (u, v) => {
+    const uu = u * 2 - 1;
+    const z = 0.46 - v * 1.55 * c.cavityDepth;
+    const molarZ = 0.5 - (1 - Math.cos(1.28)) * 1.02 * c.cavityDepth;
+    let halfW: number;
+    if (z >= molarZ) halfW = Math.max(0.1, archHalfWidthAtZ(c, z, true));
+    else {
+      const backT = Math.min(1, (molarZ - z) / Math.max(0.2, 1.55 * c.cavityDepth));
+      halfW = archHalfWidthAtZ(c, molarZ, true) * (1 - backT) + 0.5 * c.archWidth * backT;
+    }
+    const edgeY = -0.22 + 0.1 * smoothstep(0.75, 1, v);
+    const y = edgeY - 0.17 * Math.pow(Math.max(0, 1 - uu * uu), 0.8) * (1 - 0.4 * v);
+    return jawTransform([uu * halfW, y, z], jawOpen);
   });
   meshes.push(floor.build('floor', tissue, 0.2));
+  meshes.push(buildAlveolarRidge(c, true, jawOpen));
   return meshes;
 }
 

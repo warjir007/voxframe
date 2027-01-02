@@ -42,3 +42,28 @@ import { clampDentalArchConfig, computeDentalConfigHash } from './dentalConfig.t
     assert.equal(withOral.oral3d?.toothSize, 1.2);
     assert.notEqual(computeDentalConfigHash(withOral), computeDentalConfigHash(base));
   });
+
+  test('upper palate/gum and lower floor/gum are connected, no floating arch', () => {
+    // Min vertex distance between two mesh kinds; welded/overlapping
+    // surfaces come within a vertex spacing, a floating arch leaves a gap.
+    const minDist = (meshes: ReturnType<typeof buildOral3D>, a: string, b: string) => {
+      const pa = meshes.filter((m) => m.kind === a).flatMap((m) => [...Array(m.vertices.length / 8)].map((_, i) => [m.vertices[i * 8], m.vertices[i * 8 + 1], m.vertices[i * 8 + 2]]));
+      const pb = meshes.filter((m) => m.kind === b).flatMap((m) => [...Array(m.vertices.length / 8)].map((_, i) => [m.vertices[i * 8], m.vertices[i * 8 + 1], m.vertices[i * 8 + 2]]));
+      let best = Infinity;
+      for (const p of pa) for (const q of pb) {
+        const d = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+        if (d < best) best = d;
+      }
+      return best;
+    };
+    for (const jaw of [0, 0.5, 1]) {
+      const meshes = buildOral3D({ ...DEFAULT_ORAL_3D, full: true }, jaw);
+      assert.ok(minDist(meshes, 'palate', 'gum-upper') < 0.03, `palate-gum gap at jaw ${jaw}`);
+      assert.ok(minDist(meshes, 'floor', 'gum-lower') < 0.03, `floor-gum gap at jaw ${jaw}`);
+      assert.ok(minDist(meshes, 'teeth-upper', 'gum-upper') < 0.03, `upper teeth-gum gap at jaw ${jaw}`);
+    }
+    // Upper arch is fixed to the skull: identical geometry at any jaw openness.
+    const closed = buildOral3D({ ...DEFAULT_ORAL_3D, full: true }, 0).find((m) => m.kind === 'gum-upper')!;
+    const open = buildOral3D({ ...DEFAULT_ORAL_3D, full: true }, 1).find((m) => m.kind === 'gum-upper')!;
+    assert.deepEqual([...open.vertices], [...closed.vertices]);
+  });
