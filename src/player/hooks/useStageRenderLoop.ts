@@ -31,6 +31,7 @@ import { getParamValue } from '../../core/params/tuningStore';
 import { sampleSubtitleAt, drawCanvasSubtitles } from '../api/subtitleEngine';
 import { useEffect } from 'react';
 import { REST_TONGUE } from '../lib/phoneme/tongueModel';
+import { lightFollow } from '../lib/phoneme/lipDynamics';
 import { stepHorizontalSpring, SPREAD_SPRING, ROUND_SPRING, type HorizontalSpringState } from '../lib/horizontalSpring';
 import { liveTurnClock } from '../lib/live/turnClock';
 import { parseEmotionMarker } from '../lib/emotion/appraisal';
@@ -281,6 +282,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
           let agentAheadOpen = 0;
           let agentAheadDb = -60;
           let isPrecomputedSource = false;
+          let isSmoothedSource = false;
 
           const analyser = analyserRef.current;
           const audioCtx = audioCtxRef.current;
@@ -313,6 +315,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               isCurrentlyLooping && dur > 0 && rawElapsed >= 0
                 ? rawElapsed % dur
                 : rawElapsed;
+              isSmoothedSource = Boolean(activePlayback.timeline.smoothed);
             if (elapsed >= 0 && elapsed <= dur) {
               const viseme = sampleTimelineAtInto(
                 activePlayback.timeline,
@@ -393,6 +396,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               (c) => nowT >= c.startTime && nowT <= c.endTime + 0.008
             );
             if (chunk) {
+              isSmoothedSource = Boolean(chunk.timeline.smoothed);
               const viseme = sampleTimelineAtInto(
                 chunk.timeline,
                 Math.min(chunk.timeline.duration - 0.0001, Math.max(0, nowT - chunk.startTime)),
@@ -1002,6 +1006,19 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
           const dampLimited = (cur: number, target: number, alpha: number) =>
             cur + softClampStep((target - cur) * alpha, maxTongueStep);
 
+          const before = {
+            open: smoothOpenOutRef.current,
+            lift: smoothTongueLiftRef.current,
+            curl: smoothTongueCurlRef.current,
+            blade: smoothTongueBladeRef.current,
+            prot: smoothTongueProtrusionRef.current,
+            gap: _smoothJawTeethGap,
+            back: _smoothTongueBack,
+            tongue: { ..._smoothTongue },
+            press: smoothLipPressRef.current,
+            labio: smoothLabiodentalRef.current,
+          };
+
           if (isLiveRef.current) {
             // Only bypass muscular C1 smoothing when explicitly set to raw 0-smoothing / 0-damping / ultra-response;
             // otherwise keep a high-cutoff C1 filter so chunk/phoneme/word transitions stay fluid and unhurried.
@@ -1276,6 +1293,26 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               smoothLabiodentalRef.current = _oneEuroOut.next;
               velState.labiodental = _oneEuroOut.vel;
               prevTgt.labiodental = targetLabiodental;
+            }
+            if (isSmoothedSource) {
+              // The timeline is already shaped with no lag. Replace the heavier
+              // causal result with a light follow that tracks the user sliders.
+              const tau = (0.004 + 0.016 * s + 0.008 * damp) / Math.max(0.5, resp);
+              const go = (cur: number, target: number, k = 1) => lightFollow(cur, target, tau * k, dtSec);
+              smoothOpenRef.current = smoothOpenOutRef.current = go(before.open, targetOpen);
+              smoothTongueLiftRef.current = go(before.lift, targetTongueLift, 0.7);
+              smoothTongueCurlRef.current = go(before.curl, targetTongueCurl);
+              smoothTongueBladeRef.current = go(before.blade, targetTongueBlade);
+              smoothTongueProtrusionRef.current = go(before.prot, targetTongueProtrusion);
+              _smoothJawTeethGap = go(before.gap, targetJawTeethGap);
+              _smoothTongueBack = go(before.back, targetTongueBack);
+              if (targetTongueModel) {
+                for (const key of Object.keys(_smoothTongue) as (keyof TongueArticulation)[]) {
+                  _smoothTongue[key] = go(before.tongue[key], targetTongueModel[key], 0.8);
+                }
+              }
+              smoothLipPressRef.current = go(before.press, targetLipPress, 0.5);
+              smoothLabiodentalRef.current = go(before.labio, targetLabiodental, 0.5);
             }
           } else if (oralDebugActiveRef.current) {
             if (oralDebugAutoCycleRef.current) {

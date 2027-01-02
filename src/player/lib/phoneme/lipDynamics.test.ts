@@ -149,3 +149,25 @@ test('fast connected speech retains spread and roundness peaks better with fastF
     clearOverrides('global');
   }
 });
+
+const mouthFrame = (openness: number, lipPress = 0) => ({ openness, spread: 0, roundness: 0, lipPress, labiodental: 0 });
+
+test('a transition has no mid-way stall and stays on time', () => {
+  const out = applyLipDynamics([...Array(60).fill(0), ...Array(60).fill(0.6)].map((v) => mouthFrame(v)), 120);
+  const speed = out.slice(1).map((f, i) => f.openness - out[i].openness);
+  const peak = speed.indexOf(Math.max(...speed));
+  for (let i = 1; i < speed.length; i++) {
+    assert.ok((i <= peak ? speed[i - 1] - speed[i] : speed[i] - speed[i - 1]) < 0.002, `stall at ${i}`);
+  }
+  assert.ok(Math.abs(peak - 59) <= 1, `off centre: ${peak}`);
+});
+
+test('lips close fully, over more than one frame', () => {
+  const out = applyLipDynamics(
+    [...Array(40).fill(0), ...Array(10).fill(1), ...Array(40).fill(0)].map((p) => mouthFrame(p ? 0 : 0.6, p)),
+    120
+  );
+  assert.ok(Math.min(...out.map((f) => f.openness)) < 0.01);
+  assert.equal(Math.max(...out.map((f) => f.lipPress)), 1);
+  for (let i = 1; i < out.length; i++) assert.ok(Math.abs(out[i].openness - out[i - 1].openness) < 0.25, `snap at ${i}`);
+});

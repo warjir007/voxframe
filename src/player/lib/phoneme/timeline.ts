@@ -1006,7 +1006,53 @@ export function sampleScheduleScalarAtSec(
   return interpArticulationInto(_visScratchA, _emptyPhVis, pauseU, out);
 }
 
+// Symmetric taps around "now": rounds corners in the known schedule with no lag.
+const TTS_TAPS = [
+  { ms: -32, w: 0.28 }, { ms: -16, w: 0.73 }, { ms: 16, w: 0.73 }, { ms: 32, w: 0.28 },
+].map((tap) => ({ ...tap, state: {} as VisemeState }));
+const TTS_KEYS = [
+  'openness', 'spread', 'roundness', 'teethGap', 'tongueLift', 'tongueCurl',
+  'tongueBlade', 'tongueProtrusion', 'tongueBack',
+] as const;
+
 export function sampleSpeechScheduleInto(
+  tracker: SpeechPlaybackTracker,
+  nowMs: number,
+  sensitivity: number,
+  out: VisemeState,
+  leadSec = VISUAL_AUDIO_LEAD_SEC,
+  verticalSensitivity = 1.0,
+  horizontalSensitivity = 1.0
+): VisemeState {
+  const at = (ms: number, dst: VisemeState) =>
+    sampleSpeechScheduleRawInto(tracker, ms, sensitivity, dst, leadSec, verticalSensitivity, horizontalSensitivity);
+  for (const tap of TTS_TAPS) at(nowMs + tap.ms, tap.state);
+  // Centre last, so the active phoneme edge anchors belong to "now".
+  at(nowMs, out);
+  // A lip contact keeps its full peak and ramps in and out over ~32 ms.
+  const contact = (key: 'lipPress' | 'labiodental') =>
+    Math.max(out[key], ...TTS_TAPS.map((tap) => tap.state[key] * (Math.abs(tap.ms) > 16 ? 0.3 : 0.65)));
+  const press = contact('lipPress');
+  const labio = contact('labiodental');
+  const t = Math.max(0, Math.min(1, (press - 0.1) / 0.85));
+  const seal = t * t * (3 - 2 * t);
+  for (const key of TTS_KEYS) {
+    let sum = out[key] ?? 0;
+    let weight = 1;
+    for (const tap of TTS_TAPS) {
+      sum += (tap.state[key] ?? 0) * tap.w;
+      weight += tap.w;
+    }
+    const mean = sum / weight;
+    // Under a firm press, never open wider than the schedule says for "now".
+    out[key] = key === 'openness' ? mean + (Math.min(out.openness, mean) - mean) * seal : mean;
+  }
+  out.lipPress = press;
+  out.labiodental = labio;
+  return out;
+}
+
+function sampleSpeechScheduleRawInto(
   tracker: SpeechPlaybackTracker,
   nowMs: number,
   sensitivity: number,
@@ -1952,5 +1998,6 @@ export function applyPhonemesToAudioTimeline(
   return {
     ...timeline,
     frames: applyLipDynamics(updatedFrames, timeline.fps, true),
+    smoothed: true,
   };
 }

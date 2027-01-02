@@ -37,6 +37,8 @@ export interface PrecomputedAudioTimeline {
   fps: number;
   duration: number;
   frames: VisemeState[];
+  /** Set once applyLipDynamics has run, so playback smooths only lightly. */
+  smoothed?: boolean;
 }
 
 // 1.15 frames @ 25fps = 46ms anticipatory visual lead (within 30..60ms articulatory target)

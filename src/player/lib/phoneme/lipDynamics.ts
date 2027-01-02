@@ -12,6 +12,44 @@ interface LipFrame {
   lipPress: number;
   labiodental: number;
   speechRate?: number;
+  teethGap?: number;
+  tongueBack?: number;
+  tongueLift?: number;
+  tongueCurl?: number;
+  tongueBlade?: number;
+  tongueProtrusion?: number;
+  tongue?: object;
+}
+
+// Half-lives (s). Teeth move with the jaw; the tongue tip is quickest so brief
+// L / D / T contacts still land.
+const JAW_TONGUE = {
+  teethGap: 0.0165, tongueLift: 0.012, tongueCurl: 0.016,
+  tongueBlade: 0.018, tongueProtrusion: 0.014, tongueBack: 0.022,
+} as const;
+const TONGUE_POINTS = {
+  tipUp: 0.012, tipFront: 0.014, bladeUp: 0.018, bodyUp: 0.022,
+  bodyFront: 0.022, curl: 0.016, groove: 0.016, lateral: 0.016,
+} as const;
+
+/** Max (or min) filter, then a binomial blur of the same radius: ramps edges, keeps the extreme. */
+function easeEdges(values: Float32Array, radius: number, peak: boolean): Float32Array {
+  const n = values.length;
+  const at = (a: Float32Array, i: number) => a[i < 0 ? 0 : i >= n ? n - 1 : i];
+  let a = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let v = values[i];
+    for (let k = -radius; k <= radius; k++) {
+      v = peak ? Math.max(v, at(values, i + k)) : Math.min(v, at(values, i + k));
+    }
+    a[i] = v;
+  }
+  for (let pass = 0; pass < radius; pass++) {
+    const b = new Float32Array(n);
+    for (let i = 0; i < n; i++) b[i] = 0.25 * at(a, i - 1) + 0.5 * a[i] + 0.25 * at(a, i + 1);
+    a = b;
+  }
+  return a;
 }
 
 // halfLife (s), max speed (units/s), max acceleration (units/s^2).
@@ -21,9 +59,9 @@ interface LipFrame {
 // read as abrupt/stiff). Roundness leads spread slightly so pucker forms
 // before the corners finish travelling. Openness/closure stay fast.
 const CHANNELS = {
-  openness: { halfLife: 0.0135, vMax: 10.6, aMax: 255 },
-  spread: { halfLife: 0.034, vMax: 7.0, aMax: 108 },
-  roundness: { halfLife: 0.025, vMax: 7.8, aMax: 142 },
+  openness: { halfLife: 0.0165, vMax: 10.6, aMax: 255 },
+  spread: { halfLife: 0.0415, vMax: 7.0, aMax: 100 },
+  roundness: { halfLife: 0.0305, vMax: 7.8, aMax: 142 },
   lipPress: { halfLife: 0.008, vMax: 24, aMax: 750 },
   labiodental: { halfLife: 0.009, vMax: 22, aMax: 680 },
 } as const;
@@ -162,7 +200,10 @@ export function applyLipDynamics<T extends LipFrame>(
     out = frames;
   } else {
     out = new Array(n);
-    for (let i = 0; i < n; i++) out[i] = { ...frames[i] };
+    for (let i = 0; i < n; i++) {
+      const t = frames[i].tongue;
+      out[i] = t ? { ...frames[i], tongue: { ...t } } : { ...frames[i] };
+    }
   }
 
   const dynSpeed = Math.max(0.5, Math.min(3.0, getParamValue('mouth.transition.dynSpeed')));
@@ -188,6 +229,19 @@ export function applyLipDynamics<T extends LipFrame>(
   const src = _dynSrc.subarray(0, n);
   const fwd = _dynFwd.subarray(0, n);
   const bwd = _dynBwd.subarray(0, n);
+  const fwdBwd = new Float32Array(n);
+  const bwdFwd = new Float32Array(n);
+  // Each pass runs over the other's result, so a transition stays one S-curve
+  // (averaging two one-way passes left a half-way stall). Both orders are
+  // averaged so the soft caps cannot skew the timing.
+  const zeroLag = (omega: number, vMax: number, aMax: number, sub: number, h: number) => {
+    followInPlace(src, omega, vMax, aMax, sub, h, fwd, false);
+    followInPlace(src, omega, vMax, aMax, sub, h, bwd, true);
+    followInPlace(fwd, omega, vMax, aMax, sub, h, fwdBwd, true);
+    followInPlace(bwd, omega, vMax, aMax, sub, h, bwdFwd, false);
+    for (let i = 0; i < n; i++) fwdBwd[i] = (fwdBwd[i] + bwdFwd[i]) * 0.5;
+    return fwdBwd;
+  };
   for (let ki = 0; ki < CHANNEL_KEYS.length; ki++) {
     const key = CHANNEL_KEYS[ki];
     const c = CHANNELS[key];
@@ -195,20 +249,18 @@ export function applyLipDynamics<T extends LipFrame>(
     const sub = Math.max(1, Math.ceil((dt * omega) / 0.25));
     const h = dt / sub;
     for (let i = 0; i < n; i++) src[i] = frames[i][key];
-    // Forward and backward passes averaged: their lags cancel.
-    followInPlace(src, omega, c.vMax * vMul, c.aMax * aMul, sub, h, fwd, false);
-    followInPlace(src, omega, c.vMax * vMul, c.aMax * aMul, sub, h, bwd, true);
+    const smoothed = zeroLag(omega, c.vMax * vMul, c.aMax * aMul, sub, h);
     if (key === 'openness') {
       for (let i = 0; i < n; i++) {
         const wi = hold[i];
-        const y = wi * src[i] + (1 - wi) * ((fwd[i] + bwd[i]) * 0.5);
+        const y = wi * src[i] + (1 - wi) * smoothed[i];
         out[i].openness = softClamp(y > 0 ? y : 0);
       }
     } else if (key === 'spread') {
       const peakGain = fastFollow * 0.58 * peakPreserve;
       for (let i = 0; i < n; i++) {
         const s = src[i];
-        let y = (fwd[i] + bwd[i]) * 0.5;
+        let y = smoothed[i];
         if (peakGain > 0.001 && i >= peakRadius && i + peakRadius < n) {
           const sL = src[i - peakRadius];
           const sR = src[i + peakRadius];
@@ -226,7 +278,7 @@ export function applyLipDynamics<T extends LipFrame>(
       const peakGain = fastFollow * 0.52 * peakPreserve;
       for (let i = 0; i < n; i++) {
         const s = src[i];
-        let y = (fwd[i] + bwd[i]) * 0.5;
+        let y = smoothed[i];
         if (peakGain > 0.001 && i >= peakRadius && i + peakRadius < n) {
           const sL = src[i - peakRadius];
           const sR = src[i + peakRadius];
@@ -240,7 +292,7 @@ export function applyLipDynamics<T extends LipFrame>(
       }
     } else if (key === 'lipPress') {
       for (let i = 0; i < n; i++) {
-        const y = (fwd[i] + bwd[i]) * 0.5;
+        const y = smoothed[i];
         const s = src[i];
         // Keep firm bilabial peaks pinned while spring-smoothing entry/release flanks
         const keep = smooth01(0.42, 0.72, s);
@@ -249,12 +301,42 @@ export function applyLipDynamics<T extends LipFrame>(
       }
     } else {
       for (let i = 0; i < n; i++) {
-        const y = (fwd[i] + bwd[i]) * 0.5;
+        const y = smoothed[i];
         const s = src[i];
         const keep = smooth01(0.40, 0.70, s);
         const blended = y + (s - y) * keep;
         out[i].labiodental = blended < 0 ? 0 : blended > 1 ? 1 : blended;
       }
+    }
+  }
+
+  const extra = (halfLife: number) => {
+    const omega = (1.6783 / halfLife) * speedMul;
+    const sub = Math.max(1, Math.ceil((dt * omega) / 0.25));
+    return zeroLag(omega, Infinity, Infinity, sub, dt / sub);
+  };
+  for (const key of Object.keys(JAW_TONGUE) as (keyof typeof JAW_TONGUE)[]) {
+    if (!frames.every((f) => Number.isFinite(f[key]))) continue;
+    for (let i = 0; i < n; i++) src[i] = frames[i][key]!;
+    const smoothed = extra(JAW_TONGUE[key]);
+    for (let i = 0; i < n; i++) out[i][key] = smoothed[i];
+  }
+  if (frames.every((f) => f.tongue)) {
+    const points = out.map((f) => f.tongue as Record<keyof typeof TONGUE_POINTS, number>);
+    for (const key of Object.keys(TONGUE_POINTS) as (keyof typeof TONGUE_POINTS)[]) {
+      for (let i = 0; i < n; i++) src[i] = points[i][key];
+      const smoothed = extra(TONGUE_POINTS[key]);
+      for (let i = 0; i < n; i++) points[i][key] = smoothed[i];
+    }
+  }
+
+  // Lips close and part over a few frames instead of in one step.
+  const edge = Math.round(fps / 60);
+  const lipEdge = Math.round(fps / 120);
+  if (lipEdge > 0) {
+    for (const key of ['lipPress', 'labiodental'] as const) {
+      const eased = easeEdges(Float32Array.from(out, (f) => f[key]), lipEdge, true);
+      for (let i = 0; i < n; i++) out[i][key] = eased[i];
     }
   }
 
@@ -275,5 +357,14 @@ export function applyLipDynamics<T extends LipFrame>(
       f.lipPress += (1 - f.lipPress) * compression * release * (1 - sustained) * 0.35;
     }
   }
+  if (edge > 0) {
+    const eased = easeEdges(Float32Array.from(out, (f) => f.openness), edge, false);
+    for (let i = 0; i < n; i++) out[i].openness += (eased[i] - out[i].openness) * hold[i];
+  }
   return out;
+}
+
+/** One-pole follower for already-smoothed timelines: absorbs jumps (chunk gaps, stop, seek) only. */
+export function lightFollow(cur: number, target: number, tau: number, dtSec: number): number {
+  return cur + (target - cur) * (1 - Math.exp(-dtSec / Math.max(0.001, tau)));
 }
