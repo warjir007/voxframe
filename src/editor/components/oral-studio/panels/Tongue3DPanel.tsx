@@ -29,14 +29,14 @@ export const Tongue3DPanel: React.FC<
 
   const save = (next: Tongue3DConfig) =>
     onChangeDentalConfig({ ...dentalConfig!, tongueConfig: { ...tc, real3d: next } });
-  const oral = dentalConfig?.oral3d ?? DEFAULT_ORAL_3D;
+  const oral: Oral3DConfig = { ...DEFAULT_ORAL_3D, ...dentalConfig?.oral3d };
   const saveOral = (next: Oral3DConfig) => onChangeDentalConfig({ ...dentalConfig!, oral3d: next });
 
   const groupVisible = (keys: RangeKey[]) =>
     keys.some((k) => matchesQuery(query, TONGUE_3D_RANGES[k][2], k));
   const colorVisible = matchesQuery(query, '颜色', 'color', '外观');
   const anyVisible = GROUPS.some((g) => groupVisible(g.keys)) || colorVisible
-    || matchesQuery(query, '3d舌头', '启用', '重置', 'json', '高级', '整个口腔', '牙齿', '牙龈', '牙肉', '口腔3d', '上颚');
+    || matchesQuery(query, '3d舌头', '启用', '重置', 'json', '高级', '整个口腔', '牙齿', '牙龈', '牙肉', '口腔3d', '上颚', '长宽高', '牙齿长度', '牙齿宽度', '牙齿高度');
   if (searching && !anyVisible) return null;
 
   return (

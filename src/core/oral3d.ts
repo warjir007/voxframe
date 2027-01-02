@@ -13,6 +13,12 @@ export interface Oral3DConfig {
   gums: boolean;
   cavity: boolean; // palate, inner cheeks, throat wall, floor
   toothSize: number;
+  /** Mesiodistal width multiplier (left-right), on top of toothSize. */
+  toothWidth: number;
+  /** Crown height multiplier (vertical), on top of toothSize. */
+  toothHeight: number;
+  /** Buccolingual length/depth multiplier (front-back), on top of toothSize. */
+  toothLength: number;
   archWidth: number;
   gumHeight: number;
   enamel: number; // enamel brightness
@@ -23,12 +29,13 @@ export interface Oral3DConfig {
 
 export const DEFAULT_ORAL_3D: Oral3DConfig = {
   full: false, teeth: true, gums: true, cavity: true,
-  toothSize: 1, archWidth: 1, gumHeight: 1, enamel: 1, cavityDepth: 1,
+  toothSize: 1, toothWidth: 1, toothHeight: 1, toothLength: 1, archWidth: 1, gumHeight: 1, enamel: 1, cavityDepth: 1,
   toothColor: '#f4ead8', gumColor: '#c25e6b',
 };
 
 export const ORAL_3D_RANGES = {
-  toothSize: [0.7, 1.3, '牙齿大小'], archWidth: [0.8, 1.2, '牙弓宽度'],
+  toothSize: [0.7, 1.3, '牙齿整体大小'], toothWidth: [0.6, 1.5, '牙齿宽度（左右）'],
+  toothHeight: [0.6, 1.5, '牙齿高度（牙冠）'], toothLength: [0.6, 1.5, '牙齿长度（前后厚）'], archWidth: [0.8, 1.2, '牙弓宽度'],
   gumHeight: [0.5, 1.6, '牙龈高度'], enamel: [0.7, 1.2, '牙釉亮度'],
   cavityDepth: [0.6, 1.5, '口腔深度'],
 } as const;
@@ -148,8 +155,11 @@ interface ArchFrame { x: number; z: number; tx: number; tz: number; ox: number; 
 
 /** Returns the arch frame at signed arc length s (model units) from the midline. */
 function makeArch(c: Oral3DConfig, lower: boolean): (s: number) => ArchFrame {
-  const sx = MM * c.archWidth * (lower ? 0.93 : 1);
-  const sz = MM * c.cavityDepth;
+  // Wider teeth need a proportionally larger arch, otherwise the row is
+  // pushed backward along a fixed curve instead of getting wider.
+  const archScale = c.toothWidth ?? 1;
+  const sx = MM * c.archWidth * archScale * (lower ? 0.93 : 1);
+  const sz = MM * c.cavityDepth * archScale;
   const z0 = lower ? 0.5 - 2.2 * MM : 0.5;
   const pts = ARCH_SAMPLES.map(([x, d]) => [x * sx, z0 - d * sz]);
   const len = [0];
@@ -191,7 +201,7 @@ function layoutTeeth(c: Oral3DConfig, lower: boolean): ToothSpec[] {
   for (const side of [-1, 1]) {
     let s = 0;
     TEETH[lower ? 'lower' : 'upper'].forEach(([wm, hm, dm, type], k) => {
-      const w = wm * MM * c.toothSize, h = hm * MM * c.toothSize, d = dm * MM * c.toothSize;
+      const w = wm * MM * c.toothSize * (c.toothWidth ?? 1), h = hm * MM * c.toothSize * (c.toothHeight ?? 1), d = dm * MM * c.toothSize * (c.toothLength ?? 1);
       const mid = s + w / 2;
       s += w;
       // Curve of Spee: the occlusal line rises toward the molars.

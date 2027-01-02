@@ -67,3 +67,24 @@ import { clampDentalArchConfig, computeDentalConfigHash } from './dentalConfig.t
     const open = buildOral3D({ ...DEFAULT_ORAL_3D, full: true }, 1).find((m) => m.kind === 'gum-upper')!;
     assert.deepEqual([...open.vertices], [...closed.vertices]);
   });
+
+  test('tooth width/height/length scale independently and clamp', () => {
+    const c = clampOral3D({ toothWidth: 9, toothHeight: 0.1, toothLength: 1.4 });
+    assert.equal(c.toothWidth, 1.5);
+    assert.equal(c.toothHeight, 0.6);
+    assert.equal(c.toothLength, 1.4);
+    assert.equal(clampOral3D({}).toothWidth, 1);
+    const extent = (cfg: typeof DEFAULT_ORAL_3D, axis: number) => {
+      const m = buildOral3D({ ...cfg, full: true, gums: false, cavity: false }, 0)
+        .find((x) => x.kind === 'teeth-upper')!;
+      let lo = Infinity, hi = -Infinity;
+      for (let i = axis; i < m.vertices.length; i += 8) { lo = Math.min(lo, m.vertices[i]); hi = Math.max(hi, m.vertices[i]); }
+      return hi - lo;
+    };
+    const base = [0, 1, 2].map((a) => extent(DEFAULT_ORAL_3D, a));
+    assert.ok(extent({ ...DEFAULT_ORAL_3D, toothWidth: 1.4 }, 0) > base[0] * 1.15, 'width widens arch');
+    assert.ok(extent({ ...DEFAULT_ORAL_3D, toothHeight: 1.4 }, 1) > base[1] * 1.25, 'height raises crown');
+    assert.ok(extent({ ...DEFAULT_ORAL_3D, toothLength: 1.4 }, 2) > base[2] * 1.02, 'length deepens teeth');
+    // Height alone must not widen the arch.
+    assert.ok(Math.abs(extent({ ...DEFAULT_ORAL_3D, toothHeight: 1.4 }, 0) - base[0]) < 1e-6);
+  });
