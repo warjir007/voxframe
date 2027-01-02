@@ -853,11 +853,11 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
         const qCavJawGap = jawTeethGap < 0 ? -1 : Math.round(Math.max(0, Math.min(1, jawTeethGap)) * 48 * invCavQuant);
         const qCavTBack = Math.round(Math.max(0, Math.min(1, tongueBack)) * 48 * invCavQuant);
         const qCavTongueModel = tongue
-          ? (Math.round(tongue.groove * 24) * 73856093) ^
-            (Math.round(tongue.lateral * 24) * 19349663) ^
-            (Math.round(tongue.bodyFront * 24) * 83492791) ^
-            (Math.round(tongue.tipFront * 24) * 297121507) ^
-            (Math.round(tongue.bodyUp * 24) * 433494437)
+          ? (Math.round(tongue.groove * 64) * 73856093) ^
+            (Math.round(tongue.lateral * 64) * 19349663) ^
+            (Math.round(tongue.bodyFront * 64) * 83492791) ^
+            (Math.round(tongue.tipFront * 64) * 297121507) ^
+            (Math.round(tongue.bodyUp * 64) * 433494437)
           : 0;
         const qCavLabio = Math.round(labioTuck * 48 * invCavQuant);
         const qCavCorner = Math.round(cornerLift * 4 * invCavQuant);

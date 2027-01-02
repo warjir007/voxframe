@@ -32,6 +32,7 @@ import { sampleSubtitleAt, drawCanvasSubtitles } from '../api/subtitleEngine';
 import { useEffect } from 'react';
 import { REST_TONGUE } from '../lib/phoneme/tongueModel';
 import { lightFollow } from '../lib/phoneme/lipDynamics';
+import { stepTongueSpring, type TongueVelocity } from '../lib/phoneme/tongueMotion';
 import { stepHorizontalSpring, SPREAD_SPRING, ROUND_SPRING, type HorizontalSpringState } from '../lib/horizontalSpring';
 import { liveTurnClock } from '../lib/live/turnClock';
 import { parseEmotionMarker } from '../lib/emotion/appraisal';
@@ -48,6 +49,8 @@ const _roundSpringOpts = { attackOmega: 22, releaseOmega: 17.5, vMax: 4.2, omega
 let _smoothJawTeethGap = 0;
 let _smoothTongueBack = 0;
 const _smoothTongue: TongueArticulation = { ...REST_TONGUE };
+const _tongueTarget: TongueArticulation = { ...REST_TONGUE };
+const _tongueSpringVel: TongueVelocity = {};
 const _tongueVel = { lift: 0, curl: 0, blade: 0, prot: 0, gap: 0, back: 0 };
 const _tonguePrev = { lift: 0.04, curl: 0, blade: 0, prot: 0, gap: 0, back: 0 };
 let _renderOcularScratch: any = null;
@@ -1246,16 +1249,16 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               {
                 // Four-point tongue: tip articulator fastest, body slowest.
                 const tm = targetTongueModel;
-                const tipT = tm ? tm.tipUp : targetTongueLift;
-                const tipF = tm ? tm.tipFront : 0.55 + targetTongueProtrusion * 0.45;
-                _smoothTongue.tipUp = dampLimited(_smoothTongue.tipUp, tipT, tongueAlpha);
-                _smoothTongue.tipFront = dampLimited(_smoothTongue.tipFront, tipF, tongueProtAlpha);
-                _smoothTongue.bladeUp = dampLimited(_smoothTongue.bladeUp, tm ? tm.bladeUp : targetTongueBlade, tongueBladeAlpha);
-                _smoothTongue.bodyUp = dampLimited(_smoothTongue.bodyUp, tm ? tm.bodyUp : Math.max(targetTongueBack, targetTongueBlade * 0.75), tongueBladeAlpha);
-                _smoothTongue.bodyFront = dampLimited(_smoothTongue.bodyFront, tm ? tm.bodyFront : 0.5 + targetTongueBlade * 0.4 - targetTongueBack * 0.45, tongueBladeAlpha);
-                _smoothTongue.curl = dampLimited(_smoothTongue.curl, tm ? tm.curl : targetTongueCurl, tongueCurlAlpha);
-                _smoothTongue.groove = dampLimited(_smoothTongue.groove, tm ? tm.groove : 0, tongueAlpha);
-                _smoothTongue.lateral = dampLimited(_smoothTongue.lateral, tm ? tm.lateral : 0, tongueAlpha);
+                _tongueTarget.tipUp = tm ? tm.tipUp : targetTongueLift;
+                _tongueTarget.tipFront = tm ? tm.tipFront : 0.55 + targetTongueProtrusion * 0.45;
+                _tongueTarget.bladeUp = tm ? tm.bladeUp : targetTongueBlade;
+                _tongueTarget.bodyUp = tm ? tm.bodyUp : Math.max(targetTongueBack, targetTongueBlade * 0.75);
+                _tongueTarget.bodyFront = tm ? tm.bodyFront : 0.5 + targetTongueBlade * 0.4 - targetTongueBack * 0.45;
+                _tongueTarget.curl = tm ? tm.curl : targetTongueCurl;
+                _tongueTarget.groove = tm ? tm.groove : 0;
+                _tongueTarget.lateral = tm ? tm.lateral : 0;
+                stepTongueSpring(_smoothTongue, _tongueSpringVel, _tongueTarget, dtSec,
+                  dynTongueSpeed * (0.7 + 0.3 * resp) * Math.min(1.4, Math.max(1, rateGain)));
               }
 
               stepOneEuroInto(
@@ -1309,6 +1312,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
               if (targetTongueModel) {
                 for (const key of Object.keys(_smoothTongue) as (keyof TongueArticulation)[]) {
                   _smoothTongue[key] = go(before.tongue[key], targetTongueModel[key], 0.8);
+                  _tongueSpringVel[key] = 0;
                 }
               }
               smoothLipPressRef.current = go(before.press, targetLipPress, 0.5);
@@ -1361,6 +1365,7 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             _smoothJawTeethGap = 0;
             _smoothTongueBack = 0;
             Object.assign(_smoothTongue, REST_TONGUE);
+            for (const key of Object.keys(_tongueSpringVel) as (keyof TongueArticulation)[]) _tongueSpringVel[key] = 0;
             smoothLipPressRef.current = 0;
             smoothLabiodentalRef.current = 0;
             velState.open = 0;
