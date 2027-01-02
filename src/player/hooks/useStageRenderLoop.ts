@@ -32,6 +32,7 @@ import { sampleSubtitleAt, drawCanvasSubtitles } from '../api/subtitleEngine';
 import { useEffect } from 'react';
 import { REST_TONGUE } from '../lib/phoneme/tongueModel';
 import { lightFollow } from '../lib/phoneme/lipDynamics';
+import { createMouthFlow, stepMouthFlow, MOUTH_FLOW_LEAD_SEC } from '../lib/phoneme/mouthFlow';
 import { stepTongueSpring, type TongueVelocity } from '../lib/phoneme/tongueMotion';
 import { stepHorizontalSpring, SPREAD_SPRING, ROUND_SPRING, type HorizontalSpringState } from '../lib/horizontalSpring';
 import { liveTurnClock } from '../lib/live/turnClock';
@@ -51,6 +52,7 @@ let _smoothTongueBack = 0;
 const _smoothTongue: TongueArticulation = { ...REST_TONGUE };
 const _tongueTarget: TongueArticulation = { ...REST_TONGUE };
 const _tongueSpringVel: TongueVelocity = {};
+const _mouthFlow = createMouthFlow();
 const _tongueVel = { lift: 0, curl: 0, blade: 0, prot: 0, gap: 0, back: 0 };
 const _tonguePrev = { lift: 0.04, curl: 0, blade: 0, prot: 0, gap: 0, back: 0 };
 let _renderOcularScratch: any = null;
@@ -290,10 +292,12 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
           const analyser = analyserRef.current;
           const audioCtx = audioCtxRef.current;
           const activePlayback = playbackTimelineRef.current;
+          const flowAmount = getParamValue('mouth.transition.flow');
+          // Sample slightly ahead to cancel the delay of the final motion stage.
           const visualLeadSec = Math.max(
             -0.4,
             Math.min(0.6, visualLeadFramesRef.current / 25)
-          );
+          ) + MOUTH_FLOW_LEAD_SEC * Math.min(1.5, flowAmount);
 
           clearActiveSpeechPhonemeEdgeAnchors();
 
@@ -1397,19 +1401,29 @@ export function useStageRenderLoop(appCtx: AfterPortraitBufferAudioLogic) {
             isLive: isLiveRef.current,
             oralDebugActive: oralDebugActiveRef.current,
           });
-          const composedMouth = rig.composeMouth(mouthSource, {
+          // One continuous-velocity motion for every speech source. Debug sliders
+          // stay direct.
+          const flowed = stepMouthFlow(_mouthFlow, {
             openness: smoothOpenOutRef.current,
+            teethGap: _smoothJawTeethGap,
             spread: smoothSpreadRef.current,
             roundness: smoothRoundRef.current,
+            lipPress: smoothLipPressRef.current,
+            labiodental: smoothLabiodentalRef.current,
+          }, dtMs / 1000, oralDebugActiveRef.current ? 0 : flowAmount);
+          const composedMouth = rig.composeMouth(mouthSource, {
+            openness: flowed.openness,
+            spread: flowed.spread,
+            roundness: flowed.roundness,
             tongueLift: smoothTongueLiftRef.current,
             tongueCurl: smoothTongueCurlRef.current,
             tongueBlade: smoothTongueBladeRef.current,
             tongueProtrusion: smoothTongueProtrusionRef.current,
-            teethGap: _smoothJawTeethGap,
+            teethGap: flowed.teethGap,
             tongueBack: _smoothTongueBack,
             tongue: _smoothTongue,
-            lipPress: smoothLipPressRef.current,
-            labiodental: smoothLabiodentalRef.current,
+            lipPress: flowed.lipPress,
+            labiodental: flowed.labiodental,
           }, dtMs);
           let openness = composedMouth.openness;
           const spread = composedMouth.spread;

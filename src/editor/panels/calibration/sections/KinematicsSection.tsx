@@ -17,6 +17,11 @@ interface TransitionCtrl {
 
 const TRANSITION_CONTROLS: readonly TransitionCtrl[] = [
   {
+    id: 'mouth.transition.flow', label: '口型连贯度',
+    min: 0, max: 2, step: 0.05, fmt: (v) => (v === 0 ? '关闭' : `${Math.round(v * 100)}%`),
+    hint: '整个嘴型的缓入缓出。调高更连贯柔和，调低更利落；闭唇音仍会闭合。',
+  },
+  {
     id: 'mouth.transition.glide', label: '大幅换型提前量',
     min: 0, max: 0.8, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%`,
     hint: '唇形差异越大，越早从当前音素滑向下一音素。调高可减少停住后突然换型的感觉。',
