@@ -1326,7 +1326,9 @@ export function renderMouthStage(frame: MouthStageContext): MouthStageResult {
               spread,
               tongueBack,
               tongue,
-              tipOnly
+              tipOnly,
+              upperTeethEdgeY,
+              lowerTeethCrownY
             );
             cavCtx.restore();
           };

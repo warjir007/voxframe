@@ -27,7 +27,9 @@ export function drawTongueLocal(
   spread: number = 0,
   tongueBack: number = 0,
   tongue?: TongueArticulation,
-  tipOnly = false
+  tipOnly = false,
+  upperTeethEdgeParam?: number,
+  lowerTeethCrownParam?: number
 ) {
   const tc = getTongueShapeConfigFast(dentalConfig);
   if (!tc.visible) return;
@@ -385,10 +387,13 @@ export function drawTongueLocal(
   const isTipRaised = raiseBlend > 0.015;
   const restBlend = 1 - raiseBlend;
 
-  // Hard anatomical containment clip strictly bounded by upper/lower dental safe zone (except TH interdental)
-  const roof = Math.max(palateY - 0.2 * unit, safeClampTopY - 0.8 * unit);
-  const clipRoofY = roof + (Math.min(palateY, teethEdgeY - 0.5 * unit) - roof) * extension;
-  const clipFloorY = Math.min(floorEdgeY + 0.8 * unit, safeClampBotY + (1.8 + 0.6 * raiseBlend) * unit);
+  // Hard dental anti-collision clipping: tongue must never puncture upper incisor edge or lower teeth crown
+  const effUpperTeethEdgeY = Number.isFinite(upperTeethEdgeParam) ? (upperTeethEdgeParam as number) : teethEdgeY;
+  const effLowerTeethCrownY = Number.isFinite(lowerTeethCrownParam) ? (lowerTeethCrownParam as number) : lowerTeethCrownY;
+  const roofLimit = hasUpperArch ? Math.max(palateY, effUpperTeethEdgeY - 0.15 * unit) : palateY;
+  const floorLimit = hasLowerArch ? Math.min(bottomY, effLowerTeethCrownY + 0.1 * unit) : bottomY;
+  const clipRoofY = roofLimit + (Math.min(palateY, effUpperTeethEdgeY - 0.2 * unit) - roofLimit) * extension;
+  const clipFloorY = tipOnly ? Math.min(floorLimit, effLowerTeethCrownY + 1.2 * unit) : Math.min(floorLimit + 0.5 * unit, safeClampBotY + 1.2 * unit);
   ctx.beginPath();
   ctx.rect(-mouthSpan * 0.62, clipRoofY, mouthSpan * 1.24, Math.max(2 * unit, clipFloorY - clipRoofY));
   ctx.clip();
