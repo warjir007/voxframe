@@ -14,10 +14,11 @@ import { setCustomEmotionOcularMap } from '../../player/api/ocularExpression';
 import { buildAvatarProfileJson, type ParseAvatarProfileResult, type LipSyncShapeJson, buildLipSyncShapeJson, LIPSYNC_SHAPE_FILENAME, saveCachedLipSyncShape, type ParseLipSyncShapeResult, applyMouthLandmarkSubset } from '../lib/avatarProfile';
 import { sanitizeEmotionOcularMap } from '../lib/defaults';
 import { useCallback, useEffect } from 'react';
+import { getCharacterOverridesSnapshot, replaceCharacterOverrides } from '../../core/params/tuningStore';
 import type { AfterPortraitAnchorHandlers } from './usePortraitAnchorHandlers';
 
 export function useProfileShapeHandlers(appCtx: AfterPortraitAnchorHandlers) {
-  const { selectedPresetId, setSelectedPresetId, portraitSrc, setPortraitSrc, analysis, setAnalysis, landmarks, setLandmarks, sensitivity, setSensitivity, setSensitivityInput, verticalSensitivity, setVerticalSensitivity, setVerticalSensitivityInput, horizontalSensitivity, setHorizontalSensitivity, setHorizontalSensitivityInput, teethBalance, setTeethBalance, teethGap, setTeethGap, smoothing, setSmoothing, mouthResponse, setMouthResponse, mouthDamping, setMouthDamping, visualLeadFrames, setVisualLeadFrames, setVisualLeadInput, avatarScale, setAvatarScale, setAvatarScaleInput, avatarOffsetY, setAvatarOffsetY, backdropMode, setBackdropMode, isolateSubjectCutout, setIsolateSubjectCutout, defaultLanguage, setDefaultLanguage, ttsVoice, setTtsVoice, ttsStyle, setTtsStyle, browserPitch, setBrowserPitch, browserRate, setBrowserRate, voiceTimbre, setVoiceTimbre, avatarExpression, setAvatarExpression, avatarEmotionIntensity, setAvatarEmotionIntensity, autoExpression, setAutoExpression, eyebrowRaise, setEyebrowRaise, browLidCoupling, setBrowLidCoupling, dentalConfig, setDentalConfig, mouthExpressiveConfig, setMouthExpressiveConfig, emotionOcularMap, setEmotionOcularMap, emotionTransitionMs, setEmotionTransitionMs, subtitlesEnabled, setSubtitlesEnabled, subtitleStyle, setSubtitleStyle, setSavedAnchors, defaultAnchorId, setDefaultAnchorId, setActiveAnchorConfigId, anchorConfigName, setAnchorSaveNotice, savedPortraits, setSavedPortraits, activeSavedPortraitId, setActiveSavedPortraitId, portraitSaveName, setPortraitSaveName, heartbeatEnabled, setHeartbeatEnabled, heartbeatBpm, setHeartbeatBpm, gesturesEnabled, setGesturesEnabled, gestureIntensity, setGestureIntensity, bodyMotionEnabled, setBodyMotionEnabled, bodyMotionMode, setBodyMotionMode, bodyMotionIntensity, setBodyMotionIntensity, vfxMode, setVfxMode, customStageBgUrl, setCustomStageBgUrl, bodyRig, setBodyRig, characterAnimations, setCharacterAnimations, activeAnimationId, setActiveAnimationId, characterAnimationsRef, activeAnimationIdRef, bufferRef, subtitlesEnabledRef, subtitleStyleRef, defaultLanguageRef, landmarksRef, mouthStyleRef, sensitivityRef, verticalSensitivityRef, horizontalSensitivityRef, teethBalanceRef, teethGapRef, smoothingRef, mouthResponseRef, mouthDampingRef, visualLeadFramesRef, heartbeatEnabledRef, heartbeatBpmRef, gesturesEnabledRef, gestureIntensityRef, bodyMotionEnabledRef, bodyMotionModeRef, bodyMotionIntensityRef, vfxModeRef, bodyRigRef, bodySegCacheRef, avatarExpressionRef, avatarEmotionIntensityRef, autoExpressionRef, eyebrowRaiseRef, browLidCouplingRef, emotionTransitionMsRef, standbyOcularVersionRef, dentalConfigRef, mouthExpressiveConfigRef, oralDebugVersionRef, avatarScaleRef, avatarOffsetYRef, backdropModeRef, isolateSubjectCutoutRef, handleChangeMouthStyle, handleSaveAnchorConfig } = appCtx;
+  const { selectedPresetId, setSelectedPresetId, portraitSrc, setPortraitSrc, analysis, setAnalysis, landmarks, setLandmarks, sensitivity, setSensitivity, setSensitivityInput, verticalSensitivity, setVerticalSensitivity, setVerticalSensitivityInput, horizontalSensitivity, setHorizontalSensitivity, setHorizontalSensitivityInput, teethBalance, setTeethBalance, teethGap, setTeethGap, smoothing, setSmoothing, mouthResponse, setMouthResponse, mouthDamping, setMouthDamping, visualLeadFrames, setVisualLeadFrames, setVisualLeadInput, avatarScale, setAvatarScale, setAvatarScaleInput, avatarOffsetY, setAvatarOffsetY, backdropMode, setBackdropMode, isolateSubjectCutout, setIsolateSubjectCutout, defaultLanguage, setDefaultLanguage, ttsVoice, setTtsVoice, ttsStyle, setTtsStyle, browserPitch, setBrowserPitch, browserRate, setBrowserRate, speechPlaybackSpeed, setSpeechPlaybackSpeed, voiceTimbre, setVoiceTimbre, avatarExpression, setAvatarExpression, avatarEmotionIntensity, setAvatarEmotionIntensity, autoExpression, setAutoExpression, eyebrowRaise, setEyebrowRaise, browLidCoupling, setBrowLidCoupling, dentalConfig, setDentalConfig, mouthExpressiveConfig, setMouthExpressiveConfig, emotionOcularMap, setEmotionOcularMap, emotionTransitionMs, setEmotionTransitionMs, subtitlesEnabled, setSubtitlesEnabled, subtitleStyle, setSubtitleStyle, setSavedAnchors, defaultAnchorId, setDefaultAnchorId, setActiveAnchorConfigId, anchorConfigName, setAnchorSaveNotice, savedPortraits, setSavedPortraits, activeSavedPortraitId, setActiveSavedPortraitId, portraitSaveName, setPortraitSaveName, heartbeatEnabled, setHeartbeatEnabled, heartbeatBpm, setHeartbeatBpm, gesturesEnabled, setGesturesEnabled, gestureIntensity, setGestureIntensity, bodyMotionEnabled, setBodyMotionEnabled, bodyMotionMode, setBodyMotionMode, bodyMotionIntensity, setBodyMotionIntensity, vfxMode, setVfxMode, customStageBgUrl, setCustomStageBgUrl, bodyRig, setBodyRig, characterAnimations, setCharacterAnimations, activeAnimationId, setActiveAnimationId, characterAnimationsRef, activeAnimationIdRef, bufferRef, subtitlesEnabledRef, subtitleStyleRef, defaultLanguageRef, landmarksRef, mouthStyleRef, sensitivityRef, verticalSensitivityRef, horizontalSensitivityRef, teethBalanceRef, teethGapRef, smoothingRef, mouthResponseRef, mouthDampingRef, visualLeadFramesRef, heartbeatEnabledRef, heartbeatBpmRef, gesturesEnabledRef, gestureIntensityRef, bodyMotionEnabledRef, bodyMotionModeRef, bodyMotionIntensityRef, vfxModeRef, bodyRigRef, bodySegCacheRef, avatarExpressionRef, avatarEmotionIntensityRef, autoExpressionRef, eyebrowRaiseRef, browLidCouplingRef, emotionTransitionMsRef, standbyOcularVersionRef, dentalConfigRef, mouthExpressiveConfigRef, oralDebugVersionRef, avatarScaleRef, avatarOffsetYRef, backdropModeRef, isolateSubjectCutoutRef, handleChangeMouthStyle, handleSaveAnchorConfig } = appCtx;
 
   // Guarantee complete character profile persistence (including custom portrait image) for landing switcher
   const handleQuickSaveFullProfile = async (name: string) => {
@@ -220,6 +221,12 @@ export function useProfileShapeHandlers(appCtx: AfterPortraitAnchorHandlers) {
       isolateSubjectCutoutRef.current = config.isolateSubjectCutout;
       setIsolateSubjectCutout(config.isolateSubjectCutout);
     }
+    if (config.paramTuning) replaceCharacterOverrides(config.paramTuning);
+    if (typeof config.speechPlaybackSpeed === 'number') {
+      setSpeechPlaybackSpeed(
+        config.speechPlaybackSpeed <= 0.375 ? 0.25 : config.speechPlaybackSpeed <= 0.75 ? 0.5 : 1.0
+      );
+    }
     setActiveAnchorConfigId(config.id);
     const msg = noticeText || `Loaded "${config.name}"`;
     setAnchorSaveNotice(msg);
@@ -302,6 +309,8 @@ export function useProfileShapeHandlers(appCtx: AfterPortraitAnchorHandlers) {
         bodyRig,
         animations: characterAnimations,
         activeAnimationId,
+        paramTuning: getCharacterOverridesSnapshot(),
+        speechPlaybackSpeed,
       },
       { stripLargeBlobs }
     );
@@ -530,6 +539,13 @@ export function useProfileShapeHandlers(appCtx: AfterPortraitAnchorHandlers) {
     activeAnimationIdRef.current = nextActiveAnim;
     setActiveAnimationId(nextActiveAnim);
 
+    if (parsed.paramTuning) replaceCharacterOverrides(parsed.paramTuning);
+    if (typeof parsed.speechPlaybackSpeed === 'number') {
+      setSpeechPlaybackSpeed(
+        parsed.speechPlaybackSpeed <= 0.375 ? 0.25 : parsed.speechPlaybackSpeed <= 0.75 ? 0.5 : 1.0
+      );
+    }
+
     const shouldSave = options?.saveToLocalList ?? true;
     if (shouldSave) {
       const importedName =
@@ -580,6 +596,8 @@ export function useProfileShapeHandlers(appCtx: AfterPortraitAnchorHandlers) {
         avatarScale: parsed.avatarScale,
         avatarOffsetY: parsed.avatarOffsetY,
         backdropMode: parsed.backdropMode,
+        paramTuning: parsed.paramTuning,
+        speechPlaybackSpeed: parsed.speechPlaybackSpeed,
       });
     } else {
       const msg = `Applied avatar.json (${res.appliedGroups.join(', ')})`;

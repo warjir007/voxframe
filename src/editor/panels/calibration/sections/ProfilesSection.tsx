@@ -131,6 +131,9 @@ export function ProfilesSection(props: ProfilesSectionProps) {
         </div>
       </div>
 
+      <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+        所有参数修改即自动保存到当前 Avatar profile，无需手动保存；下方按钮仅用于另存为新档案。
+      </p>
       <div className="mt-2.5 flex items-center gap-2">
         <input
           type="text"

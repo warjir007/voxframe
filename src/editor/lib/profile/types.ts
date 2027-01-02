@@ -94,6 +94,10 @@ export interface AvatarProfileJson {
     animations?: RigAnimationClip[];
     activeAnimationId?: string;
   };
+  tuning?: {
+    paramTuning?: Record<string, number>;
+    speechPlaybackSpeed?: number;
+  };
 }
 
 export interface AvatarProfileBuildInput {
@@ -143,6 +147,8 @@ export interface AvatarProfileBuildInput {
   bodyRig?: BodyRigState;
   animations?: RigAnimationClip[];
   activeAnimationId?: string | null;
+  paramTuning?: Record<string, number>;
+  speechPlaybackSpeed?: number;
 }
 
 export interface ParsedAvatarProfile {
@@ -195,6 +201,8 @@ export interface ParsedAvatarProfile {
   bodyRig?: BodyRigState;
   animations?: RigAnimationClip[];
   activeAnimationId?: string | null;
+  paramTuning?: Record<string, number>;
+  speechPlaybackSpeed?: number;
 }
 
 export type ParseAvatarProfileResult =

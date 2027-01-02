@@ -16,15 +16,15 @@ import { normalizeDetectedBodyRig, buildDefaultBodyRigFromFace, getFingerCurlsFo
 import { preparePortraitBuffer, computeSquareCoverCrop } from '../../player/api/lipSyncRenderer';
 import { type SubtitleStyle } from '../../player/api/subtitleEngine';
 import { fitClosedEyeAlignment, warpClosedEyeCanvas } from '../closedEyeAlign';
-import { detectAndBindSkeletonAuto } from '../lib/autoSkeletonRig';
 import { DEFAULT_MANUAL_LANDMARKS } from '../lib/defaults';
 import { renderFittedCompletePortrait, type FitPortraitOptions } from '../../core/helpers/fullPortraitFitter';
 import { flushSharedPhonemeStore } from './useSharedPhonemeLibrary';
+import { getCharacterOverridesSnapshot } from '../../core/params/tuningStore';
 import { useEffect } from 'react';
 import type { AfterLiveCallLogic } from '../../player/hooks/useLiveCallLogic';
 
 export function usePortraitAnchorHandlers(appCtx: AfterLiveCallLogic) {
-  const { selectedPresetId, setSelectedPresetId, setClosedEyeName, setClosedEyeAlignNote, closedEyeCanvasRef, closedEyeRawRef, closedEyeLandmarksRef, closedEyeAlignSeqRef, closedEyeAlignNoteRef, portraitSrc, setPortraitSrc, rawUploadedPortraitSrc, setRawUploadedPortraitSrc, isFittedPortraitApplied, setIsFittedPortraitApplied, portraitFitScale, setPortraitFitScale, portraitFitFillMode, setPortraitFitFillMode, portraitFitVerticalAlign, setPortraitFitVerticalAlign, portraitFitNotice, setPortraitFitNotice, analysis, setAnalysis, landmarks, setLandmarks, setIsAnalyzingFace, setAnalyzeError, setAutoDetectMouth, autoDetectMouthRef, setEditingAnchors, sensitivity, setSensitivity, sensitivityInput, setSensitivityInput, verticalSensitivity, setVerticalSensitivity, verticalSensitivityInput, setVerticalSensitivityInput, horizontalSensitivity, setHorizontalSensitivity, horizontalSensitivityInput, setHorizontalSensitivityInput, teethBalance, teethGap, smoothing, mouthResponse, mouthDamping, visualLeadFrames, setVisualLeadFrames, visualLeadInput, setVisualLeadInput, avatarScale, setAvatarScale, avatarScaleInput, setAvatarScaleInput, avatarOffsetY, backdropMode, isolateSubjectCutout, defaultLanguage, ttsVoice, setTtsVoice, ttsStyle, browserPitch, browserRate, voiceTimbre, avatarExpression, avatarEmotionIntensity, autoExpression, eyebrowRaise, browLidCoupling, dentalConfig, setDentalConfig, mouthExpressiveConfig, emotionOcularMap, emotionTransitionMs, subtitlesEnabled, subtitleStyle, savedAnchors, setSavedAnchors, setDefaultAnchorId, setActiveAnchorConfigId, activeAnchorConfig, anchorConfigName, setAnchorConfigName, setAnchorSaveNotice, savedPortraits, setSavedPortraits, activeSavedPortraitId, setActiveSavedPortraitId, portraitSaveName, setPortraitSaveName, setPortraitSaveNotice, setIsSavingPortrait, heartbeatEnabled, heartbeatBpm, gesturesEnabled, gestureIntensity, bodyMotionEnabled, bodyMotionMode, bodyMotionIntensity, vfxMode, customStageBgUrl, bodyRig, setBodyRig, setIsDetectingBodyRig, setBodyRigNotice, setManualGestureOverride, setExternalDriveFrame, externalDriveJson, setExternalDriveError, characterAnimations, setCharacterAnimations, activeAnimationId, setActiveAnimationId, characterAnimationsRef, activeAnimationIdRef, bufferRef, landmarksRef, mouthStyleRef, standbyOcularVersionRef, dentalConfigRef, oralDebugVersionRef } = appCtx;
+  const { selectedPresetId, setSelectedPresetId, setClosedEyeName, setClosedEyeAlignNote, closedEyeCanvasRef, closedEyeRawRef, closedEyeLandmarksRef, closedEyeAlignSeqRef, closedEyeAlignNoteRef, portraitSrc, setPortraitSrc, rawUploadedPortraitSrc, setRawUploadedPortraitSrc, isFittedPortraitApplied, setIsFittedPortraitApplied, portraitFitScale, setPortraitFitScale, portraitFitFillMode, setPortraitFitFillMode, portraitFitVerticalAlign, setPortraitFitVerticalAlign, portraitFitNotice, setPortraitFitNotice, analysis, setAnalysis, landmarks, setLandmarks, setIsAnalyzingFace, setAnalyzeError, setAutoDetectMouth, autoDetectMouthRef, setEditingAnchors, sensitivity, setSensitivity, sensitivityInput, setSensitivityInput, verticalSensitivity, setVerticalSensitivity, verticalSensitivityInput, setVerticalSensitivityInput, horizontalSensitivity, setHorizontalSensitivity, horizontalSensitivityInput, setHorizontalSensitivityInput, teethBalance, teethGap, smoothing, mouthResponse, mouthDamping, visualLeadFrames, setVisualLeadFrames, visualLeadInput, setVisualLeadInput, avatarScale, setAvatarScale, avatarScaleInput, setAvatarScaleInput, avatarOffsetY, backdropMode, isolateSubjectCutout, defaultLanguage, ttsVoice, setTtsVoice, ttsStyle, browserPitch, browserRate, speechPlaybackSpeed, voiceTimbre, avatarExpression, avatarEmotionIntensity, autoExpression, eyebrowRaise, browLidCoupling, dentalConfig, setDentalConfig, mouthExpressiveConfig, emotionOcularMap, emotionTransitionMs, subtitlesEnabled, subtitleStyle, savedAnchors, setSavedAnchors, setDefaultAnchorId, setActiveAnchorConfigId, activeAnchorConfig, anchorConfigName, setAnchorConfigName, setAnchorSaveNotice, savedPortraits, setSavedPortraits, activeSavedPortraitId, setActiveSavedPortraitId, portraitSaveName, setPortraitSaveName, setPortraitSaveNotice, setIsSavingPortrait, heartbeatEnabled, heartbeatBpm, gesturesEnabled, gestureIntensity, bodyMotionEnabled, bodyMotionMode, bodyMotionIntensity, vfxMode, customStageBgUrl, bodyRig, setBodyRig, setIsDetectingBodyRig, setBodyRigNotice, setManualGestureOverride, setExternalDriveFrame, externalDriveJson, setExternalDriveError, characterAnimations, setCharacterAnimations, activeAnimationId, setActiveAnimationId, characterAnimationsRef, activeAnimationIdRef, bufferRef, landmarksRef, mouthStyleRef, standbyOcularVersionRef, dentalConfigRef, oralDebugVersionRef } = appCtx;
 
   // Two-stage coarse-to-fine landmark detection on an aligned 1:1 square portrait canvas
   const analyzeSquarePortraitCanvas = async (
@@ -246,6 +246,7 @@ export function usePortraitAnchorHandlers(appCtx: AfterLiveCallLogic) {
 
       // Stage 3: Hybrid one-click skeleton detection, 21-keypoint hand refinement, and arm boundary mask binding
       try {
+        const { detectAndBindSkeletonAuto } = await import('../lib/autoSkeletonRig');
         const autoRig = await detectAndBindSkeletonAuto({
           squareCanvas,
           landmarks: finalLandmarks,
@@ -285,6 +286,7 @@ export function usePortraitAnchorHandlers(appCtx: AfterLiveCallLogic) {
     try {
       const highResImg = await loadHighResPortraitImage(portraitSrc);
       const currentLm = landmarksRef.current;
+      const { detectAndBindSkeletonAuto } = await import('../lib/autoSkeletonRig');
       const result = await detectAndBindSkeletonAuto({
         squareCanvas: prepared.buffer,
         landmarks: currentLm,
@@ -924,6 +926,10 @@ export function usePortraitAnchorHandlers(appCtx: AfterLiveCallLogic) {
       isolateSubjectCutout?: boolean;
       savedPortraitId?: string;
       saveToCurrentProfile?: boolean;
+      /** Debounced autosave: quiet notice, never rewrites text inputs. */
+      autosave?: boolean;
+      paramTuning?: Record<string, number>;
+      speechPlaybackSpeed?: number;
     }
   ) => {
     flushSharedPhonemeStore();
@@ -967,51 +973,64 @@ export function usePortraitAnchorHandlers(appCtx: AfterLiveCallLogic) {
         ? matchedProfile.id
         : undefined;
 
+    const isAutosave = Boolean(tuningOverrides?.autosave);
     const parsedSens = Number(sensitivityInput);
     const effectiveSensitivity =
       tuningOverrides?.sensitivity ??
-      (sensitivityInput.trim() !== '' && Number.isFinite(parsedSens)
-        ? Math.round(Math.max(0, Math.min(3.0, parsedSens)) * 100) / 100
-        : sensitivity);
+      (isAutosave
+        ? sensitivity
+        : sensitivityInput.trim() !== '' && Number.isFinite(parsedSens)
+          ? Math.round(Math.max(0, Math.min(3.0, parsedSens)) * 100) / 100
+          : sensitivity);
 
     const parsedVertSens = Number(verticalSensitivityInput);
     const effectiveVerticalSensitivity =
       tuningOverrides?.verticalSensitivity ??
-      (verticalSensitivityInput.trim() !== '' && Number.isFinite(parsedVertSens)
+      (isAutosave
+        ? verticalSensitivity
+        : verticalSensitivityInput.trim() !== '' && Number.isFinite(parsedVertSens)
         ? Math.round(Math.max(0, Math.min(2.5, parsedVertSens)) * 100) / 100
         : verticalSensitivity);
 
     const parsedHorizSens = Number(horizontalSensitivityInput);
     const effectiveHorizontalSensitivity =
       tuningOverrides?.horizontalSensitivity ??
-      (horizontalSensitivityInput.trim() !== '' && Number.isFinite(parsedHorizSens)
+      (isAutosave
+        ? horizontalSensitivity
+        : horizontalSensitivityInput.trim() !== '' && Number.isFinite(parsedHorizSens)
         ? Math.round(Math.max(0, Math.min(2.5, parsedHorizSens)) * 100) / 100
         : horizontalSensitivity);
 
     const parsedLead = Number(visualLeadInput);
     const effectiveVisualLead =
       tuningOverrides?.visualLeadFrames ??
-      (visualLeadInput.trim() !== '' && Number.isFinite(parsedLead)
+      (isAutosave
+        ? visualLeadFrames
+        : visualLeadInput.trim() !== '' && Number.isFinite(parsedLead)
         ? Math.round(Math.max(-10, Math.min(15, parsedLead)) * 100) / 100
         : visualLeadFrames);
 
     const parsedScale = Number(avatarScaleInput);
     const effectiveAvatarScale =
       tuningOverrides?.avatarScale ??
-      (avatarScaleInput.trim() !== '' && Number.isFinite(parsedScale)
+      (isAutosave
+        ? avatarScale
+        : avatarScaleInput.trim() !== '' && Number.isFinite(parsedScale)
         ? Math.round(Math.max(0.35, Math.min(1.3, parsedScale)) * 100) / 100
         : avatarScale);
 
-    setSensitivity(effectiveSensitivity);
-    setSensitivityInput(effectiveSensitivity.toFixed(2));
-    setVerticalSensitivity(effectiveVerticalSensitivity);
-    setVerticalSensitivityInput(effectiveVerticalSensitivity.toFixed(2));
-    setHorizontalSensitivity(effectiveHorizontalSensitivity);
-    setHorizontalSensitivityInput(effectiveHorizontalSensitivity.toFixed(2));
-    setVisualLeadFrames(effectiveVisualLead);
-    setVisualLeadInput(effectiveVisualLead.toFixed(2));
-    setAvatarScale(effectiveAvatarScale);
-    setAvatarScaleInput(effectiveAvatarScale.toFixed(2));
+    if (!isAutosave) {
+      setSensitivity(effectiveSensitivity);
+      setSensitivityInput(effectiveSensitivity.toFixed(2));
+      setVerticalSensitivity(effectiveVerticalSensitivity);
+      setVerticalSensitivityInput(effectiveVerticalSensitivity.toFixed(2));
+      setHorizontalSensitivity(effectiveHorizontalSensitivity);
+      setHorizontalSensitivityInput(effectiveHorizontalSensitivity.toFixed(2));
+      setVisualLeadFrames(effectiveVisualLead);
+      setVisualLeadInput(effectiveVisualLead.toFixed(2));
+      setAvatarScale(effectiveAvatarScale);
+      setAvatarScaleInput(effectiveAvatarScale.toFixed(2));
+    }
 
     const thumb = bufferRef.current
       ? createCompactThumbnail(bufferRef.current.buffer)
@@ -1081,6 +1100,8 @@ export function usePortraitAnchorHandlers(appCtx: AfterLiveCallLogic) {
         tuningOverrides?.isolateSubjectCutout !== undefined
           ? tuningOverrides.isolateSubjectCutout
           : isolateSubjectCutout,
+      paramTuning: tuningOverrides?.paramTuning ?? getCharacterOverridesSnapshot(),
+      speechPlaybackSpeed: tuningOverrides?.speechPlaybackSpeed ?? speechPlaybackSpeed,
       thumbnailDataUrl: thumb,
     });
     setSavedAnchors(updated);
@@ -1115,7 +1136,9 @@ export function usePortraitAnchorHandlers(appCtx: AfterLiveCallLogic) {
     if (!anchorConfigName.trim()) {
       setAnchorConfigName('');
     }
-    const noticeMsg = `已保存至「${targetName}」`;
+    const noticeMsg = isAutosave
+      ? `已自动保存到「${targetName}」`
+      : `已保存至「${targetName}」`;
     setAnchorSaveNotice(noticeMsg);
     window.setTimeout(() => {
       setAnchorSaveNotice((curr) => (curr === noticeMsg ? null : curr));

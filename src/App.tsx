@@ -22,6 +22,7 @@ import { useStageRenderLoop } from './player/hooks/useStageRenderLoop';
 import { useLiveCallLogic } from './player/hooks/useLiveCallLogic';
 import { usePortraitAnchorHandlers } from './editor/hooks/usePortraitAnchorHandlers';
 import { useProfileShapeHandlers } from './editor/hooks/useProfileShapeHandlers';
+import { useProfileAutosaveLogic } from './app/logic/useProfileAutosaveLogic';
 import { useEmotionSpeechHandlers } from './app/logic/useEmotionSpeechHandlers';
 import { useChatExportHandlers } from './app/logic/useChatExportHandlers';
 import { useRecordingStageHandlers } from './app/logic/useRecordingStageHandlers';
@@ -49,6 +50,7 @@ export default function App() {
   Object.assign(ctx, useLiveCallLogic(ctx));
   Object.assign(ctx, usePortraitAnchorHandlers(ctx));
   Object.assign(ctx, useProfileShapeHandlers(ctx));
+  Object.assign(ctx, useProfileAutosaveLogic(ctx));
   Object.assign(ctx, useEmotionSpeechHandlers(ctx));
   Object.assign(ctx, useChatExportHandlers(ctx));
   Object.assign(ctx, useRecordingStageHandlers(ctx));

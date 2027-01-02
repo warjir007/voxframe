@@ -264,6 +264,12 @@ export function loadSavedAnchorConfigs(): SavedAnchorConfig[] {
           ...(typeof item.isolateSubjectCutout === 'boolean'
             ? { isolateSubjectCutout: item.isolateSubjectCutout }
             : {}),
+          ...(sanitizeParamTuning(item.paramTuning) !== undefined
+            ? { paramTuning: sanitizeParamTuning(item.paramTuning) }
+            : {}),
+          ...(clampOptionalNumber(item.speechPlaybackSpeed, 0.25, 1.0) !== undefined
+            ? { speechPlaybackSpeed: clampOptionalNumber(item.speechPlaybackSpeed, 0.25, 1.0) }
+            : {}),
         };
       })
       .sort((a, b) => b.updatedAt - a.updatedAt);
@@ -280,6 +286,20 @@ export function loadDefaultAnchorId(): string | null {
   } catch {
     return null;
   }
+}
+
+export function sanitizeParamTuning(
+  raw: unknown
+): Record<string, number> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, number> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (Object.keys(out).length >= 256) break;
+    if (typeof value === 'number' && Number.isFinite(value) && key.length <= 80) {
+      out[key] = value;
+    }
+  }
+  return out;
 }
 
 export function persistDefaultAnchorId(id: string | null): void {
@@ -495,6 +515,12 @@ export function upsertAnchorConfig(
       : {}),
     ...(typeof entry.isolateSubjectCutout === 'boolean'
       ? { isolateSubjectCutout: entry.isolateSubjectCutout }
+      : {}),
+    ...(sanitizeParamTuning(entry.paramTuning) !== undefined
+      ? { paramTuning: sanitizeParamTuning(entry.paramTuning) }
+      : {}),
+    ...(clampOptionalNumber(entry.speechPlaybackSpeed, 0.25, 1.0) !== undefined
+      ? { speechPlaybackSpeed: clampOptionalNumber(entry.speechPlaybackSpeed, 0.25, 1.0) }
       : {}),
     thumbnailDataUrl: entry.thumbnailDataUrl,
     updatedAt: now,

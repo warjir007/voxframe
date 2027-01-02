@@ -59,6 +59,9 @@ export interface SavedAnchorConfig {
   backdropMode?: BackdropMode;
   customStageBgUrl?: string | null;
   isolateSubjectCutout?: boolean;
+  /** Parameter-registry tuning overrides belonging to this profile. */
+  paramTuning?: Record<string, number>;
+  speechPlaybackSpeed?: number;
   thumbnailDataUrl?: string;
   updatedAt: number;
 }

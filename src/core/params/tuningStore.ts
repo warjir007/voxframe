@@ -105,6 +105,36 @@ export function getOverrides(scope: TuningScope): ParamValues {
   return scope === 'global' ? state.global : (state.characters[characterKey] ?? {});
 }
 
+/** Copy of the current character-scope overrides, for embedding in a profile. */
+export function getCharacterOverridesSnapshot(): ParamValues {
+  load();
+  return { ...(state.characters[characterKey] ?? {}) };
+}
+
+/**
+ * Replace the current character-scope overrides wholesale (profile load).
+ * Unknown ids are dropped and values clamped/migrated via the registry.
+ * Returns true when the effective bag actually changed.
+ */
+export function replaceCharacterOverrides(values: ParamValues | undefined): boolean {
+  load();
+  const migrated = migrateParams(values ?? {}).values;
+  const clean: ParamValues = {};
+  for (const [id, v] of Object.entries(migrated)) {
+    if (getParamDef(id) && Number.isFinite(v)) clean[id] = clampParam(id, v);
+  }
+  const prev = state.characters[characterKey] ?? {};
+  const prevKeys = Object.keys(prev);
+  const cleanKeys = Object.keys(clean);
+  const same =
+    prevKeys.length === cleanKeys.length &&
+    cleanKeys.every((k) => prev[k] === clean[k]);
+  if (same) return false;
+  state.characters[characterKey] = clean;
+  persist();
+  return true;
+}
+
 /** Set (value) or clear (null) one override. Unknown ids are ignored. */
 export function setOverride(scope: TuningScope, id: string, value: number | null): void {
   load();

@@ -10,14 +10,13 @@ import {
   X,
 } from 'lucide-react';
 import {
-  buildExternalAiAvatarPrompt,
-  detectProfilePromptContexts,
   parseAvatarProfileJson,
   type AvatarCoordSpace,
   type AvatarProfileJson,
   type ParseAvatarProfileResult,
   type PortraitCropGeometry,
 } from '../lib/avatarProfile';
+import { buildExternalAiAvatarPrompt, detectProfilePromptContexts } from '../lib/profile/prompt';
 
 interface AvatarProfileStudioModalProps {
   isOpen: boolean;
