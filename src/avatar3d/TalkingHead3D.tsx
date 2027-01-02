@@ -9,7 +9,7 @@ import { getLastRenderedHeadTexture, preparePortraitBuffer, renderLipSyncFrame }
 import { harmonizeFace } from './harmonizeFace';
 import { AnchorHeadRenderer } from './anchorHead';
 import { createAnchorMesh } from './anchorMesh';
-import { loadBackPhoto, type BackPhoto } from './backShell';
+import { DEFAULT_BACK_ALIGN, loadBackPhoto, type BackAlign, type BackPhoto } from './backShell';
 import {
   effectiveFaceFitMode, faceFitModeNote, hasAnchorMesh, loadFaceFitMode, saveFaceFitMode,
   type FaceFitMode,
@@ -141,10 +141,13 @@ export function TalkingHead3D(props: Props) {
   const [mode, setMode] = useState<'generated' | 'upload'>('generated');
   const [file, setFile] = useState<File | null>(null);
   const [backPhoto, setBackPhoto] = useState<BackPhoto | null>(null);
+  const [backAlign, setBackAlign] = useState<BackAlign>(DEFAULT_BACK_ALIGN);
   const [backNote, setBackNote] = useState('');
   // Read by the render loop, so a new photo never reloads the model.
   const backPhotoRef = useRef<BackPhoto | null>(null);
   backPhotoRef.current = backPhoto;
+  const backAlignRef = useRef<BackAlign>(DEFAULT_BACK_ALIGN);
+  backAlignRef.current = backAlign;
   const [fit, setFit] = useState<FaceFit>(DEFAULT_FIT);
   // How the 2D face goes onto the 3D head: landmark texture projection into
   // the model materials, or the anchor editor's saved 468-pt 3D mesh shell.
@@ -458,6 +461,7 @@ export function TalkingHead3D(props: Props) {
     let anchorMesh: ReturnType<typeof createAnchorMesh> | null = null;
     let underlayPlane: THREE.Mesh | null = null;
     let appliedBack: BackPhoto | null = null;
+    let appliedBackAlign = '';
     let rearCap: THREE.Mesh | null = null;
     let lastUnderlayCanvas: HTMLCanvasElement | null = null;
     let lastUnderlayCropKey = '';
@@ -1005,9 +1009,11 @@ export function TalkingHead3D(props: Props) {
             uploadFaceRegion(frame, dirtyOut.w > 0 && dirtyOut.h > 0 ? dirtyOut : null);
             if (anchorMesh && source) anchorFaceUploaded = true;
           }
-          if (anchorMesh && appliedBack !== backPhotoRef.current) {
+          const backAlignKey = `${backAlignRef.current.scale}|${backAlignRef.current.dx}|${backAlignRef.current.dy}`;
+          if (anchorMesh && (appliedBack !== backPhotoRef.current || appliedBackAlign !== backAlignKey)) {
             appliedBack = backPhotoRef.current;
-            anchorMesh.setBack(appliedBack);
+            appliedBackAlign = backAlignKey;
+            anchorMesh.setBack(appliedBack, backAlignRef.current);
           }
           if (rearCap) rearCap.visible = !appliedBack;
           if (anchorHead && anchorMesh && source) {
@@ -1798,6 +1804,26 @@ export function TalkingHead3D(props: Props) {
                 onClick={() => { setBackPhoto(null); setBackNote(''); }}>移除</button>
             )}
             <span role="status">{backNote}</span>
+          </div>
+        )}
+        {faceFitMode === 'anchor-mesh' && backPhoto && (
+          <div className="mt-1.5 space-y-0.5 text-xs text-slate-300">
+            {([
+              ['背面缩放', 'scale', 0.7, 1.4],
+              ['背面左右', 'dx', -0.2, 0.2],
+              ['背面上下', 'dy', -0.2, 0.2],
+            ] as const).map(([label, key, min, max]) => (
+              <label key={key} className="flex items-center gap-2">
+                <span className="w-14 shrink-0">{label}</span>
+                <input type="range" className="h-8 min-w-0 flex-1 accent-blue-500"
+                  min={min} max={max} step={0.01} value={backAlign[key]}
+                  aria-label={label}
+                  onChange={(e) => setBackAlign((a) => ({ ...a, [key]: Number(e.target.value) }))} />
+                <span className="w-10 shrink-0 text-right tabular-nums">{backAlign[key].toFixed(2)}</span>
+              </label>
+            ))}
+            <button type="button" className="min-h-8 rounded-lg px-2 hover:bg-slate-700"
+              onClick={() => setBackAlign(DEFAULT_BACK_ALIGN)}>背面位置重置</button>
           </div>
         )}
       </div>

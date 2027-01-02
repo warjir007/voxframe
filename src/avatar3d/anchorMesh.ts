@@ -3,7 +3,7 @@
 // headFaceMesh3D. Geometry is normalised to the head crop, so the panel's scale applies.
 // Not reproduced: the editor's secondary hair-spring lag.
 import * as THREE from 'three';
-import { createBackMesh, type BackPhoto } from './backShell';
+import { createBackMesh, DEFAULT_BACK_ALIGN, type BackAlign, type BackPhoto } from './backShell';
 import { fitView } from '../core/sideDepth';
 import { sideColorGain } from '../player/lib/renderer/sideTextures';
 import { pickSideViews, type SideView } from '../core/sideViews';
@@ -157,6 +157,7 @@ export function createAnchorMesh(liveFace: HTMLCanvasElement) {
   const back = createBackMesh(uniforms);
   mesh.add(back.mesh);
   let backPhoto: BackPhoto | null = null;
+  let backAlign: BackAlign = DEFAULT_BACK_ALIGN;
   let backDirty = false;
   let frontVerts: Float32Array | null = null;
   let key: object | null = null;
@@ -171,8 +172,9 @@ export function createAnchorMesh(liveFace: HTMLCanvasElement) {
   return {
     mesh,
     /** Back-view photo that completes the head (null removes it). */
-    setBack(photo: BackPhoto | null) {
+    setBack(photo: BackPhoto | null, align: BackAlign = DEFAULT_BACK_ALIGN) {
       backPhoto = photo;
+      backAlign = align;
       backDirty = true;
     },
     update(f: AnchorMeshFrame, faceDirty = true) {
@@ -265,7 +267,7 @@ export function createAnchorMesh(liveFace: HTMLCanvasElement) {
         back.set({
           front: frontVerts, mask: f.maskCanvas, face: liveFace,
           cx: sphere.cx, cy: sphere.cy, rx: sphere.rx, ry: sphere.ry, rz: sphere.rz, relief: f.relief,
-        }, backPhoto);
+        }, backPhoto, backAlign);
       }
     },
     dispose() {
