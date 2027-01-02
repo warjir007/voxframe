@@ -322,23 +322,51 @@ export function unifiedShellGeometry(
   const blend = [...base.blend], fgAlpha = [...base.fgAlpha], index = [...base.index];
   const fill = new Array(pos.length / 3).fill(0);
 
-  // Front boundary resampled to ANGLES by polar angle around the head centre.
-  const sorted = [...frontBoundary]
-    .map((p) => ({ ...p, t: Math.atan2(p.y - cy, p.x - cx) }))
-    .sort((a, b) => a.t - b.t);
+  // Front boundary sampled along its cyclic polygon loop without polar-angle scramble.
+  const N = frontBoundary.length;
   const frontAt = (t: number): FrontBoundaryPoint => {
-    if (!sorted.length) {
+    if (!N) {
       const a = Math.round(((t / (Math.PI * 2)) % 1 + 1) % 1 * ANGLES) % ANGLES;
       return { x: cx + Math.cos(t) * core.rim[a], y: cy + Math.sin(t) * core.rim[a], z: core.rimZ[a] };
     }
-    const angle = t > Math.PI ? t - Math.PI * 2 : t;
-    let n = sorted.findIndex((p) => p.t >= angle);
-    if (n < 0) n = 0;
-    const a = sorted[(n + sorted.length - 1) % sorted.length], b = sorted[n];
-    const turn = Math.PI * 2;
-    const span = (b.t - a.t + turn) % turn;
-    const f = span ? ((angle - a.t + turn) % turn) / span : 0;
-    return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, z: a.z + (b.z - a.z) * f };
+    const dx = Math.cos(t), dy = Math.sin(t);
+    let bestDist = -1;
+    let bestPt: FrontBoundaryPoint | null = null;
+    for (let k = 0; k < N; k++) {
+      const p1 = frontBoundary[k];
+      const p2 = frontBoundary[(k + 1) % N];
+      const ex = p2.x - p1.x, ey = p2.y - p1.y;
+      const denom = dx * ey - dy * ex;
+      if (Math.abs(denom) < 1e-6) continue;
+      const u = ((cx - p1.x) * dy - (cy - p1.y) * dx) / denom;
+      const dist = ((p1.x - cx) * ey - (p1.y - cy) * ex) / denom;
+      if (u >= -1e-4 && u <= 1 + 1e-4 && dist > 0) {
+        if (bestDist < 0 || dist > bestDist) {
+          const uClamped = Math.max(0, Math.min(1, u));
+          bestDist = dist;
+          bestPt = {
+            x: p1.x + ex * uClamped,
+            y: p1.y + ey * uClamped,
+            z: p1.z + (p2.z - p1.z) * uClamped,
+          };
+        }
+      }
+    }
+    if (bestPt) return bestPt;
+    // Fallback: closest point by angular distance along the loop
+    let bestAngleDiff = Infinity;
+    let fallbackPt = frontBoundary[0];
+    for (let k = 0; k < N; k++) {
+      const pt = frontBoundary[k];
+      const ang = Math.atan2(pt.y - cy, pt.x - cx);
+      let diff = Math.abs(ang - t);
+      while (diff > Math.PI) diff = Math.abs(diff - Math.PI * 2);
+      if (diff < bestAngleDiff) {
+        bestAngleDiff = diff;
+        fallbackPt = pt;
+      }
+    }
+    return fallbackPt;
   };
 
   // Bridge rings: ring 0 = front boundary (coincident with the front mesh),
@@ -375,30 +403,36 @@ export function unifiedShellGeometry(
     }
   }
 
-  // Interior fill: closed solid following the shell profile, inset so it
-  // never pokes through either shell (an ellipsoid did: fatter than the
-  // shell at mid-depth). Front pole -> inset front boundary -> inset copies
-  // of the back-shell rings -> back pole.
-  const frontZ = sorted.length ? Math.max(...sorted.map((p) => p.z)) : 0;
+  // Interior fill: closed smooth 3D volumetric core without planar disc artifacts.
+  // Front pole -> smooth expanding ellipsoidal rings -> back pole.
+  const frontZ = N ? Math.max(...frontBoundary.map((p) => p.z)) : 0;
   const backZ = Math.min(...core.rimZ) - rz * 0.85;
   const cz = (frontZ + backZ) / 2;
+  const depthSpan = Math.max(10, Math.abs(frontZ - backZ) / 2);
   const fillStart = pos.length / 3;
   const fillRings: { x: number; y: number; z: number }[][] = [];
-  fillRings.push(Array.from({ length: stride }, () => ({ x: cx, y: cy, z: frontZ })));
-  fillRings.push(Array.from({ length: stride }, (_, i) => {
-    const a = i % ANGLES, f = frontAt((a / ANGLES) * Math.PI * 2);
-    return { x: cx + (f.x - cx) * 0.94, y: cy + (f.y - cy) * 0.94, z: f.z };
-  }));
-  for (let k = 0; k <= base.rings; k += 2) {
+  const FILL_STEPS = 16;
+
+  for (let j = 0; j <= FILL_STEPS; j++) {
+    const theta = (j / FILL_STEPS) * Math.PI; // 0 = front pole, PI = back pole
+    const sinT = Math.sin(theta);
+    const cosT = Math.cos(theta);
+    const z = cz + cosT * depthSpan * 0.82;
+    const radScale = sinT * 0.86;
     fillRings.push(Array.from({ length: stride }, (_, i) => {
-      const v = k * stride + i;
+      const a = i % ANGLES, ang = (a / ANGLES) * Math.PI * 2;
+      const f = frontAt(ang);
+      const bx = base.pos[a * 3], by = base.pos[a * 3 + 1];
+      const refX = cosT >= 0 ? f.x : bx;
+      const refY = cosT >= 0 ? f.y : by;
       return {
-        x: cx + (base.pos[v * 3] - cx) * 0.88,
-        y: cy + (base.pos[v * 3 + 1] - cy) * 0.88,
-        z: cz + (base.pos[v * 3 + 2] - cz) * 0.92,
+        x: cx + (refX - cx) * radScale,
+        y: cy + (refY - cy) * radScale,
+        z,
       };
     }));
   }
+
   for (const ring of fillRings) {
     for (const pt of ring) {
       pos.push(pt.x, pt.y, pt.z);

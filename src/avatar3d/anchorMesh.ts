@@ -83,6 +83,7 @@ void main() {
 const FRAG = `
 uniform sampler2D uFace, uMask, uSideA, uSideB;
 uniform vec3 uGainA, uGainB;
+uniform float uSolid;
 varying vec3 vSideA, vSideB;
 varying float vTurn;
 varying vec2 vUv;
@@ -90,7 +91,8 @@ varying float vEdge, vOuter, vShade;
 void main() {
   vec4 col = texture2D(uFace, vUv);
   float mask = smoothstep(0.10, 0.74, texture2D(uMask, vUv).a);
-  float alpha = col.a * mix(1.0, mask, vOuter) * vEdge;
+  float edgeAlpha = mix(mix(1.0, mask, vOuter) * vEdge, 1.0, uSolid);
+  float alpha = col.a * edgeAlpha;
   if (alpha < 0.004) discard;
   vec3 rgb = col.rgb;
   vec4 sA = texture2D(uSideA, vSideA.xy);
@@ -140,6 +142,7 @@ export function createAnchorMesh(liveFace: HTMLCanvasElement) {
     uCrop: { value: new THREE.Vector4(0, 0, 1, 1) }, uJaw: { value: new THREE.Vector4() },
     uJawOpen: { value: 0 }, uRelief: { value: 1 }, uVol: { value: 0 },
     uDepthScale: { value: 0 }, uSize: { value: liveFace.width },
+    uSolid: { value: 0 },
   };
   const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
     uniforms,
@@ -176,6 +179,7 @@ export function createAnchorMesh(liveFace: HTMLCanvasElement) {
       backPhoto = photo;
       backAlign = align;
       backDirty = true;
+      uniforms.uSolid.value = photo ? 1 : 0;
     },
     update(f: AnchorMeshFrame, faceDirty = true) {
       const [meshData, sphere, , width, height] = f.geometry;

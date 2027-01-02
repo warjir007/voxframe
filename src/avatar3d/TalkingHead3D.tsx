@@ -1028,6 +1028,15 @@ export function TalkingHead3D(props: Props) {
               jawOpen: params.openness,
               timeSec: now,
             }, faceDirty);
+          if (appliedBack) {
+            if (underlayPlane) {
+              (underlayPlane.material as THREE.MeshBasicMaterial).map?.dispose();
+              (underlayPlane.material as THREE.Material).dispose();
+              underlayPlane.geometry.dispose();
+              underlayPlane.removeFromParent();
+              underlayPlane = null;
+            }
+          } else {
             const under = anchorHead.hairUnderlay;
             const c = anchorHead.crop;
             const cropKey = `${Math.round(c.x)}:${Math.round(c.y)}:${Math.round(c.w)}:${Math.round(c.h)}`;
@@ -1053,6 +1062,7 @@ export function TalkingHead3D(props: Props) {
               lastUnderlayCanvas = under;
               lastUnderlayCropKey = cropKey;
             }
+          }
           }
           faceHandle?.setJawOpen(params.openness);
           if (projected) {
