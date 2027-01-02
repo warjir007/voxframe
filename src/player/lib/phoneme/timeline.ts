@@ -1014,6 +1014,7 @@ const TTS_KEYS = [
   'openness', 'spread', 'roundness', 'teethGap', 'tongueLift', 'tongueCurl',
   'tongueBlade', 'tongueProtrusion', 'tongueBack',
 ] as const;
+const TONGUE_KEYS = ['tipUp', 'tipFront', 'bladeUp', 'bodyUp', 'bodyFront', 'curl', 'groove', 'lateral'] as const;
 
 export function sampleSpeechScheduleInto(
   tracker: SpeechPlaybackTracker,
@@ -1026,14 +1027,15 @@ export function sampleSpeechScheduleInto(
 ): VisemeState {
   const at = (ms: number, dst: VisemeState) =>
     sampleSpeechScheduleRawInto(tracker, ms, sensitivity, dst, leadSec, verticalSensitivity, horizontalSensitivity);
-  for (const tap of TTS_TAPS) at(nowMs + tap.ms, tap.state);
+  const windowScale = 1 / Math.sqrt(Math.max(1, Math.min(1.85, tracker.observedSpeedScale)));
+  for (const tap of TTS_TAPS) at(nowMs + tap.ms * windowScale, tap.state);
   // Centre last, so the active phoneme edge anchors belong to "now".
   at(nowMs, out);
   // A lip contact keeps its full peak and ramps in and out over ~32 ms.
   const contact = (key: 'lipPress' | 'labiodental') =>
     Math.max(out[key], ...TTS_TAPS.map((tap) => tap.state[key] * (Math.abs(tap.ms) > 16 ? 0.3 : 0.65)));
   const press = contact('lipPress');
-  const labio = contact('labiodental');
+  const labio = contact('labiodental') * (1 - quintic01((press - 0.35) / 0.45));
   const t = Math.max(0, Math.min(1, (press - 0.1) / 0.85));
   const seal = t * t * (3 - 2 * t);
   for (const key of TTS_KEYS) {
@@ -1045,7 +1047,22 @@ export function sampleSpeechScheduleInto(
     }
     const mean = sum / weight;
     // Under a firm press, never open wider than the schedule says for "now".
-    out[key] = key === 'openness' ? mean + (Math.min(out.openness, mean) - mean) * seal : mean;
+    out[key] = key === 'openness' || key === 'teethGap'
+      ? mean + (Math.min(out[key] ?? 0, mean) - mean) * seal : mean;
+  }
+  const tongue = out.tongue;
+  if (tongue) {
+    for (const key of TONGUE_KEYS) {
+      const mobility = key === 'tipUp' || key === 'tipFront' || key === 'lateral' ? 0.35 : 1;
+      let sum = tongue[key];
+      let weight = 1;
+      for (const tap of TTS_TAPS) {
+        const w = tap.w * mobility;
+        sum += (tap.state.tongue ?? REST_TONGUE)[key] * w;
+        weight += w;
+      }
+      tongue[key] = sum / weight;
+    }
   }
   out.lipPress = press;
   out.labiodental = labio;
@@ -1214,9 +1231,10 @@ function sampleSpeechScheduleRawInto(
     tDst.lateral = tipT.lateral * shapeScale;
     // Visibility floor (plan §6): TH/DH interdental tip and L tip contact
     // need ~0.12 minimum opening or the tongue is clipped away entirely.
-    if ((out.tongue.tipFront >= 0.85 || (out.tongue.tipUp >= 0.9 && out.tongue.lateral >= 0.45)) && out.lipPress < 0.3) {
-      out.openness = Math.max(out.openness, 0.12 * shapeScale);
-    }
+    const tipContact = Math.max(smooth01(0.76, 0.85, tDst.tipFront),
+      smooth01(0.8, 0.9, tDst.tipUp) * smooth01(0.35, 0.45, tDst.lateral));
+    const clearance = 0.12 * shapeScale * tipContact * bilabialGate * Math.min(1, safeVert);
+    out.openness = Math.max(out.openness, clearance);
   }
   out.cornerLift = cornerLiftVal;
   out.jawDrop = jawDropMult;
@@ -1620,10 +1638,11 @@ export function applyPhonemesToAudioTimeline(
   // Pre-cache per-frame phoneme lipPress/labiodental lazily so +/-50ms valley scans never re-sample
   const cachedPhonPress = new Float32Array(frameCount);
   const cachedPhonLabio = new Float32Array(frameCount);
+  const neighborScratch: PhonemeViseme = { ..._emptyPhVis, tongue: { ...REST_TONGUE } };
   const hasCachedNeighbor = new Uint8Array(frameCount);
   const getNeighborClosure = (k: number): number => {
     if (!hasCachedNeighbor[k]) {
-      const ph = samplePhonemeAtIdx(k, _tlPhScratch);
+      const ph = samplePhonemeAtIdx(k, neighborScratch);
       cachedPhonPress[k] = ph.lipPress;
       cachedPhonLabio[k] = ph.labiodental ?? 0;
       hasCachedNeighbor[k] = 1;
@@ -1659,22 +1678,22 @@ export function applyPhonemesToAudioTimeline(
       // glide phoneme-to-phoneme, not fall back to the idle pose: carry the
       // phoneme shape through mid-utterance valleys (real pauses at the
       // edges still rest). Closure phonemes keep their seal via lipPress.
-      const midSpeech = cumTempo[idx] > 0 && cumTempo[idx] < running;
+      const midSpeech = cumTempo[idx] > 0 && cumTempo[idx] < running && localPeak[idx] > 0.035;
       const valleyPhon = midSpeech ? samplePhonemeAtIdx(idx, _tlPhScratch) : null;
       const carry = valleyPhon && valleyPhon.lipPress < 0.5 && (valleyPhon.labiodental ?? 0) < 0.5 ? 0.62 : 0;
       fOpen[idx] = Math.max(frame.openness, valleyPhon ? valleyPhon.openness * 0.38 * (carry / 0.62) : 0);
       fSpread[idx] = frame.spread * (1 - carry) + (valleyPhon ? valleyPhon.spread * carry : 0);
       fRound[idx] = Math.max(frame.roundness, valleyPhon ? valleyPhon.roundness * carry : 0);
-      fLift[idx] = 0.04;
-      fCurl[idx] = 0;
-      fBlade[idx] = 0;
-      fProt[idx] = 0;
-      fPress[idx] = frame.lipPress * 0.45;
-      fLabio[idx] = 0;
+      fLift[idx] = valleyPhon?.tongueLift ?? 0.04;
+      fCurl[idx] = valleyPhon?.tongueCurl ?? 0;
+      fBlade[idx] = valleyPhon?.tongueBlade ?? 0;
+      fProt[idx] = valleyPhon?.tongueProtrusion ?? 0;
+      fPress[idx] = Math.max(frame.lipPress * 0.45, valleyPhon?.lipPress ?? 0);
+      fLabio[idx] = valleyPhon?.labiodental ?? 0;
       fSens[idx] = frame.soundSensitivity ?? 1.0;
-      fTeethGap[idx] = frame.openness * 0.8;
-      fTongueBack[idx] = 0;
-      fTongueArr[idx] = { tipUp: 0.04, tipFront: 0.45, bladeUp: 0, bodyUp: 0.25, bodyFront: 0.5, curl: 0, groove: 0, lateral: 0 };
+      fTeethGap[idx] = fOpen[idx] * 0.8;
+      fTongueBack[idx] = valleyPhon ? resolveTongueBack(valleyPhon) : 0;
+      fTongueArr[idx] = { ...(valleyPhon ? deriveTongue(valleyPhon) : REST_TONGUE) };
       continue;
     }
 
