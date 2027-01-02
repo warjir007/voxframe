@@ -216,6 +216,9 @@ export const PARAM_DEFS: readonly ParamDef[] = [
   tuning('mouth.transition.overlapScale', '音素目标保持比例', 0.4, 1.0, 0.78, 'ratio', 'tuning', 'mouth', 0.02),
   tuning('mouth.transition.bridgeScale', '连读跨音节过渡比例', 0.3, 1.6, 1.0, 'ratio', 'tuning', 'mouth', 0.05),
   tuning('mouth.transition.roundLeadMs', '圆唇提前量（时间轴）', 0, 100, 42, 'ms', 'tuning', 'mouth', 2),
+  tuning('mouth.transition.glide', '大幅换型提前量', 0, 0.8, 0.45, 'ratio', 'tuning', 'mouth', 0.05),
+  tuning('mouth.transition.softness', '过渡柔和度', 0, 1, 0.6, 'ratio', 'tuning', 'mouth', 0.05),
+  tuning('mouth.transition.bridgeMs', '短音节衔接时长', 0, 100, 56, 'ms', 'tuning', 'mouth', 2),
   tuning('mouth.transition.fastFollow', '快语速与连读追随增强', 0, 2.0, 1.0, 'ratio', 'tuning', 'mouth', 0.05),
   // mouth.perf.* — speaking lip-sync rendering performance controls (all wired; defaults preserve exact current quality).
   tuning('mouth.perf.levelTolDeg', '水平快路径容差角', 0, 8, 0, 'deg', 'tuning', 'mouth', 0.1),

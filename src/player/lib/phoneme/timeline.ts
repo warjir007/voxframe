@@ -736,6 +736,11 @@ function getVisemeCumWeights(visemes: PhonemeViseme[]): Float64Array {
   return cum;
 }
 
+function softenTransition(u: number, closing: boolean) {
+  const t = Math.max(0, Math.min(1, u));
+  return t + getParamValue('mouth.transition.softness') * 0.55 * t * (1 - t) * ((closing ? 0.65 : 1) - 2 * t);
+}
+
 export function sampleVisemesAtProgressInto(
   visemes: PhonemeViseme[],
   progress01: number,
@@ -856,9 +861,14 @@ export function sampleVisemesAtProgressInto(
         v.transitionRatio !== undefined
           ? Math.max(0.10, Math.min(0.90, v.transitionRatio))
           : Math.max(0.14, 1 - blendStart);
-  const blendDenom = Math.max(0.08, transRatio);
-  const rawBlend = localT > blendStart ? Math.min(1, (localT - blendStart) / blendDenom) : 0;
-  return interpArticulationInto(v, next, rawBlend, out);
+      const distance = Math.max(Math.abs(v.openness - next.openness),
+        Math.abs(v.spread - next.spread), Math.abs(v.roundness - next.roundness));
+      const contact = isBilabialHold || isLabioHold || isNextBilabial || isNextLabio;
+      const advance = v.holdRatio !== undefined || v.transitionRatio !== undefined ? 0
+        : getParamValue('mouth.transition.glide') * smooth01(0.12, 0.75, distance) * (contact ? 0.3 : 1);
+      const start = blendStart * (1 - advance);
+      const span = Math.min(1 - start, transRatio + blendStart - start);
+      return interpArticulationInto(v, next, softenTransition((localT - start) / span, isNextBilabial || isNextLabio), out);
 }
 
 export function sampleScheduleScalarAtSec(
@@ -919,14 +929,18 @@ export function sampleScheduleScalarAtSec(
   bridgeFrac += (0.11 + rateBridgeBoost * 0.45 - bridgeFrac) * prevBilabW;
   bridgeFrac += (0.12 + rateBridgeBoost * 0.45 - bridgeFrac) * nextBilabW;
   bridgeFrac = Math.max(0.08, Math.min(0.48, bridgeFrac * bridgeScale * fastBridgeTighten));
+  const duration = Math.max(1e-6, entry.estDurationSec);
+  const contact = Math.max(nextBilabW, prevBilabW, nextLabioW);
+  const targetSpan = getParamValue('mouth.transition.bridgeMs') * 0.001 * (1 - 0.4 * contact);
+  bridgeFrac = Math.max(bridgeFrac, Math.min(0.48, (targetSpan - entry.pauseAfterSec) / duration));
   const bridgeStartP = 1 - bridgeFrac;
+  const bridgeSpan = duration * bridgeFrac + entry.pauseAfterSec;
+  const bridgeU = softenTransition((localSec - duration * bridgeStartP) / bridgeSpan, nextBilabW + nextLabioW > 0.5);
 
   if (localSec <= entry.estDurationSec) {
-    const progress = Math.max(0, Math.min(1, localSec / Math.max(0.05, entry.estDurationSec)));
+    const progress = Math.max(0, Math.min(1, localSec / duration));
     // Connected syllables (<140ms pause): glide directly toward next syllable onset in the final bridge window
     if (nextEntry && entry.pauseAfterSec < 0.14 && progress > bridgeStartP) {
-      const bridgeSpan = entry.estDurationSec * bridgeFrac + entry.pauseAfterSec;
-      const bridgeU = (localSec - entry.estDurationSec * bridgeStartP) / Math.max(0.032, bridgeSpan);
       sampleVisemesAtProgressInto(entry.visemes, progress, speed, _visScratchA);
       sampleVisemesAtProgressInto(nextEntry.visemes, 0, speed, _visScratchB);
       const nextGain = nextEntry.wordGain ?? 1.0;
@@ -951,8 +965,9 @@ export function sampleScheduleScalarAtSec(
     const outGainMix = 1 - quintic01((Math.max(out.lipPress, out.labiodental ?? 0) - 0.30) / 0.38);
     const isPhraseOnset = idx === 0 || words[idx - 1].pauseAfterSec >= 0.14;
     if (isPhraseOnset && localSec < 0.068) {
-      const openRamp = quintic01(localSec / 0.048);
-      const shapeRamp = quintic01(localSec / 0.068);
+      const onset = nextEntry && entry.pauseAfterSec < 0.14 ? duration * bridgeStartP : duration;
+      const openRamp = quintic01(localSec / Math.min(0.048, onset));
+      const shapeRamp = quintic01(localSec / Math.min(0.068, onset));
       out.openness *= openRamp;
       out.spread *= shapeRamp;
       out.roundness *= shapeRamp;
@@ -969,8 +984,6 @@ export function sampleScheduleScalarAtSec(
   // After word duration: either bridge directly (<140ms pause) or relax naturally to rest (>=140ms pause)
   const overSec = localSec - entry.estDurationSec;
   if (nextEntry && entry.pauseAfterSec < 0.14) {
-    const bridgeSpan = entry.estDurationSec * bridgeFrac + entry.pauseAfterSec;
-    const bridgeU = (entry.estDurationSec * bridgeFrac + overSec) / Math.max(0.032, bridgeSpan);
     sampleVisemesAtProgressInto(entry.visemes, 1.0, speed, _visScratchA);
     sampleVisemesAtProgressInto(nextEntry.visemes, 0.0, speed, _visScratchB);
     const nextGain = nextEntry.wordGain ?? 1.0;

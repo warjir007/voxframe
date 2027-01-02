@@ -17,6 +17,21 @@ interface TransitionCtrl {
 
 const TRANSITION_CONTROLS: readonly TransitionCtrl[] = [
   {
+    id: 'mouth.transition.glide', label: '大幅换型提前量',
+    min: 0, max: 0.8, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%`,
+    hint: '唇形差异越大，越早从当前音素滑向下一音素。调高可减少停住后突然换型的感觉。',
+  },
+  {
+    id: 'mouth.transition.softness', label: '过渡柔和度',
+    min: 0, max: 1, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%`,
+    hint: '降低换型中段的速度峰值，不推迟到位时间。发音偏糊时调低。',
+  },
+  {
+    id: 'mouth.transition.bridgeMs', label: '短音节衔接时长',
+    min: 0, max: 100, step: 2, fmt: (v) => `${v}ms`,
+    hint: '语音合成连读时优先留出的过渡时间，受音节长度和闭唇约束。0 表示只按比例衔接。',
+  },
+  {
     id: 'mouth.transition.springScale',
     label: '横向弹簧追踪速度',
     min: 0.5,
